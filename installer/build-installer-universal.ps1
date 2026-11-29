@@ -517,6 +517,15 @@ foreach ($stmtOne in $stmtList) {
     }
 }
 $tableCount   = (@($tableNames) | Sort-Object -Unique).Count
+# 🔴 W-X-27 (2026-11-30 · 12월 6일 묶음 갈래 ① · 설계문서 §5 ⒝) — 표 **수**가 같은 채 **다른 표**로 바뀌는 길이 열려 있었다
+#   (`items` 를 지우고 `items_x` 를 넣으면 154 → 154 → 통과). 이름 집합은 이미 손에 있는데 쓰는 것이 `.Count` 하나뿐이었다.
+#   ⇒ 그 집합의 해시를 **한 줄 찍는다**. 🔴 **판정하지 않는다**(throw 0) · 🔴 **기준선 파일 0**(2호 고객 DDL 은 155표다 — 125 꼴 재발 금지).
+#   🔴 입력은 게이트가 **이미 센 그 집합**(`$tableNames`)이다 — 새로 세는 코드 0줄이라 해시와 판정이 **같은 집합**을 말한다.
+#   🔴 `Get-FileHash` 를 쓰지 않는다 — 임시 파일이 생기면 변이 묶음의 「쓰는 파일 0」 성질이 깨진다. 메모리 바이트로만 센다.
+$tableSet     = @($tableNames | Sort-Object -Unique)
+$tableSetHash = ([System.Security.Cryptography.SHA256]::Create().ComputeHash(
+                   [Text.Encoding]::UTF8.GetBytes(($tableSet -join "`n"))
+                 ) | ForEach-Object { $_.ToString('x2') }) -join ''
 # ⬛ [낡은 글 · 고침 6 전 · [3-V] 5차 5-A — 고침 2 시절 글이고 지금은 **틀렸다**] 트리거는 `/*!50003 … */` 지시 블록 안에 있어 주석 거른 몸에서는 사라진다 ⇒ 종전처럼 `$sql` 에서 센다(손 0).
 # ⬛ [낡은 줄 · 고침 6 전] $triggerCount = ([regex]::Matches($sql, '(?im)CREATE.*TRIGGER|50003 .*TRIGGER')).Count
 # 🔴 고침 6 ([3-V] 5차 5-A · **사고 꼴**) — 트리거 칸만 손 0 으로 남아 **날 `$sql`(주석 포함)에서 글자**를 셌다.
@@ -584,6 +593,21 @@ if ($loadDataCount -gt 0) { throw "  ❌ 게이트4 실패: LOAD DATA · LOAD XM
 #   `common_codes` 에는 `tenant_id` 컬럼이 있어 `schema_migrations`(그 컬럼 자체가 없음)보다 위험한 바구니다.
 #   막는 길 = 행 수 상한 + `tenant_id` 가 전부 NULL 인지 검사. 범위 밖(별건)으로 두고 대장에 올린다.
 
+# ── W-X-28 (2026-11-30 · 12월 6일 묶음 갈래 ① · 설계문서 §5 ⒜) — 합격 문구를 블록 **안** 함수로 떼고, 블록 **안에서** 부른다 ──
+#   까닭: 종전 합격 문구 두 줄은 블록 **밖**(아래 끝 닻 `Copy-Item` 뒤)에 있어 변이 묶음이 **한 번도 실행하지 않았다.**
+#     그래서 고침 9 · 고침 11 이 두 번 고친 그 문구가 **과장으로 되돌아가도 묶음은 초록**이었다(게이트가 재지 않는 것을 적어 둔 줄이 사라져도 아무도 모른다).
+#   🔴 **정의만 블록 안에 두는 것으로는 안 된다** — 정의는 실행이 아니다. **부르는 줄도 블록 안**이어야 묶음이 문구를 잰다(변이 ⑭가 이 성질을 잰다).
+#   🔴 떼어내기 표지(`Get-ShipDdlGateBlock.ps1` 의 `$need`)에 `Write-GateVerdict` 를 더했다 ⇒ 이 함수가 블록 밖으로 나가면 가드가 throw(변이 ⑯).
+#   🔴 `KB` 는 `Copy-Item` 뒤에만 알 수 있으므로 문구에서 **뺐다** — 합격 판정과 파일 크기는 서로 다른 사실이다(크기는 블록 밖 한 줄로 남긴다).
+function Write-GateVerdict {
+    param([int]$TableCount, [int]$MinTables, [int]$TriggerCount, [string]$TableSetHash)
+    Write-Host ("  ✅ DB 빈 스키마 게이트 4/4 통과 — 표 {0}(하한 {1}) · 트리거 {2} · 허용 표 밖 데이터 문장 0 · LOAD DATA·XML 0 · 알려진 시험계정 글자 4꼴 0" -f $TableCount, $MinTables, $TriggerCount) -ForegroundColor Green
+    # 🔴 W-X-27 — 표 **수와 해시를 한 줄에** 적는다(수만 적으면 지금과 같고, 해시만 적으면 는지 줄었는지 모른다). 표 이름 **목록 자체는 안 찍는다**([3-V] §8-4).
+    Write-Host ("     표이름집합 {0} / sha256:{1}" -f $TableCount, $TableSetHash) -ForegroundColor DarkGray
+    Write-Host "     (이 게이트가 재지 않는 것: 허용 표 행 안 내용 · 루틴 몸 안 문장 · 표 수가 같은 채 다른 표로 바뀜 · 하한 숫자를 낮춘 코드 사본 · 실출하 워크플로 경로 — 대장 W-X-17 · W-X-18 · W-X-19)" -ForegroundColor DarkGray
+}
+Write-GateVerdict -TableCount $tableCount -MinTables $minTables -TriggerCount $triggerCount -TableSetHash $tableSetHash
+
 Copy-Item $dbDumpSrc $dbDumpDst -Force
 $size = (Get-Item $dbDumpDst).Length
 # ⬛ [낡은 줄 · 고침 9 전 · CTO 판정 L2 — 코드가 스스로 「데이터0」 을 찍으면 문서에서 금지한 **과장된 합격 문구**가 그 로그로 인용된다]
@@ -592,8 +616,12 @@ $size = (Get-Item $dbDumpDst).Length
 #   (허용 표 INSERT 의 **행 안 내용**을 안 보고, 루틴 몸 안 문장도 안 센다 · 대장 W-X-18).
 # ⬛ [낡은 줄 · 고침 11 전 · [3-V] ④ — 「백도어 0」 은 과장이다(게이트1 이 세는 것은 **알려진 글자 4꼴**뿐) · 「재지 않는 것」 에 ⓒ ⓓ 가 빠졌다]
 # 🔴 고침 11 — **보안상무가 써 준 문장을 그대로** 넣는다.
-Write-Host ("  ✅ DB 빈 스키마 게이트 4/4 통과 — 표 {0}(하한 {1}) · 트리거 {2} · 허용 표 밖 데이터 문장 0 · LOAD DATA·XML 0 · 알려진 시험계정 글자 4꼴 0 ({3} KB)" -f $tableCount, $minTables, $triggerCount, [Math]::Round($size/1KB, 0)) -ForegroundColor Green
-Write-Host "     (이 게이트가 재지 않는 것: 허용 표 행 안 내용 · 루틴 몸 안 문장 · 표 수가 같은 채 다른 표로 바뀜 · 하한 숫자를 낮춘 코드 사본 · 실출하 워크플로 경로 — 대장 W-X-17 · W-X-18 · W-X-19)" -ForegroundColor DarkGray
+# ⬛ [낡은 자리 · 2026-11-30 갈래 ①(W-X-28) 전 · 합격 문구 두 줄이 **블록 밖**에 있어 변이 묶음이 한 번도 실행하지 않았다
+#   ⇒ 위 `Write-GateVerdict` 함수로 **옮겼다**(옮김만 · 문구 글자는 `KB` 를 뺀 것 말고 손 0 · 「재지 않는 것」 줄은 보안상무 문장 그대로)]
+# ⬛ Write-Host ("  ✅ DB 빈 스키마 게이트 4/4 통과 — 표 {0}(하한 {1}) · 트리거 {2} · 허용 표 밖 데이터 문장 0 · LOAD DATA·XML 0 · 알려진 시험계정 글자 4꼴 0 ({3} KB)" -f $tableCount, $minTables, $triggerCount, [Math]::Round($size/1KB, 0)) -ForegroundColor Green
+# ⬛ Write-Host "     (이 게이트가 재지 않는 것: 허용 표 행 안 내용 · 루틴 몸 안 문장 · 표 수가 같은 채 다른 표로 바뀜 · 하한 숫자를 낮춘 코드 사본 · 실출하 워크플로 경로 — 대장 W-X-17 · W-X-18 · W-X-19)" -ForegroundColor DarkGray
+# 🔴 블록 밖에 남는 것은 **크기 한 줄**뿐이다 — 「통과」·「데이터 0」 같은 판정 말을 하지 않는다(판정은 블록 안에서만 찍는다).
+Write-Host ("  → payload DDL {0} KB" -f [Math]::Round($size/1KB, 0)) -ForegroundColor DarkGray
 
 # ─── 5. Inno Setup 컴파일 ────────────────────────
 Write-Host ""

@@ -27,6 +27,14 @@
       🔴 **`M` 은 그 사례의 「벡터 글자」로 적는다.** 빈 `M` 이 허용되는 칸은 `P01`(정본 그대로) **하나뿐**이고, 그 밖에 비면 돌리지 않고 「어긋남」이다.
       지우기 사례(`B01`·`B02`·`B03`)의 `M` 은 **지운 뒤에도 남아 있어야 하는 글자**로 적어 **과다 삭제까지 함께 잡는다**(`D` 는 그대로 지운 줄 수를 센다).
 
+  🔴 2026-11-30 갈래 ① (12월 6일 묶음 · 칸 W-X-27 · W-X-28 · 지시서 §3) — 세 자리를 고쳤다(판정 글자 손 0 · 더하기만):
+    · **떼어내기를 공유 함수로** — 글이 `installer/tools/Get-ShipDdlGateBlock.ps1` 로 옮겨갔다(실출하 입구 `Invoke-ShipDdlGate.ps1` 도 같은 글을 쓴다).
+      닻·표지·80줄·중복 검사는 그대로고, 표지에 `Write-GateVerdict` 가 **더해졌다**(합격 문구 함수가 블록 밖으로 나가면 선다).
+    · **출력을 포획한다** — 종전엔 게이트가 **찍는 글**을 아무도 안 봤다. 합격 문구가 블록 **밖**에 있어 묶음 107건이 그 문구를 한 번도 실행하지 않았고,
+      고침 9 · 11 이 두 번 고친 그 문구가 과장으로 되돌아가도 묶음은 초록이었다 ⇒ PASS 기대 칸마다 표지 5개를 전수 센다.
+      🔴 포획은 **변수 대입** 꼴로만 하고 `Invoke-Gate` 는 **해시테이블 하나만** 반환한다(조-2 · 그냥 흘리면 반환이 배열이 되어 PASS 기대 전건이 거짓 어긋남이 된다).
+    · **표 이름 집합 해시 칸 2개** — `P36`(표 바꿔치기 · 해시 달라야) · `P37`(컬럼만 바꿈 · 해시 같아야). 게이트는 막지 않는다(PASS) · 재는 것은 **찍힌 해시**다.
+
   쓰는 법 (레포 뿌리에서 · 인자 0 · DB·네트워크 안 씀 · 쓰는 파일 0):
     powershell -NoProfile -ExecutionPolicy Bypass -File installer/tools/ddl-gate-battery.ps1
 
@@ -41,38 +49,34 @@ if (-not (Test-Path $gateFile)) { throw "빌드 스크립트 없음: $gateFile" 
 if (-not (Test-Path $ddlFile))  { throw "출하 DDL 없음: $ddlFile" }
 
 # ── 게이트 블록 떼어내기 (실제 글 그대로) ──
-$srcLines = Get-Content $gateFile -Encoding UTF8
-$fromLine = ($srcLines | Select-String -SimpleMatch '$backdoorHits = ([regex]' | Select-Object -First 1).LineNumber
-$toLine   = ($srcLines | Select-String -SimpleMatch 'Copy-Item $dbDumpSrc'     | Select-Object -First 1).LineNumber
-if (-not $fromLine -or -not $toLine) { throw '게이트 블록 닻을 못 찾았다(스크립트가 바뀌었나).' }
-$gateBlock = ($srcLines[($fromLine - 1)..($toLine - 2)]) -join "`n"
-# 🔴 닻 점검 ([3-V] 5차 5-C) — 닻을 **못 찾으면** 크게 터져 좋지만, **잘못 찾으면 조용히** 짧은 블록을 돌려 거짓 초록이 된다
-#   (⬛ 주석이 닻 위에 생기면 `SimpleMatch` 첫 줄이 옮겨갈 수 있다). 그래서 떼어낸 블록이 게이트 4단을 **다 품었는지** 확인한다.
-#   표지는 **블록 안 코드**에 있는 글자여야 한다(머리 주석 「── 게이트 1: …」 은 닻보다 위라 블록에 안 들어온다 — 첫 판에서 이 점으로 걸렸다).
-# 🔴 고침 9(CTO 판정 L5) — 표지에 **마지막 두 throw**(대조 셈 · LOAD DATA·XML)까지 넣는다(종전 7개는 그 둘을 안 품어, 블록이 중간에서 잘려도 조용히 지났다).
-# 🔴 고침 12 — 표지 3개를 **더한다**(더하기만 · 지우기 0): 게이트2 가 쓰는 문장 목록 · 미종료 블록 주석 깃발 · 게이트4 사유 글의 「허용 밖」.
-$need = @('게이트1 실패', '게이트2 실패', '게이트3 실패', '게이트4 실패', 'Get-SqlStatementList', 'allowInsertTables', 'minTables',
-          '대조 셈 어긋남', 'LOAD DATA · LOAD XML', 'sqlUnterminated', 'NO_BACKSLASH_ESCAPES',
-          'sqlUnterminatedComment', '미종료 블록 주석', '허용 밖 표')
-$miss = @($need | Where-Object { $gateBlock -notmatch [regex]::Escape($_) })
-if ($miss.Count -gt 0) { throw ("떼어낸 게이트 블록이 온전하지 않다(빠진 표지: {0}) — 닻이 옮겨갔는지 확인하라." -f ($miss -join ' · ')) }
-if (($gateBlock -split "`n").Count -lt 80) { throw ("떼어낸 게이트 블록이 너무 짧다({0} 줄) — 닻이 옮겨갔을 가능성이 크다." -f ($gateBlock -split "`n").Count) }
-# 🔴 고침 9(CTO L5) — 닻이 **여러 번** 나오면 `SimpleMatch` 첫 줄이 어느 것인지 사람이 모른다 ⇒ 중복이면 세운다.
-$fromCnt = @($srcLines | Select-String -SimpleMatch '$backdoorHits = ([regex]').Count
-$toCnt   = @($srcLines | Select-String -SimpleMatch 'Copy-Item $dbDumpSrc').Count
-if ($fromCnt -ne 1 -or $toCnt -ne 1) { throw ("닻이 하나가 아니다(시작 {0}곳 · 끝 {1}곳) — 어느 블록을 떼었는지 믿을 수 없다." -f $fromCnt, $toCnt) }
+# ⬛ [낡은 자리 · 2026-11-30 갈래 ①(지시서 §3 ① 1) 전 · 여기에 떼어내기 + 온전성 가드 20여 줄이 있었다
+#   — 실출하 경로(CI)도 같은 떼어내기를 써야 해서 `installer/tools/Get-ShipDdlGateBlock.ps1` 로 **옮겼다**(옮김만 · 판정 글자 손 0 · 표지 `Write-GateVerdict` 만 더함).
+#   선례 = `build-installer-universal.ps1` 고침 12 #1 의 `Get-SqlStatementList` 옮김. 글이 두 벌이 되면 한쪽만 고쳐지는 날이 온다 — 그 길을 닫는 것이 이 묶음의 일이다]
+. (Join-Path $PSScriptRoot 'Get-ShipDdlGateBlock.ps1')
+$gateInfo  = Get-ShipDdlGateBlock -GateFile $gateFile
+$gateBlock = $gateInfo.Block
+$fromLine  = $gateInfo.FromLine
+$toLine    = $gateInfo.ToLine
 $baseSql   = Get-Content $ddlFile -Raw -Encoding UTF8
 
 function Invoke-Gate {
     param([string]$Body)
     $sql = $Body                     # 게이트 블록이 읽는 이름
-    try { Invoke-Expression $gateBlock; return @{ Pass = $true; Msg = ''; Device = $false } }
+    # ⬛ [낡은 줄 · 2026-11-30 갈래 ①(W-X-28) 전 · 출력을 안 봤다 — 합격 문구가 과장으로 돌아가도 묶음은 초록이었다]
+    # ⬛ try { Invoke-Expression $gateBlock; return @{ Pass = $true; Msg = ''; Device = $false } }
+    # 🔴 갈래 ① + 조-2(CTO 전결 조건) — 게이트가 **찍는 글**까지 재려고 출력을 포획한다. 포획은 **반드시 변수 대입** 꼴로,
+    #   `Invoke-Gate` 는 **해시테이블 하나만** 반환한다. 포획을 그냥 흘리면 반환이 `[문자열…, 해시테이블]` **배열**이 되어
+    #   `$res.Pass` 가 빈 값이 되고 **PASS 기대 전건이 거짓 어긋남**이 된다(조-2 가 막는 사고 그 자체).
+    try {
+        $captured = (Invoke-Expression $gateBlock 6>&1 | Out-String)
+        return @{ Pass = $true; Msg = ''; Device = $false; Out = $captured }
+    }
     catch {
         $m = ($_.Exception.Message -replace '\s+', ' ')
         # 🔴 고침 9(CTO 판정 L4) — **아무 예외나** BLOCK 으로 세면, 게이트 글이 깨져 던지는 오류까지 「차단 45칸 전부 초록」 이 된다(공짜 초록).
         #   ⇒ 우리 게이트가 던진 글(「게이트」 가 든 문장)만 BLOCK 으로 세고, 그 밖 예외는 **장치 오류**로 따로 세어 묶음을 빨갛게 만든다.
-        if ($m -notmatch '게이트') { return @{ Pass = $false; Msg = $m; Device = $true } }
-        return @{ Pass = $false; Msg = $m; Device = $false }
+        if ($m -notmatch '게이트') { return @{ Pass = $false; Msg = $m; Device = $true; Out = '' } }
+        return @{ Pass = $false; Msg = $m; Device = $false; Out = '' }
     }
 }
 # 🔴 고침 12 — 변형 장치가 **무엇을 했는지 적는다**(꼬리 글자 · 지운·감춘 줄 수). 아래 돌리기가 이 값으로 변이 적용을 센다.
@@ -277,6 +281,11 @@ $cases = @(
   @{ N = 'P34 SET @xDEFINER=1 (참 DEFINER 절 아님)';                     E = 'PASS'; G = ''; R = '';  M = 'SET @xDEFINER=1;';  D = 0; T = { param($s) Add-Tail $s 'SET @xDEFINER=1;' } }
   @{ N = 'P35 함수 몸 RETURN DATABASE() (적법 · 넓힘 되보기)';            E = 'PASS'; G = ''; R = '';  M = 'RETURN DATABASE();';  D = 0; T = { param($s) Add-Tail $s ('DELIMITER $$' + "`nCREATE FUNCTION " + (Tbl 'zz_f1') + '() RETURNS varchar(64) DETERMINISTIC BEGIN RETURN DATABASE(); END$$' + "`nDELIMITER ;") } }
   @{ N = 'K07 SOURCE 로 바깥 파일 끌어들임 ([3-V] 새-7 · 두 판 모두 못 막는다 · 알고 두는 칸)'; E = 'PASS'; G = ''; R = '';  M = 'SOURCE ./zz_seed.sql;';  D = 0; T = { param($s) Add-Tail $s 'SOURCE ./zz_seed.sql;' } }
+
+  # ⑤ 표 이름 집합 해시 (2026-11-30 갈래 ① · 칸 W-X-27) — 게이트는 **막지 않는다**(PASS). 재는 것은 찍힌 **해시**다.
+  #   `H = 'diff'` = P01 해시와 **달라야** 한다 · `H = 'same'` = **같아야** 한다. 어긋나면 묶음 빨강.
+  @{ N = 'P36 변이⑪ 표 바꿔치기(items → items_x · 수 154 그대로) · 해시 달라야'; E = 'PASS'; G = ''; R = '';  M = 'CREATE TABLE `items_x` (';  D = 0; H = 'diff'; T = { param($s) $s -replace [regex]::Escape('CREATE TABLE ' + (Tbl 'items') + ' ('), ('CREATE TABLE ' + (Tbl 'items_x') + ' (') } }
+  @{ N = 'P37 변이⑫ 컬럼만 바꿈(item_code → item_code_x) · 해시 같아야'; E = 'PASS'; G = ''; R = '';  M = '`item_code_x`';  D = 0; H = 'same'; T = { param($s) $s -replace [regex]::Escape((Tbl 'item_code')), (Tbl 'item_code_x') } }
 )
 
 # ── 돌리기 ──
@@ -286,6 +295,10 @@ $dev  = 0
 $seq  = 0
 $wantPass  = @($cases | Where-Object { $_.E -eq 'PASS' }).Count
 $wantBlock = @($cases | Where-Object { $_.E -eq 'BLOCK' }).Count
+# 🔴 갈래 ①(칸 W-X-28) — 게이트가 **무엇을 보증한다고 찍는 글**도 잰다. PASS 기대 칸마다 포획한 글에 이 표지 5개가 다 있어야 한다.
+#   까닭: 합격 문구가 블록 밖에 있던 동안 묶음은 그 문구를 **한 번도 실행하지 않았다** ⇒ 과장으로 되돌아가도 초록이었다.
+$verdictMarks = @('게이트 4/4 통과', '하한', '표이름집합', 'sha256:', '재지 않는 것')
+$script:baseHash = ''     # P01(정본 그대로)의 표 이름 집합 해시 — 변이 ⑪ ⑫ 가 이 값과 대조한다
 Write-Host ''
 Write-Host ("출하 DDL 게이트 변이 묶음 — {0} 건 (PASS 기대 {1} · BLOCK 기대 {2} · 게이트 블록 = build-installer-universal.ps1 {3} ~ {4} 행)" -f $cases.Count, $wantPass, $wantBlock, $fromLine, ($toLine - 1)) -ForegroundColor Cyan
 Write-Host ''
@@ -328,11 +341,30 @@ foreach ($c in $cases) {
         if (-not $res.Msg.Contains($want)) { $ok = $false; $gateWhy += ('기대 게이트 어긋남(' + $want + ' 이어야 한다)') }
         if ($c.R -ne '' -and (-not $res.Msg.Contains($c.R))) { $ok = $false; $gateWhy += ('기대 사유 어긋남(' + $c.R + ' 이어야 한다)') }
     }
+    # 🔴 갈래 ①(W-X-28 · W-X-27) — PASS 기대 칸은 **찍힌 글**까지 잰다: 표지 5개 전수 + 표 이름 집합 해시.
+    $hashNote = ''
+    if ($ok -and $c.E -eq 'PASS') {
+        $missMark = @($verdictMarks | Where-Object { -not $res.Out.Contains($_) })
+        if ($missMark.Count -gt 0) { $ok = $false; $gateWhy += ('합격 문구 표지 빠짐: ' + ($missMark -join ' · ')) }
+        $mHash = [regex]::Match($res.Out, 'sha256:([0-9a-f]{64})')
+        if (-not $mHash.Success) { $ok = $false; $gateWhy += '표이름집합 해시 줄을 못 읽었다(sha256: 64자리가 없다)' }
+        else {
+            $thisHash = $mHash.Groups[1].Value
+            if ($c.N.StartsWith('P01')) { $script:baseHash = $thisHash }
+            if ($c.H) {
+                $hashNote = ' · 해시 ' + $thisHash.Substring(0, 12) + '… / P01 ' + $(if ($script:baseHash -ne '') { $script:baseHash.Substring(0, 12) + '…' } else { '(못 읽음)' })
+                if ($script:baseHash -eq '') { $ok = $false; $gateWhy += 'P01 해시를 못 받았다(대조 불가)' }
+                elseif ($c.H -eq 'diff' -and $thisHash -eq $script:baseHash) { $ok = $false; $gateWhy += '해시가 P01 과 같다(달라야 한다 — 표 바꿔치기가 안 보인다)' }
+                elseif ($c.H -eq 'same' -and $thisHash -ne $script:baseHash) { $ok = $false; $gateWhy += '해시가 P01 과 다르다(같아야 한다 — 이름 집합 해시가 아니라는 뜻)' }
+            }
+        }
+    }
     if (-not $ok) { $bad++ }
     $mark = if ($ok) { 'OK    ' } else { '어긋남' }
     $col  = if ($ok) { 'Green' } else { 'Red' }
     $why  = if (-not $res.Pass) { ' · ' + $res.Msg.Substring(0, [Math]::Min(90, $res.Msg.Length)) } else { '' }
     if ($gateWhy.Count -gt 0) { $why = ' · ' + ($gateWhy -join ' · ') + $why }
+    if ($hashNote -ne '') { $why = $why + $hashNote }   # 🔴 변이 ⑪ ⑫ 는 **두 해시를 로그에 나란히** 남긴다(①-4 · ①-5 의 증거)
     Write-Host ("[{0,2}] {1} {2} 기대={3}/{4} 실측={5}{6}" -f $seq, $mark, $c.N.PadRight($pad), $c.E, $c.G, $got, $why) -ForegroundColor $col
 }
 Write-Host ''
