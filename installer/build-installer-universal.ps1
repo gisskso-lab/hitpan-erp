@@ -242,11 +242,26 @@ function Get-SqlStatementList {
             #   또 글이 `/*!` 로 **끝나면** `$close` 가 `$j` 보다 앞서 .NET Substring 날 예외가 났다(A7 = 묶음 「장치오류」)
             #   ⇒ 길이를 거꾸로 잡지 않게 가두고, 꼬리가 글 밖이면 빈 글로 받는다(예외 0 · 게이트 문장으로 선다).
             # ⬛ [낡은 줄 · 고침 12 전 · 못 찾은 사실을 적지 않았다] if ($close -lt 0) { $close = $txt.Length - 2 }
+            # 🔴 고침 14 #1 (2026-11-30 · [3-V] 반려 요건 1 · 신-1 P0) — `/*M!NNNNN … */` 를 `/*!NNNNN … */` 와 **같은 대접**으로 본다.
+            #   적발: 아래 판정이 `/*` 다음 **한 글자가 `!` 인지만** 보아 `/*M!` 는 이 분기를 타지 못하고 **민 주석으로 떨어져 속이 통째로 버려졌다.**
+            #   그러나 `/*M!NNNNN … */` 는 **MariaDB 전용 실행 구문**이다 — 판 번호가 맞으면 서버가 **실행한다**.
+            #   🔴 정본 자신이 그 꼴을 **3곳** 쓴다(`hitpan_db_clean.sql:10` · `:26` · `:5079`). `:26`·`:5079` 는 우리 서버(11.4.10 = 110410 ≥ 100616)에서 **실제로 도는 문장**이다.
+            #   그래서 이 꼴이 실행된다는 것은 가정이 아니라 **정본의 사실**이고, 게이트 2·3·4 는 그 안을 **눈이 아예 없이** 지나쳤다:
+            #   `/*M!100000 INSERT INTO `users` … */;` · `CREATE DATABASE` · `USE` · `LOAD DATA` · `DEFINER=` 가 **전부 PASS** 했고
+            #   게이트 숫자는 정본과 **한 자리도 다르지 않았다**([3-V] §3 · 내 손 재현 — 고침 14 전 11벡터 실측).
+            #   ⇒ 판정을 **한 자리**에서 한다: 조건부 실행 구문의 `!` 자리를 먼저 찾고(`/*!` 면 `i+2` · `/*M!` 면 `i+3`), 그 뒤는 **종전 글 그대로**.
+            #   이 게이트가 스스로 적은 원칙(고침 3 ㉠ 「`/*! … */` 는 주석이 아니라 실행 구문이다」)과 같은 방향이다.
+            # ⬛ [낡은 줄 · 고침 14 전 · `/*M!` 를 못 보았다] if ($i + 2 -lt $txt.Length -and $txt[$i + 2] -eq '!') {
+            # ⬛ [낡은 줄 · 고침 14 전 · 머리글에 `/*M!NNNNN` 이 빠져 있었다] # 조건부 실행 구문 — 머리(`/*!NNNNN`)만 버리고 **속을 그대로 흘려보낸다**
+            # ⬛ [낡은 줄 · 고침 14 전]                          $j = $i + 3
             $close = $txt.IndexOf('*/', $i + 2)
             if ($close -lt 0) { $script:sqlUnterminatedComment = $true; $close = $txt.Length - 2 }
-            if ($i + 2 -lt $txt.Length -and $txt[$i + 2] -eq '!') {
-                # 조건부 실행 구문 — 머리(`/*!NNNNN`)만 버리고 **속을 그대로 흘려보낸다**
-                $j = $i + 3
+            $bangAt = -1
+            if ($i + 2 -lt $txt.Length -and $txt[$i + 2] -eq '!') { $bangAt = $i + 2 }
+            elseif ($i + 3 -lt $txt.Length -and ($txt[$i + 2] -eq 'M' -or $txt[$i + 2] -eq 'm') -and $txt[$i + 3] -eq '!') { $bangAt = $i + 3 }
+            if ($bangAt -ge 0) {
+                # 조건부 실행 구문 — 머리(`/*!NNNNN` · `/*M!NNNNN`)만 버리고 **속을 그대로 흘려보낸다**
+                $j = $bangAt + 1
                 while ($j -lt $txt.Length -and [char]::IsDigit($txt[$j])) { $j++ }
                 if ($close -lt $j) { $close = $j }   # 🔴 고침 12 #2 — 음수 길이 막기(A7 · 글 끝이 `/*!`)
                 $tailAfter = ''
@@ -276,14 +291,23 @@ function Get-SqlStatementList {
             # 백틱 이름 — 이름이 필요하므로 **그대로** 둔다(속의 `;` 는 이 안에서 소비되므로 문장을 쪼개지 않는다)
             # 🔴 고침 5([4] 4차 P2 4-4) — 겹친 백틱(``)은 **이름 안의 백틱**이다(MySQL 정규 이스케이프).
             #   종전은 쌍의 첫 백틱에서 끊어 남은 백틱이 **새 구역을 열어 뒤 문장을 삼켰다**(새는 쪽) ⇒ 한 글자로 건너뛴다.
-            [void]$buf.Append($ch); $i++
+            # 🔴 고침 14 #3 (2026-11-30 · [3-V] 반려 요건 3 · 신-3 P1) — **미종료 백틱에 네 번째 깃발**을 세운다.
+            #   적발: 게이트는 「못 읽으면 막는 쪽」을 세 번 적었다(미종료 문자열 · 짝 안 맞는 `BEGIN` · 미종료 블록 주석).
+            #   그런데 **백틱 고리에만 `$closed` 판정이 아예 없어** 짝 없는 백틱이 글 끝까지 조용히 먹고 **깃발을 안 세웠다**
+            #   ⇒ `` SELECT `x `` 뒤에 붙인 `INSERT INTO `users` SET … tenant_id='t-real-004'` 가 머리를 `SELECT` 로 바꿔 달고
+            #      **데이터 문장으로 세어지지 않은 채 PASS** 했다(고침 14 전 내 손 실측 = PASS).
+            #   ⇒ 다른 세 깃발과 **같은 꼴**로 적는다(아래 게이트2 `throw` + 게이트3·4 `throw` = **두 겹**).
+            # ⬛ [낡은 줄 · 고침 14 전 · 닫힘 여부를 아무 곳에도 적지 않았다] [void]$buf.Append($ch); $i++
+            # ⬛ [낡은 줄 · 고침 14 전 · 닫는 백틱을 먹고도 「닫혔다」를 안 적었다] [void]$buf.Append('`'); $i++; break
+            [void]$buf.Append($ch); $i++; $btClosed = $false
             while ($i -lt $txt.Length) {
                 if ($txt[$i] -eq '`') {
                     if ($i + 1 -lt $txt.Length -and $txt[$i + 1] -eq '`') { [void]$buf.Append('``'); $i += 2; continue }
-                    [void]$buf.Append('`'); $i++; break
+                    [void]$buf.Append('`'); $i++; $btClosed = $true; break
                 }
                 [void]$buf.Append($txt[$i]); $i++
             }
+            if (-not $btClosed) { $script:sqlUnterminatedBacktick = $true }
             continue
         }
         if ([char]::IsLetter($ch) -or $ch -eq '_') {
@@ -315,10 +339,27 @@ function Get-SqlStatementList {
 }
 
 # ── 게이트 2·3·4 의 공통 몸 — 줄 **전체**가 `--` 인 줄을 걷는다 (종전 게이트2 첫 줄 · 글자 손 0 · 자리만 위로 옮김)
-$sqlNoComments = ($sql -split "`n" | Where-Object { $_ -notmatch '^\s*--' }) -join "`n"
+# ⬛ [낡은 줄 · 고침 14 전 · 블록 주석 **안인지 밖인지 모르고** 걷어 닫는 표지(`*/`)를 지웠다]
+# ⬛ $sqlNoComments = ($sql -split "`n" | Where-Object { $_ -notmatch '^\s*--' }) -join "`n"
+# 🔴 고침 14 #2 (2026-11-30 · [3-V] 반려 요건 2 · 신-2 P0) — 이 거름이 **블록 주석의 닫는 표지를 지웠다.**
+#   적발(내 손 재현 — 고침 14 전 두 꼴 모두 PASS):
+#     `/* zz` ⏎ `-- */` ⏎ `INSERT INTO `users` SET id=1, tenant_id='t-real-003';` ⏎ `/* pad */`
+#   MySQL 은 `-- */` 의 `*/` 에서 블록 주석을 **닫고 뒤 문장을 실행**하는데, 이 거름은 그 줄을 **통째로 지워**
+#   주석이 다음 `*/` 까지 늘어나 **그 사이 INSERT 를 삼켰다.** 삼키고도 닫는 표지를 찾았으므로
+#   `sqlUnterminatedComment` 깃발이 **서지 않는다** ⇒ 게이트 숫자가 **정본과 전 자리 같은 채** 실데이터가 실려 나간다([3-V] §3 V17).
+#   둘째 꼴 `--*/`(공백 0)이 더 무겁다: MySQL 은 `--` 뒤에 **공백·줄끝을 요구**하므로 그것은 **줄 주석이 아예 아니다**
+#   (이 게이트의 훑는 장치 자신이 그 규칙을 적어 두었다) ⇒ **게이트만** 주석으로 보고 지운다 = 해석 차이가 **새는 쪽으로만** 난다.
+#   🔴 묶음 `B63` 이 바로 이 꼴의 부모인데, 거기에 두 줄만 더하면 깃발이 꺼지고 `B63` 의 받침이 사라졌다.
+#   ⇒ **고침 방향**: 지울 줄에 `*/`·`/*`·홑따옴표가 있으면 **걷지 않고 남긴다**(= 막는 쪽).
+#     남겨도 느슨해지지 않는 까닭: 훑는 장치가 `#`·줄끝 `--`·`/* … */` 를 **이미 다 걷는다**.
+#     남은 줄이 참 줄 주석(`--` + 공백)이면 장치가 그 줄을 **스스로 버리고**, `--*/` 꼴이면 장치가 `*/` 를 **닫는 표지로 읽어** MySQL 과 해석이 맞는다.
+#   정본 영향 실측(2026-11-30): `^\s*--` 줄 **679개** 중 이 조건에 걸려 남는 줄은 **10개**(전부 홑따옴표 든 설명 줄 ·
+#     `*/`·`/*` 든 줄은 **0개**)이고, 10개 모두 `--` 뒤가 공백이라 장치가 버린다 ⇒ **게이트 값 전 자리 불변**(아래 §19 숫자 세 판 대조).
+$sqlNoComments = ($sql -split "`n" | Where-Object { $_ -notmatch '^\s*--' -or $_ -match '\*/|/\*|''' }) -join "`n"
 $script:sqlDepthLeft = 0
 $script:sqlUnterminated = $false
 $script:sqlUnterminatedComment = $false
+$script:sqlUnterminatedBacktick = $false   # 🔴 고침 14 #3 — 네 번째 깃발(미종료 백틱)
 $stmtList   = Get-SqlStatementList -Body $sqlNoComments
 # 🔴 고침 12 #3 (지시서 §2-3 · [4] 독립실측 2) — 문장을 **못 읽는 꼴**은 게이트2 에서 **막는 쪽**으로 끝낸다.
 #   게이트2 가 이제 문장 목록을 믿고 세므로, 목록을 믿을 수 없으면 **게이트2 부터** 서야 한다(종전엔 게이트3·4 자리에서만 섰다).
@@ -328,6 +369,8 @@ $stmtList   = Get-SqlStatementList -Body $sqlNoComments
 if ($script:sqlUnterminatedComment) { throw "  ❌ 게이트2 실패: 미종료 블록 주석 — 닫는 표지(*/)가 없는 블록·조건부 구문이 있다. 그 뒤 글이 통째로 주석으로 먹혀 금지 구문·데이터 문장이 숨는다. 출시 차단." }
 if ($script:sqlUnterminated) { throw "  ❌ 게이트2 실패: 미종료 문자열 — 닫히지 않은 문자열이 있다. 문장 가름을 믿을 수 없어 금지 구문·데이터 문장이 숨을 수 있다. 출시 차단." }
 if ($script:sqlDepthLeft -gt 0) { throw "  ❌ 게이트2 실패: 열린 덩이 $($script:sqlDepthLeft)개 — BEGIN…END 짝이 안 맞아 문장 가름을 믿을 수 없다. 출시 차단." }
+# 🔴 고침 14 #3 — 네 번째 깃발의 **앞 그물**(두 겹 중 첫 겹 · 뒤 그물은 게이트3·4 자리에 나란히 더했다)
+if ($script:sqlUnterminatedBacktick) { throw "  ❌ 게이트2 실패: 미종료 백틱 식별자 — 닫히지 않은 백틱(``)이 있어 이름·문장 가름을 믿을 수 없다(문장이 머리를 바꿔 달고 숨는다). 출시 차단." }
 
 # ── 게이트 2: 금지 구문(USE/CREATE DATABASE/DEFINER) 0건 (회사별 DB import 깨짐 방지, 로그인 500 진범) ──
 # 🔴 고침 12 #4 (2026-11-30 · [4-X] HQA ② · PM 실측 + [4] 독립실측 1) — 금지 구문을 **문장마다** 센다.
@@ -394,12 +437,34 @@ foreach ($stmtBan in $stmtList) {
     if ($stmtJudge -match '(?is)(?:^|;|\bBEGIN\b)\s*USE\b') { $banHits++; $banWhat += 'USE' }
     if ($stmtJudge -match '(?is)\b(?:CREATE|DROP|ALTER)\s+(?:OR\s+REPLACE\s+)?(?:DATABASE|SCHEMA)\b') { $banHits++; $banWhat += 'CREATE/DROP/ALTER DATABASE·SCHEMA' }
     if ($stmtJudge -match '(?i)(?<![A-Za-z0-9_@$.])DEFINER\s*=') { $banHits++; $banWhat += 'DEFINER=' }
-    if ($stmtJudge -match '(?i)(?<![A-Za-z0-9_@$.])(?:PREPARE|EXECUTE)\b') { $banHits++; $banWhat += '동적 SQL(PREPARE/EXECUTE)' }
+    # ⬛ [낡은 줄 · 고침 14 전 · **자리를 안 보아** 적법 DDL 2꼴을 거짓 차단했다([4] 조건 1 · V1 · V2)]
+    # ⬛ if ($stmtJudge -match '(?i)(?<![A-Za-z0-9_@$.])(?:PREPARE|EXECUTE)\b') { $banHits++; $banWhat += '동적 SQL(PREPARE/EXECUTE)' }
+    # 🔴 고침 14 #4 (2026-11-30 · [4] 짧은 재확인 조건 1 · 1-안) — 동적 SQL 낱말 금지에 **자리 조건**을 준다.
+    #   적발: 이 줄만 **자리를 안 봤다**(나머지 셋은 본다 — `USE` 는 `^`·`;`·`BEGIN` 뒤 · `DATABASE·SCHEMA` 는 `CREATE|DROP|ALTER` 뒤 · `DEFINER` 는 `=` 동반).
+    #   그래서 **칸 이름**과 **권한 이름**까지 세어 적법 DDL 2꼴을 막았다(고침 14 전 내 손 실측 = 둘 다 BLOCK):
+    #     ⓐ `CREATE TABLE zz_v1 (id int, prepare int, execute int) ENGINE=InnoDB;` — 둘 다 MariaDB **비예약어** = 적법
+    #     ⓑ `GRANT EXECUTE ON PROCEDURE hitpan.p_calc TO 'u'@'localhost';` — 적법 덤프 줄
+    #   ⇒ **실행 장치로 쓰이는 자리**에서만 센다: 문장 머리(`^`) · `;` 뒤 · `BEGIN`·`THEN`·`ELSE`·`DO` 뒤.
+    #     그 밖에 **자리와 무관하게** 세야 하는 두 꼴은 따로 적는다 — 적법한 DDL 에 있을 수 없는 낱말 짝이기 때문이다:
+    #       ㉠ `EXECUTE IMMEDIATE` ([3-V] 새-2 · 묶음 `B76`)  ㉡ `DEALLOCATE PREPARE` ([3-V] §1 이 BLOCK 으로 추인한 꼴 = **되돌림 대조 칸** `B92`)
+    #     ㉡ 를 따로 적지 않으면 `DEALLOCATE` 뒤의 `PREPARE` 가 자리 조건에 안 걸려 **고침 13 이 막던 꼴이 열린다**(되돌림) — 실측으로 확인하고 더했다.
+    #   정본 영향 0(정본 `PREPARE`·`EXECUTE`·`DEALLOCATE` **0건** · [4] 조건 2 의 마이그 숫자는 §19-6).
+    #   🔴 기존 BLOCK 칸 유지: 묶음 `B75`·`B76`·`B77`·`B83` 는 전부 `;` 뒤·문장 머리의 `PREPARE`/`EXECUTE` 라 그대로 막힌다(§19-4 실측).
+    if ($stmtJudge -match '(?is)(?:^|;|\bBEGIN\b|\bTHEN\b|\bELSE\b|\bDO\b)\s*(?:PREPARE|EXECUTE)\b' `
+        -or $stmtJudge -match '(?i)\bEXECUTE\s+IMMEDIATE\b' `
+        -or $stmtJudge -match '(?i)\bDEALLOCATE\s+PREPARE\b') { $banHits++; $banWhat += '동적 SQL(PREPARE/EXECUTE)' }
 }
 if ($banHits -gt 0) {
     # ⬛ [낡은 줄 · 고침 13 전 · 머리글이 재는 것을 다 안 적었다(`SCHEMA`·동적 SQL 이 빠졌다)]
     # ⬛ throw ("  ❌ 게이트2 실패: 금지 구문(USE/CREATE DATABASE/DEFINER) {0} 건(꼴: {1}) — 회사별 DB import 가 깨진다. 출시 차단." -f $banHits, ((@($banWhat) | Sort-Object -Unique) -join ' · '))
-    throw ("  ❌ 게이트2 실패: 금지 구문(USE / CREATE·DROP·ALTER DATABASE·SCHEMA / DEFINER= / 동적 SQL) {0} 건(꼴: {1}) — 회사별 DB import 가 깨진다. 출시 차단." -f $banHits, ((@($banWhat) | Sort-Object -Unique) -join ' · '))
+    # 🔴 고침 14 #7 (2026-11-30 · [4] 짧은 재확인 조건 3) — **인과를 바로잡는다.**
+    #   적발: 「회사별 DB import 가 깨진다」는 `USE`·`CREATE/DROP/ALTER DATABASE·SCHEMA`·`DEFINER=` 의 사유다.
+    #   **동적 SQL 과는 인과가 없다** — `PREPARE`/`EXECUTE` 가 있어도 import 는 깨지지 않는다.
+    #   동적 SQL 을 막는 사유는 「**읽을 수 없는 실행 장치**라 막는다」다(문자열 속을 비우는 것이 이 장치의 설계이므로 그 안의 금지 구문은 영원히 안 보인다 — 고침 13 ⒡).
+    #   글 ↔ 실측 어긋남 0 으로 맞춘다(고침 13 이 §18-1 에서 바로잡겠다고 한 바로 그 병).
+    # ⬛ [낡은 줄 · 고침 14 전 · 동적 SQL 까지 「import 가 깨진다」로 적어 **인과가 틀렸다**]
+    # ⬛ throw ("  ❌ 게이트2 실패: 금지 구문(USE / CREATE·DROP·ALTER DATABASE·SCHEMA / DEFINER= / 동적 SQL) {0} 건(꼴: {1}) — 회사별 DB import 가 깨진다. 출시 차단." -f $banHits, ((@($banWhat) | Sort-Object -Unique) -join ' · '))
+    throw ("  ❌ 게이트2 실패: 금지 구문(USE / CREATE·DROP·ALTER DATABASE·SCHEMA / DEFINER= / 동적 SQL) {0} 건(꼴: {1}) — USE·DATABASE·SCHEMA·DEFINER= 는 회사별 DB import 가 깨진다(로그인 500 진범) · 동적 SQL 은 읽을 수 없는 실행 장치라 막는다. 출시 차단." -f $banHits, ((@($banWhat) | Sort-Object -Unique) -join ' · '))
 }
 
 # ── 게이트 3: 구조 보존 — 테이블 수 하한(154 이상) + 트리거(3) ──
@@ -459,6 +524,9 @@ function Get-SqlLastNameSegment {
 if ($script:sqlUnterminatedComment) { throw "  ❌ 게이트3·4 실패: 미종료 블록 주석 — 닫는 표지(*/)가 없어 그 뒤 글이 통째로 주석으로 먹힌다(데이터 문장·금지 구문이 숨을 수 있다). 출시 차단." }
 if ($script:sqlDepthLeft -gt 0) { throw "  ❌ 게이트3·4 실패: 문장 가름이 짝을 못 맞춤(열린 덩이 $($script:sqlDepthLeft)개) — 데이터 문장이 숨을 수 있다. 출시 차단." }
 if ($script:sqlUnterminated) { throw "  ❌ 게이트3·4 실패: 닫히지 않은 문자열이 있다 — 문장 가름을 믿을 수 없다(데이터 문장이 숨을 수 있다). 출시 차단." }
+# 🔴 고침 14 #3 — 네 번째 깃발의 **뒤 그물**([3-V] 반려 요건 3 「두 겹」 · 더하기만 · 지우기 0 · 원칙 #1).
+#   앞 그물(게이트2) 한 줄을 지워도 여기서 다시 막혀야 깃발이 두 겹이다 — §19 에서 변이로 보인다.
+if ($script:sqlUnterminatedBacktick) { throw "  ❌ 게이트3·4 실패: 미종료 백틱 식별자 — 닫히지 않은 백틱(``)이 있어 이름을 믿을 수 없다(데이터 문장이 머리를 바꿔 달고 숨을 수 있다). 출시 차단." }
 # 🔴 고침 5([4] 4차 P2 4-5) — `SQL_MODE` 에 `NO_BACKSLASH_ESCAPES` 가 있으면 **문자열 가름이 달라진다**(`'x\'` 가 닫힌 문자열이 된다).
 #   이 게이트는 역슬래시 피함이 늘 켜진 것으로 읽으므로, 그 모드가 나오면 **읽기 전제가 깨진 것**이다 ⇒ 막는 쪽으로 끝낸다.
 #   정본 실측 = `NO_AUTO_VALUE_ON_ZERO` 뿐이라 지금 영향 0.

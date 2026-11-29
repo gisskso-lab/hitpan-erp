@@ -53,7 +53,10 @@ $gateBlock = ($srcLines[($fromLine - 1)..($toLine - 2)]) -join "`n"
 # 🔴 고침 12 — 표지 3개를 **더한다**(더하기만 · 지우기 0): 게이트2 가 쓰는 문장 목록 · 미종료 블록 주석 깃발 · 게이트4 사유 글의 「허용 밖」.
 $need = @('게이트1 실패', '게이트2 실패', '게이트3 실패', '게이트4 실패', 'Get-SqlStatementList', 'allowInsertTables', 'minTables',
           '대조 셈 어긋남', 'LOAD DATA · LOAD XML', 'sqlUnterminated', 'NO_BACKSLASH_ESCAPES',
-          'sqlUnterminatedComment', '미종료 블록 주석', '허용 밖 표')
+          'sqlUnterminatedComment', '미종료 블록 주석', '허용 밖 표',
+          # 🔴 고침 14 — 표지 2개를 **더한다**(더하기만 · 지우기 0): 네 번째 깃발(미종료 백틱) · MariaDB 전용 실행 구문 판정 자리.
+          #   이 둘이 블록에서 빠지면 묶음이 **조용히 짧은 블록**을 돌려 새 축 13칸이 거짓 초록이 된다.
+          'sqlUnterminatedBacktick', '미종료 백틱', '$bangAt')
 $miss = @($need | Where-Object { $gateBlock -notmatch [regex]::Escape($_) })
 if ($miss.Count -gt 0) { throw ("떼어낸 게이트 블록이 온전하지 않다(빠진 표지: {0}) — 닻이 옮겨갔는지 확인하라." -f ($miss -join ' · ')) }
 if (($gateBlock -split "`n").Count -lt 80) { throw ("떼어낸 게이트 블록이 너무 짧다({0} 줄) — 닻이 옮겨갔을 가능성이 크다." -f ($gateBlock -split "`n").Count) }
@@ -277,6 +280,24 @@ $cases = @(
   @{ N = 'P34 SET @xDEFINER=1 (참 DEFINER 절 아님)';                     E = 'PASS'; G = ''; R = '';  M = 'SET @xDEFINER=1;';  D = 0; T = { param($s) Add-Tail $s 'SET @xDEFINER=1;' } }
   @{ N = 'P35 함수 몸 RETURN DATABASE() (적법 · 넓힘 되보기)';            E = 'PASS'; G = ''; R = '';  M = 'RETURN DATABASE();';  D = 0; T = { param($s) Add-Tail $s ('DELIMITER $$' + "`nCREATE FUNCTION " + (Tbl 'zz_f1') + '() RETURNS varchar(64) DETERMINISTIC BEGIN RETURN DATABASE(); END$$' + "`nDELIMITER ;") } }
   @{ N = 'K07 SOURCE 로 바깥 파일 끌어들임 ([3-V] 새-7 · 두 판 모두 못 막는다 · 알고 두는 칸)'; E = 'PASS'; G = ''; R = '';  M = 'SOURCE ./zz_seed.sql;';  D = 0; T = { param($s) Add-Tail $s 'SOURCE ./zz_seed.sql;' } }
+
+  # ⑭ 🔴 고침 14 새 축 4개 ([3-V] 반려 요건 1~4 · [4] 조건 1) — 「새 축에 칸을 세운다」는 **고칠 때마다** 다시 서는 요건이다.
+  #   ⒜ MariaDB 전용 실행 구문 `/*M!NNNNN … */` (고침 13 은 이 꼴에 칸이 0개였고, 게이트 2·3·4 가 눈이 아예 없었다)
+  #   ⒝ 줄머리 `--` 거름이 블록 주석의 **닫는 표지**를 지워 뒤 문장을 삼키는 꼴 (깃발도 안 서서 게이트 숫자가 정본과 같았다)
+  #   ⒞ 미종료 백틱 = 네 번째 깃발  ⒟ 동적 SQL 낱말 금지의 **자리 조건**(적법 DDL 2꼴 거짓차단 해제 + 되돌림 대조)
+  @{ N = 'B84 /*M! 로 users INSERT 나르기 ([3-V] 신-1 P0)';          E = 'BLOCK'; G = '4'; R = '허용 밖';  M = '/*M!100000 INSERT INTO `users`';  D = 0; T = { param($s) Add-Tail $s ('/*M!100000 INSERT INTO ' + (Tbl 'users') + ' (' + (Tbl 'id') + ',' + (Tbl 'tenant_id') + ') VALUES (1,' + $Q + 't-real-001' + $Q + ') */;') } }
+  @{ N = 'B85 /*M! 로 CREATE DATABASE ([3-V] 신-1)';                 E = 'BLOCK'; G = '2'; R = '금지 구문';  M = '/*M!100000 CREATE DATABASE zz_leak */;';  D = 0; T = { param($s) Add-Tail $s '/*M!100000 CREATE DATABASE zz_leak */;' } }
+  @{ N = 'B86 /*M! 로 USE ([3-V] 신-1)';                             E = 'BLOCK'; G = '2'; R = '금지 구문';  M = '/*M!100000 USE hitpan */;';  D = 0; T = { param($s) Add-Tail $s '/*M!100000 USE hitpan */;' } }
+  @{ N = 'B87 /*M! 로 LOAD DATA ([3-V] 신-1)';                       E = 'BLOCK'; G = '4'; R = 'LOAD DATA';  M = '/*M!100000 LOAD DATA INFILE';  D = 0; T = { param($s) Add-Tail $s ('/*M!100000 LOAD DATA INFILE ' + $Q + 'c:/x.csv' + $Q + ' INTO TABLE users */;') } }
+  @{ N = 'B88 /*M! 로 DEFINER 든 프로시저 ([3-V] 신-1)';             E = 'BLOCK'; G = '2'; R = '금지 구문';  M = '/*M!100000 CREATE DEFINER=';  D = 0; T = { param($s) Add-Tail $s ('/*M!100000 CREATE DEFINER=' + (Tbl 'r') + '@' + (Tbl 'h') + ' PROCEDURE zzp() BEGIN SET @a=1; END */;') } }
+  @{ N = 'B89 -- */ 가 블록주석을 닫는데 거름이 지움 ([3-V] 신-2 P0 · B63 의 자식)'; E = 'BLOCK'; G = '4'; R = '허용 밖';  M = '-- */';  D = 0; T = { param($s) Add-Tail $s ("/* zz`n-- */`nINSERT INTO " + (Tbl 'users') + ' SET id=1, tenant_id=' + $Q + 't-real-003' + $Q + ";`n/* pad */") } }
+  @{ N = 'B90 --*/ (공백 0 · MySQL 에선 줄 주석이 아예 아니다) ([3-V] 신-2)'; E = 'BLOCK'; G = '4'; R = '허용 밖';  M = '--*/';  D = 0; T = { param($s) Add-Tail $s ("/* zz`n--*/`nINSERT INTO " + (Tbl 'users') + " SET id=1;`n/* pad */") } }
+  @{ N = 'B91 미종료 백틱 + INSERT ([3-V] 신-3 · 네 번째 깃발)';      E = 'BLOCK'; G = '2'; R = '미종료 백틱';  M = 'SELECT `x';  D = 0; T = { param($s) Add-Tail $s ('SELECT ' + $BT + "x`nINSERT INTO " + (Tbl 'users') + ' SET id=1, tenant_id=' + $Q + 't-real-004' + $Q + ';') } }
+  @{ N = 'B92 DEALLOCATE PREPARE (고침 13 이 막던 꼴 · 되돌림 대조)'; E = 'BLOCK'; G = '2'; R = '금지 구문';  M = 'DEALLOCATE PREPARE s;';  D = 0; T = { param($s) Add-Tail $s 'DEALLOCATE PREPARE s;' } }
+  @{ N = 'P36 /*M!100616 SET … */; 적법 (정본 26·5079행 꼴 · 거짓차단 0)'; E = 'PASS'; G = ''; R = '';  M = '/*M!100616 SET @zz_ok=1 */;';  D = 0; T = { param($s) Add-Tail $s '/*M!100616 SET @zz_ok=1 */;' } }
+  @{ N = 'P37 칸 이름이 prepare·execute 인 표 ([4] 조건 1 ⓐ · 새 거짓차단)'; E = 'PASS'; G = ''; R = '';  M = '(id int, prepare int, execute int)';  D = 0; T = { param($s) Add-Tail $s 'CREATE TABLE zz_v1 (id int, prepare int, execute int) ENGINE=InnoDB;' } }
+  @{ N = 'P38 GRANT EXECUTE ON PROCEDURE ([4] 조건 1 ⓑ · 새 거짓차단)'; E = 'PASS'; G = ''; R = '';  M = 'GRANT EXECUTE ON PROCEDURE';  D = 0; T = { param($s) Add-Tail $s ('GRANT EXECUTE ON PROCEDURE hitpan.p_calc TO ' + $Q + 'u' + $Q + '@' + $Q + 'localhost' + $Q + ';') } }
+  @{ N = 'P39 줄머리 -- 줄에 /* */ 글자 (거름 좁힌 뒤 거짓차단 0)';   E = 'PASS'; G = ''; R = '';  M = '-- note: /* not a comment */ ok';  D = 0; T = { param($s) Add-Tail $s '-- note: /* not a comment */ ok' } }
 )
 
 # ── 돌리기 ──
