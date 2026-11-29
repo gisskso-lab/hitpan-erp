@@ -240,18 +240,108 @@ if ($banHits -gt 0) { throw "  ❌ 게이트2 실패: 금지 구문(USE/CREATE D
 # ⬛ [낡은 줄 · 고침 1 전] $tableCount = ([regex]::Matches($sql, 'CREATE TABLE')).Count
 # ⬛ [낡은 줄 · 고침 2 전 · 몸이 `$sqlNoComments` 였다] $tableNames = [regex]::Matches($sqlNoComments, …)
 # ⬛ [낡은 줄 · 고침 3 전 · `/*! … */` 를 걷어내 버렸다] $sqlData = [regex]::Replace($sqlNoComments, '(?s)/\*.*?\*/', ' ')
-$sqlExec   = [regex]::Replace($sqlNoComments, '(?s)/\*!\d*\s?(.*?)\*/', ' $1 ')   # 조건부 실행 구문 → 속만 남긴다
-$sqlExec   = [regex]::Replace($sqlExec, '(?s)/\*.*?\*/', ' ')                      # 그냥 블록 주석 → 지운다
-$stmtList  = $sqlExec -split ';'
-$tableHead = '(?is)^\s*CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?([A-Za-z0-9_$]+)`?'
-$dataHead  = '(?is)^\s*(?:INSERT|REPLACE)(?:\s+(?:LOW_PRIORITY|DELAYED|HIGH_PRIORITY|IGNORE))*(?:\s+INTO)?\s+`?([A-Za-z0-9_$]+)`?\s*(?:\(|VALUES\b|VALUE\b|SET\b|SELECT\b)'
+# ⬛ [낡은 줄 · 고침 4 전 · 정규식으로 쪼갰다 — 문자열·주석·`BEGIN…END` 를 못 가려 새는 길 3개와 거짓 차단 2개가 남았다]
+# ⬛   $sqlExec = [regex]::Replace($sqlNoComments, '(?s)/\*!\d*\s?(.*?)\*/', ' $1 ') · $stmtList = $sqlExec -split ';' · $dataHead = '… \s+`?([A-Za-z0-9_$]+)`?\s*(?:\(|VALUES…)'
+# 🔴 고침 4 (2026-11-29 · [3-V] 3차 **반려** 3-A·3-B·3-C·3-D + [4] 3차 P1 3건·P2 2건) — **글자 가름을 버리고 훑는 장치(scanner)로 바꾼다.**
+#   고침 3 의 거래가 잘못됐다: 거짓 차단 1개를 없애려고 **데이터가 새는 길 3개**를 받았다([3-V] 실측 · `users` 에 실데이터 1건이 게이트 4단을 통과했다 · #18 · #22 직결).
+#   ─ 새던 길: 3-A `INSERT INTO \`db\`.\`users\` …`(수식 이름) · 3-B `INSERT INTO \`users\` PARTITION (p0) …` · 3-C `INSERT INTO\`users\`(\`id\`)VALUES(1)`(공백 0)
+#     3-D `LOAD XML … INTO TABLE users` · [4] 3-1 `# 주석` 다음 줄 · [4] 3-2 줄끝 `--` 다음 줄(정본에 줄머리 아닌 `--` 가 58곳)
+#   ─ 거짓 차단: [4] 3-8 **문장이 둘인 새 트리거 몸**(`BEGIN SET …; INSERT INTO stock_ledger …; END`) · [4] 3-10 `COMMENT 'rule; INSERT INTO …'`(문자열 안 `;`)
+#   ⇒ 훑는 장치가 ① 문자열(`'…'` `"…"`)은 **속을 비우고**(그래서 설명·주석 글자가 판정에 아예 닿지 않는다 = 거짓 차단의 뿌리를 없앤다)
+#      ② `#` · 줄끝 `--` · `/* … */` 를 걷고, `/*!NNNNN … */` 는 **속을 꺼내고**(실행 구문)
+#      ③ `;` 는 **문자열 밖 · `BEGIN…END` 밖에서만** 문장 가름으로 센다(트리거 몸이 쪼개지지 않는다)
+#      ④ 이름은 **수식 이름의 마지막 조각**으로 읽고, **못 읽으면 「허용 아님」으로 센다**(= 막는 쪽으로 틀린다 · 3-A · 3-C 의 뿌리)
+#      ⑤ 값 꼴(`(`·VALUES·VALUE·SET·SELECT)은 **문장 안 어디든** 있으면 된다(3-B PARTITION 절)
+function Get-SqlStatementList {
+    param([string]$Body)
+    $out = New-Object System.Collections.ArrayList
+    $buf = New-Object System.Text.StringBuilder
+    $txt = $Body; $i = 0; $depth = 0
+    while ($i -lt $txt.Length) {
+        $ch = $txt[$i]
+        $nx = if ($i + 1 -lt $txt.Length) { $txt[$i + 1] } else { [char]0 }
+        # `#` 주석 · 줄끝 `--` 주석 → 줄 끝까지 버린다(MySQL 은 `--` 뒤에 공백·줄끝이 와야 주석이다)
+        if ($ch -eq '#' -or ($ch -eq '-' -and $nx -eq '-' -and ($i + 2 -ge $txt.Length -or [char]::IsWhiteSpace($txt[$i + 2])))) {
+            while ($i -lt $txt.Length -and $txt[$i] -ne "`n") { $i++ }
+            [void]$buf.Append(' '); continue
+        }
+        if ($ch -eq '/' -and $nx -eq '*') {
+            $close = $txt.IndexOf('*/', $i + 2)
+            if ($close -lt 0) { $close = $txt.Length - 2 }
+            if ($i + 2 -lt $txt.Length -and $txt[$i + 2] -eq '!') {
+                # 조건부 실행 구문 — 머리(`/*!NNNNN`)만 버리고 **속을 그대로 흘려보낸다**
+                $j = $i + 3
+                while ($j -lt $txt.Length -and [char]::IsDigit($txt[$j])) { $j++ }
+                $txt = $txt.Substring(0, $i) + ' ' + $txt.Substring($j, $close - $j) + ' ' + $txt.Substring($close + 2)
+                continue
+            }
+            $i = $close + 2; [void]$buf.Append(' '); continue
+        }
+        if ($ch -eq "'" -or $ch -eq '"') {
+            # 문자열 — 속을 비운다(값이 있었다는 자리만 남긴다). 겹친 따옴표 · 역슬래시 피함 처리.
+            $q = $ch; $i++
+            while ($i -lt $txt.Length) {
+                if ($txt[$i] -eq '\') { $i += 2; continue }
+                if ($txt[$i] -eq $q) {
+                    if ($i + 1 -lt $txt.Length -and $txt[$i + 1] -eq $q) { $i += 2; continue }
+                    $i++; break
+                }
+                $i++
+            }
+            [void]$buf.Append("''"); continue
+        }
+        if ($ch -eq '`') {
+            # 백틱 이름 — 이름이 필요하므로 **그대로** 둔다(속의 `;` 는 이 안에서 소비되므로 문장을 쪼개지 않는다)
+            [void]$buf.Append($ch); $i++
+            while ($i -lt $txt.Length) {
+                [void]$buf.Append($txt[$i])
+                if ($txt[$i] -eq '`') { $i++; break }
+                $i++
+            }
+            continue
+        }
+        if ([char]::IsLetter($ch) -or $ch -eq '_') {
+            $k = $i
+            while ($k -lt $txt.Length -and ([char]::IsLetterOrDigit($txt[$k]) -or $txt[$k] -eq '_')) { $k++ }
+            $word = $txt.Substring($i, $k - $i)
+            if ($word -ieq 'BEGIN') { $depth++ }
+            elseif ($word -ieq 'END') {
+                $rest = $txt.Substring($k)
+                if ($rest -notmatch '^\s*(IF|WHILE|LOOP|CASE|REPEAT)\b') { if ($depth -gt 0) { $depth-- } }
+            }
+            [void]$buf.Append($word); $i = $k; continue
+        }
+        if ($ch -eq ';' -and $depth -eq 0) {
+            [void]$out.Add($buf.ToString()); $buf = New-Object System.Text.StringBuilder; $i++; continue
+        }
+        [void]$buf.Append($ch); $i++
+    }
+    if ($buf.Length -gt 0) { [void]$out.Add($buf.ToString()) }
+    return $out
+}
+function Get-SqlLastNameSegment {
+    param([string]$Raw)
+    $seg = ($Raw -split '\.')[-1]
+    return $seg.Trim().Trim('`').Trim('"').ToLowerInvariant()
+}
+$stmtList   = Get-SqlStatementList -Body $sqlNoComments
+$tableHead  = '(?is)^\s*CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?((?:`[^`]+`|[A-Za-z0-9_$]+)(?:\s*\.\s*(?:`[^`]+`|[A-Za-z0-9_$]+))*)'
+$dataVerb   = '(?is)^\s*(?:INSERT|REPLACE)\b(?:\s+(?:LOW_PRIORITY|DELAYED|HIGH_PRIORITY|IGNORE))*\s*(?:INTO\b)?\s*'
+$dataName   = '((?:`[^`]+`|[A-Za-z0-9_$]+)(?:\s*\.\s*(?:`[^`]+`|[A-Za-z0-9_$]+))*)'
+$valueShape = '(?is)(\(|\bVALUES\b|\bVALUE\b|\bSET\b|\bSELECT\b)'
 $tableNames = @(); $dataTables = @(); $loadDataCount = 0
 foreach ($stmtOne in $stmtList) {
+    if ([string]::IsNullOrWhiteSpace($stmtOne)) { continue }
+    if ($stmtOne -match '(?is)\bLOAD\s+(?:DATA|XML)\b') { $loadDataCount++; continue }
     $mTable = [regex]::Match($stmtOne, $tableHead)
-    if ($mTable.Success) { $tableNames += $mTable.Groups[1].Value.ToLowerInvariant(); continue }
-    $mData = [regex]::Match($stmtOne, $dataHead)
-    if ($mData.Success) { $dataTables += $mData.Groups[1].Value.ToLowerInvariant(); continue }
-    if ($stmtOne -match '(?is)^\s*LOAD\s+DATA') { $loadDataCount++ }
+    if ($mTable.Success) { $tableNames += (Get-SqlLastNameSegment $mTable.Groups[1].Value); continue }
+    if ($stmtOne -match $dataVerb) {
+        # 데이터 문장 — 값 꼴은 문장 **안 어디든** 있으면 된다(PARTITION 절 따위가 끼어도 센다)
+        if ($stmtOne -notmatch $valueShape) { continue }
+        $mName = [regex]::Match($stmtOne, $dataVerb + $dataName)
+        if ($mName.Success) { $dataTables += (Get-SqlLastNameSegment $mName.Groups[1].Value) }
+        else { $dataTables += '(이름을 읽지 못함)' }   # 🔴 못 읽으면 허용 아님으로 센다 = 막는 쪽
+    }
 }
 $tableCount   = (@($tableNames) | Sort-Object -Unique).Count
 # 트리거는 `/*!50003 … */` 지시 블록 안에 있어 주석 거른 몸에서는 사라진다 ⇒ 종전처럼 `$sql` 에서 센다(손 0).
@@ -288,7 +378,7 @@ if (($insertCount - $allowInsert) -gt 0) {
 }
 # ⬛ [낡은 줄 · 고침 3 전 · `$sqlData` 가 `/*! … */` 를 걷어내 `/*!40000 LOAD DATA … */` 가 샜다] $loadDataCount = ([regex]::Matches($sqlData, '(?i)LOAD\s+DATA')).Count
 # 🔴 고침 3 — `$loadDataCount` 는 위 문장 가르기에서 **문장 머리**로 센다(조건부 실행 구문 속까지 본다).
-if ($loadDataCount -gt 0) { throw "  ❌ 게이트4 실패: LOAD DATA 문장 $loadDataCount 건 — 파일에서 데이터를 싣는 길(실데이터 의심). 출시 차단." }
+if ($loadDataCount -gt 0) { throw "  ❌ 게이트4 실패: LOAD DATA · LOAD XML 문장 $loadDataCount 건 — 파일에서 데이터를 싣는 길(실데이터 의심). 출시 차단." }
 # 🔴 남는 구멍 (고침 1 로도 안 막힌다 · [3-V] V-4 · 베타 전 자리로 올림)
 #   허용 표(`common_codes`)의 INSERT **문장 안에** 고객 행을 이어 붙이면 이 게이트는 통과한다 — 문장 수만 세고 **행 내용은 안 본다**.
 #   `common_codes` 에는 `tenant_id` 컬럼이 있어 `schema_migrations`(그 컬럼 자체가 없음)보다 위험한 바구니다.
