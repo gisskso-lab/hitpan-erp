@@ -193,6 +193,8 @@ Write-Host "[4/5] DB 덤프..." -ForegroundColor Yellow
 #   고객 PC로 출하될 수 있었다. build-installer.ps1(구세대)에만 있던 무결성 게이트 4단을 본류로 이식하고,
 #   소스를 검증된 빈 스키마 정본(hitpan_db_clean.sql)으로 통일한다(단일 진실원, 헌법 #19/#35).
 $dbDumpSrc = "installer/hitpan_db_clean.sql"   # 124 구조 + 데이터0 + common_codes 시드 (git 추적 정본, 2026-06-29 schema_migrations 편입 123→124 고리4 ①)
+# 🔴 2026-11-29 실측 덧 — 윗줄 글의 「124 구조」는 2026-06-29 값이다. 지금 정본 실측 = 테이블 154 · 트리거 3 · 시드 INSERT 2건(common_codes · schema_migrations).
+#   글만 낡았고 파일은 그대로다(#36 단일 진실원 · `hitpan_db_clean.sql` 손 0).
 $dbDumpDst = "$BundleDir/hitpan_db.sql"
 
 if (-not (Test-Path $dbDumpSrc)) {
@@ -210,16 +212,33 @@ $sqlNoComments = ($sql -split "`n" | Where-Object { $_ -notmatch '^\s*--' }) -jo
 $banHits = ([regex]::Matches($sqlNoComments, '(?im)^\s*USE\s|CREATE\s+DATABASE|DROP\s+DATABASE|ALTER\s+DATABASE|DEFINER\s*=')).Count
 if ($banHits -gt 0) { throw "  ❌ 게이트2 실패: 금지 구문(USE/CREATE DATABASE/DEFINER) $banHits 건. 출시 차단." }
 
-# ── 게이트 3: 구조 보존 — 테이블 수(125) + 트리거(3) ── (2026-06-29 schema_migrations 편입 123→124 고리4 ① / 2026-07-20 local_update_apply_status 편입 124→125 고리4 §W4-6)
+# ── 게이트 3: 구조 보존 — 테이블 수 하한(154 이상) + 트리거(3) ──
+# ⬛ [낡은 줄 · 2026-11-29 고침 전] # ── 게이트 3: 구조 보존 — 테이블 수(125) + 트리거(3) ── (2026-06-29 schema_migrations 편입 123→124 고리4 ① / 2026-07-20 local_update_apply_status 편입 124→125 고리4 §W4-6)
+# ⬛ [낡은 줄 · 2026-11-29 고침 전] if ($tableCount -ne 125) { throw "  ❌ 게이트3 실패: 구조 불일치 — 기대 125 테이블 ≠ $tableCount. 출시 차단." }
+#   까닭(설계 `docs/설계/erp/머지전판_시험PC올리기_설계_20261129.md` §2-2) — 기대값 125 는 2026-07-20 이 마지막 손질이고 그 뒤 출하 DDL 은 154 까지 자랐다.
+#   그래서 이 줄은 넉 달째 손 실행을 **전부** 세워(죽은 문) 아무것도 막지 못했고, 실출하는 이 문을 안 지나는 경로로 나갔다.
+# 🔴 2026-11-29 대표 결재(결재 기록 §334 · 「154 이상으로」) — **하한 한 줄**. 줄면 무조건 차단(테이블 몰래 지움 · DDL 일부 실종),
+#   늘면 통과(테이블 1개 늘 때마다 다시 서지 않는다 · PR #1021 가지 155 도 그대로 지나간다).
+#   하한을 올리는 일은 **별건 결재로만** 한다 — 느슨해지는 길 0 이고, [4] 는 PR diff 에서 이 숫자를 눈으로 센다.
 $tableCount   = ([regex]::Matches($sql, 'CREATE TABLE')).Count
 $triggerCount = ([regex]::Matches($sql, '(?im)CREATE.*TRIGGER|50003 .*TRIGGER')).Count
-if ($tableCount -ne 125) { throw "  ❌ 게이트3 실패: 구조 불일치 — 기대 125 테이블 ≠ $tableCount. 출시 차단." }
+$minTables    = 154   # main 실측 2026-11-29 (`CREATE TABLE` 154 · 트리거 3)
+if ($tableCount -lt $minTables) { throw "  ❌ 게이트3 실패: 테이블 수 부족($tableCount < $minTables 하한) — DDL 일부 실종 의심. 출시 차단." }
 if ($triggerCount -lt 3) { throw "  ❌ 게이트3 실패: 트리거 누락 — 기대 3 ≠ $triggerCount. 출시 차단." }
 
-# ── 게이트 4: 데이터 0 — 개발/실데이터 미혼입 (common_codes 코드성 시드만 허용) ──
+# ── 게이트 4: 데이터 0 — 개발/실데이터 미혼입 (코드성 시드 표만 허용) ──
+# ⬛ [낡은 줄 · 2026-11-29 고침 전 · common_codes 하나만 허용해 2026-06-29 편입된 schema_migrations 시드 1건에 걸렸다]
+# ⬛ [낡은 줄 · 2026-11-29 고침 전] $ccInsert    = ([regex]::Matches($sql, '(?im)INSERT\s+INTO\s+`?common_codes')).Count
+# ⬛ [낡은 줄 · 2026-11-29 고침 전] if (($insertCount - $ccInsert) -gt 0) { throw "  ❌ 게이트4 실패: common_codes 외 데이터 INSERT … " }
+# 🔴 2026-11-29(지시서 `docs/운영기록/20261129작_머지전판_시험PC올리기_작업지시서.md` §4 A) — 허용 표 **목록**으로 바꾼다.
+#   목록 밖 INSERT 는 1건이라도 종전처럼 차단(느슨해진 칸 = schema_migrations 1건뿐 · 코드성 시드이고 고객 데이터가 아니다).
+$allowInsertTables = @('common_codes', 'schema_migrations')
 $insertCount = ([regex]::Matches($sql, '(?im)^\s*INSERT\s+INTO')).Count
-$ccInsert    = ([regex]::Matches($sql, '(?im)INSERT\s+INTO\s+`?common_codes')).Count
-if (($insertCount - $ccInsert) -gt 0) { throw "  ❌ 게이트4 실패: common_codes 외 데이터 INSERT $($insertCount - $ccInsert) 건 혼입(실데이터 의심). 출시 차단." }
+$allowInsert = 0
+foreach ($allowTable in $allowInsertTables) {
+    $allowInsert += ([regex]::Matches($sql, '(?im)^\s*INSERT\s+INTO\s+`?' + [regex]::Escape($allowTable) + '`?[\s(]')).Count
+}
+if (($insertCount - $allowInsert) -gt 0) { throw "  ❌ 게이트4 실패: 허용 표($($allowInsertTables -join ' · ')) 외 데이터 INSERT $($insertCount - $allowInsert) 건 혼입(실데이터 의심). 출시 차단." }
 
 Copy-Item $dbDumpSrc $dbDumpDst -Force
 $size = (Get-Item $dbDumpDst).Length
