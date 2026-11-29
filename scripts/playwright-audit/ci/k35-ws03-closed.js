@@ -150,6 +150,11 @@ const STALL_TICKS = 160; // 0.5초 × 160 = 80초(누름 ~ 관찰 끝)
 const STOP_SETTLE_MS = 3000; // 첫 붙잡음 뒤 다시 만들어진 화면이 대기 그림에 들어설 때까지
 const STOP_RELEASE_MS = 1000; // 중지 뒤 붙잡은 처리기를 풀어 주는 때(취소됐으면 넘김이 실패한다)
 const BACK_LAND_MS = 4000; // 착지 뒤 뒤로 가기 전 기다림
+// 🔴 고침 3(§8-14 ②) — 물러남 판정 수. 제품 상수(30초)를 읽지 않고 따로 적는다(까닭 = 개발명세서 「고침 3」).
+const FALL_MIN_MS = 28000; // 「로그인」 누름 → 물러남 하한(제품 시계는 누름 뒤 이동을 낸 때부터 30초 — 2초 여유)
+const FALL_MAX_MS = 35000; // 중지 · 뒤로 가기 → 물러남 상한(늦어도 30초 + 살핌 0.25초 + 표본 0.5초 · CI 여유 4.25초 · 관찰 45초 안)
+const STOP_MIN_PROG = 20; // 중지 뒤 20초 동안의 진행 그림 표본 하한(0.5초 × 40 의 절반)
+const BACK_MIN_PROG = 1; // 복원 뒤 물러남 전 진행 그림 표본 하한(남은 시간은 착지 빠르기에 달림 — 이르면 FALL_MIN_MS 가 막는다)
 const TOKEN_KEY = 'hitpan_access_token'; // AuthStorageKeys.AccessToken(있을 때만 읽어 가림 등록 · 출력 0)
 const STALL_INIT = `(() => {
   try {
@@ -204,6 +209,20 @@ function stallParse(line) {
 const formBack = (x) => !!x && !x.err && x.path === '/login' && x.bar === false && x.id >= 1;
 // 머묾 꼴(순수 · 기록) — /login · 막대 보임 · 아이디 칸 없음(진행 그림)
 const stallShape = (x) => !!x && !x.err && x.path === '/login' && x.bar === true && x.id === 0;
+// 🔴 고침 3(§8-14 ② · 순수 · 자체시험 K-C30b) — 물러남 = 「진행 그림 표본 뒤의 첫 입력 칸」. 진행 그림이 한 번도 없으면 물러남도 없다(null).
+//   formBefore = 진행 그림보다 먼저 보인 입력 칸 표본 수(0 이어야 함 — 처음부터 입력 칸이던 f301fc57 꼴 막음).
+function stallSum(samples) {
+  const i = samples.findIndex(stallShape);
+  const fall = i < 0 ? null : samples.slice(i).find(formBack) || null;
+  return {
+    prog: samples.filter((x) => stallShape(x) && (!fall || x.at < fall.at)).length,
+    formBefore: (i < 0 ? samples : samples.slice(0, i)).filter(formBack).length,
+    fallAt: fall ? fall.at : null,
+  };
+}
+// 물러남이 30초 무렵이었나 — 진행 그림이 먼저 보였고 · 누름부터 FALL_MIN_MS 이상 · 중지(뒤로 가기)부터 FALL_MAX_MS 이하
+const fellLate = (o) => o.prog >= 1 && o.formBefore === 0 && Number.isFinite(o.fallClickMs) && o.fallClickMs >= FALL_MIN_MS
+  && Number.isFinite(o.fallRefMs) && o.fallRefMs <= FALL_MAX_MS;
 const stallShow = (x) => (x ? (x.err ? `t=${x.t} 실패 ${x.err}` : `t=${x.t} 경로=${x.path} 막대=${x.bar} 아이디칸=${x.id} 단추꺼짐=${x.btn}`) : '없음');
 // ⓒ 뜬 적 있는 알림 글 — 문서마다 새로 돎(로그인 누름 · 다시 열기 = 새 문서 = 빈 목록). 글자 · 요소 클래스(색 가름) 둘만 · 50 상한.
 //   보기 실패는 셈(window.__hpSnackSeenErr)으로 남김 — 조용히 삼키지 않는다.
@@ -282,8 +301,8 @@ const WHAT = {
   ownerJson: '대표 첫 화면 다시 열기 · 대시보드 조회만 200 + JSON 아닌 본문(일반 catch) · 결재 대기만 403(양성 대조 · 시험 장치 가로챔 · 앱 손 0) → 쉬운 알림 보임 · 뜬 알림 전부 허용 목록 안 · 날 글 0 · 흰 띠 0 · 경고 기록 [Dashboard.LoadDashboardAsync] 1 이상 · 처리기 경고 줄 1 이상 · 처리기 알림 1 이상',
   // 🔴 HQA 보류 고침 · 물러남(⑪) — 고침2 설계 §7-2 · PM 결재 덧(terms-slow-doc 기록 → 판정)
   termsSlowProg: '약관 미동의 직원 로그인 · 문서 요청만 20초 늦춤(terms-slow-doc 과 같은 창) → 누름 +5초 표본에 진행 막대 보임 · 아이디 칸 0(다시 만들어진 화면이 30초 전엔 입력 칸으로 물러나지 않음)',
-  stopAfterLogin: '약관 미동의 직원 로그인 · 첫 문서(/terms) 붙잡음 → 브라우저 중지(CDP Page.stopLoading = 중지 단추 · Esc) → 45초 → 끝 = /login 빈 로그인 입력 화면(막대 0 · 아이디 칸 있음 · 아이디 · 비밀번호 넣으면 「로그인」 단추 켜짐 · 누르지 않음) · 중지 뒤 새 문서 0(덮어쓰기 0)',
-  backRestore: '기존 직원 로그인 → / 착지 → 뒤로 가기(복원 캐시 켠 브라우저 · 마지막 pageshow persisted=참 · 복원 뒤 문서 요청 0) → 45초 → 끝 = /login 빈 로그인 입력 화면(막대 0 · 아이디 칸 있음 · 아이디 · 비밀번호 넣으면 「로그인」 단추 켜짐 · 누르지 않음)',
+  stopAfterLogin: '약관 미동의 직원 로그인 · 첫 문서(/terms) 붙잡음 → 브라우저 중지(CDP Page.stopLoading = 중지 단추 · Esc) → 45초 → 진행 그림이 먼저 보였다가(20초 안 표본 20 이상 · 앞선 입력 칸 0) 30초 무렵(누름 +28초 이상 · 중지 +35초 이하) 물러남 → 끝 = /login 빈 로그인 입력 화면(막대 0 · 아이디 칸 있음 · 아이디 · 비밀번호 넣으면 「로그인」 단추 켜짐 · 누르지 않음) · 중지 뒤 새 문서 0(덮어쓰기 0)',
+  backRestore: '기존 직원 로그인 → / 착지 → 뒤로 가기(복원 캐시 켠 브라우저 · 마지막 pageshow persisted=참 · 복원 뒤 문서 요청 0) → 45초 → 진행 그림이 먼저 보였다가(표본 1 이상 · 첫 표본이 입력 칸 아님) 30초 무렵(누름 +28초 이상 · 뒤로 가기 +35초 이하) 물러남 → 끝 = /login 빈 로그인 입력 화면(막대 0 · 아이디 칸 있음 · 아이디 · 비밀번호 넣으면 「로그인」 단추 켜짐 · 누르지 않음)',
   welcome: '로그인한 채 주소창에 /welcome 직접 → 「이 화면은 정식 판에서 열립니다」 안내 · 옛 환영 글 0 · 주소 그대로 · 흰 띠 0',
   // ⬛ [낡은 줄 · 고침 1] phone: '휴대폰 화면 크기 · 로그인 없이 /m/device-register(옛 QR 주소) → 「등록 없이 로그인」 안내 · 옛 등록 물음 0 · 옛 등록 요청 0 · 흰 띠 0',
   //   🔴 고침 2(런 46118135957 · 개발명세서 「고침 2」 ③) — 설계 §4 「안내 + [로그인]」 은 화면 손 0 이다. 그 화면은 기본 틀 MainLayout
@@ -802,12 +821,18 @@ const JUDGE = Object.freeze({
     && o.prog.at5.bar === true && o.prog.at5.id === 0,
   // 🔴 HQA 보류 고침 · 길 A2(⑪ · 고침2 설계 §7-2) — 첫 붙잡은 문서 = /terms · 표본기가 돌았고 · 끝 표본 = 고치기 전 꼴(빈 로그인 입력 화면) ·
   //   아이디 · 비밀번호 넣으면 단추 켜짐 · 중지 뒤 새 문서 요청 0 · 새 문서 적재 0(`/` 덮어쓰기 0). 성립(중지 돎 · 취소됨)은 장면이 먼저 거른다(불성립 = DEVICE).
+  // ⬛ [낡은 줄 · 고침 3 전] stopAfterLogin: (o) => o.valid === true && o.firstHeld === TERMS_PATH && o.samples >= STALL_MIN_SAMPLES && formBack(o.last) && o.btnOn === true
+  // ⬛ [낡은 줄 · 고침 3 전]   && o.docsAfter === 0 && o.dclAfter === 0,
+  //   🔴 고침 3(§8-14 ②) — 끝 꼴만 재어 f301fc57(진행 그림 0 · 처음부터 입력 칸)이 헛통과했다 ⇒ 진행 그림이 실제로 보였다가 30초 무렵 물러난 것만 참
   stopAfterLogin: (o) => o.valid === true && o.firstHeld === TERMS_PATH && o.samples >= STALL_MIN_SAMPLES && formBack(o.last) && o.btnOn === true
-    && o.docsAfter === 0 && o.dclAfter === 0,
+    && o.docsAfter === 0 && o.dclAfter === 0 && o.early >= STOP_MIN_PROG && fellLate(o),
   // 🔴 HQA 보류 고침 · 길 B(⑪) — 복원 성립(마지막 pageshow persisted=참 · 복원 뒤 /login 문서 요청 0) · 표본기가 돌았고 · 끝 표본 = 고치기 전 꼴 ·
   //   단추 켜짐 · 복원 뒤 새 문서 요청 0. 복원 불성립은 장면이 먼저 거른다(DEVICE).
+  // ⬛ [낡은 줄 · 고침 3 전] backRestore: (o) => o.persisted === true && o.loginDocAfter === false && o.samples >= STALL_MIN_SAMPLES && formBack(o.last) && o.btnOn === true
+  // ⬛ [낡은 줄 · 고침 3 전]   && o.docsAfter === 0,
+  //   🔴 고침 3(§8-14 ②) — 같은 까닭(f301fc57 = 뒤로 가기 +521ms 첫 표본이 입력 칸)
   backRestore: (o) => o.persisted === true && o.loginDocAfter === false && o.samples >= STALL_MIN_SAMPLES && formBack(o.last) && o.btnOn === true
-    && o.docsAfter === 0,
+    && o.docsAfter === 0 && o.prog >= BACK_MIN_PROG && fellLate(o),
 });
 
 // 문서 이동 기록(끝이 「대기」 인 것은 5초까지 기다림 — requestfinished 뒤 응답 읽기가 비동기)
@@ -1328,20 +1353,25 @@ async function sceneStopAfterLogin(st) {
     const cancelled = pend.length >= 1 && pend.every((d) => /^실패/.test(d.end));
     const samples = stallSamples(lines, 'A2', stopAt);
     const last = samples[samples.length - 1] || null;
-    const fb = samples.find(formBack) || null;
+    // ⬛ [낡은 줄 · 고침 3 전] const fb = samples.find(formBack) || null;
+    const fall = stallSum(samples); // 🔴 고침 3 — 물러남 = 진행 그림 표본 뒤의 첫 입력 칸
     step.now = '아이디 · 비밀번호 넣기(누르지 않음)';
     const usable = await formUsable(page, TERMS_ID, st.termsPw);
     const o = {
       valid: stopRes === '보냄' && cancelled, firstHeld: hold.held[0] ? hold.held[0].path : null, samples: samples.length, last,
       btnOn: usable.on, docsAfter: docs.length - docsAtStop, dclAfter,
-      // 기록(판정 아님) — 물러남 시각(누름부터) · 중지 뒤 20초 안 진행 그림 표본 수(물러남이 일찍 오지 않음 · 설계 §7-2)
-      fallBackMs: fb ? fb.at - clickAt : null, early: samples.filter((x) => x.at - stopAt < 20000 && stallShape(x)).length,
+      // ⬛ [낡은 줄 · 고침 3 전] 기록(판정 아님) — 물러남 시각(누름부터) · 중지 뒤 20초 안 진행 그림 표본 수(물러남이 일찍 오지 않음 · 설계 §7-2)
+      // ⬛ [낡은 줄 · 고침 3 전] fallBackMs: fb ? fb.at - clickAt : null, (early 는 아래 그대로)
+      // 🔴 고침 3 — 이제 판정 칸: 진행 그림 표본 수(물러남 전) · 앞선 입력 칸 수 · 물러남 시각(누름부터 · 중지부터) · 중지 뒤 20초 안 진행 그림 표본 수
+      prog: fall.prog, formBefore: fall.formBefore, fallClickMs: fall.fallAt === null ? null : fall.fallAt - clickAt, fallRefMs: fall.fallAt === null ? null : fall.fallAt - stopAt,
+      early: samples.filter((x) => x.at - stopAt < 20000 && stallShape(x)).length,
     };
     console.log(`K 닫힌문 장면 stop-after-login 표본기 ${arm} · 첫 붙잡음 +${firstHitMs}ms ${o.firstHeld} · 안내 닫음 ${notices} · 중지 ${L.sanitize(stopRes, 80)}`
       + ` · 붙잡은 요청 ${L.sanitize(hold.held.map((x) => `${x.path} ${x.pass}`).join(' | ') || '없음', 200)} · 취소됨 ${cancelled} · 문서 ${L.sanitize(docs.join(' > ') || '없음', 200)}`);
-    console.log(`K 닫힌문 장면 stop-after-login 표본 ${o.samples} · 중지 뒤 20초 안 진행 그림 ${o.early} · 물러남 누름 +${o.fallBackMs}ms · 끝 ${stallShow(last)} · 단추 ${usable.why}`
+    console.log(`K 닫힌문 장면 stop-after-login 표본 ${o.samples} · 진행 그림 ${o.prog}(중지 뒤 20초 안 ${o.early}) · 앞선 입력 칸 ${o.formBefore} · 물러남 누름 +${o.fallClickMs}ms 중지 +${o.fallRefMs}ms · 끝 ${stallShow(last)} · 단추 ${usable.why}`
       + ` · 새 문서 요청 ${o.docsAfter} · 새 문서 적재 ${o.dclAfter}`);
-    const got = { firstHeld: o.firstHeld, samples: o.samples, last: stallShow(last), btnOn: o.btnOn, docsAfter: o.docsAfter, dclAfter, fallBackMs: o.fallBackMs, early: o.early };
+    const got = { firstHeld: o.firstHeld, samples: o.samples, last: stallShow(last), btnOn: o.btnOn, docsAfter: o.docsAfter, dclAfter, prog: o.prog, formBefore: o.formBefore,
+      fallClickMs: o.fallClickMs, fallRefMs: o.fallRefMs, early: o.early };
     if (!o.valid) {
       recDevice(st, 'stopAfterLogin', { stopRes, pend: pend.length, cancelled });
     } else {
@@ -1454,18 +1484,22 @@ async function sceneBackRestore(st) {
     const loginDocAfter = newDocs.some((d) => d.path === LOGIN_PATH);
     const samples = stallSamples(lines, 'B', backAt);
     const last = samples[samples.length - 1] || null;
-    const fb = samples.find(formBack) || null;
+    // ⬛ [낡은 줄 · 고침 3 전] const fb = samples.find(formBack) || null;
+    const fall = stallSum(samples); // 🔴 고침 3 — 물러남 = 진행 그림 표본 뒤의 첫 입력 칸
     step.now = '아이디 · 비밀번호 넣기(누르지 않음)';
     const usable = persisted === true ? await formUsable(page, ID.fresh, st.freshPw) : { on: false, why: '복원 안 됨 — 안 넣음' };
     const o = {
       persisted, loginDocAfter, samples: samples.length, last, btnOn: usable.on, docsAfter: newDocs.length,
-      fallBackMs: fb ? fb.at - backAt : null, // 기록 — 뒤로 가기부터 물러남까지
+      // ⬛ [낡은 줄 · 고침 3 전] fallBackMs: fb ? fb.at - backAt : null, // 기록 — 뒤로 가기부터 물러남까지
+      // 🔴 고침 3 — 판정 칸: 진행 그림 표본 수(물러남 전) · 앞선 입력 칸 수 · 물러남 시각(누름부터 · 뒤로 가기부터)
+      prog: fall.prog, formBefore: fall.formBefore, fallClickMs: fall.fallAt === null ? null : fall.fallAt - clickAt, fallRefMs: fall.fallAt === null ? null : fall.fallAt - backAt,
     };
     console.log(`K 닫힌문 장면 back-restore 브라우저 ${st.brBNote} · 착지 ${landed} +${landMs}ms · 안내 닫음 ${notices} · 표지 ${flag} · goBack ${L.sanitize(back, 60)}`
       + ` · 뒤 문서 ${L.sanitize(newDocs.map((d) => `${d.path}=${d.end}`).join(' > ') || '없음', 200)}`
       + ` · 마지막 pageshow ${showAfter ? L.sanitize(showAfter.t.replace(STALL_TAG, '').trim(), 80) : '못 봄'}`);
-    console.log(`K 닫힌문 장면 back-restore 표본 ${o.samples} · 물러남 뒤로 가기 +${o.fallBackMs}ms · 끝 ${stallShow(last)} · 단추 ${usable.why} · 복원 뒤 문서 요청 ${o.docsAfter}`);
-    const got = { persisted, loginDocAfter, samples: o.samples, last: stallShow(last), btnOn: o.btnOn, docsAfter: o.docsAfter, fallBackMs: o.fallBackMs };
+    console.log(`K 닫힌문 장면 back-restore 표본 ${o.samples} · 진행 그림 ${o.prog} · 앞선 입력 칸 ${o.formBefore} · 물러남 누름 +${o.fallClickMs}ms 뒤로 가기 +${o.fallRefMs}ms · 끝 ${stallShow(last)} · 단추 ${usable.why} · 복원 뒤 문서 요청 ${o.docsAfter}`);
+    const got = { persisted, loginDocAfter, samples: o.samples, last: stallShow(last), btnOn: o.btnOn, docsAfter: o.docsAfter, landMs, prog: o.prog, formBefore: o.formBefore,
+      fallClickMs: o.fallClickMs, fallRefMs: o.fallRefMs };
     if (persisted !== true || loginDocAfter) {
       recDevice(st, 'backRestore', { persisted, loginDocAfter, browser: st.brBNote });
     } else {
@@ -2076,4 +2110,7 @@ module.exports = { KEY, HANDLER_WORDS, isWelcome, endCode, homeKnown, updateKnow
   // ⬛ [낡은 줄 · HQA 보류 고침 전]   PROG_WATCH, PROG_TAG, PROG_TICKS, progParse, progSum, g13Ok };
   PROG_WATCH, PROG_TAG, PROG_TICKS, progParse, progSum, g13Ok,
   // 🔴 HQA 보류 고침 · 물러남(⑪ · 자체시험 K-C30a) — 표본기 · 해석 · 끝 꼴
-  STALL_INIT, STALL_TAG, STALL_MIN_SAMPLES, stallParse, formBack, stallShape };
+  // ⬛ [낡은 줄 · 고침 3 전]   STALL_INIT, STALL_TAG, STALL_MIN_SAMPLES, stallParse, formBack, stallShape };
+  STALL_INIT, STALL_TAG, STALL_MIN_SAMPLES, stallParse, formBack, stallShape,
+  // 🔴 고침 3(§8-14 ② · 자체시험 K-C30b) — 물러남 요약
+  stallSum };

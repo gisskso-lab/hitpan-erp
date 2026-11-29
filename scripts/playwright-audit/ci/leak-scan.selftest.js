@@ -111,6 +111,8 @@
 //   K-C29h 재로그인 · /login 직접 「403 알림 0」 세 겹 · K-C29i 진행 그림 콘솔 꼴(초기 스크립트 실제로 돌림 · 해석 · 요약) · K-C29j G13 기록 기대 꼴
 // 🔴 HQA 보류 고침 · 물러남(11/29 · 작업지시서 20261128작_로그인경합_첫화면403띠 §8-13 · PM 결재 E4 + 덧) — 합계 144 → 145(로컬 실측 145/145 · 새 1 · 바뀐 칸 K-C22k 41 → 44)
 //   K-C30a 새 판정 셋(terms-slow-prog · stop-after-login · back-restore) 양성 · 반례 · 표본기(STALL_INIT) 실제로 돌림 · 해석
+// 🔴 고침 3(11/29 · 작업지시서 §8-14 ② ③) — 합계 145 → 146(새 1 · 바뀐 칸 K-C30a 반례 21 → 38)
+//   K-C30b 물러남 요약(stallSum) → 판정 — f301fc57 실제 꼴(진행 그림 0 · 처음부터 입력 칸) = 거짓 · 정상 꼴(진행 그림 → 30초 무렵 입력 칸) = 참 · 깜빡임 · 머묾
 // 가짜 값은 SELFTEST_ 머리 + 16진(+ 비번 꼴 기호)만 — 자격증명 모양 0.
 'use strict';
 
@@ -3151,8 +3153,10 @@ const c16Timers = () => (typeof process.getActiveResourcesInfo === 'function' ? 
           const stuck = { path: '/login', bar: true, id: 0, btn: true };
           const pos = {
             termsSlowProg: { slowHits: 1, progArm: 'ok', prog: { at5: { t: 5000, bar: true, id: 0, btn: true } } },
-            stopAfterLogin: { valid: true, firstHeld: '/terms', samples: 88, last: form, btnOn: true, docsAfter: 0, dclAfter: 0 },
-            backRestore: { persisted: true, loginDocAfter: false, samples: 88, last: form, btnOn: true, docsAfter: 0 },
+            stopAfterLogin: { valid: true, firstHeld: '/terms', samples: 88, last: form, btnOn: true, docsAfter: 0, dclAfter: 0,
+              prog: 54, formBefore: 0, fallClickMs: 31000, fallRefMs: 27300, early: 39 }, // 🔴 고침 3 — 정상 꼴
+            backRestore: { persisted: true, loginDocAfter: false, samples: 88, last: form, btnOn: true, docsAfter: 0,
+              prog: 48, formBefore: 0, fallClickMs: 31000, fallRefMs: 24000 }, // 🔴 고침 3 — 정상 꼴
           };
           const neg = [
             ['termsSlowProg', { prog: { at5: { t: 5000, bar: false, id: 1, btn: false } } }, 'Y2 꼴(+5초에 입력 칸)'], ['termsSlowProg', { prog: { at5: null } }, '+5초 표본 없음'],
@@ -3165,6 +3169,17 @@ const c16Timers = () => (typeof process.getActiveResourcesInfo === 'function' ? 
             ['backRestore', { last: stuck }, '복원 뒤 진행 그림에 머묾'], ['backRestore', { persisted: false }, '복원 안 됨'], ['backRestore', { persisted: null }, 'pageshow 못 봄'],
             ['backRestore', { loginDocAfter: true }, '새 /login 문서'], ['backRestore', { docsAfter: 1 }, '복원 뒤 문서'], ['backRestore', { btnOn: false }, '단추 안 켜짐'],
             ['backRestore', { last: { err: 'TypeError', t: 1 } }, '끝 보기 실패'],
+            // 🔴 고침 3(§8-14 ③) — f301fc57 실제 값(헛통과 꼴) · 하나씩 어긋난 꼴. 수(28000 · 35000 · 20 · 1)는 K 본문을 읽지 않고 따로 적는다.
+            ['stopAfterLogin', { prog: 0, early: 0, formBefore: 88, fallClickMs: 3501, fallRefMs: 500 }, 'f301fc57 stop(진행 그림 0 · 누름 +3501ms)'],
+            ['stopAfterLogin', { prog: 0, early: 0, formBefore: 88, fallClickMs: null, fallRefMs: null }, 'f301fc57 stop(새 요약 꼴)'],
+            ['stopAfterLogin', { fallClickMs: 3501 }, '물러남 너무 이름'], ['stopAfterLogin', { fallClickMs: 27999 }, '누름 +27999'],
+            ['stopAfterLogin', { fallClickMs: null, fallRefMs: null }, '물러남 못 봄'], ['stopAfterLogin', { fallRefMs: 35001 }, '중지 +35001'],
+            ['stopAfterLogin', { early: 19 }, '20초 안 진행 그림 19'], ['stopAfterLogin', { prog: 0 }, '진행 그림 0'], ['stopAfterLogin', { formBefore: 1 }, '앞선 입력 칸'],
+            ['backRestore', { prog: 0, formBefore: 88, fallClickMs: 8000, fallRefMs: 521 }, 'f301fc57 back(진행 그림 0 · 뒤로 가기 +521ms)'],
+            ['backRestore', { prog: 0, formBefore: 88, fallClickMs: null, fallRefMs: null }, 'f301fc57 back(새 요약 꼴)'],
+            ['backRestore', { prog: 0 }, '진행 그림 0(물러남 전)'], ['backRestore', { formBefore: 1 }, '첫 표본이 입력 칸'],
+            ['backRestore', { fallClickMs: 27999 }, '누름 +27999'], ['backRestore', { fallRefMs: 35001 }, '뒤로 가기 +35001'],
+            ['backRestore', { fallClickMs: null }, '물러남 못 봄'], ['backRestore', { fallRefMs: undefined }, '칸 없음'],
           ];
           const posBad = Object.keys(pos).filter((n) => J[n](pos[n]) !== true);
           const negBad = neg.filter(([n, patch]) => J[n]({ ...pos[n], ...patch }) !== false).map((x) => x[2]);
@@ -3211,7 +3226,49 @@ const c16Timers = () => (typeof process.getActiveResourcesInfo === 'function' ? 
           why = `판정 셋 · 표본기 돌리기 실패 ${L.errorName(e)}`;
         }
       }
-      check('K-C30a HQA 보류 고침 판정 셋 · 양성 3 · 반례 21 전부 거짓(머묾 · 덮어쓰기 · 불성립 · Y2 꼴) · 표본기 pageshow 표지로 스스로 켬 · 해석 꼴 밖 5 null', ok, why);
+      check('K-C30a HQA 보류 고침 판정 셋 · 양성 3 · 반례 38 전부 거짓(머묾 · 덮어쓰기 · 불성립 · Y2 꼴 · f301fc57 헛통과 꼴) · 표본기 pageshow 표지로 스스로 켬 · 해석 꼴 밖 5 null', ok, why);
+    }
+    { // K-C30b 🔴 고침 3(§8-14 ③) 물러남 요약 — 표본 줄에서 물러남을 고르는 자리까지 잇는다(요약 → 판정)
+      const W = b2Kit();
+      let ok = false;
+      let why = W.loadErr ? `K 본문 불러오기 실패 ${W.loadErr}` : 'stallSum · JUDGE 없음';
+      if (typeof W.stallSum === 'function' && W.JUDGE && typeof W.JUDGE.stopAfterLogin === 'function' && typeof W.JUDGE.backRestore === 'function') {
+        const F = { path: '/login', bar: false, id: 1, btn: false };
+        const P = { path: '/login', bar: true, id: 0, btn: true };
+        // 0.5초 표본 90개(관찰 45초) — from(ms · 누름 = 0) 부터 · shape(몇 번째, 시각)
+        const mk = (from, shape) => Array.from({ length: 90 }, (_, k) => ({ at: from + k * 500, ...shape(k, from + k * 500) }));
+        // stop: 중지 +3000(첫 표본 누름 +3501) · back: 뒤로 가기 +6000(첫 표본 뒤로 가기 +521)
+        const stopO = (xs) => {
+          const m = W.stallSum(xs);
+          return { valid: true, firstHeld: '/terms', samples: xs.length, last: xs[xs.length - 1], btnOn: true, docsAfter: 0, dclAfter: 0, prog: m.prog, formBefore: m.formBefore,
+            fallClickMs: m.fallAt, fallRefMs: m.fallAt === null ? null : m.fallAt - 3000, early: xs.filter((x) => x.at - 3000 < 20000 && W.stallShape(x)).length };
+        };
+        const backO = (xs) => {
+          const m = W.stallSum(xs);
+          return { persisted: true, loginDocAfter: false, samples: xs.length, last: xs[xs.length - 1], btnOn: true, docsAfter: 0, prog: m.prog, formBefore: m.formBefore,
+            fallClickMs: m.fallAt, fallRefMs: m.fallAt === null ? null : m.fallAt - 6000 };
+        };
+        const cases = [
+          ['정상 꼴', (k, t) => (t < 30900 ? P : F), true],
+          ['f301fc57(처음부터 끝까지 입력 칸)', () => F, false],
+          ['깜빡임(입력 칸 → 진행 그림 → 30초 무렵 입력 칸)', (k, t) => (k === 0 || t >= 30900 ? F : P), false],
+          ['이른 물러남(10초)', (k, t) => (t < 10000 ? P : F), false],
+          ['이른 물러남 뒤 다시 진행 그림', (k, t) => (k === 4 || t >= 30900 ? F : P), false],
+          ['머묾(물러남 없음)', () => P, false],
+          ['늦은 물러남(누름 +42초)', (k, t) => (t < 42000 ? P : F), false],
+        ];
+        const bad = [];
+        for (const [n, shape, want] of cases) {
+          if (W.JUDGE.stopAfterLogin(stopO(mk(3501, shape))) !== want) bad.push(`stop ${n}`);
+          if (W.JUDGE.backRestore(backO(mk(6521, shape))) !== want) bad.push(`back ${n}`);
+        }
+        const old = W.stallSum(mk(3501, () => F));
+        const none = W.stallSum([]);
+        const sums = old.prog === 0 && old.formBefore === 90 && old.fallAt === null && none.prog === 0 && none.formBefore === 0 && none.fallAt === null;
+        ok = bad.length === 0 && sums;
+        why = `어긋남 ${bad.join(',') || '0'}(꼴 ${cases.length} × 장면 2) · f301fc57 요약 ${JSON.stringify(old)} · 빈 표본 ${JSON.stringify(none)}`;
+      }
+      check('K-C30b 고침 3 물러남 요약 → 판정 · 정상 꼴 참 2 · f301fc57 · 깜빡임 · 이름 · 되돌아감 · 머묾 · 늦음 12 거짓 · 요약 수', ok, why);
     }
     { // 🔴 고침 3-2(작업지시서 §9 P2-2) K-C27i 알려진 꼴 두 식 — homeKnown · updateKnown 를 직접 부름(참 · 거짓 반례 · U7 · U8 포함)
       //   입력은 리뷰서(짧은 재확인 §2) 반례 표 꼴을 여기 따로 적는다. 한 줄이라도 기대와 다르면 빨강(변이 M7 · M8 이 여기서 잡힘).
