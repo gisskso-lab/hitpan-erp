@@ -3229,6 +3229,17 @@ const c16Timers = () => (typeof process.getActiveResourcesInfo === 'function' ? 
             && W.fallClickTooLate({ fallClickMs: 60001, fallRefMs: null }) === false
             && W.fallClickTooLate({ fallClickMs: 60001 }) === false
             && W.fallClickTooLate({ fallClickMs: null, fallRefMs: 30500 }) === false && W.fallClickTooLate({}) === false;
+          // 🔴 고침 7(HQA 재의뢰 1회째 보류 · 질문 2) — **제품 쪽 신호**는 장치 갈림보다 먼저다. 느린 CI 로 만들 수 없는 것만 센다.
+          //   ① HQA 반례 ① = 착지 20 100(상한 밖) + 물러남 40 500(기준 상한 밖) ⇒ **참**(= 장치가 아니라 판정으로 간다)
+          //   ② HQA 반례 ② = 누름 60 100(장치 칸) + 끝 단추 죽음 ⇒ **참** ③ 두 꼴 밖 1 ⇒ 참
+          //   ④ 정상 꼴(기준 상한 안 · 단추 살아 있음 · 두 꼴 밖 0) ⇒ **거짓**(그래야 거짓 빨강이 안 난다) ⑤ 물러남 못 봄(null)은 **거짓**(머묾은 판정이 잡는다)
+          const prodSide = typeof W.productSideFail === 'function'
+            && W.productSideFail({ fallRefMs: 40500, btnOn: true, other: 0 }) === true
+            && W.productSideFail({ fallRefMs: 30500, btnOn: false, other: 0 }) === true
+            && W.productSideFail({ fallRefMs: 30500, btnOn: true, other: 1 }) === true
+            && W.productSideFail({ fallRefMs: 35000, btnOn: true, other: 0 }) === false
+            && W.productSideFail({ fallRefMs: 30500, btnOn: true, other: 0 }) === false
+            && W.productSideFail({ fallRefMs: null, btnOn: true, other: 0 }) === false;
           // 🔴 고침 4(§8-15 ② · [4] P2-3) — 착지 상한 성립(20 000): 실측 2 500 참 · 26 000 거짓(불성립) · 못 잼 거짓
           //   🔴 고침 5(§8-16 ④ · 반례 의무 · 둘째 꼴) — **착지 25초** 도 거짓(불성립)
           const landOk = typeof W.backLandOk === 'function' && W.backLandOk(2500) === true && W.backLandOk(20000) === true
@@ -3269,10 +3280,10 @@ const c16Timers = () => (typeof process.getActiveResourcesInfo === 'function' ? 
           const run = timers.length === 1 && p.length === 2 && p.every((x) => x !== null) && p[0].tag === 'B' && p[0].bar === true && p[0].id === 0 && p[0].btn === true
             && p[1].bar === false && p[1].id === 1 && p[1].btn === false && W.formBack(p[1]) === true && W.formBack(p[0]) === false
             && /persisted=true path=\/login$/.test(showLine) && parseNeg.every((x) => x === null) && W.STALL_MIN_SAMPLES === 60;
-          ok = posBad.length === 0 && negBad.length === 0 && run && refMaxBoth && land12 && clickDev && landOk;
+          ok = posBad.length === 0 && negBad.length === 0 && run && refMaxBoth && land12 && clickDev && landOk && prodSide;
           why = `양성 거짓 ${posBad.join(',') || '0'} · 반례 참 ${negBad.join(',') || '0'}(반례 ${neg.length}) · 표본기 타이머 ${timers.length} · 줄 ${lines.length}`
             + ` · 처음 ${JSON.stringify(p[0])} · 끝 ${JSON.stringify(p[1])} · pageshow ${showLine.length > 0} · 꼴 밖 null ${parseNeg.filter((x) => x === null).length}/${parseNeg.length}`
-            + ` · 기준 상한 두 장면 ${refMaxBoth} · 착지 12초 꼴 참 ${land12} · 누름 불성립 칸 ${clickDev} · 착지 상한 ${landOk}`;
+            + ` · 기준 상한 두 장면 ${refMaxBoth} · 착지 12초 꼴 참 ${land12} · 제품 쪽 신호 먼저 ${prodSide} · 누름 불성립 칸 ${clickDev} · 착지 상한 ${landOk}`;
         } catch (e) {
           why = `판정 셋 · 표본기 돌리기 실패 ${L.errorName(e)}`;
         }

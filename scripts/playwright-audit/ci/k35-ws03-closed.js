@@ -297,6 +297,17 @@ const fellLateBack = (o) => fellLateCore(o) && Number.isFinite(o.fallRefMs) && o
 //   ⇒ 불성립은 **제품이 기준 상한 안에서 움직였을 때만** 인정한다(느린 CI 탓이라는 주장이 성립하는 경우). 상한 밖이거나 물러남을 못 본 것(null)은 판정으로 보낸다 = 빨강.
 const fallClickTooLate = (o) => Number.isFinite(o.fallClickMs) && o.fallClickMs > FALL_CLICK_DEV_MS
   && Number.isFinite(o.fallRefMs) && o.fallRefMs <= FALL_MAX_MS;
+// 🔴 고침 7(2026-11-29 · **HQA 재의뢰 1회째 보류 · 질문 2**) — 장치 갈림이 **관측 가능한 제품 실패를 가로채는** 순서 문제.
+//   HQA 정적 반례 ①: 착지 **20 100**(상한 20 000 밖) + 뒤로 가기 뒤 물러남 **40 500**(기준 상한 35 000 밖) ⇒ `!backLandOk` 가 **먼저** 장치로 적는다
+//     — 제품이 자기 기준으로 늦게 물러난 것은 **착지 빠르기와 무관하게 관측된 사실**인데도 ⚫장치(재실행 1회 허용)로 내려간다.
+//   HQA 정적 반례 ②: 누름 **60초 밖** + 장면 기준 **35초 안**이면 `fallClickTooLate` 가 **마지막 입력 단추 비활성** 같은 **독립 실패를 검사하기 전에** 반환한다.
+//   ⇒ **느린 CI 로는 만들 수 없는 제품 쪽 신호**가 있으면 장치보다 **먼저** 판정으로 보낸다(= 🔴시험 빨강 · 재실행 금지).
+//   고른 신호 셋(느림으로 설명되지 않는 것만 · 거짓 빨강을 늘리지 않으려 좁게 둔다):
+//     ㉠ `fallRefMs` 가 기준 상한 밖(제품이 **자기 기준**으로 늦게 물러남) ㉡ 끝 화면 로그인 단추가 **죽음**(`btnOn === false`) ㉢ 물러남 전 **두 꼴 밖**(끊김 · `other > 0`)
+//   🔴 `noT`(화면 안 눈금을 못 읽은 표본)는 **측정 자체를 믿을 수 없는** 자리라 그 장치 갈림은 이보다 **앞**에 둔다 — 안 그러면 못 읽은 값으로 빨강을 적게 된다.
+const productSideFail = (o) => (Number.isFinite(o.fallRefMs) && o.fallRefMs > FALL_MAX_MS)
+  || o.btnOn === false
+  || (Number.isFinite(o.other) && o.other > 0);
 // 🔴 고침 4(§8-15 ②) — 착지가 너무 늦으면 판정 성립 자체가 안 된다(불성립 = 장치)
 const backLandOk = (landMs) => Number.isFinite(landMs) && landMs <= BACK_LAND_MAX_MS;
 const stallShow = (x) => (x ? (x.err ? `t=${x.t} 실패 ${x.err}` : `t=${x.t} 경로=${x.path} 막대=${x.bar} 아이디칸=${x.id} 단추꺼짐=${x.btn}`) : '없음');
@@ -1469,6 +1480,12 @@ async function sceneStopAfterLogin(st) {
     } else if (fall.noT > 0) {
       // 🔴 고침 4(§8-15 ④) — 화면 안 눈금을 못 읽은 표본이 있으면 판정 성립 안 됨(불성립 = 장치)
       recDevice(st, 'stopAfterLogin', { noT: fall.noT, samples: o.samples });
+    } else if (productSideFail(o)) {
+      // 🔴 고침 7(HQA 재의뢰 1회째 보류 · 질문 2) — 느린 CI 로 만들 수 없는 제품 쪽 신호(`fallRefMs` 상한 밖 · 끝 단추 죽음 · 두 꼴 밖)가 있으면
+      //   **장치 갈림보다 먼저 판정으로** 보낸다 ⇒ 🔴시험 빨강(재실행 금지). HQA 반례 ② = 누름 60초 밖인데 단추가 죽은 경우가 장치로 내려갔다.
+      const pass = JUDGE.stopAfterLogin(o);
+      console.log(`K 닫힌문 장면 stop-after-login 판정=${pass} · 제품 쪽 신호로 먼저 판정(fallRefMs ${o.fallRefMs} · 단추 ${o.btnOn} · 두 꼴 밖 ${o.other})`);
+      rec(st, 'stopAfterLogin', { pass, got: pass ? got : { ...got, dx: diag(kb) } });
     } else if (fallClickTooLate(o)) {
       // 🔴 고침 5(§8-16 ③) — 누름부터 물러남까지가 FALL_CLICK_DEV_MS 를 넘음 = 느린 CI 탓이라 판정 성립 안 됨(불성립 = 장치 · 합격 0 · 빨강 0)
       //   🔴 고침 6([4] P2-1 · P2-2) — 불성립 = 합격 0 · **빨강 1 · 재실행 1회까지**(빨강 0 아님) · `fallRefMs` 가 기준 상한 안일 때만 불성립(밖이면 판정으로 보내 빨강).
@@ -1610,13 +1627,20 @@ async function sceneBackRestore(st) {
       fallClickMs: o.fallClickMs, fallRefMs: o.fallRefMs };
     if (persisted !== true || loginDocAfter) {
       recDevice(st, 'backRestore', { persisted, loginDocAfter, browser: st.brBNote });
+    } else if (fall.noT > 0) {
+      // 🔴 고침 7 — 눈금을 못 읽은 표본이 있으면 **측정 자체를 믿을 수 없다** ⇒ 제품 신호 검사보다 먼저 장치로 적는다(종전 아래 있던 갈림을 위로 올림).
+      recDevice(st, 'backRestore', { noT: fall.noT, samples: o.samples });
+    } else if (productSideFail(o)) {
+      // 🔴 고침 7(HQA 질문 2) — 느린 CI 로 만들 수 없는 제품 쪽 신호가 있으면 **장치보다 먼저 판정으로** 보낸다 ⇒ 🔴시험 빨강(재실행 금지).
+      const pass = JUDGE.backRestore(o);
+      console.log(`K 닫힌문 장면 back-restore 판정=${pass} · 제품 쪽 신호로 먼저 판정(fallRefMs ${o.fallRefMs} · 단추 ${o.btnOn} · 두 꼴 밖 ${o.other} · 착지 ${landMs})`);
+      rec(st, 'backRestore', { pass, got });
     } else if (!backLandOk(landMs)) {
       // 🔴 고침 4(§8-15 ② · [4] P2-3) — 착지가 BACK_LAND_MAX_MS 보다 늦으면 복원 때 이미 제품 30초가 지나 첫 표본부터 입력 칸이 된다.
       //   느린 CI 탓이라 합격으로도 빨강으로도 세지 않는다(불성립 = 장치).
       recDevice(st, 'backRestore', { landMs, 상한: BACK_LAND_MAX_MS, 까닭: '착지가 늦어 복원 때 이미 30초 지남 — 판정 성립 안 됨', browser: st.brBNote });
-    } else if (fall.noT > 0) {
-      // 🔴 고침 4(§8-15 ④) — 화면 안 눈금을 못 읽은 표본 = 불성립
-      recDevice(st, 'backRestore', { noT: fall.noT, samples: o.samples });
+    // ⬛ [낡은 자리 · 고침 7 전 · 이 갈림은 위(제품 신호 검사 앞)로 올라갔다 — 여기 남겨 두면 닿지 않는 죽은 가지다]
+    // ⬛ } else if (fall.noT > 0) { recDevice(st, 'backRestore', { noT: fall.noT, samples: o.samples });
     } else if (fallClickTooLate(o)) {
       // 🔴 고침 5(§8-16 ③) — 누름 기준 상한을 판정에서 뺀 자리. 누름부터 물러남까지가 FALL_CLICK_DEV_MS 를 넘으면 불성립(장치 · 합격 0 · 빨강 0).
       //   착지 5.5 ~ 20초(= 누름 40 000 ~ 54 500)는 이제 거짓 빨강이 아니라 **정상 참**이고, 60 000 밖만 불성립이다.
@@ -2237,4 +2261,5 @@ module.exports = { KEY, HANDLER_WORDS, isWelcome, endCode, homeKnown, updateKnow
   // 🔴 고침 4(§8-15 ① ② ④ · 자체시험 K-C30a ~ c) — 두 꼴 밖 식 · 화면 안 눈금 셈 · 착지 상한 성립
   // ⬛ [낡은 줄 · 고침 5 전]   stallSum, stallOther, stallRelMs, backLandOk };
   // 🔴 고침 5(§8-16 ③ · 자체시험 K-C30a) — 누름 기준 불성립 칸
-  stallSum, stallOther, stallRelMs, backLandOk, fallClickTooLate };
+  // 🔴 고침 7(HQA 질문 2) — 제품 쪽 신호 판정을 자체시험에 내보낸다
+  stallSum, stallOther, stallRelMs, backLandOk, fallClickTooLate, productSideFail };
