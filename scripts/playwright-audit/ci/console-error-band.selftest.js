@@ -19,7 +19,8 @@
 //       연 화면 = 정확히 1(0 · 2 거짓) · 원래 알림 장면에 쉬운 알림 겹침 거짓 · 403 장면 쉬운 알림 거짓 · 상주 알림 1 거짓 · 대조군은 새 알림 안 잼 · 목록 반례 · G-S1b 어음 503(원문 대조)
 //   B15 (고침1 · §8-5 #3) G-X1o 백업 정상 짝 — 꼴 · 대조군 목록 밖 · 참 1 · 거짓 6(단추 막힘 · 못 읽음 · 가로챔 1 · 2xx 0 · 경고 흔적 1 · 알림 1)
 //   B16 (고침1 · §8-5 #4) G-P5 매입현황(설계 §6 VP 자리) — 꼴 · 화면 원문 대조 · 참 1 · 거짓 3(알림 0 · 쉬운 알림 겹침 · 경고 흔적 0)
-//   B17 (고침1) 앱 원문 대조 — HR 3화면 OrNull + 쉬운 알림 · 재고조정 · 재고이송 한 번 표지 · 매입 통계 · CS 상세 LoadFailedNotice.Show · Login 282 경고 기록
+//   B17 (고침1 · 고침2 = 주석 뗀 코드로만 대조 · 주석 거름 반례 16) 앱 원문 대조 — HR 3화면 OrNull + 쉬운 알림 · 재고조정 · 재고이송 한 번 표지 · 매입 통계 · CS 상세 LoadFailedNotice.Show · Login 282 경고 기록
+//   B18 (고침2 · PM 결재 §333 · [4] P2-2) 화면(WASM) 코드의 Console.Error 자리 = 이름 목록 11 과 정확히 같음(늘어도 · 줄어도 빨강 — 줄면 목록에서 뺌)
 'use strict';
 
 const fs = require('fs');
@@ -331,6 +332,66 @@ const FIX_OK = mat(R1, { band3: false, band10: false, err: 0, warn: 1, appErr: 0
 const ROOT = path.join(__dirname, '..', '..', '..');
 const srcOf = (rel) => { const p = path.join(ROOT, ...rel.split('/')); return fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : ''; };
 
+// 고침2(PM 결재 §333 · [4] P2-1) — C# · Razor 원문에서 주석을 뗀다: `//` · `/* */` · `@* *@` · `<!-- -->`(줄 머리 · 줄 중간 · 여러 줄).
+//   이 레포는 옛 줄을 ⬛ 주석으로 남기므로 주석째 견주면 「고침을 주석으로 바꾼 되돌림」 이 초록이었다.
+//   글자열("…" · @"…" · $"…{"…"}…" · """…""") 안은 남긴다(주소의 // 를 주석으로 안 봄). 글자열 밖 http:// · https:// · ws:// · wss:// 도 남긴다(Razor 마크업).
+//   못 떼는 것 = `#if false` · `if (false)` 로 묶은 죽은 코드(글자 거름의 한계).
+// 글자열 끝 다음 자리(글자열이 아니거나 안 닫히면 -1). t[i] === '"'
+function stringEnd(t, i) {
+  const pre = /[$@]*$/.exec(t.slice(Math.max(0, i - 3), i))[0];
+  const q = /^"+/.exec(t.slice(i, i + 16))[0];
+  if (q.length >= 3) { const e = t.indexOf(q, i + q.length); return e < 0 ? -1 : e + q.length; } // """ 원문 글자열
+  const verbatim = pre.includes('@');
+  const interp = pre.includes('$');
+  for (let k = i + 1; k < t.length; k += 1) {
+    const c = t[k];
+    if (c === '"') { if (verbatim && t[k + 1] === '"') { k += 1; continue; } return k + 1; }
+    if (c === '\\' && !verbatim) { k += 1; continue; }
+    if (c === '\n' && !verbatim) return -1;
+    if (interp && c === '{') {
+      if (t[k + 1] === '{') { k += 1; continue; }
+      let depth = 1; // 끼움 칸 — 안쪽 글자열은 따로 건넌다
+      for (k += 1; k < t.length && depth > 0; k += 1) {
+        if (t[k] === '"') { const e = stringEnd(t, k); if (e < 0) return -1; k = e - 1; } else if (t[k] === '{') depth += 1;
+        else if (t[k] === '}') depth -= 1;
+        else if (t[k] === '\n' && !verbatim) return -1;
+      }
+      k -= 1;
+    }
+  }
+  return -1;
+}
+function stripComments(src) {
+  const t = String(src).replace(/\r\n/g, '\n');
+  const blank = (s) => s.replace(/[^\n]/g, ''); // 줄 수는 그대로
+  let out = '';
+  let i = 0;
+  while (i < t.length) {
+    const two = t.slice(i, i + 2);
+    const block = two === '/*' ? '*/' : two === '@*' ? '*@' : t.startsWith('<!--', i) ? '-->' : null;
+    // 안 닫히면 주석이 아니라 글자로 둔다(뒤 전부를 지워 코드를 숨기지 않게)
+    const end = block ? t.indexOf(block, i + (block === '-->' ? 4 : 2)) : -1;
+    if (end >= 0) { out += blank(t.slice(i, end + block.length)); i = end + block.length; continue; }
+    if (two === '//' && !/\b(?:https?|wss?):$/.test(t.slice(Math.max(0, i - 6), i))) {
+      const e = t.indexOf('\n', i);
+      i = e < 0 ? t.length : e;
+      continue;
+    }
+    if (t[i] === "'") {
+      const c = /^'(?:\\[^\n]{1,9}?|[^\\'\n])'/.exec(t.slice(i, i + 14)); // 글자 하나('"' · '/' · '\'')
+      if (c) { out += c[0]; i += c[0].length; continue; }
+    }
+    if (t[i] === '"') {
+      const e = stringEnd(t, i);
+      if (e > 0) { out += t.slice(i, e); i = e; continue; }
+    }
+    out += t[i];
+    i += 1;
+  }
+  return out;
+}
+const codeOf = (rel) => stripComments(srcOf(rel));
+
 // ── B14 (고침1 · 지시서 §8-5 #2 · [4] P1-2) — 알림 칸 ──
 {
   const m = /public const string Text = "([^"]+)";/.exec(srcOf('src/HitPan.Web/Services/LoadFailedNotice.cs'));
@@ -438,26 +499,103 @@ if (false) {
 }
 
 // ── B17 (고침1) — 장면이 안 여는 고친 자리의 앱 원문(글자 거름 · 동작은 위 장면 꼴과 같은 부품) ──
+// 고침2(PM 결재 §333 · [4] P2-1): 모두 주석 뗀 코드(codeOf)로 견준다. ⬛ 옛 꼴 = srcOf(주석째) — 사본 변이 4 가 초록이었다.
 {
-  const hr = srcOf('src/HitPan.Web/Services/HrService.cs');
+  // 주석 거름 반례 — [넣은 글, 남아야 할 글(앞뒤 빈칸 뗌)]
+  const stripCases = [
+    ['// A();', ''],
+    ['  // ⬛ [낡은 줄] A();', ''],
+    ['X(); // A();', 'X();'],
+    ['/* A(); */ X();', 'X();'],
+    ['/* 첫 줄\nA();\n끝 */X();', 'X();'],
+    ['X(); /* A(); */ Y();', 'X();  Y();'],
+    ['@* A(); *@X', 'X'],
+    ['@* 첫 줄\nA();\n*@X', 'X'],
+    ['<!-- A(); -->X', 'X'],
+    ['var u = "http://a/b"; A();', 'var u = "http://a/b"; A();'],
+    ['var u = $"{(p ? "//x" : "/*")}"; A(); // B', 'var u = $"{(p ? "//x" : "/*")}"; A();'],
+    ['var u = @"c:\\"; A(); // B', 'var u = @"c:\\"; A();'],
+    ["var c = '\"'; A(); // B", "var c = '\"'; A();"],
+    ['<a href=https://a/b>A</a>', '<a href=https://a/b>A</a>'],
+    ['var s = """a // "b" """; A(); // B', 'var s = """a // "b" """; A();'],
+    ["<p>don't</p> // A();", "<p>don't</p>"],
+  ];
+  const stripBad = stripCases.filter(([a, w]) => stripComments(a).trim() !== w).map(([a]) => a);
+  const hr = codeOf('src/HitPan.Web/Services/HrService.cs');
   const orNull = ['GetAttendanceOrNullAsync', 'GetOvertimeOrNullAsync', 'GetHrExpensesOrNullAsync'].every((n) => hr.includes(`LogFailure(nameof(${n}), ex); return LoadFailedNotice.ShouldNotify(ex) ? null : new();`));
   const pages = [
     ['src/HitPan.Web/Pages/HR/HrAttendancePage.razor', 'GetAttendanceOrNullAsync'],
     ['src/HitPan.Web/Pages/HR/HrOvertimePage.razor', 'GetOvertimeOrNullAsync'],
     ['src/HitPan.Web/Pages/HR/HrExpenseRequestPage.razor', 'GetHrExpensesOrNullAsync'],
-  ].every(([f, n]) => { const t = srcOf(f); return t.includes(`await HrSvc.${n}(`) && t.includes('if (rows is null) Snackbar.Add(LoadFailedNotice.Text, Severity.Warning);'); });
+  ].every(([f, n]) => { const t = codeOf(f); return t.includes(`await HrSvc.${n}(`) && t.includes('if (rows is null) Snackbar.Add(LoadFailedNotice.Text, Severity.Warning);'); });
   const stockOnce = ['src/HitPan.Web/Pages/Stock/StockAdjustPage.razor', 'src/HitPan.Web/Pages/Stock/StockTransferPage.razor'].every((f) => {
-    const t = srcOf(f);
+    const t = codeOf(f);
     return t.includes('_quietLoadNoticeOnce = true;') && t.includes('if (!_quietLoadNoticeOnce) LoadFailedNotice.Show(Snackbar, _hp15Ex);') && t.includes('_quietLoadNoticeOnce = false;');
   });
-  const gate403 = srcOf('src/HitPan.Web/Pages/Purchase/PurchaseStatisticsPage.razor').includes('LoadFailedNotice.Show(Snackbar, _hp15Ex);')
-    && srcOf('src/HitPan.Web/Pages/Support/CsInboxPage.razor').includes('LoadFailedNotice.Show(Snackbar, ex);');
-  const login = srcOf('src/HitPan.Web/Pages/Login.razor');
-  const loginCode = login.split(/\r?\n/).filter((l) => /Console\.Error/.test(l) && !/^\s*(\/\/|@\*)/.test(l));
+  const gate403 = codeOf('src/HitPan.Web/Pages/Purchase/PurchaseStatisticsPage.razor').includes('LoadFailedNotice.Show(Snackbar, _hp15Ex);')
+    && codeOf('src/HitPan.Web/Pages/Support/CsInboxPage.razor').includes('LoadFailedNotice.Show(Snackbar, ex);');
+  const login = codeOf('src/HitPan.Web/Pages/Login.razor');
+  const loginCode = login.split(/\r?\n/).filter((l) => /Console\.Error/.test(l)); // ⬛ 옛 꼴 = 줄 머리 주석만 거름(&& !/^\s*(\/\/|@\*)/) — login 이 이미 주석 뗀 글
   const loginOk = login.includes('Logger.LogWarning(ex, "[Login] 자동 로그아웃 안내 표시 읽기 실패");') && loginCode.length === 0;
-  check('B17 앱 원문 — HR OrNull 3 · 화면 3 쉬운 알림 · 재고 2화면 한 번 표지 · 403 거름 2 · Login Console.Error 코드 줄 0',
-    orNull && pages && stockOnce && gate403 && loginOk,
-    `OrNull ${orNull} · 화면 ${pages} · 재고 한 번 ${stockOnce} · 403 거름 ${gate403} · Login ${loginOk}(코드 줄 ${loginCode.length})`);
+  check('B17 앱 원문(주석 뗌) — HR OrNull 3 · 화면 3 쉬운 알림 · 재고 2화면 한 번 표지 · 403 거름 2 · Login Console.Error 코드 줄 0 · 주석 거름 반례 16',
+    orNull && pages && stockOnce && gate403 && loginOk && stripCases.length === 16 && stripBad.length === 0,
+    `OrNull ${orNull} · 화면 ${pages} · 재고 한 번 ${stockOnce} · 403 거름 ${gate403} · Login ${loginOk}(코드 줄 ${loginCode.length}) · 주석 거름 어긋남 ${stripBad.length ? stripBad.join(' ¶ ') : '0'}`);
+}
+
+// ── B18 (고침2 · PM 결재 §333 · [4] P2-2) — 화면(WASM) 코드의 Console.Error 자리 = 이름 목록과 정확히 같음 ──
+//   흰 띠는 Console.Error 한 줄로 뜬다. 장면이 안 여는 자리의 되돌림(PurchaseStatusPage:221 · HrService.LogFailure …)을 이 세기가 막는다(동작 장면의 보조).
+//   훑는 곳 = 브라우저에 실리는 두 프로젝트(src/HitPan.Web · 그것이 참조하는 src/HitPan.Contracts)의 .razor · .cs — 주석 뗀 코드.
+//   남은 11 = 업데이트 · 로그아웃(U · PR-2 몫). PR-2 가 줄이면 이 목록에서도 뺀다(줄 번호가 아니라 파일 + 글 머리라 줄 밀림엔 안 흔들림).
+//   못 잡는 것 = 경고 기록을 아예 지우기(Console.Error 가 안 늘어남) · LogCritical · Contracts 밖 새 프로젝트 · 반사로 부르기.
+const CONSOLE_ERROR_ALLOWED = Object.freeze([
+  'HitPan.Web/Components/Common/UpdateConsentGate.razor | [UpdateConsentGate] 메인PC 확인 실패',
+  'HitPan.Web/Components/Common/UpdateConsentGate.razor | [HP15][UpdateConsentGate]',
+  'HitPan.Web/Components/Common/UpdateProgressOverlay.razor | [UpdateProgressOverlay]',
+  'HitPan.Web/Layout/Sidebar.razor | [HP15][Sidebar/Version]',
+  'HitPan.Web/Layout/Sidebar.razor | [Sidebar/UpdateIssue] 업데이트 팝업을 받을 곳이 없습니다.',
+  'HitPan.Web/Layout/Sidebar.razor | [Sidebar/UpdateIssue]',
+  'HitPan.Web/Services/AuthService.cs | [Auth] 409 본문 해석 실패',
+  'HitPan.Web/Services/AuthService.cs | [Auth] 로그아웃 서버 처리 실패',
+  'HitPan.Web/Services/AuthService.cs | [Auth] 로그아웃 요청 실패',
+  'HitPan.Web/Services/AuthService.cs | [Auth] 로그아웃 미완료 표시 저장 실패',
+  'HitPan.Web/Services/AuthService.cs | [Auth] 업데이트 안내 표 지우기 실패',
+]);
+// 한 파일 글 → 자리 이름들. 글 머리 = 부름의 첫 글자열에서 끼움 칸({) · 괄호 앞까지(끝 「:」 뗌). 글자열로 안 시작하면 「(글 없음)」.
+function consoleErrorNames(rel, src) {
+  const code = stripComments(src);
+  const names = [];
+  const re = /\bConsole\s*\.\s*(?:Error|OpenStandardError|SetError)\b/g;
+  for (let m = re.exec(code); m; m = re.exec(code)) {
+    const s = /^\s*\.\s*Write(?:Line)?(?:Async)?\s*\(\s*[$@]*"([^"{(]*)/.exec(code.slice(re.lastIndex, re.lastIndex + 400));
+    names.push(`${rel} | ${s ? s[1].replace(/[:\s]+$/, '') : '(글 없음)'}`);
+  }
+  if (/\busing\s+(?:static\s+(?:global::)?System\.Console\b|\w+\s*=\s*(?:global::)?System\.Console\b)/.test(code)) names.push(`${rel} | (Console 별칭)`);
+  return names;
+}
+{
+  const files = [];
+  const walk = (dir, rel) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (e.isDirectory()) { if (!['bin', 'obj', 'node_modules'].includes(e.name)) walk(path.join(dir, e.name), `${rel}/${e.name}`); } else if (/\.(razor|cs)$/.test(e.name)) files.push([`${rel}/${e.name}`, path.join(dir, e.name)]);
+    }
+  };
+  for (const p of ['HitPan.Web', 'HitPan.Contracts']) walk(path.join(ROOT, 'src', p), p);
+  const found = files.flatMap(([rel, abs]) => consoleErrorNames(rel, fs.readFileSync(abs, 'utf8')));
+  // 여분까지 세는 빼기(같은 이름 두 번 = 하나는 늘어난 것)
+  const minus = (a, b) => { const l = b.slice(); return a.filter((x) => { const i = l.indexOf(x); if (i < 0) return true; l.splice(i, 1); return false; }); };
+  const extra = minus(found, CONSOLE_ERROR_ALLOWED);
+  const gone = minus(CONSOLE_ERROR_ALLOWED, found);
+  // 반례 — 되돌림 꼴은 세고 · 주석 · 경고 기록은 안 센다
+  const n = (s) => consoleErrorNames('x', s).length;
+  const counter = [
+    ['Console.Error.WriteLine($"[HP15] " + e.Message);', 1], ['=> Console.Error.WriteLine($"[HrService.{where}] x");', 1],
+    ['System.Console.Error.Write("a"); Console\n  .Error.WriteLine("b");', 2], ['using static System.Console;', 1], ['using C = System.Console;', 1],
+    ['// Console.Error.WriteLine("a");', 0], ['X(); // Console.Error.WriteLine("a");', 0], ['/* Console.Error.WriteLine("a"); */', 0],
+    ['@*\n Console.Error.WriteLine("a");\n*@', 0], ['Logger.LogWarning(e, "a"); Console.WriteLine("b");', 0],
+  ].filter(([s, w]) => n(s) !== w).map(([s]) => s);
+  check('B18 화면(WASM) 코드 Console.Error 자리 = 이름 목록 11(주석 뗌 · 늘어도 줄어도 빨강) · 반례 10',
+    files.length > 100 && CONSOLE_ERROR_ALLOWED.length === 11 && extra.length === 0 && gone.length === 0 && counter.length === 0,
+    `파일 ${files.length} · 찾음 ${found.length} · 목록 밖 ${extra.length ? extra.join(' ¶ ') : '0'} · 목록에만 있음 ${gone.length ? gone.join(' ¶ ') : '0'} · 어긋난 반례 ${counter.length ? counter.join(' ¶ ') : '0'}`);
 }
 
 const bad = results.filter((x) => !x.ok).length;
