@@ -154,6 +154,32 @@ public sealed class DocumentLineWarehouseRuleTests
     }
 
     /// <summary>
+    /// 🔴 P1-B — 확인창이 뜨는 자리가 <b>갈아끼운 길</b>로 좁혀져 있다(§21 고침 8 ⑤ · [3-V] 고침 7 N-6).
+    /// </summary>
+    /// <remarks>
+    /// 두 방향을 함께 잰다 — ⓐ <b>평상 길</b>(새 전표 첫 읽기)에서 표시가 서면 전표마다 확인창이 떠 사람이 읽지
+    /// 않고 누른다(「쉬움으로 이겼다」 · 위험 장면에서 무감각해진다) ⓑ 반대로 <b>갈아끼운 길</b>에서 표시가
+    /// 사라지면 사람이 고르지 않은 창고로 재고 원장(IN)이 쌓인다 — <c>stock_ledger</c> 는 INSERT ONLY(#3)다.
+    /// </remarks>
+    [Fact]
+    public void P1B_확인창은_갈아끼운길에서만_뜬다()
+    {
+        var src = TestSource.Read("src", "HitPan.Web", "Pages", "Purchase", "PurchaseReceiptPage.razor.cs");
+
+        // ⓐ 첫 기본값을 세우는 자리 — 먼저 있던 값과 **달라졌을 때만** 표시를 세운다.
+        var ensure = CodeOnly(Section(src, "EnsureDefaultWarehouseAsync"));
+        Assert.Contains("previousHeader", ensure, StringComparison.Ordinal);
+        Assert.Contains("IsNullOrWhiteSpace(previousHeader)", ensure, StringComparison.Ordinal);
+        // ⬛ 고침 7 의 꼴: `_headerWarehouseAutoSet = mainWh is not null;` (조건 없이) — 되붙으면 빨강.
+        Assert.DoesNotMatch(@"_headerWarehouseAutoSet\s*=\s*mainWh is not null;", ensure);
+
+        // ⓑ 갈아끼우는 자리 — 여기서는 **늘** 묻는다(사람이 고른 값을 바꾼 자리다).
+        var reload = CodeOnly(Section(src, "ReloadWarehousesAsync"));
+        Assert.Matches(@"_headerWarehouseAutoSet\s*=\s*mainWh is not null;", reload);
+        Assert.Contains("_headerWarehouseAutoSet = false;", reload, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// 🔴 P2 — <b>발주 저장</b>이 규칙 · 창고 목록 1회 읽기 · 문구 도우미를 부르고, 옛 두 줄 길이 남아 있지 않다.
     /// </summary>
     [Fact]

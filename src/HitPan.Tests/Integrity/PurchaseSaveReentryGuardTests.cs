@@ -412,8 +412,67 @@ public sealed class PurchaseSaveReentryGuardTests
         Assert.Contains(".hitpan.kr", gate, StringComparison.Ordinal);
         Assert.Contains("trycloudflare.com", gate, StringComparison.Ordinal);
         Assert.Contains("192.168", gate, StringComparison.Ordinal);
+        // 🔴 2026-11-29 §21 고침 8 ① ([3-V] 고침 7 N-1 — 좁은 되돌림) — 호스트 **끝의 점**을 떼고 견준다.
+        //   `http://demo.hitpan.kr./api` 는 같은 서버로 가는데 `endsWith('.hitpan.kr')` 가 거짓이 되어 지났다.
+        Assert.Contains("stripTrailingDot", gate, StringComparison.Ordinal);
+        Assert.Matches(@"replace\(/\\\.\+\$/", gate);
+        // 🔴 §21 고침 8 ② (N-2) — 호스트를 **못 읽으면 멈춘다**(「못 읽으면 막는 쪽」).
+        Assert.Matches(@"test:\s*\(h\)\s*=>\s*h\s*===\s*''", gate);
         // 고침 7 ① — 쓰는 호출 앞에서 부르는 들목이 관문 쪽에 실재한다.
         Assert.Contains("export function guardWriteCall(", gate, StringComparison.Ordinal);
+
+        // 🔴 2026-11-29 §21 고침 8 ③ ([3-V] 고침 7 N-3) — **원장 길에서는 「거절 기대」 밝힘을 받지 않는다.**
+        //   [3-V] 변이 Y-1: evf 안에 `probeCall('POST','/api/stock/adjust',…)` 한 줄 → 닻 9/9 초록이고 동작으로도
+        //   요청이 서버까지 갔다(동의 없음). 「밝힘은 evf 파일에서만」 은 **파일**을 재던 것이고 **길**을 안 봤다.
+        //   ⇒ ⓐ 관문이 길 목록을 들고 ⓑ 밝힘보다 길을 먼저 보고 ⓒ 「부르지 말라」 를 돌려주고
+        //     ⓓ 스모크가 그 판정을 **지키는지** 까지 센다.
+        Assert.Contains("LEDGER_WRITE_PATHS", gate, StringComparison.Ordinal);
+        Assert.Contains("function ledgerRuleOf(", gate, StringComparison.Ordinal);
+        Assert.Contains("return false;", gate, StringComparison.Ordinal);
+        var ledgerBlock = Regex.Match(gate, @"const LEDGER_WRITE_PATHS = \[(.*?)\n\];", RegexOptions.Singleline);
+        Assert.True(ledgerBlock.Success, "관문에 원장 길 목록(LEDGER_WRITE_PATHS)이 배열 꼴로 없다");
+        var ledgerRules = Regex.Matches(ledgerBlock.Groups[1].Value, @"test:\s*\(p\)").Count;
+        Assert.True(ledgerRules >= 10,
+            $"원장 길 칸이 {ledgerRules}개뿐이다 — 레포 실측 입구 24개를 덮는 묶음이 지워졌다(명세서 §21-3)");
+        // 길 목록이 **실제로 겨누는** 자리 — 이름만 남고 속이 빠지는 길을 막는다.
+        foreach (var mustCover in new[] { "stock", "adjust|transfer", "assemble|disassemble", "confirm", "collections|payments", "legacy-mdb" })
+        {
+            Assert.Contains(mustCover, ledgerBlock.Groups[1].Value, StringComparison.Ordinal);
+        }
+        // 밝힘(rejectExpected)을 보기 **전에** 길을 본다 — 순서가 뒤집히면 밝힘 한 글자로 다시 지난다.
+        var guardBody = gate[gate.IndexOf("export function guardWriteCall(", StringComparison.Ordinal)..];
+        var atLedger = guardBody.IndexOf("ledgerRuleOf(path)", StringComparison.Ordinal);
+        var atReject = guardBody.IndexOf("opts.rejectExpected", StringComparison.Ordinal);
+        Assert.True(atLedger >= 0 && atReject >= 0 && atLedger < atReject,
+            "관문이 밝힘을 길보다 먼저 본다 — 원장 길이 밝힘으로 지나간다(N-3 되돌림)");
+
+        // ⓓ 밝힘을 쓰는 스모크는 관문의 **판정을 지켜야** 한다(돌려주는 값을 버리면 요청이 그대로 나간다).
+        foreach (var file in files.Where(f => File.ReadAllText(f).Contains("REJECT_EXPECTED", StringComparison.Ordinal)))
+        {
+            var code = string.Join("\n", File.ReadAllLines(file).Where(l => !l.TrimStart().StartsWith("//", StringComparison.Ordinal)));
+            Assert.Matches(@"if\s*\(\s*!\s*guardWriteCall\(", code);
+        }
+
+        // ⓔ 🔴 **원장 길에 plain `probeCall` 이 붙은 자리 = 0.** 원장 길 두드림은 ledgerProbeCall 로만 적어,
+        //   새 원장 길이 밝힘 한 글자로 조용히 들어오는 것을 사람이 눈으로 보게 한다.
+        //   (이것은 **한 줄 안**을 보는 글자 닻이다 — 여러 줄로 쪼갠 호출은 못 본다. 그 구멍은 관문이 길로 막는다.)
+        var ledgerMarks = new[] { "/confirm", "/cancel", "/stock/adjust", "/stock/transfer", "/bom/assemble",
+                                  "/bom/disassemble", "/collections", "/payments", "/convert-to-", "/auto-orders",
+                                  "/legacy-mdb", "/alerts/" };
+        foreach (var file in files)
+        {
+            var lines = File.ReadAllLines(file);
+            for (var i = 0; i < lines.Length; i++)
+            {
+                var line = lines[i];
+                if (line.TrimStart().StartsWith("//", StringComparison.Ordinal)) continue;
+                if (!Regex.IsMatch(line, @"(?<![A-Za-z])probeCall\(")) continue;
+                var hit = ledgerMarks.FirstOrDefault(m => line.Contains(m, StringComparison.Ordinal));
+                Assert.True(hit is null,
+                    $"{Path.GetFileName(file)}:{i + 1} — 원장 길({hit}) 을 plain probeCall 로 두드린다. "
+                    + "원장에 쌓이는 길은 ledgerProbeCall 로 적어라(관문은 동의 없으면 부르지 않는다).");
+            }
+        }
 
         foreach (var file in new[] { "evf-load.mjs", "evf-no-load.mjs" })
         {

@@ -5,6 +5,13 @@
 //   가서 stock_ledger · 월요약에 줄이 **쌓인다**. 그 원장은 INSERT ONLY(헌법 #3)라 **지울 수 없다**.
 //   이 PC 의 기본값은 실물 3306 이고 CI 는 이 묶음을 돌리지 않는다 ⇒ 사람이 손으로 돌릴 때만 터진다.
 //
+// 🔴 2026-11-29 §21 고침 8 ④ ([3-V] 고침 7 N-3 덧 · 기준 글 바로잡음) — 아래 기준 글은 **실제보다 세다.**
+//   ⬛ 원문 보존: 「기준 — **관문이 없는 꼴로는 한 줄도 쓰지 않는다.**」
+//   실제 기준은 「**원장(stock_ledger·journal_*)에 안 쌓으면 동의 없이 쓴다**」 다. [3-V] 실측에서 동의 없이
+//   `POST /api/items`(스크립트 글자가 든 이름) · `POST /api/partners`(10000자) · `POST /api/purchase/receipts`
+//   (음수·0원 **초안**)가 서버까지 **갔고** 원장 줄은 **0** 이었다. 그렇게 고른 까닭은 EVF 6대 영역(악의·혼돈·
+//   무지)이 **거절을 기대하는 두드림**으로만 재지는데 그것까지 막으면 베타 절대 게이트가 0건이 되기 때문이다(W-4).
+//   ⇒ 「한 줄도」 는 **원장 길에서만** 참이다. 고침 8 ③ 이 그 「원장 길」 을 글자에서 **길 목록**으로 옮겼다.
 // 기준 — **관문이 없는 꼴로는 한 줄도 쓰지 않는다.**
 //   ⓐ 명시 동의: HITPAN_SMOKE_ALLOW_WRITE=1 이 없으면 쓰지 않고 멈춘다(사람 말로 까닭을 찍는다).
 //      「시험 테넌트인지 스스로 알아본다」 가 아니라 **사람의 명시 동의**를 고른 까닭 — 대상이 시험인지를
@@ -41,19 +48,37 @@
 //     `*.trycloudflare.com` · `192.168.x` 가 **전부 통과**했다. 대소문자를 가리고 한 이름만 봤기 때문이다.
 // 고침 7 ② — **소문자로 내려 견주고** 목록을 넓힌다. 누구의 주소인지 사람 말로 함께 적는다.
 const BANNED_HOST_RULES = [
+  // 🔴 2026-11-29 §21 고침 8 ② ([3-V] 고침 7 N-2) — **호스트를 못 읽으면 멈춘다.**
+  //   ⬛ 고침 7 의 꼴(보존): 이 칸이 없었다 ⇒ 스킴 없는 `demo.hitpan.kr:5257` 이 `[호스트 (없음)]` 을
+  //      **찍고도 지났다**(`new URL` 이 `demo.hitpan.kr:` 을 스킴으로 읽어 호스트가 빈칸이 된다).
+  //   실해는 N-1 보다 작다(그 주소로는 `fetch` 가 길을 못 읽어 쓰기가 안 간다). 그러나 **고침 6 은 멈췄고**,
+  //   무엇보다 이 차수가 내내 쓴 원칙이 「**못 읽으면 막는 쪽**」 이다 — 어디로 쓰는지 모르면 쓰지 않는다.
+  { why: '주소에서 호스트를 읽지 못했다 — 어디로 쓰는지 모르면 쓰지 않는다', test: (h) => h === '' },
   { why: '히트판 도메인(운영·시연 · demo 를 포함한 모든 하위 이름)', test: (h) => h === 'hitpan.kr' || h.endsWith('.hitpan.kr') },
   { why: '원클릭 설치가 만드는 고객사 도메인 꼴 hitpan-{계정명}.kr', test: (h) => /^hitpan-[^.]+\.kr$/.test(h) },
   { why: 'cloudflared 터널 주소(남의 PC 로 이어진다)', test: (h) => h === 'trycloudflare.com' || h.endsWith('.trycloudflare.com') },
   { why: '사설 IP — 이 PC 가 아닌 다른 PC', test: (h) => /^10\./.test(h) || /^192\.168\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h) },
 ];
 
+/**
+ * 🔴 2026-11-29 §21 고침 8 ① ([3-V] 고침 7 N-1 — **좁은 되돌림**) — 호스트 **끝의 점**을 떼고 견준다.
+ *
+ * ⬛ 고침 7 의 꼴(보존): `return new URL(raw).hostname.toLowerCase();` — 끝의 점이 그대로 남았다.
+ * 까닭 — `http://demo.hitpan.kr./api` · `http://gisskso.hitpan.kr.:5257` 의 끝 점은 **유효한 DNS 이름**(뿌리까지
+ *   적은 꼴)이고 `fetch` 가 받아들여 **같은 서버로 간다**. 그런데 `hostname` 은 `demo.hitpan.kr.` 을 돌려주고
+ *   `endsWith('.hitpan.kr')` 는 거짓이 되어 **운영 판정을 통째로 지났다**(#39).
+ *   고침 6 의 `where.includes('demo.hitpan.kr')` 는 날 글자를 봐서 이 꼴을 **멈췄다** ⇒ 고침 7 이 놓친 되돌림이다.
+ * 경계는 손대지 않는다 — `172.15`·`172.32`·`127.0.0.1` 은 사설/남의 PC 가 아니라 **통과가 맞다**([3-V] 실측).
+ */
+const stripTrailingDot = (host) => host.replace(/\.+$/, '');
+
 /** 주소에서 **소문자 호스트 이름**만 뽑는다. 주소 꼴이 아니면 글자 전체를 소문자로 본다. */
 function hostOf(target) {
   const raw = String(target ?? '').trim();
   try {
-    return new URL(raw).hostname.toLowerCase();
+    return stripTrailingDot(new URL(raw).hostname.toLowerCase());
   } catch {
-    return raw.toLowerCase();
+    return stripTrailingDot(raw.toLowerCase());
   }
 }
 
@@ -66,6 +91,46 @@ function whereLine(target) {
 }
 
 const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+// ───────────────────────────────────────────────────────────────────────────────
+// 🔴 2026-11-29 §21 고침 8 ③ ([3-V] 고침 7 N-3) — **원장에 쌓이는 길에서는 「거절 기대」 밝힘을 받지 않는다.**
+//
+// ⬛ 고침 7 의 꼴(보존): `if (opts.rejectExpected) { console.log(…건너뜀…); return; }` — 길을 **안 보고**
+//   밝힘만 보고 지나게 했다. [3-V] 변이 Y-1 실측: `evf-load.mjs` 에 `probeCall('POST','/api/stock/adjust',…)`
+//   **한 줄**을 넣으니 닻 **9/9 초록**이고 동작으로도 관문을 지나 **요청이 서버까지 갔다**(동의 없음).
+//   명세서의 「성공 기대 쓰기는 apiCall 로 쓴다」 는 **약속이고 관문이 아니다**(「게이트는 글자가 아니라 동작」).
+//
+// 그래서 **길로 가린다.** 아래 목록은 내가 레포에서 **원장에 INSERT 하는 입구를 거슬러 세어** 정했다(근거는
+// 개발명세서 §21-3 표 — 입구 24개). 두 갈래로 쓴다:
+//   · Dapper 생 SQL `INSERT INTO stock_ledger` / `AutoJournalHelper.InsertEntryAsync·InsertLineAsync`
+//   · **EF 리포지토리** `Repository<StockLedger>().AddAsync(...)` — 생 SQL grep 만으로는 매입·출고 **확정이 빠진다**
+// 🔴 넓게 잡는다 = **못 읽으면 막는 쪽**. 원장에 안 쌓는데 걸리는 자리(급여 전표 확정·취소 · 이관 preview·
+//   reconcile · `*/convert-to-*`)가 있는 것을 알고 둔다 — 그 쪽으로 틀리면 **관문을 더 요구**할 뿐이고,
+//   빠뜨리는 쪽으로 틀리면 지울 수 없는 원장이 쌓인다.
+const LEDGER_WRITE_PATHS = [
+  { why: '재고 원장 직접 조정·창고 이동(stock_ledger)', test: (p) => /^\/api\/stock\/(adjust|transfer)$/.test(p) },
+  { why: 'BOM 조립·해체(자재 OUT + 완제품 IN + 분개)', test: (p) => /^\/api\/bom\/(assemble|disassemble)$/.test(p) },
+  { why: '전표 확정·확정취소(stock_ledger + journal_*)', test: (p) => /\/(confirm|bulk-confirm|cancel)$/.test(p) },
+  { why: '전표 전환 — 확정 사슬에 붙는 자리', test: (p) => /\/convert-to-/.test(p) },
+  { why: 'BOM 부족 알림 자동발주(autoReceive 로 매입확정까지 간다)', test: (p) => /^\/api\/bom\/alerts\/[^/]+\/order/.test(p) },
+  { why: '판매 자동발주(autoReceive 로 매입확정까지 간다)', test: (p) => /^\/api\/sales\/auto-orders/.test(p) },
+  { why: '수금·지급(journal_entries + journal_lines)', test: (p) => /^\/api\/(collections|payments)(\/|$)/.test(p) },
+  { why: '경비 처리 승인(분개)', test: (p) => /^\/api\/finance\/expenses\/[^/]+\/process$/.test(p) },
+  { why: '급여 지급(분개)', test: (p) => /^\/api\/payroll\/(slips|severance)\/[^/]+\/pay$/.test(p) },
+  { why: '세금계산서 취소(분개)', test: (p) => /^\/api\/sales\/tax-invoices\/[^/]+\/cancel$/.test(p) },
+  { why: '레거시 MDB 이관 — 원장을 벌크로 적재한다', test: (p) => /^\/api\/migration\/legacy-mdb/.test(p) },
+];
+
+/** 그 길이 **원장에 쌓이는 길**인가. 질의문자열은 떼고 소문자로 견준다. */
+function ledgerRuleOf(path) {
+  const p = String(path ?? '').split('?')[0].toLowerCase();
+  return LEDGER_WRITE_PATHS.find((r) => r.test(p)) ?? null;
+}
+
+/** 관문이 **부르지 않고 건너뛴** 원장 길 — 사람이 끝에서 「안 쟀음」 을 셀 수 있게 모아 둔다. */
+const skippedLedgerCalls = [];
+export const ledgerSkips = () => skippedLedgerCalls.slice();
+// ───────────────────────────────────────────────────────────────────────────────
 
 /** 통과 안내를 한 번만 찍기 위한 표시(멈춤 안내는 언제나 찍는다). */
 let announced = false;
@@ -128,19 +193,46 @@ export function requireWriteConsent(target, name, what) {
  * @param {string} method HTTP 동작
  * @param {string} path   길(예: `/api/stock/adjust`)
  * @param {{rejectExpected?: boolean}} [opts] 거절 기대 두드림 밝힘
+ * @returns {boolean} **불러도 되는가.** 거짓이면 호출자는 그 요청을 **보내지 않고** 다음 칸으로 간다.
+ *   (고침 8 ③ 에서 돌려주는 값이 생겼다 — 고침 7 까지는 돌려주는 값이 없었다. 값을 안 보는 옛 호출자는
+ *    그대로 돈다: 원장 길이 아닌 자리에서는 언제나 참이고, 막아야 할 자리에서는 `process.exit(1)` 이 먼저다.)
  */
 export function guardWriteCall(target, name, method, path, opts = {}) {
   const verb = String(method ?? 'GET').toUpperCase();
-  if (!WRITE_METHODS.has(verb)) return;      // 읽기 — 지난다
-  if (isAuthPath(path)) return;              // 로그인 — 업무 자료 아님
+  if (!WRITE_METHODS.has(verb)) return true;      // 읽기 — 지난다
+  if (isAuthPath(path)) return true;              // 로그인 — 업무 자료 아님
+
+  // 🔴 고침 8 ③ — **원장 길이 먼저다.** 밝힘보다 길을 먼저 본다(밝힘으로 둘러대는 길을 닫는다).
+  const ledger = ledgerRuleOf(path);
+  if (ledger && opts.rejectExpected) {
+    const host = hostOf(target);
+    const banned = BANNED_HOST_RULES.find((r) => r.test(host));
+    if (banned || process.env.HITPAN_SMOKE_ALLOW_WRITE !== '1') {
+      // 멈추지 않고 **이 칸만 안 재고 지나간다** — EVF 6대 영역은 베타 절대 게이트라 죽이면 안 된다(W-4).
+      //   그러나 요청은 **보내지 않는다**: [3-V] 가 적발한 것이 바로 「동의 없이 서버까지 갔다」 였다.
+      console.error(`\n🔴 ${name} — 이 칸은 **안 쟀습니다**. 부르지 않았습니다.`);
+      console.error(`   ${verb} ${path} — ${ledger.why} 입니다 = 재고·회계 원장에 줄이 쌓이는 길입니다.`);
+      console.error(`   원장은 지울 수 없으므로(INSERT ONLY · 헌법 #3), 「거절될 것을 기대한다」 는 밝힘만으로는 부르지 않습니다.`);
+      console.error(`   두드리려던 주소: ${whereLine(target)}`);
+      if (banned) console.error(`   이 주소는 ${banned.why} 입니다 — 동의가 있어도 부르지 않습니다.`);
+      else console.error(`   지워도 되는 시험용 데이터베이스가 맞다면 HITPAN_SMOKE_ALLOW_WRITE=1 을 붙여 다시 실행해 주세요.`);
+      console.error(`   나머지 측정은 이어서 돕니다.\n`);
+      skippedLedgerCalls.push(`${verb} ${path}`);
+      return false;
+    }
+    // 동의가 있다 — 주소 검사·안내까지 그대로 지나게 한다(밝힘으로 건너뛰지 않는다).
+    requireWriteConsent(target, name, `${verb} ${path}`);
+    return true;
+  }
 
   if (opts.rejectExpected) {
-    // 밝혀 둔 두드림 — 로그에 남겨 사람이 「무엇이 관문을 안 지났나」 를 눈으로 셀 수 있게 한다.
-    console.log(`   · 관문 건너뜀(거절 기대 두드림): ${verb} ${path}`);
-    return;
+    // 원장에 **안 쌓는** 길의 밝혀 둔 두드림 — 로그에 남겨 사람이 눈으로 셀 수 있게 한다.
+    console.log(`   · 관문 건너뜀(거절 기대 두드림 · 원장 길 아님): ${verb} ${path}`);
+    return true;
   }
 
   requireWriteConsent(target, name, `${verb} ${path}`);
+  return true;
 }
 
 /** 거절 기대 두드림 밝힘 — 호출 자리에서 이 상수를 넘긴다(글자가 짧아 눈에 띈다). */

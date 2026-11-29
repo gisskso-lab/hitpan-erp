@@ -90,12 +90,30 @@ public partial class PurchaseReceiptPage : ComponentBase
         //   이라 그 값은 400 이 되고, 화면 콤보에는 활성만 담겨 그 전표 안에서 바로잡을 길이 0 이었다 = 결함 1 의
         //   막다른 길이 되돌아온다. 이 메서드는 머리값이 빌 때마다 다시 불려 목록을 새로 읽으므로(호출 4자리)
         //   세션 중에 창고가 쉬게 된 경우도 다음 동작에서 다시 잰다.
+        // 🔴 2026-11-29 §21 고침 8 ⑤ ([3-V] 고침 7 N-6 · PM 가름) — 갈아끼운 길만 묻기 위해 **먼저 있던 값**을 기억한다.
+        var previousHeader = _headerWarehouseId;
+
         var mainWh = _warehouses.FirstOrDefault(x => x.IsActive && (x.WhCode == "MAIN" || x.WhCode == "WH-MAIN"))
                      ?? _warehouses.FirstOrDefault(x => x.IsActive);
         _headerWarehouseId = mainWh?.WarehouseId ?? string.Empty;
 
-        // 🔴 §20 고침 7 ④ — 이 값은 화면이 **맞춰 둔** 값이다(사람이 고른 값이 아니다). 저장 전에 확인창으로 묻는다.
-        _headerWarehouseAutoSet = mainWh is not null;
+        // 🔴 2026-11-29 §21 고침 8 ⑤ ([3-V] 고침 7 N-6 · PM 가름) — **처음 세운 기본값은 묻지 않는다.**
+        //   ⬛ 고침 7 의 꼴(보존): `_headerWarehouseAutoSet = mainWh is not null;`
+        //      — 「이 값은 화면이 맞춰 둔 값이다(사람이 고른 값이 아니다). 저장 전에 확인창으로 묻는다.」
+        //   까닭 — 이 메서드는 `OnInitializedAsync`(235줄)에서 불리므로 **새 전표를 열 때마다** 표시가 서고,
+        //   사람이 콤보를 건드리지 않는 **평상 길(거의 전부)** 에서 **전표마다 첫 저장에 확인창**이 떴다.
+        //   🔴 같은 차수에서 스모크 통과 안내를 「20번 → 1번」 으로 줄인 까닭이 「안내가 많으면 사람이 안 읽는다」
+        //   였는데 그 까닭이 확인창에는 적용되지 않았다 ⇒ 정작 **갈아끼운 위험 장면**에서 읽지 않고 누른다.
+        //   「쓰기가 겁나 쉬웠다」(히트판이 이긴 까닭) 와도 부딪힌다.
+        //   ⇒ 묻는 자리를 **사람이 고른(화면에 서 있던) 값을 바꾼 자리**로 좁힌다. 빈 칸 → 기본값은 「바꾼 것」이
+        //     아니다. 문구의 세 장면 가름(505 ~ 549줄)은 **그대로 두고 뜨는 조건만** 좁혔다.
+        //   🔴 좁혀도 원장이 열리지 않는 근거 — ⓐ 쉬는 창고를 산 창고로 **갈아끼우는** 두 길은 그대로 묻는다
+        //     (여기: 먼저 값이 있었고 달라진 때 · `ReloadWarehousesAsync` 182줄: 늘 묻는다) ⓑ 목록을 못 읽은
+        //     빈 꼴은 `mainWh` 가 null 이라 머리값이 빈 칸이고, 저장이 492줄 「입고창고를 먼저 골라 주세요」 로
+        //     따로 막힌다 ⓒ 쉬는 창고가 **줄**에 있으면 `inactiveLineCount > 0` 로 여전히 묻는다.
+        _headerWarehouseAutoSet = mainWh is not null
+            && !string.IsNullOrWhiteSpace(previousHeader)
+            && !string.Equals(previousHeader, mainWh.WarehouseId, StringComparison.OrdinalIgnoreCase);
 
         // 🔴 쓸 수 있는 창고가 0 이면 조용히 끝내지 않는다 — 무엇을 해야 하는지 알린다(막다른 길 금지).
         //   목록을 못 읽은 경우는 위에서 이미 알렸으므로 두 번 알리지 않는다.

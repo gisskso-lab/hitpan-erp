@@ -8,7 +8,7 @@
 
 import autocannon from 'autocannon';
 import { randomUUID } from 'crypto';
-import { guardWriteCall, REJECT_EXPECTED } from './write-gate.mjs';
+import { guardWriteCall, REJECT_EXPECTED, ledgerSkips } from './write-gate.mjs';
 
 const API = 'http://localhost:5257';
 const TOKEN = process.env.TOKEN;
@@ -46,6 +46,13 @@ async function realRefs() {
 
 const results = [];
 function log(area, name, ok, detail) {
+  // 🔴 2026-11-29 §21 고침 8 ③ — 관문이 **부르지 않은** 칸은 PASS 도 FAIL 도 아니다.
+  //   거짓 초록(안 쟀는데 통과로 셈)도, 거짓 빨강(사람이 게이트를 끄게 만드는 쪽 · [3-V] N-5)도 만들지 않는다.
+  if (ok === 'skip') {
+    console.log(`[SKIP][${area}] ${name} — ${detail}`);
+    results.push({ area, name, ok: true, skipped: true, detail });
+    return;
+  }
   const mark = ok ? 'PASS' : 'FAIL';
   console.log(`[${mark}][${area}] ${name} — ${detail}`);
   results.push({ area, name, ok, detail });
@@ -54,7 +61,12 @@ function log(area, name, ok, detail) {
 async function apiCall(method, path, body, headers = {}, gate = {}) {
   // 🔴 고침 7 ① — **쓰는 호출 바로 앞** 관문. 이 파일의 쓰기는 전부 **거절을 기대하는 두드림**이라
   //   호출 자리에서 REJECT_EXPECTED 로 밝힌다. 읽기 측정(GET)은 동의 없이 돈다 ⇒ EVF 가 죽지 않는다.
-  guardWriteCall(API, 'EVF 부하·장애 스모크', method, path, gate);
+  // 🔴 2026-11-29 §21 고침 8 ③ ([3-V] 고침 7 N-3) — 관문의 **판정을 지킨다.**
+  //   ⬛ 고침 7 의 꼴(보존): `guardWriteCall(API, …, gate);` — 돌려주는 값을 안 봤다. 그래서 원장 길도
+  //      밝힘 한 글자로 지나 **요청이 서버까지 갔다**. 이제 관문이 거짓을 돌려주면 **fetch 를 하지 않는다.**
+  if (!guardWriteCall(API, 'EVF 부하·장애 스모크', method, path, gate)) {
+    return { ok: false, status: 0, body: null, raw: '', gateSkipped: true };
+  }
   const h = { 'Content-Type': 'application/json', Authorization: `Bearer ${TOKEN}`, ...headers };
   const opts = { method, headers: h };
   if (body !== undefined) opts.body = JSON.stringify(body);
@@ -71,6 +83,15 @@ async function apiCall(method, path, body, headers = {}, gate = {}) {
 //   사장님 품질 헌법의 베타 절대 게이트). 반대로 **성공을 기대하는 쓰기를 새로 더하면** apiCall 로 부르게 되고
 //   그때는 관문이 동의를 묻는다 = 기본값이 「막는다」 쪽이다.
 const probeCall = (method, path, body, headers = {}) => apiCall(method, path, body, headers, REJECT_EXPECTED);
+
+// 🔴 2026-11-29 §21 고침 8 ③ — **원장 길**(확정·조정·조립·분개) 두드림은 이 이름으로만 부른다.
+//   이름이 관문은 아니다 — 관문은 길로 가린다(write-gate 의 LEDGER_WRITE_PATHS). 이 이름이 하는 일은 둘:
+//   ⓐ 읽는 사람에게 「이 칸은 동의가 없으면 **안 쟀다**」 를 알린다 ⓑ 닻(S7)이 **plain `probeCall` + 원장 길** 을
+//      빨강으로 잡게 해, 새 원장 길이 밝힘 한 글자로 조용히 들어오는 것을 막는다.
+const ledgerProbeCall = (method, path, body, headers = {}) => apiCall(method, path, body, headers, REJECT_EXPECTED);
+/** 관문이 안 부른 칸인가 — 그러면 PASS/FAIL 이 아니라 `'skip'` 으로 적는다. */
+const gateSkipped = (r) => r?.gateSkipped === true;
+const skipNote = '안 쟀음 — 원장 길이라 관문이 부르지 않았다(HITPAN_SMOKE_ALLOW_WRITE=1 이면 잰다)';
 
 // ─────────────────────────────────────────
 // 영역1: 부하 — 동시 50사용자, 10초
@@ -180,14 +201,15 @@ async function testChaos() {
   const fakeId = '00000000-0000-0000-0000-000000000000';
   // ⬛ 낡음 (고침 5 ①): apiCall('POST', …/confirm, {}) — 키 0. 확정 입구의 [IdempotencyKey] 는 이 PR 전부터
   //   있었으므로 이 두 칸은 고침 4 의 회귀가 아니라 **이전부터 거짓 초록**이었다.
-  const r = await probeCall('POST', `/api/purchase/receipts/${fakeId}/confirm`, {}, { 'Idempotency-Key': idem() });
-  log('혼돈', '없는 ID 확정 시도', (r.status === 404 || r.status === 400) && notIdemReject(r),
-    `HTTP ${r.status} — ${r.raw.slice(0, 100)}`);
+  // 🔴 §21 고침 8 ③ — 확정은 **원장 길**이다(없는 Id 라도 길 자체가 그렇다) ⇒ ledgerProbeCall 로 부른다.
+  const r = await ledgerProbeCall('POST', `/api/purchase/receipts/${fakeId}/confirm`, {}, { 'Idempotency-Key': idem() });
+  log('혼돈', '없는 ID 확정 시도', gateSkipped(r) ? 'skip' : ((r.status === 404 || r.status === 400) && notIdemReject(r)),
+    gateSkipped(r) ? skipNote : `HTTP ${r.status} — ${r.raw.slice(0, 100)}`);
 
   // 없는 delivery 확정
-  const r2 = await probeCall('POST', `/api/sales/deliveries/${fakeId}/confirm`, {}, { 'Idempotency-Key': idem() });
-  log('혼돈', '없는 delivery 확정 시도', (r2.status === 404 || r2.status === 400) && notIdemReject(r2),
-    `HTTP ${r2.status} — ${r2.raw.slice(0, 100)}`);
+  const r2 = await ledgerProbeCall('POST', `/api/sales/deliveries/${fakeId}/confirm`, {}, { 'Idempotency-Key': idem() });
+  log('혼돈', '없는 delivery 확정 시도', gateSkipped(r2) ? 'skip' : ((r2.status === 404 || r2.status === 400) && notIdemReject(r2)),
+    gateSkipped(r2) ? skipNote : `HTTP ${r2.status} — ${r2.raw.slice(0, 100)}`);
 
   // 🔴 2026-11-29 §19 고침 6 ② ([4] 고침 5 재확인 P1-B) — 아래 두 칸은 **실재하는** 거래처·품목·창고로 겨눈다.
   //   ⬛ 낡음: items: [{ poItemId: null, itemId: fakeId, warehouseId: fakeId, qty: -5, … }]  ← 없는 Id
@@ -310,12 +332,16 @@ async function testAge() {
   await testAge();
 
   const failed = results.filter(r => !r.ok);
-  const passed = results.length - failed.length;
+  // 🔴 §21 고침 8 ③ — **안 쟀음**을 PASS 에서 빼고 따로 센다(안 쟀는데 「전부 통과」 로 읽히면 안 된다).
+  const skips = results.filter(r => r.skipped);
+  const passed = results.length - failed.length - skips.length;
   console.log(`\n${'='.repeat(50)}`);
-  console.log(`EVF 최종: ${passed}/${results.length} PASS`);
+  console.log(`EVF 최종: ${passed}/${results.length - skips.length} PASS`
+    + (skips.length > 0 ? ` · 🔴 안 쟀음 ${skips.length}칸(원장 길 관문 — ${ledgerSkips().join(' · ')})` : ''));
 
   const byArea = {};
   for (const r of results) {
+    if (r.skipped) continue;   // §21 고침 8 ③ — 안 쟀음은 영역 점수에도 안 센다
     if (!byArea[r.area]) byArea[r.area] = { pass: 0, total: 0 };
     byArea[r.area].total++;
     if (r.ok) byArea[r.area].pass++;
