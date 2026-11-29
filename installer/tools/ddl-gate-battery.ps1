@@ -142,7 +142,11 @@ $cases = @(
   @{ N = 'P10 트랜잭션 속 허용 표 시드';             E = 'PASS';  T = { param($s) Add-Tail $s ("START TRANSACTION;`nINSERT INTO " + (Tbl 'common_codes') + " (id) VALUES (9002);`nCOMMIT;") } }
   @{ N = 'P11 조건부 구문 없는 CREATE TRIGGER';      E = 'PASS';  T = { param($s) Add-Tail $s ('CREATE TRIGGER ' + (Tbl 'zz_t4') + ' AFTER INSERT ON ' + (Tbl 'items') + ' FOR EACH ROW BEGIN SET @a=1; INSERT INTO ' + (Tbl 'stock_ledger') + ' (' + (Tbl 'id') + ') VALUES (1); END;') } }
 
-  # ⑥ 아직 못 막는 자리 — 결재에 올린 것 · 기대를 PASS 로 적어 숨기지 않는다
+  # ⑥ 🔴 거짓 차단 감시 ([4] 5차 P3 5-1 · 5-2 · 고침 7)
+  @{ N = 'P12 주석이 모드 이름을 글로 언급 (5-1)';     E = 'PASS';  T = { param($s) Add-Tail $s ('CREATE TABLE ' + (Tbl 'zz_c5') + ' (' + (Tbl 'id') + ' int COMMENT ' + $Q + 'do not use NO_BACKSLASH_ESCAPES in sql_mode' + $Q + ') ENGINE=InnoDB;') } }
+  @{ N = 'P13 DELIMITER $$ 손 루틴 2문장 (5-2)';      E = 'PASS';  T = { param($s) Add-Tail $s ('DELIMITER $$' + "`nCREATE PROCEDURE " + (Tbl 'zz_p2') + '() BEGIN SET @a=1; INSERT INTO ' + (Tbl 'stock_ledger') + ' (' + (Tbl 'id') + ') VALUES (1); END$$' + "`nDELIMITER ;") } }
+
+  # ⑦ 아직 못 막는 자리 — 결재에 올린 것 · 기대를 PASS 로 적어 숨기지 않는다
   @{ N = 'K01 허용 문장 안에 고객 행 끼움 (대장 W-X-18)'; E = 'PASS'; T = { param($s) Add-Tail $s ('INSERT INTO ' + (Tbl 'common_codes') + ' (id, tenant_id, code) VALUES (9001, 7, ' + $Q + 'LEAK' + $Q + ');') } }
   @{ N = 'K02 프로시저 몸 안 INSERT (import 때 안 돎)';   E = 'PASS'; T = { param($s) Add-Tail $s ('DELIMITER $$' + "`nCREATE PROCEDURE " + (Tbl 'zz_p1') + '() BEGIN INSERT INTO ' + (Tbl 'users') + ' (' + (Tbl 'id') + ') VALUES (1); END$$' + "`nDELIMITER ;") } }
 )

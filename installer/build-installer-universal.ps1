@@ -256,6 +256,10 @@ function Get-SqlStatementList {
     param([string]$Body)
     $out = New-Object System.Collections.ArrayList
     $buf = New-Object System.Text.StringBuilder
+    # 🔴 고침 7([4] 5차 P3 5-2) — `DELIMITER xx` 는 **SQL 이 아니라 클라이언트 지시**다. 줄째 남겨 두면
+    #   손으로 쓴 `DELIMITER $$ CREATE PROCEDURE … BEGIN …` 에서 `$$` 가 덩이 머리에 남아 `BEGIN` 의 「머리가 CREATE…PROCEDURE」 조건이 깨져
+    #   적법한 루틴이 **거짓 차단**됐다(정본은 `;;` 라 지금 영향 0 · 그래도 사고 꼴이라 받는다). ⇒ 가름 전에 그 줄만 지운다.
+    $Body = [regex]::Replace($Body, '(?im)^[ \t]*DELIMITER\b.*$', ' ')
     $txt = $Body; $i = 0; $depth = 0
     while ($i -lt $txt.Length) {
         $ch = $txt[$i]
@@ -346,7 +350,17 @@ if ($script:sqlUnterminated) { throw "  ❌ 게이트3·4 실패: 닫히지 않�
 # 🔴 고침 5([4] 4차 P2 4-5) — `SQL_MODE` 에 `NO_BACKSLASH_ESCAPES` 가 있으면 **문자열 가름이 달라진다**(`'x\'` 가 닫힌 문자열이 된다).
 #   이 게이트는 역슬래시 피함이 늘 켜진 것으로 읽으므로, 그 모드가 나오면 **읽기 전제가 깨진 것**이다 ⇒ 막는 쪽으로 끝낸다.
 #   정본 실측 = `NO_AUTO_VALUE_ON_ZERO` 뿐이라 지금 영향 0.
-if ($sqlNoComments -match '(?i)NO_BACKSLASH_ESCAPES') { throw "  ❌ 게이트3·4 실패: SQL_MODE 에 NO_BACKSLASH_ESCAPES — 문자열 가름 전제가 달라져 데이터 문장이 숨을 수 있다. 출시 차단." }
+# ⬛ [낡은 줄 · 고침 7 전 · [4] 5차 P3 5-1 — 파일 **전체 글자**를 봐서, 적법한 열 주석이 모드 이름을 **글로 언급**만 해도 차단됐다
+#   (`COMMENT 'do not use NO_BACKSLASH_ESCAPES in sql_mode'` → 차단 · 우리는 주석에 규칙을 적는 버릇이 있다 = 거짓 차단 꼴)]
+# ⬛ if ($sqlNoComments -match '(?i)NO_BACKSLASH_ESCAPES') { throw … }
+# 🔴 고침 7([4] 5차 P3 5-1) — **모드를 세우는 자리**(`SQL_MODE = <값>`)의 **값**만 본다. 글로 언급한 주석은 `=` 가 없어 걸리지 않는다.
+#   한계(정직히): 주석 안에 `sql_mode='NO_BACKSLASH_ESCAPES'` 를 **그대로** 적으면 아직 걸린다 — 드물고 **막는 쪽**이라 그대로 둔다.
+$modeHits = [regex]::Matches($sqlNoComments, "(?i)\bSQL_MODE\b\s*=\s*('(?:[^']|'')*'|[A-Za-z0-9_,@.]+)")
+foreach ($modeHit in $modeHits) {
+    if ($modeHit.Groups[1].Value -match '(?i)NO_BACKSLASH_ESCAPES') {
+        throw "  ❌ 게이트3·4 실패: SQL_MODE 에 NO_BACKSLASH_ESCAPES 를 세운다 — 문자열 가름 전제가 달라져 데이터 문장이 숨을 수 있다. 출시 차단."
+    }
+}
 $tableHead  = '(?is)^\s*CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?((?:`[^`]+`|[A-Za-z0-9_$]+)(?:\s*\.\s*(?:`[^`]+`|[A-Za-z0-9_$]+))*)'
 $dataVerb   = '(?is)^\s*(?:INSERT|REPLACE)\b(?:\s+(?:LOW_PRIORITY|DELAYED|HIGH_PRIORITY|IGNORE))*\s*(?:INTO\b)?\s*'
 $dataName   = '((?:`[^`]+`|[A-Za-z0-9_$]+)(?:\s*\.\s*(?:`[^`]+`|[A-Za-z0-9_$]+))*)'
