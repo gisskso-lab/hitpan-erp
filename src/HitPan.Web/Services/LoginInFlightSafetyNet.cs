@@ -136,10 +136,6 @@ public sealed class LoginInFlightSafetyNet
     /// </summary>
     public bool ShouldFallBackToForm(long nowMs)
     {
-        if (!_navigated)
-        {
-            return false;
-        }
 
         _navigatedSeenAtMs ??= nowMs;
         return nowMs - _navigatedSeenAtMs.Value >= FallBackToFormMs;
