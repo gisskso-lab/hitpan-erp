@@ -114,7 +114,10 @@
 // 🔴 고침 3(11/29 · 작업지시서 §8-14 ② ③) — 합계 145 → 146(새 1 · 바뀐 칸 K-C30a 반례 21 → 38)
 // 🔴 고침 4(11/29 · 작업지시서 §8-15 ① ~ ⑤) — 합계 146 그대로(새 0) · 바뀐 칸 K-C30a 반례 38 → 43 + 중지 상한 stop 전용 + 착지 상한 20초 ·
 //   K-C30b 꼴 7 → 9(PM 실측 거짓 초록 후보 · P2-2 꼴) + 표본에 화면 안 눈금(t) + 콘솔 전달 지체 꼴 둘
-//   K-C30b 물러남 요약(stallSum) → 판정 — f301fc57 실제 꼴(진행 그림 0 · 처음부터 입력 칸) = 거짓 · 정상 꼴(진행 그림 → 30초 무렵 입력 칸) = 참 · 깜빡임 · 머묾
+//   K-C30b 물러남 요약(stallSum) → 판정 — f301fc57 실제 꼴(진행 그림 0 · 처음부터 입력 칸) = 거짓 · 정상 꼴(진행 그림 → 30초 무렵 입력 칸) = 참
+// 🔴 고침 5(11/29 · 작업지시서 §8-16 ① ~ ⑤) — 합계 146 그대로(새 0) · 바뀐 칸 K-C30a 반례 43 → 42(누름 기준 상한 2 ⬛ · 「뒤로 가기 +40000」 1 더함) ·
+//   기준 상한을 **두 장면** 다 잼 · back 정상 꼴 수를 PM 실측(누름 37 255 / 뒤로 가기 30 500)으로 맞춤 · 착지 12초 꼴 참(고침 4 거짓 빨강 구멍) ·
+//   누름 기준 불성립 칸(fallClickTooLate 60 000) · 착지 25초 불성립. K-C30b 「늦은 물러남(누름 +42초)」 는 이제 **기준 상한**(fallRefMs 42 500)이 두 장면 다 받는다 · 깜빡임 · 머묾
 // 가짜 값은 SELFTEST_ 머리 + 16진(+ 비번 꼴 기호)만 — 자격증명 모양 0.
 'use strict';
 
@@ -3157,11 +3160,14 @@ const c16Timers = () => (typeof process.getActiveResourcesInfo === 'function' ? 
             termsSlowProg: { slowHits: 1, progArm: 'ok', prog: { at5: { t: 5000, bar: true, id: 0, btn: true } } },
             // ⬛ [낡은 줄 · 고침 4 전] stopAfterLogin: { … prog: 54, formBefore: 0, fallClickMs: 31000, fallRefMs: 27300, early: 39 },
             // ⬛ [낡은 줄 · 고침 4 전] backRestore: { … prog: 48, formBefore: 0, fallClickMs: 31000, fallRefMs: 24000 },
-            // 🔴 고침 4(§8-15 ①) — 정상 꼴에 「물러남 전 두 꼴 밖 0」(other) 더함. 수는 K 본문을 읽지 않고 여기 따로 적는다(실측 stop 31 000 / 27 300 · back 31 000 / 24 000)
+            // ⬛ [낡은 줄 · 고침 5 전 · §8-16 ② — back 실측은 31 000 / 24 000 이 아니라 37 255 / 30 500 이다] 🔴 고침 4(§8-15 ①) — 정상 꼴에 「물러남 전 두 꼴 밖 0」(other) 더함.
+            // ⬛ [낡은 줄 · 고침 5 전]   backRestore: { …, prog: 48, formBefore: 0, other: 0, fallClickMs: 31000, fallRefMs: 24000 },
+            // 🔴 고침 5(§8-16 ②) — 정상 꼴 수를 PM 실측(고침 4 머리 UI 런 46221945003)으로 맞춘다. 수는 K 본문을 읽지 않고 여기 따로 적는다
+            //   (stop 누름 31 000 / 중지 27 300 · back 착지 2 750 → 누름 37 255 / 뒤로 가기 30 500 = 제품 30 000 + 복원 · 표지 약 500)
             stopAfterLogin: { valid: true, firstHeld: '/terms', samples: 88, last: form, btnOn: true, docsAfter: 0, dclAfter: 0,
               prog: 54, formBefore: 0, other: 0, fallClickMs: 31000, fallRefMs: 27300, early: 39 }, // 🔴 고침 3 · 고침 4 — 정상 꼴
             backRestore: { persisted: true, loginDocAfter: false, samples: 88, last: form, btnOn: true, docsAfter: 0,
-              prog: 48, formBefore: 0, other: 0, fallClickMs: 31000, fallRefMs: 24000 }, // 🔴 고침 3 · 고침 4 — 정상 꼴
+              prog: 48, formBefore: 0, other: 0, fallClickMs: 37255, fallRefMs: 30500 }, // 🔴 고침 5 — PM 실측 정상 꼴
           };
           const neg = [
             ['termsSlowProg', { prog: { at5: { t: 5000, bar: false, id: 1, btn: false } } }, 'Y2 꼴(+5초에 입력 칸)'], ['termsSlowProg', { prog: { at5: null } }, '+5초 표본 없음'],
@@ -3191,18 +3197,31 @@ const c16Timers = () => (typeof process.getActiveResourcesInfo === 'function' ? 
             ['stopAfterLogin', { prog: 20, early: 20, other: 40 }, 'P2-2 꼴(진행 그림 10초 뒤 흰 화면 20초)'],
             ['backRestore', { prog: 1, other: 58 }, 'PM 실측 거짓 초록 후보(진행 그림 1 + 흰 화면 29초)'],
             ['backRestore', { other: 1 }, '복원 뒤 두 꼴 밖 표본 1(흰 화면)'],
-            // 🔴 고침 4(§8-15 ③) — 상한은 누름 기준(장면 공통). 「누름 +42초」 는 두 장면 다 거짓.
-            ['stopAfterLogin', { fallClickMs: 42000 }, '누름 +42000(상한 밖)'], ['backRestore', { fallClickMs: 42000 }, '누름 +42000(상한 밖)'],
+            // ⬛ [낡은 줄 · 고침 5 전 · §8-16 ① ③ — 누름 기준 상한을 판정에서 뺐다(착지 5.5 ~ 20초 거짓 빨강 구멍). 늦은 물러남은 아래 「뒤로 가기 +40000」 · K-C30b 「누름 +42초」(기준 상한) 와 60 000 불성립 칸이 받는다]
+            // ⬛ [낡은 줄 · 고침 5 전] 🔴 고침 4(§8-15 ③) — 상한은 누름 기준(장면 공통). 「누름 +42초」 는 두 장면 다 거짓.
+            // ⬛ [낡은 줄 · 고침 5 전] ['stopAfterLogin', { fallClickMs: 42000 }, '누름 +42000(상한 밖)'], ['backRestore', { fallClickMs: 42000 }, '누름 +42000(상한 밖)'],
+            // 🔴 고침 5(§8-16 ② ④ · 반례 의무) — back 도 **뒤로 가기 기준 상한**을 잰다. 「뒤로 가기 +40초」 는 거짓(수 35 000 은 여기 따로 적는다).
+            ['backRestore', { fallRefMs: 40000 }, '뒤로 가기 +40000(기준 상한 밖)'],
           ];
           const posBad = Object.keys(pos).filter((n) => J[n](pos[n]) !== true);
           const negBad = neg.filter(([n, patch]) => J[n]({ ...pos[n], ...patch }) !== false).map((x) => x[2]);
-          // 🔴 고침 4(§8-15 ③ · [4] P3-1) — 「중지 기준 상한」 은 stop 에서만 먹는다: stop 은 +35 001 에 거짓 · back 은 같은 값에도 참(실제로 안 재는 칸).
-          //   back 의 늦은 물러남은 위 「누름 +42000」 과 관찰 45초가 막는다. 수(35 000)는 K 본문을 읽지 않고 여기 따로 적는다.
-          const refMaxOnlyStop = J.stopAfterLogin({ ...pos.stopAfterLogin, fallRefMs: 35001 }) === false
-            && J.backRestore({ ...pos.backRestore, fallRefMs: 36000 }) === true;
+          // ⬛ [낡은 줄 · 고침 5 전 · §8-16 ② — back 도 기준 상한을 잰다] 🔴 고침 4(§8-15 ③ · [4] P3-1) — 「중지 기준 상한」 은 stop 에서만 먹는다.
+          // ⬛ [낡은 줄 · 고침 5 전] const refMaxOnlyStop = J.stopAfterLogin({ …, fallRefMs: 35001 }) === false && J.backRestore({ …, fallRefMs: 36000 }) === true;
+          // 🔴 고침 5(§8-16 ① ②) — 기준 상한은 **두 장면** 다 먹는다: stop +35 001 거짓 · back +36 000 거짓. 수(35 000)는 K 본문을 읽지 않고 여기 따로 적는다.
+          const refMaxBoth = J.stopAfterLogin({ ...pos.stopAfterLogin, fallRefMs: 35001 }) === false
+            && J.backRestore({ ...pos.backRestore, fallRefMs: 36000 }) === false;
+          // 🔴 고침 5(§8-16 ④ · 반례 의무 · 첫째 꼴) — **착지 12초 꼴**: landMs 12 000 ⇒ 누름 기준 ≈ 46 500(12 000 + 4 000 + 505 + 30 000) · 뒤로 가기 기준 30 500.
+          //   고침 4 판에서는 누름 기준 상한 40 000 에 걸려 **거짓 빨강**이던 꼴이고, 착지 상한 20 000 에도 안 걸려 빠져나갈 길이 없었다. 새 판은 **참**이다.
+          //   함께 보는 둘 — **착지 25초** = 불성립(backLandOk 거짓) · **뒤로 가기 +40초** = 거짓(위 반례 목록).
+          const land12 = J.backRestore({ ...pos.backRestore, fallClickMs: 46500, fallRefMs: 30500 }) === true;
+          // 🔴 고침 5(§8-16 ③) — 누름 기준은 불성립 칸(60 000). 넘으면 참(= 장치) · 경계 60 000 과 착지 12초 꼴 46 500 은 거짓 · 물러남 못 봄(null)도 거짓(판정이 빨강으로 잡는 자리).
+          const clickDev = typeof W.fallClickTooLate === 'function' && W.fallClickTooLate({ fallClickMs: 60001 }) === true
+            && W.fallClickTooLate({ fallClickMs: 60000 }) === false && W.fallClickTooLate({ fallClickMs: 46500 }) === false
+            && W.fallClickTooLate({ fallClickMs: null }) === false && W.fallClickTooLate({}) === false;
           // 🔴 고침 4(§8-15 ② · [4] P2-3) — 착지 상한 성립(20 000): 실측 2 500 참 · 26 000 거짓(불성립) · 못 잼 거짓
+          //   🔴 고침 5(§8-16 ④ · 반례 의무 · 둘째 꼴) — **착지 25초** 도 거짓(불성립)
           const landOk = typeof W.backLandOk === 'function' && W.backLandOk(2500) === true && W.backLandOk(20000) === true
-            && W.backLandOk(20001) === false && W.backLandOk(26000) === false && W.backLandOk(null) === false;
+            && W.backLandOk(20001) === false && W.backLandOk(25000) === false && W.backLandOk(26000) === false && W.backLandOk(null) === false;
           // 표본기 — 가짜 문서 · 가짜 타이머 · 가짜 콘솔 · 가짜 sessionStorage 로 실제로 돌림(pageshow 표지 → 스스로 켬)
           const vm = require('vm');
           const out = [];
@@ -3239,16 +3258,17 @@ const c16Timers = () => (typeof process.getActiveResourcesInfo === 'function' ? 
           const run = timers.length === 1 && p.length === 2 && p.every((x) => x !== null) && p[0].tag === 'B' && p[0].bar === true && p[0].id === 0 && p[0].btn === true
             && p[1].bar === false && p[1].id === 1 && p[1].btn === false && W.formBack(p[1]) === true && W.formBack(p[0]) === false
             && /persisted=true path=\/login$/.test(showLine) && parseNeg.every((x) => x === null) && W.STALL_MIN_SAMPLES === 60;
-          ok = posBad.length === 0 && negBad.length === 0 && run && refMaxOnlyStop && landOk;
+          ok = posBad.length === 0 && negBad.length === 0 && run && refMaxBoth && land12 && clickDev && landOk;
           why = `양성 거짓 ${posBad.join(',') || '0'} · 반례 참 ${negBad.join(',') || '0'}(반례 ${neg.length}) · 표본기 타이머 ${timers.length} · 줄 ${lines.length}`
             + ` · 처음 ${JSON.stringify(p[0])} · 끝 ${JSON.stringify(p[1])} · pageshow ${showLine.length > 0} · 꼴 밖 null ${parseNeg.filter((x) => x === null).length}/${parseNeg.length}`
-            + ` · 중지 상한 stop 만 ${refMaxOnlyStop} · 착지 상한 ${landOk}`;
+            + ` · 기준 상한 두 장면 ${refMaxBoth} · 착지 12초 꼴 참 ${land12} · 누름 불성립 칸 ${clickDev} · 착지 상한 ${landOk}`;
         } catch (e) {
           why = `판정 셋 · 표본기 돌리기 실패 ${L.errorName(e)}`;
         }
       }
       // 🔴 고침 4(§8-15 ① ② ③) — 반례 38 → 43(두 꼴 밖 4 · 누름 기준 상한 2 · 실제와 다른 back 상한 1 뺌) · 중지 상한 stop 전용 · 착지 상한
-      check('K-C30a HQA 보류 고침 판정 셋 · 양성 3 · 반례 43 전부 거짓(머묾 · 덮어쓰기 · 불성립 · Y2 꼴 · f301fc57 헛통과 꼴 · 두 꼴 밖 · 누름 상한) · 중지 상한 stop 전용 · 착지 상한 20초 · 표본기 pageshow 표지로 스스로 켬 · 해석 꼴 밖 5 null', ok, why);
+      // 🔴 고침 5(§8-16 ① ~ ④) — 반례 43 → 42(누름 기준 상한 2 뺌 · 「뒤로 가기 +40000」 1 더함) · 기준 상한 두 장면 · 착지 12초 꼴 참 · 누름 60초 불성립 칸 · 착지 25초 불성립
+      check('K-C30a HQA 보류 고침 판정 셋 · 양성 3 · 반례 42 전부 거짓(머묾 · 덮어쓰기 · 불성립 · Y2 꼴 · f301fc57 헛통과 꼴 · 두 꼴 밖 · 뒤로 가기 상한) · 기준 상한 두 장면 · 착지 12초 꼴 참 · 누름 60초 불성립 · 착지 상한 20초 · 표본기 pageshow 표지로 스스로 켬 · 해석 꼴 밖 5 null', ok, why);
     }
     { // K-C30b 🔴 고침 3(§8-14 ③) 물러남 요약 — 표본 줄에서 물러남을 고르는 자리까지 잇는다(요약 → 판정)
       const W = b2Kit();
@@ -3283,6 +3303,7 @@ const c16Timers = () => (typeof process.getActiveResourcesInfo === 'function' ? 
           ['이른 물러남(10초)', (k, t) => (t < 10000 ? P : F), false],
           ['이른 물러남 뒤 다시 진행 그림', (k, t) => (k === 4 || t >= 30900 ? F : P), false],
           ['머묾(물러남 없음)', () => P, false],
+          // 🔴 고침 5(§8-16 ① ②) — 고침 4 판에서 back 은 누름 기준 상한(40 000 < 48 500)으로 거짓이었다. 새 판은 **기준 상한**(fallRefMs 42 500 > 35 000)이 받는다 — 두 장면 다 거짓 유지.
           ['늦은 물러남(누름 +42초)', (k, t) => (t < 42000 ? P : F), false],
           // 🔴 고침 4(§8-15 ① · 반례 의무) — 지금 판을 거짓으로 만드는 표본 꼴 둘. 고침 3 판에선 둘 다 PASS(back 은 prog 1 ≥ 1 · stop 은 early 20 ≥ 20).
           ['PM 실측 거짓 초록 후보(진행 그림 1표본 + 흰 화면 29초)', (k) => (k === 0 ? P : k <= 58 ? WH : F), false],

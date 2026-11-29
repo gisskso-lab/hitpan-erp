@@ -153,13 +153,21 @@ const BACK_LAND_MS = 4000; // 착지 뒤 뒤로 가기 전 기다림
 // 🔴 고침 3(§8-14 ②) — 물러남 판정 수. 제품 상수(30초)를 읽지 않고 따로 적는다(까닭 = 개발명세서 「고침 3」).
 const FALL_MIN_MS = 28000; // 「로그인」 누름 → 물러남 하한(제품 시계는 누름 뒤 이동을 낸 때부터 30초 — 2초 여유)
 // ⬛ [낡은 줄 · 고침 4 전 · 글이 과장 — back 에선 영구히 안 먹었다] const FALL_MAX_MS = 35000; // 중지 · 뒤로 가기 → 물러남 상한(늦어도 30초 + 살핌 0.25초 + 표본 0.5초 · CI 여유 4.25초 · 관찰 45초 안)
-// 🔴 고침 4(§8-15 ③ · [4] P3-1) — FALL_MAX_MS 는 **중지(stop) 전용**. back 의 30초 시계는 「이동 낸 때」부터 돌아 착지 · 기다림 중에도 흐르므로
-//   실제 fallRefMs ≈ 24 000 이고 뒤로 가기 기준 상한 35 000 은 영구히 안 먹는다(늦은 물러남은 관찰 45초 · 아래 누름 기준 상한이 막는다).
-const FALL_MAX_MS = 35000; // 중지 → 물러남 상한(stop 전용 · 30초 + 살핌 0.25초 + 표본 0.5초 + CI 여유 4.25초 · 관찰 45초 안)
-// 🔴 고침 4(§8-15 ③) — 두 장면 공통 상한은 **누름 기준**. 제품 시계가 「누름 뒤 이동을 낸 때」부터 30초라 물러남은 장면 · 착지 빠르기와 무관하게
-//   누름 +30초 무렵에 온다(그래서 back 은 뒤로 가기 기준 상한이 아니라 이 칸으로 잰다). 실측 stop 누름 +31 000 · back 누름 +31 500 ·
-//   자체시험 정상 모형(뒤로 가기 +6.5초 + 진행 그림 60표본)이 누름 +37 000 ⇒ 40 000(지체 폭 10초 · 관찰 45초 안 · 「누름 +42초」 꼴은 걸린다).
-const FALL_CLICK_MAX_MS = 40000;
+// ⬛ [낡은 줄 · 고침 5 전 · §8-16 ② — 「stop 전용 · back 에선 영구히 안 먹는다」 는 실측과 어긋난다] 🔴 고침 4(§8-15 ③ · [4] P3-1) — FALL_MAX_MS 는 **중지(stop) 전용**.
+// ⬛ [낡은 줄 · 고침 5 전]   back 의 30초 시계는 「이동 낸 때」부터 돌아 착지 · 기다림 중에도 흐르므로 실제 fallRefMs ≈ 24 000 이고 뒤로 가기 기준 상한 35 000 은 영구히 안 먹는다.
+// 🔴 고침 5(§8-16 ② · PM 실측) — FALL_MAX_MS 는 **두 장면 공통 기준 상한**이다. 제품(`src/HitPan.Web/Services/LoginInFlightSafetyNet.cs`
+//   `ShouldFallBackToForm`)은 `_navigatedSeenAtMs ??= nowMs` — 30초 시계는 「이동 낸 때」가 아니라 **이 판정을 처음 부른 때**부터 돈다.
+//   back 에선 복원 뒤 기다리는 화면이 다시 그려져 처음 부르는 때가 복원 직후이므로 뒤로 가기 기준 `fallRefMs` 가 제품 30초를 **곧바로 잰다**
+//   — PM 실측 back `fallRefMs` 30 500(제품 30 000 + 복원 · 표지 약 500). stop 실측 27 000 ~ 27 300 · back 실측 30 500 ⇒ 둘 다 35 000 안이고 상한이 실제로 먹는다.
+const FALL_MAX_MS = 35000; // 중지 · 뒤로 가기 → 물러남 상한(두 장면 · 30초 + 살핌 0.25초 + 표본 0.5초 + CI 여유 4.25초 · 관찰 45초 안)
+// ⬛ [낡은 줄 · 고침 5 전 · §8-16 ① ③ — 누름 기준 상한은 back 에서 착지 시간을 타서 거짓 빨강 구멍이었다] 🔴 고침 4(§8-15 ③) — 두 장면 공통 상한은 **누름 기준**.
+// ⬛ [낡은 줄 · 고침 5 전]   실측 stop 누름 +31 000 · back 누름 +31 500 · 자체시험 정상 모형 37 000 ⇒ 40 000.
+// ⬛ [낡은 줄 · 고침 5 전] const FALL_CLICK_MAX_MS = 40000;
+// 🔴 고침 5(§8-16 ① ③ · PM 산수 + 실측) — 누름 기준은 **판정 상한에서 빼고 불성립 칸으로** 옮긴다. back 의
+//   `fallClickMs` = 착지(landMs) + BACK_LAND_MS(4 000) + 복원 · 표지(약 505) + 제품 30 000 이라 **착지 5.5초만 넘어도** 40 000 을 넘는데
+//   불성립 칸(BACK_LAND_MAX_MS 20 000)에도 안 걸려 거짓 빨강이 됐다(착지 5.5 ~ 20초 구멍 · 실측 착지 2 750 → 누름 37 255 로 운 좋게 통과).
+//   「물러남이 터무니없이 늦음」 은 관찰 창 45초 + 여유 15초로 잰다 — 넘으면 합격 0 · 빨강 0(장치 불성립).
+const FALL_CLICK_DEV_MS = 60000;
 const STOP_MIN_PROG = 20; // 중지 뒤 20초 동안의 진행 그림 표본 하한(0.5초 × 40 의 절반)
 const STOP_EARLY_MS = 20000; // 🔴 고침 4(§8-15 ④) — 「중지 뒤 20초」 창. 화면 안 눈금(t) 으로 센다
 // ⬛ [낡은 줄 · 고침 4 전] const BACK_MIN_PROG = 1; // 복원 뒤 물러남 전 진행 그림 표본 하한(남은 시간은 착지 빠르기에 달림 — 이르면 FALL_MIN_MS 가 막는다)
@@ -261,13 +269,24 @@ function stallSum(samples) {
 }
 // ⬛ [낡은 줄 · 고침 4 전 · 두 장면이 같은 상한을 썼다] const fellLate = (o) => o.prog >= 1 && o.formBefore === 0 && Number.isFinite(o.fallClickMs) && o.fallClickMs >= FALL_MIN_MS
 // ⬛ [낡은 줄 · 고침 4 전]   && Number.isFinite(o.fallRefMs) && o.fallRefMs <= FALL_MAX_MS;
-// 🔴 고침 4(§8-15 ① ③) 공통 칸 — 진행 그림이 보였고 · 앞선 입력 칸 0 · **물러남 전 두 꼴 밖 0**(끊김 없음) · 누름부터 FALL_MIN_MS ~ FALL_CLICK_MAX_MS
+// ⬛ [낡은 줄 · 고침 5 전 · §8-16 ① — 누름 기준 상한이 공통 칸에 있어 back 이 착지 빠르기를 탔다] 🔴 고침 4(§8-15 ① ③) 공통 칸 — … 누름부터 FALL_MIN_MS ~ FALL_CLICK_MAX_MS
+// ⬛ [낡은 줄 · 고침 5 전] const fellLateCore = (o) => o.prog >= 1 && o.formBefore === 0 && o.other === 0
+// ⬛ [낡은 줄 · 고침 5 전]   && Number.isFinite(o.fallClickMs) && o.fallClickMs >= FALL_MIN_MS && o.fallClickMs <= FALL_CLICK_MAX_MS;
+// 🔴 고침 5(§8-16 ①) 공통 칸 — 진행 그림이 보였고(prog ≥ 1) · 앞선 입력 칸 0 · **물러남 전 두 꼴 밖 0**(끊김 없음) · 누름부터 FALL_MIN_MS 하한(이른 물러남 막음).
+//   **누름 기준 상한만 여기서 뺀다** — 상한은 장면마다 기준 상한(아래)으로 재고, 터무니없이 늦은 누름은 fallClickTooLate 불성립 칸이 받는다.
+//   느슨해진 칸 0: prog ≥ 1 · formBefore === 0 · other === 0 · 하한 FALL_MIN_MS 전부 그대로.
 const fellLateCore = (o) => o.prog >= 1 && o.formBefore === 0 && o.other === 0
-  && Number.isFinite(o.fallClickMs) && o.fallClickMs >= FALL_MIN_MS && o.fallClickMs <= FALL_CLICK_MAX_MS;
-// stop — 위에 더해 중지 기준 상한(FALL_MAX_MS 는 여기서만 먹는다)
+  && Number.isFinite(o.fallClickMs) && o.fallClickMs >= FALL_MIN_MS;
+// stop — 위에 더해 **중지 기준 상한**(FALL_MAX_MS · 실측 fallRefMs 27 000 ~ 27 300 · 여유 7.7초)
 const fellLateStop = (o) => fellLateCore(o) && Number.isFinite(o.fallRefMs) && o.fallRefMs <= FALL_MAX_MS;
-// back — 상한은 누름 기준만(뒤로 가기 기준 상한은 실제로 재지지 않는다 · [4] P3-1). 물러남을 봤다는 것만 더 잰다.
-const fellLateBack = (o) => fellLateCore(o) && Number.isFinite(o.fallRefMs);
+// ⬛ [낡은 줄 · 고침 5 전 · §8-16 ② — 뒤로 가기 기준 상한은 실제로 재진다(복원 뒤부터 30초 · 실측 30 500)] back — 상한은 누름 기준만(뒤로 가기 기준 상한은 실제로 재지지 않는다 · [4] P3-1).
+// ⬛ [낡은 줄 · 고침 5 전] const fellLateBack = (o) => fellLateCore(o) && Number.isFinite(o.fallRefMs);
+// 🔴 고침 5(§8-16 ① ②) back — 위에 더해 **뒤로 가기 기준 상한**(FALL_MAX_MS · 실측 fallRefMs 30 500 = 제품 30초를 곧바로 잰 값 · 여유 4.5초).
+//   이 칸은 착지 · 기다림 빠르기를 타지 않으므로(복원 뒤부터 센다) 고침 4 의 거짓 빨강 구멍이 닫힌다.
+const fellLateBack = (o) => fellLateCore(o) && Number.isFinite(o.fallRefMs) && o.fallRefMs <= FALL_MAX_MS;
+// 🔴 고침 5(§8-16 ③) — 누름부터 물러남까지가 터무니없이 늦음(관찰 창 45초 + 여유) = 판정 성립 안 됨(불성립 = 장치 · 합격 0 · 빨강 0 · 두 장면).
+//   물러남을 못 본 것(null)은 여기서 거르지 않는다 — 그건 판정이 거짓으로 잡는다(합격 0 이 아니라 빨강이어야 할 자리).
+const fallClickTooLate = (o) => Number.isFinite(o.fallClickMs) && o.fallClickMs > FALL_CLICK_DEV_MS;
 // 🔴 고침 4(§8-15 ②) — 착지가 너무 늦으면 판정 성립 자체가 안 된다(불성립 = 장치)
 const backLandOk = (landMs) => Number.isFinite(landMs) && landMs <= BACK_LAND_MAX_MS;
 const stallShow = (x) => (x ? (x.err ? `t=${x.t} 실패 ${x.err}` : `t=${x.t} 경로=${x.path} 막대=${x.bar} 아이디칸=${x.id} 단추꺼짐=${x.btn}`) : '없음');
@@ -882,7 +901,8 @@ const JUDGE = Object.freeze({
   //   🔴 고침 3(§8-14 ②) — 같은 까닭(f301fc57 = 뒤로 가기 +521ms 첫 표본이 입력 칸)
   // ⬛ [낡은 줄 · 고침 4 전] backRestore: … && o.prog >= BACK_MIN_PROG && fellLate(o),
   //   🔴 고침 4(§8-15 ① ③) — fellLate → fellLateBack. 하한 1(BACK_MIN_PROG) 의 44표본 구멍은 「두 꼴 밖 0」(fellLateCore) 이 막고,
-  //   뒤로 가기 기준 상한은 실제로 재지지 않으므로 누름 기준 상한으로 잰다([4] P2-1 · P3-1).
+  // ⬛ [낡은 줄 · 고침 5 전 · §8-16 ②]   뒤로 가기 기준 상한은 실제로 재지지 않으므로 누름 기준 상한으로 잰다([4] P2-1 · P3-1).
+  //   🔴 고침 5(§8-16 ① ②) — 상한은 **뒤로 가기 기준**(fellLateBack · 실측 30 500 이 제품 30초를 곧바로 잰다) · 누름 기준은 불성립 칸(fallClickTooLate).
   backRestore: (o) => o.persisted === true && o.loginDocAfter === false && o.samples >= STALL_MIN_SAMPLES && formBack(o.last) && o.btnOn === true
     && o.docsAfter === 0 && o.prog >= BACK_MIN_PROG && fellLateBack(o),
 });
@@ -1439,6 +1459,9 @@ async function sceneStopAfterLogin(st) {
     } else if (fall.noT > 0) {
       // 🔴 고침 4(§8-15 ④) — 화면 안 눈금을 못 읽은 표본이 있으면 판정 성립 안 됨(불성립 = 장치)
       recDevice(st, 'stopAfterLogin', { noT: fall.noT, samples: o.samples });
+    } else if (fallClickTooLate(o)) {
+      // 🔴 고침 5(§8-16 ③) — 누름부터 물러남까지가 FALL_CLICK_DEV_MS 를 넘음 = 느린 CI 탓이라 판정 성립 안 됨(불성립 = 장치 · 합격 0 · 빨강 0)
+      recDevice(st, 'stopAfterLogin', { fallClickMs: o.fallClickMs, 상한: FALL_CLICK_DEV_MS, 까닭: '누름부터 물러남까지가 관찰 창을 넘게 늦음 — 판정 성립 안 됨' });
     } else {
       const pass = JUDGE.stopAfterLogin(o);
       console.log(`K 닫힌문 장면 stop-after-login 판정=${pass}`);
@@ -1583,6 +1606,10 @@ async function sceneBackRestore(st) {
     } else if (fall.noT > 0) {
       // 🔴 고침 4(§8-15 ④) — 화면 안 눈금을 못 읽은 표본 = 불성립
       recDevice(st, 'backRestore', { noT: fall.noT, samples: o.samples });
+    } else if (fallClickTooLate(o)) {
+      // 🔴 고침 5(§8-16 ③) — 누름 기준 상한을 판정에서 뺀 자리. 누름부터 물러남까지가 FALL_CLICK_DEV_MS 를 넘으면 불성립(장치 · 합격 0 · 빨강 0).
+      //   착지 5.5 ~ 20초(= 누름 40 000 ~ 54 500)는 이제 거짓 빨강이 아니라 **정상 참**이고, 60 000 밖만 불성립이다.
+      recDevice(st, 'backRestore', { fallClickMs: o.fallClickMs, 상한: FALL_CLICK_DEV_MS, landMs, 까닭: '누름부터 물러남까지가 관찰 창을 넘게 늦음 — 판정 성립 안 됨', browser: st.brBNote });
     } else {
       const pass = JUDGE.backRestore(o);
       console.log(`K 닫힌문 장면 back-restore 판정=${pass}`);
@@ -2196,4 +2223,6 @@ module.exports = { KEY, HANDLER_WORDS, isWelcome, endCode, homeKnown, updateKnow
   // 🔴 고침 3(§8-14 ② · 자체시험 K-C30b) — 물러남 요약
   // ⬛ [낡은 줄 · 고침 4 전]   stallSum };
   // 🔴 고침 4(§8-15 ① ② ④ · 자체시험 K-C30a ~ c) — 두 꼴 밖 식 · 화면 안 눈금 셈 · 착지 상한 성립
-  stallSum, stallOther, stallRelMs, backLandOk };
+  // ⬛ [낡은 줄 · 고침 5 전]   stallSum, stallOther, stallRelMs, backLandOk };
+  // 🔴 고침 5(§8-16 ③ · 자체시험 K-C30a) — 누름 기준 불성립 칸
+  stallSum, stallOther, stallRelMs, backLandOk, fallClickTooLate };
