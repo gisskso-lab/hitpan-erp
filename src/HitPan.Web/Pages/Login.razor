@@ -252,7 +252,6 @@
             {
                 _waitingForInFlightLogin = true;
                 // 🔴 고침 3 (작업지시서 §8-14 ①) — 첫 await 뒤라 이 자리에서 그리지 않으면 아래 고리가 끝날 때까지(물러남 30초) 진행 그림이 한 번도 안 그려진다.
-                StateHasChanged();
                 await WaitForInFlightLoginAsync();
                 return;
             }

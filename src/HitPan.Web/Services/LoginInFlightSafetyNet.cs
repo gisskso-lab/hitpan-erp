@@ -96,7 +96,6 @@ public sealed class LoginInFlightSafetyNet
         _lastInputEndedAtMs = null;
         _navigated = false;
         _pauseSeenAtMs = null;   // 🔴 고침 2
-        _navigatedSeenAtMs = null;   // 🔴 HQA 보류 고침 — 다음 로그인 시도가 앞 시도의 물러남 시계를 안 물려받게
     }
 
     /// <summary>로그인을 부른 화면이 대화 창을 띄우기 직전에 부른다. 시계가 멈춘다.</summary>
