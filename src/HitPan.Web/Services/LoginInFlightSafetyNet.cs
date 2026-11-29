@@ -40,7 +40,7 @@ public sealed class LoginInFlightSafetyNet
     /// 안전망 15초 칸은 다시 쓰지 않는다 — 실세계 느린 문서(터널 재연결 등 15초 넘게 늦음) 중간에 입력 칸이 튀어나오는 일을 줄이고,
     /// CI 문서 20초 늦춤 장면(terms-slow-doc)의 진행 그림과도 겹치지 않게 20초보다 길게.
     /// </summary>
-    public const int FallBackToFormMs = 30000;
+    public const int FallBackToFormMs = 40000;   // 변이 Y6(측정 전용 · 머지 0) — 30000 → 40000
 
     private readonly int _waitMs;
     private int _inputWaitDepth;
