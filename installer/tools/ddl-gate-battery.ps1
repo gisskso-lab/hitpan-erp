@@ -136,6 +136,10 @@ $cases = @(
   # 🔴 고침 13 — 아래 세 칸의 `M` 이 비어 있었다([4] E6 구멍). **지운 뒤에도 남아야 하는 글자**로 채워 과다 삭제까지 잡는다.
   #   `B01` 은 첫 `^CREATE TABLE`(=`__efmigrationshistory`) 1줄만 지우므로 2번째 표가 남아야 하고,
   #   `B02` 는 앞 29줄을 지우므로 30번째 표가 남아야 한다. `B03` 은 트리거 머리 1줄만 지우므로 머리 글자가 2개 남아야 한다.
+  # ⬛ [낡은 줄 · 고침 13 전 · `M` 이 비어 있었다(원칙 #1 — 지우지 않고 남긴다 · 바뀐 칸은 `M` 하나뿐)]
+  # ⬛ @{ N = 'B01 표 1개 사라짐 (153)';                E = 'BLOCK'; G = '3';   R = '테이블 수 부족';  M = '';  D = 1;  T = { param($s) Remove-MatchedLine $s '^CREATE TABLE' 1 } }
+  # ⬛ @{ N = 'B02 표 29개 사라짐 (125 = 낡은 기대값)'; E = 'BLOCK'; G = '3';   R = '테이블 수 부족';  M = '';  D = 29; T = { param($s) Remove-MatchedLine $s '^CREATE TABLE' 29 } }
+  # ⬛ @{ N = 'B03 트리거 1개 사라짐';                  E = 'BLOCK'; G = '3';   R = '트리거 누락';  M = '';  D = 1; T = { param($s) Remove-MatchedLine $s '^/\*!50003 CREATE\*/' 1 } }
   @{ N = 'B01 표 1개 사라짐 (153)';                E = 'BLOCK'; G = '3';   R = '테이블 수 부족';  M = 'CREATE TABLE `accounts`';  D = 1;  T = { param($s) Remove-MatchedLine $s '^CREATE TABLE' 1 } }
   @{ N = 'B02 표 29개 사라짐 (125 = 낡은 기대값)'; E = 'BLOCK'; G = '3';   R = '테이블 수 부족';  M = 'CREATE TABLE `collections`';  D = 29; T = { param($s) Remove-MatchedLine $s '^CREATE TABLE' 29 } }
   # 🔴 닻 주의: `-match` 는 대소문자를 안 가린다. 'TRIGGER' 로 지우면 주석의 「trigger」 줄이 먼저 걸려 트리거 수가 그대로 남는다(묶음 첫 판에서 실제로 어긋났다).
