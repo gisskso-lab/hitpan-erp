@@ -46,10 +46,24 @@ if [ -n "$IMPORT_ERR" ]; then
   fail "clean DDL import 중 에러(위 출력) — 신규설치 시 동일 실패"
 fi
 
-echo "── 3) 테이블 수 게이트(125) ──"   # 2026-06-29 schema_migrations 편입 123→124 (고리4 ①) / 2026-07-20 local_update_apply_status 편입 124→125 (고리4 §W4-6)
+# ⬛ [낡은 줄 · 2026-11-30 고침 전 · W-X-19 ⒜ 갈래 ③] echo "── 3) 테이블 수 게이트(125) ──"   # 2026-06-29 schema_migrations 편입 123→124 (고리4 ①) / 2026-07-20 local_update_apply_status 편입 124→125 (고리4 §W4-6)
+# 🔴 2026-11-30 (W-X-19 ⒜ · 갈래 ③) — 이 스크립트는 **표 수 하한 숫자를 들고 있지 않는다.**
+#   하한은 레포에 한 자리뿐이다: installer/build-installer-universal.ps1 의 `$minTables` 정의 줄
+#   (값 154 · 대표 결재 §334 「154 이상」). 여기서는 그 숫자를 **읽어 온다** — 두 번째 하한을 만들지 않는다.
+#   🔴 fail-closed: 정의가 0건이거나 2건 이상이면 즉시 FAIL("한 자리에서 못 읽었다").
+#      빈 값으로 -ge 를 돌려 조용히 통과하는 길을 닫는다.
+#   🔴 로그(이 echo)도 읽어 온 값으로 말한다 — "로그는 125 라 말하고 실제로는 154 로 막는" 거짓말 금지.
+FLOOR_SRC="installer/build-installer-universal.ps1"
+[ -f "$FLOOR_SRC" ] || fail "표 수 하한 원본 없음: $FLOOR_SRC — 하한을 한 자리에서 못 읽었다. 출시 차단."
+FLOOR_HITS=$(grep -oE '\$minTables[[:space:]]*=[[:space:]]*[0-9]+' "$FLOOR_SRC" | grep -oE '[0-9]+$')
+FLOOR_CNT=$(printf '%s\n' "$FLOOR_HITS" | grep -c '^[0-9][0-9]*$')
+[ "$FLOOR_CNT" = "1" ] || fail "표 수 하한을 한 자리에서 못 읽었다 — $FLOOR_SRC 안 \$minTables 정의 $FLOOR_CNT 건(기대 1건). 하한이 사라졌거나 갈라졌다. 출시 차단."
+TBL_FLOOR=$(printf '%s\n' "$FLOOR_HITS" | head -1)
+echo "── 3) 테이블 수 게이트(하한 $TBL_FLOOR · $FLOOR_SRC \$minTables 에서 읽어 옴) ──"
 TBL_CNT=$("$MYSQL" -u "$DBUSER" "${MYSQL_CONN_OPT[@]}" -N -B "$SMOKE_DB" -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$SMOKE_DB' AND table_type='BASE TABLE';" 2>/dev/null)
 echo "   생성된 테이블: $TBL_CNT"
-[ "$TBL_CNT" -ge 125 ] || fail "테이블 수 부족($TBL_CNT < 125) — DDL 일부 미생성"
+# ⬛ [낡은 줄 · 2026-11-30 고침 전 · W-X-19 ⒜ 갈래 ③] [ "$TBL_CNT" -ge 125 ] || fail "테이블 수 부족($TBL_CNT < 125) — DDL 일부 미생성"
+[ "$TBL_CNT" -ge "$TBL_FLOOR" ] || fail "테이블 수 부족($TBL_CNT < $TBL_FLOOR 하한) — DDL 일부 미생성"
 
 echo "── 4) 핵심 컬럼 스모크(전수조사 DOA 좌표) ──"
 # 형식: "테이블 컬럼"  — 코드가 SELECT/INSERT 하는데 누락되면 신규설치 500 났던 자리들

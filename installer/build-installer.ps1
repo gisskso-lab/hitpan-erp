@@ -213,16 +213,25 @@ Write-Host "  ✅ DLL 버전 게이트 통과 — 번들 DLL = 현재 코드(HEA
 # ─── 3. DB 빈 스키마 준비 + 무결성 게이트 ────────
 # 사장님 원칙(2026-06-18): 코드·데이터 구조 100% 그대로. 빼고 넣고 없음.
 #   · ERP 로컬 배포본 구조(124 테이블 + 3 트리거)를 그대로 가져간다 (본사 16테이블·5트리거 제거 후, 구조 보존 / 2026-06-29 121→122→123→124).
+# 🔴 2026-11-30 실측 덧 (W-X-19 ⒜ · 갈래 ③) — 윗줄 글의 「124 테이블」은 2026-06-29 값이다.
+#   지금 정본 실측 = 테이블 154 · 트리거 3 · 시드 INSERT 2건(common_codes · schema_migrations).
+#   글만 낡았고 파일은 그대로다(#36 단일 진실원 · installer/hitpan_db_clean.sql 손 0).
+#   🔴 표 수 하한은 이 파일에 없다 — 레포에 한 자리뿐: installer/build-installer-universal.ps1 의 `$minTables` 정의 줄.
 #   · 데이터만 0 (고객은 빈 DB로 시작) / 백도어 테스트계정만 차단.
 #   · common_codes 코드성 시드만 유지 / DEFINER만 제거(회사별DB 이식용).
 Write-Host ""
 Write-Host "[3/4] DB 빈 스키마 준비 + 무결성 게이트..." -ForegroundColor Yellow
 
 $dbDumpSrc = "installer/hitpan_db_clean.sql"   # 124테이블 구조 그대로 + 데이터0 + common_codes 시드 (게이트 변수 ExpectedTables=124 정합, 2026-06-29 schema_migrations 편입 123→124 고리4 ①)
+# 🔴 2026-11-30 실측 덧 (W-X-19 ⒜ · 갈래 ③) — 윗줄 글의 「124테이블 / ExpectedTables=124 정합」은 2026-06-29 값이고,
+#   `ExpectedTables` 라는 변수 자체가 아래에서 ⬛ 로 내려갔다(하한을 이 파일이 들고 있지 않는다).
+#   지금 정본 실측 = 테이블 154 · 트리거 3 · 시드 INSERT 2건. 하한 한 자리 = universal.ps1 의 `$minTables`.
 $dbDumpDst = "$BundleDir/hitpan_db.sql"
 
 if (-not (Test-Path $dbDumpSrc)) {
-    Write-Error "  ❌ installer/hitpan_db_clean.sql 없음. 빈 스키마부터 생성하라 (mariadb-dump --no-data --triggers)."
+    # 🔴 2026-11-30 (W-X-18 ⒝ · 갈래 ③) — 「--no-data 만」 글자대로 따라 하면 시드 138행(common_codes 21 + schema_migrations 117)이
+    #   전부 날아가 ddl-smoke-test.sh §5 가 선다(2026-07-22 「신규 고객 첫 자동업데이트 영구 차단」 사고 꼴). 절차서를 보고 하라.
+    Write-Error "  ❌ installer/hitpan_db_clean.sql 없음. 빈 스키마부터 생성하라 (mariadb-dump --no-data --triggers). 🔴 절차 = docs/개발/erp/20261130_출하DDL_정본_재생성_절차서.md (--no-data 만 하면 시드 138행이 날아간다) · 도구 = installer/tools/New-CleanDdlCandidate.ps1"
     exit 1
 }
 
@@ -246,15 +255,36 @@ if ($banHits -gt 0) {
 
 # ── 게이트 3: 구조 보존 — 테이블 수 + 트리거 존재 (구조 100% 그대로) ──
 # ERP 로컬 배포본 구조(124 테이블 + 3 트리거)를 그대로 가져왔는지 확인. 빼거나 더하면 차단.
+# 🔴 2026-11-30 실측 덧 (W-X-19 ⒜ · 갈래 ③) — 윗줄 글의 「124 테이블」은 2026-06-29 값이다. 지금 정본 실측 = 154.
+#   그리고 이 게이트는 **자기 숫자를 더 이상 안 든다** — 아래 공용 입구를 부른다.
 # 빌드 PC에 개발 hitpan_erp가 있으면 실측 교차검증, 없으면 고정 기대값으로 검사.
 $tableCount   = ([regex]::Matches($sql, 'CREATE TABLE')).Count
 $triggerCount = ([regex]::Matches($sql, '(?im)CREATE.*TRIGGER|50003 .*TRIGGER')).Count
-$ExpectedTables   = 125   # ERP 로컬 배포본 BASE TABLE 수 (본사 16테이블 제거 후, 2026-06-19 실측 / 2026-06-29 schema_migrations 편입 123→124 고리4 ① / 2026-07-20 local_update_apply_status 편입 124→125 고리4 §W4-6)
-$ExpectedTriggers = 3     # ERP 필수 트리거 수 (본사 5트리거 동반 제거 후: psp비율2 + 세금계산서잠금1)
-if ($tableCount -ne $ExpectedTables) {
-    Write-Error "  ❌ 게이트 실패: 구조 불일치 — 기대 $ExpectedTables 테이블 ≠ 빈 스키마 $tableCount. '구조 100% 그대로' 위반. 출시 차단."
+# ⬛ [낡은 줄 · 2026-11-30 고침 전 · W-X-19 ⒜ 갈래 ③] $ExpectedTables   = 125   # ERP 로컬 배포본 BASE TABLE 수 (본사 16테이블 제거 후, 2026-06-19 실측 / 2026-06-29 schema_migrations 편입 123→124 고리4 ① / 2026-07-20 local_update_apply_status 편입 124→125 고리4 §W4-6)
+# ⬛ [낡은 줄 · 2026-11-30 고침 전] if ($tableCount -ne $ExpectedTables) {
+# ⬛ [낡은 줄 · 2026-11-30 고침 전]     Write-Error "  ❌ 게이트 실패: 구조 불일치 — 기대 $ExpectedTables 테이블 ≠ 빈 스키마 $tableCount. '구조 100% 그대로' 위반. 출시 차단."
+# ⬛ [낡은 줄 · 2026-11-30 고침 전]     exit 1
+# ⬛ [낡은 줄 · 2026-11-30 고침 전] }
+#   ⬛ 를 내린 까닭: `-ne 125` 는 실측 154 에서 늘 서는 **죽은 문**이었고(플래그를 붙인 사람만 만났다),
+#   하한을 두 값으로 살려 두는 것이 W-X-19 의 적발 그대로다. 숫자를 여기 다시 적지 않고 **한 자리에서 읽는 입구**를 부른다.
+#
+# 🔴 2026-11-30 (W-X-19 ⒜ · 갈래 ③) — 표 수 하한은 레포에 **한 자리**뿐이다:
+#   installer/build-installer-universal.ps1 의 `$minTables` 정의 줄(값 154 · 대표 결재 §334 「154 이상」).
+#   그래서 이 구세대 스크립트는 하한 숫자를 들지 않고, 그 블록을 떼어 돌리는 **공용 입구**를 부른다(게이트 1~4 한 벌).
+#   🔴 fail-closed — 입구 파일이 없거나 비0 으로 끝나면 조용히 넘기지 않고 멈춘다(헌법 #15 빈 catch 금지 · 조용한 통과 0).
+$shipGateEntry = Join-Path $PSScriptRoot 'tools/Invoke-ShipDdlGate.ps1'
+if (-not (Test-Path $shipGateEntry)) {
+    Write-Error "  ❌ 게이트 실패: 출하 DDL 게이트 공용 입구 없음($shipGateEntry) — 표 수 하한을 한 자리에서 못 읽는다. 출시 차단."
     exit 1
 }
+# $LASTEXITCODE 를 먼저 0 으로 눕힌다 — 앞선 네이티브 호출(dotnet·mariadb)의 묵은 끝 코드를 입구의 결과로 잘못 읽는 길을 닫는다.
+$global:LASTEXITCODE = 0
+& $shipGateEntry -DdlPath $dbDumpSrc
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "  ❌ 게이트 실패: 출하 DDL 게이트(공용 입구) 비0 종료($LASTEXITCODE) — 위 게이트 출력 참조. 출시 차단."
+    exit 1
+}
+$ExpectedTriggers = 3     # ERP 필수 트리거 수 (본사 5트리거 동반 제거 후: psp비율2 + 세금계산서잠금1)
 if ($triggerCount -lt $ExpectedTriggers) {
     Write-Error "  ❌ 게이트 실패: 트리거 누락 — 기대 $ExpectedTriggers ≠ 빈 스키마 $triggerCount. 구조 보존 위반. 출시 차단."
     exit 1
