@@ -480,6 +480,27 @@ public sealed class PurchaseSaveReentryGuardTests
             }
         }
 
+        // ⓕ 🔴 2026-11-29 §22 고침 9 ([3-V] 조-1) — **판매 전표 삭제**는 길 글자가 `/confirm`·`/cancel` 로
+        //   끝나지 않아 위 마크가 못 본다. 쓰기 동사와 **함께** 볼 때만 센다(읽기 두드림이 거짓 빨강이 되면 안 된다).
+        foreach (var file in files)
+        {
+            var lines = File.ReadAllLines(file);
+            for (var i = 0; i < lines.Length; i++)
+            {
+                var line = lines[i];
+                if (line.TrimStart().StartsWith("//", StringComparison.Ordinal)) continue;
+                if (!Regex.IsMatch(line, @"(?<![A-Za-z])probeCall\(")) continue;
+                if (!line.Contains("/sales/deliveries/", StringComparison.Ordinal)) continue;
+                if (!Regex.IsMatch(line, @"['""](DELETE|PUT|PATCH)['""]")) continue;
+                Assert.Fail(
+                    $"{Path.GetFileName(file)}:{i + 1} — 판매 전표 삭제·수정(확정분이면 확정취소 사슬로 역 원장) 을 "
+                    + "plain probeCall 로 두드린다. ledgerProbeCall 로 적어라(관문은 동의 없으면 부르지 않는다).");
+            }
+        }
+
+        // ⓖ 🔴 관문 목록에 그 길이 **살아 있나** — 규칙을 지우면 이 닻이 빨강이 된다([3-V] 조-1 되돌림 막음).
+        Assert.Contains(@"\/api\/sales\/deliveries\/[^/]+$", gate, StringComparison.Ordinal);
+
         foreach (var file in new[] { "evf-load.mjs", "evf-no-load.mjs" })
         {
             var text = File.ReadAllText(Path.Combine(smoke, file));

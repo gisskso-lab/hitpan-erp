@@ -119,6 +119,12 @@ const LEDGER_WRITE_PATHS = [
   { why: '급여 지급(분개)', test: (p) => /^\/api\/payroll\/(slips|severance)\/[^/]+\/pay$/.test(p) },
   { why: '세금계산서 취소(분개)', test: (p) => /^\/api\/sales\/tax-invoices\/[^/]+\/cancel$/.test(p) },
   { why: '레거시 MDB 이관 — 원장을 벌크로 적재한다', test: (p) => /^\/api\/migration\/legacy-mdb/.test(p) },
+  // 🔴 2026-11-29 §22 고침 9 ([3-V] 짧은 재확인 조-1) — **판매 전표 삭제가 원장을 쌓는 길인데 목록에 없었다.**
+  //   `DELETE /api/sales/deliveries/{id}` → `SalesService.DeleteDeliveryAsync` 는 `status == "confirmed"` 면
+  //   `CancelConfirmedDeliveryAsync` 로 간다 = `INSERT INTO stock_ledger` 2자리 + 분개(역 원장을 **쌓는다** · #3).
+  //   길 글자가 `/confirm`·`/cancel` 로 끝나지 않아 위 3번 규칙이 못 봤고, 관문이 **「원장 길 아님」을 거짓으로 찍었다.**
+  //   넓게 잡는다(쓰기 동사 전부) = 못 읽으면 막는 쪽 — 수정 저장(PUT)으로 틀리면 관문을 더 요구할 뿐이다.
+  { why: '판매 전표 삭제 — 확정분이면 확정취소 사슬로 역 원장을 쌓는다', test: (p) => /^\/api\/sales\/deliveries\/[^/]+$/.test(p) },
 ];
 
 /** 그 길이 **원장에 쌓이는 길**인가. 질의문자열은 떼고 소문자로 견준다. */
