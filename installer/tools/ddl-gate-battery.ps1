@@ -407,6 +407,12 @@ $cases = @(
   @{ N = 'B108 /*M!100616 SET …SQL_MODE=NO_BACKSLASH_ESCAPES (칸 G 눈먼 자리)'; E = 'BLOCK'; G = '3·4'; R = 'NO_BACKSLASH_ESCAPES';  M = '/*M!100616 SET @@SESSION.SQL_MODE=';  D = 0; T = { param($s) Add-Tail $s ('/*M!100616 SET @@SESSION.SQL_MODE=' + $Q + 'NO_BACKSLASH_ESCAPES' + $Q + ' */;') } }
   @{ N = 'B109 ANSI_QUOTES 모드 (칸 G · 겹따옴표가 이름 인용이 된다)';  E = 'BLOCK'; G = '3·4'; R = 'ANSI_QUOTES';  M = 'SET SQL_MODE=';  D = 0; T = { param($s) Add-Tail $s ('/*!40101 SET SQL_MODE=' + $Q + 'ANSI_QUOTES' + $Q + ' */;') } }
   @{ N = 'P46 열 COMMENT 안 ANSI_QUOTES 글자 (칸 G 거짓차단 0)';        E = 'PASS'; G = ''; R = '';  M = 'zz_c9';  D = 0; T = { param($s) Add-Tail $s ('CREATE TABLE ' + (Tbl 'zz_c9') + ' (' + (Tbl 'id') + ' int COMMENT ' + $Q + 'do not use ANSI_QUOTES in sql_mode' + $Q + ') ENGINE=InnoDB;') } }
+
+  # ⑳ 🔴 고침 15 칸 D — **내가 이 판을 쓰면서 스스로 찾은 우회로**(칸 이름으로 「루틴 정의」를 흉내낸다).
+  #   둘째 겹의 루틴 정의 되보기를 날 문장에서 하면 백틱 **칸 이름** 안의 `CREATE … TRIGGER` 가 되보기에 걸려
+  #   문장이 둘째 겹에서 빠지고, 머리는 `ZZ` 라 첫 겹(머리 닻)에도 안 걸려 PASS 한다.
+  #   고침 8 6-B(트리거 셈) · 고침 13 ⒞(금지 구문 셈)가 **이미 두 번** 잡은 집안이다 — 칸 이름은 낱말이 아니다.
+  @{ N = 'B110 칸 이름으로 루틴 정의 흉내 + 머리 바꿔달기 (칸 D 우회로)'; E = 'BLOCK'; G = '4'; R = '허용 밖 표';  M = 'CREATE zz TRIGGER';  D = 0; T = { param($s) Add-Tail $s ('/*M!999999 ZZ */INSERT INTO ' + (Tbl 'users') + '(' + (Tbl 'CREATE zz TRIGGER') + ') VALUES (1);') } }
 )
 
 # ── 🔴 고침 15 칸 H — 2부: 깃발 「뒤 겹」에 칸을 세운다 ──

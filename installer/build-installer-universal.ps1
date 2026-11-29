@@ -684,7 +684,16 @@ foreach ($stmtOne in $stmtList) {
     # 🔴 고침 15 칸 D — 어느 겹으로 잡았는지 기억해 **이름도 그 겹으로 읽는다**(머리 닻으로 잡은 것은 종전 그대로).
     $verbUsed = ''
     if ($stmtOne -match $dataVerb) { $verbUsed = $dataVerb }
-    elseif (($stmtOne -notmatch $routineDef) -and ($stmtOne -match $dataVerbAny)) { $verbUsed = $dataVerbAny }
+    # 🔴 고침 15 칸 D — 루틴 정의 되보기는 **백틱 식별자 속을 비운 사본**에서 한다(게이트2 의 `$stmtJudge` 와 같은 꼴).
+    #   내 손 적발(이 판을 쓰면서 스스로 찾았다): 되보기를 날 `$stmtOne` 에서 하면 **칸 이름이 우회로가 된다** —
+    #     `/*M!999999 ZZ */INSERT INTO `users`(`CREATE zz TRIGGER`) VALUES (1);`
+    #   처럼 백틱 **이름 안에** `CREATE … TRIGGER` 를 적어 넣으면 「루틴 정의」로 읽혀 둘째 겹에서 빠지고,
+    #   머리는 `ZZ` 라 첫 겹(머리 닻)에도 안 걸려 **PASS** 한다 = 내가 닫으러 온 구멍을 같은 자리에 다시 여는 꼴이었다.
+    #   (고침 8 6-B 가 트리거 셈에서, 고침 13 ⒞ 가 금지 구문 셈에서 **이미 두 번** 잡은 집안이다 — 칸 이름은 낱말이 아니다.)
+    #   ⇒ 비운 사본으로 되본다. 적법한 루틴은 `CREATE`·`TRIGGER` 같은 **낱말이 백틱 밖**에 있으므로 그대로 빠진다
+    #     (묶음 `P07`·`P08`·`P11`·`P13`·`K02` 가 PASS 로 받친다) · 새 칸 `B110` 이 이 우회로를 센다.
+    # ⬛ [낡은 줄 · 이 판 안에서 고친 것 · 날 문장으로 되보아 백틱 칸 이름이 우회로였다] elseif (($stmtOne -notmatch $routineDef) -and ($stmtOne -match $dataVerbAny)) { $verbUsed = $dataVerbAny }
+    elseif ((([regex]::Replace($stmtOne, '`(?:``|[^`])*`', '``')) -notmatch $routineDef) -and ($stmtOne -match $dataVerbAny)) { $verbUsed = $dataVerbAny }
     # ⬛ [낡은 줄 · 고침 15 전 · **머리 닻**이라 조건부 주석이 머리를 바꾸면 안 보였다] if ($stmtOne -match $dataVerb) {
     if ($verbUsed -ne '') {
         # 데이터 문장 — 값 꼴은 문장 **안 어디든** 있으면 된다(PARTITION 절 따위가 끼어도 센다)
