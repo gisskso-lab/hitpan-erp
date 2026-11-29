@@ -135,7 +135,17 @@ public sealed class DocumentLineWarehouseRuleTests
         Assert.Contains("DocumentLineWarehouseRule.Resolve", body, StringComparison.Ordinal);
         Assert.Contains("DocumentLineWarehouseRule.CountInactive", body, StringComparison.Ordinal);
         Assert.Contains("ShowMessageBoxAsync", body, StringComparison.Ordinal);
-        Assert.Contains("지금 쓰지 않는 창고가 든 줄이", body, StringComparison.Ordinal);
+        // 🔴 2026-11-29 §20 고침 7 ④·⑤ⓔ (PR #1058 · [3-V] 고침 6 W-6) — 확인창 문구가 바뀌었다.
+        //   ⬛ 낡음: Assert.Contains("지금 쓰지 않는 창고가 든 줄이", …)
+        //   「**위에서 고른**」 은 화면이 말없이 맞춰 둔 창고일 때도 그렇게 말했다 ⇒ 그 말을 빼고 장면을 갈랐다.
+        Assert.Contains("지금 쓰지 않는 창고가 적힌 줄이", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("위에서 고른 입고창고", body, StringComparison.Ordinal);
+
+        // 🔴 §20 고침 7 ④ — 쉬는 줄이 0 이어도 **맞춰 둔 창고**면 확인창이 뜬다(줄 창고가 전부 빈 꼴).
+        //   이 배선이 빠지면 사람이 고르지 않은 창고로 재고 원장(IN)이 쌓인다 = 되돌릴 수 없다(#3).
+        Assert.Contains("_headerWarehouseAutoSet", body, StringComparison.Ordinal);
+        Assert.Contains("직접 고르신 창고가 아닙니다", body, StringComparison.Ordinal);
+
         Assert.Contains("ApiErrorText.Extract", body, StringComparison.Ordinal);
 
         // 🔴 옛 길이 한 줄이라도 남으면 두 자리가 어긋나 복사 저장이 다시 막힌다.
