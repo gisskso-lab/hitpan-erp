@@ -31,17 +31,29 @@ $gateBlock = ($srcLines[($fromLine - 1)..($toLine - 2)]) -join "`n"
 # 🔴 닻 점검 ([3-V] 5차 5-C) — 닻을 **못 찾으면** 크게 터져 좋지만, **잘못 찾으면 조용히** 짧은 블록을 돌려 거짓 초록이 된다
 #   (⬛ 주석이 닻 위에 생기면 `SimpleMatch` 첫 줄이 옮겨갈 수 있다). 그래서 떼어낸 블록이 게이트 4단을 **다 품었는지** 확인한다.
 #   표지는 **블록 안 코드**에 있는 글자여야 한다(머리 주석 「── 게이트 1: …」 은 닻보다 위라 블록에 안 들어온다 — 첫 판에서 이 점으로 걸렸다).
-$need = @('게이트1 실패', '게이트2 실패', '게이트3 실패', '게이트4 실패', 'Get-SqlStatementList', 'allowInsertTables', 'minTables')
+# 🔴 고침 9(CTO 판정 L5) — 표지에 **마지막 두 throw**(대조 셈 · LOAD DATA·XML)까지 넣는다(종전 7개는 그 둘을 안 품어, 블록이 중간에서 잘려도 조용히 지났다).
+$need = @('게이트1 실패', '게이트2 실패', '게이트3 실패', '게이트4 실패', 'Get-SqlStatementList', 'allowInsertTables', 'minTables',
+          '대조 셈 어긋남', 'LOAD DATA · LOAD XML', 'sqlUnterminated', 'NO_BACKSLASH_ESCAPES')
 $miss = @($need | Where-Object { $gateBlock -notmatch [regex]::Escape($_) })
 if ($miss.Count -gt 0) { throw ("떼어낸 게이트 블록이 온전하지 않다(빠진 표지: {0}) — 닻이 옮겨갔는지 확인하라." -f ($miss -join ' · ')) }
 if (($gateBlock -split "`n").Count -lt 80) { throw ("떼어낸 게이트 블록이 너무 짧다({0} 줄) — 닻이 옮겨갔을 가능성이 크다." -f ($gateBlock -split "`n").Count) }
+# 🔴 고침 9(CTO L5) — 닻이 **여러 번** 나오면 `SimpleMatch` 첫 줄이 어느 것인지 사람이 모른다 ⇒ 중복이면 세운다.
+$fromCnt = @($srcLines | Select-String -SimpleMatch '$backdoorHits = ([regex]').Count
+$toCnt   = @($srcLines | Select-String -SimpleMatch 'Copy-Item $dbDumpSrc').Count
+if ($fromCnt -ne 1 -or $toCnt -ne 1) { throw ("닻이 하나가 아니다(시작 {0}곳 · 끝 {1}곳) — 어느 블록을 떼었는지 믿을 수 없다." -f $fromCnt, $toCnt) }
 $baseSql   = Get-Content $ddlFile -Raw -Encoding UTF8
 
 function Invoke-Gate {
     param([string]$Body)
     $sql = $Body                     # 게이트 블록이 읽는 이름
-    try { Invoke-Expression $gateBlock; return @{ Pass = $true; Msg = '' } }
-    catch { return @{ Pass = $false; Msg = ($_.Exception.Message -replace '\s+', ' ') } }
+    try { Invoke-Expression $gateBlock; return @{ Pass = $true; Msg = ''; Device = $false } }
+    catch {
+        $m = ($_.Exception.Message -replace '\s+', ' ')
+        # 🔴 고침 9(CTO 판정 L4) — **아무 예외나** BLOCK 으로 세면, 게이트 글이 깨져 던지는 오류까지 「차단 45칸 전부 초록」 이 된다(공짜 초록).
+        #   ⇒ 우리 게이트가 던진 글(「게이트」 가 든 문장)만 BLOCK 으로 세고, 그 밖 예외는 **장치 오류**로 따로 세어 묶음을 빨갛게 만든다.
+        if ($m -notmatch '게이트') { return @{ Pass = $false; Msg = $m; Device = $true } }
+        return @{ Pass = $false; Msg = $m; Device = $false }
+    }
 }
 function Add-Tail {
     param([string]$Body, [string]$Tail)
@@ -151,7 +163,12 @@ $cases = @(
   @{ N = 'B52 DELIMITER 줄에 데이터 문장 붙이기 (6-C)';              E = 'BLOCK'; T = { param($s) Add-Tail $s ('DELIMITER ; INSERT INTO ' + (Tbl 'users') + ' (' + (Tbl 'id') + ') VALUES (1);') } }
   @{ N = 'B53 모드를 함수로 세움 (6-D)';                            E = 'BLOCK'; T = { param($s) Add-Tail $s ('SET @@sql_mode = CONCAT(@@sql_mode, ' + $Q + ',NO_BACKSLASH_ESCAPES' + $Q + ');') } }
 
-  # ⑧ 아직 못 막는 자리 — 결재에 올린 것 · 기대를 PASS 로 적어 숨기지 않는다
+  # ⑧ 🔴 CTO 판정이 실측으로 잡은 것 (고침 9)
+  @{ N = 'P14 열 COMMENT 안에 sql_mode=CONCAT( (CTO L3)';  E = 'PASS';  T = { param($s) Add-Tail $s ('CREATE TABLE ' + (Tbl 'zz_c6') + ' (' + (Tbl 'id') + ' int COMMENT ' + $Q + 'sql_mode=CONCAT(x) 는 쓰지 말 것' + $Q + ') ENGINE=InnoDB;') } }
+  @{ N = 'P15 블록 주석 안에 sql_mode=CONCAT( (CTO L3)';   E = 'PASS';  T = { param($s) Add-Tail $s '/* 규칙: sql_mode=CONCAT(@@sql_mode, ...) 금지 */' } }
+  @{ N = 'B54 수식 이름으로 허용 표 흉내 (CTO ⒠)';          E = 'BLOCK'; T = { param($s) Add-Tail $s ('INSERT INTO ' + (Tbl 'otherdb') + '.' + (Tbl 'common_codes') + ' (id) VALUES (9003);') } }
+
+  # ⑨ 아직 못 막는 자리 — 결재에 올린 것 · 기대를 PASS 로 적어 숨기지 않는다
   @{ N = 'K01 허용 문장 안에 고객 행 끼움 (대장 W-X-18)'; E = 'PASS'; T = { param($s) Add-Tail $s ('INSERT INTO ' + (Tbl 'common_codes') + ' (id, tenant_id, code) VALUES (9001, 7, ' + $Q + 'LEAK' + $Q + ');') } }
   @{ N = 'K02 프로시저 몸 안 INSERT (import 때 안 돎)';   E = 'PASS'; T = { param($s) Add-Tail $s ('DELIMITER $$' + "`nCREATE PROCEDURE " + (Tbl 'zz_p1') + '() BEGIN INSERT INTO ' + (Tbl 'users') + ' (' + (Tbl 'id') + ') VALUES (1); END$$' + "`nDELIMITER ;") } }
 )
@@ -167,7 +184,7 @@ foreach ($c in $cases) {
     $seq++
     $variant = & $c.T $baseSql
     $res = Invoke-Gate -Body $variant
-    $got = if ($res.Pass) { 'PASS' } else { 'BLOCK' }
+    $got = if ($res.Pass) { 'PASS' } elseif ($res.Device) { '장치오류' } else { 'BLOCK' }
     $ok  = ($got -eq $c.E)
     if (-not $ok) { $bad++ }
     $mark = if ($ok) { 'OK    ' } else { '어긋남' }

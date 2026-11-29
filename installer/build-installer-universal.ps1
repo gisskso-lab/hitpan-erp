@@ -361,7 +361,12 @@ if ($script:sqlUnterminated) { throw "  ❌ 게이트3·4 실패: 닫히지 않�
 # 🔴 고침 8([3-V] 6차 6-D) — 모드를 **함수로** 세우면 비켜 갔다(`SET @@sql_mode = CONCAT(@@sql_mode, ',NO_BACKSLASH_ESCAPES')`).
 #   ⇒ 이 게이트가 이미 고른 원칙 그대로 **값을 못 읽으면 차단**한다: 값이 홑따옴표 글귀도, 쉼표로 이은 이름도 아니면(= `(` 가 끼면) 막는다.
 #   정본 실측: `SQL_MODE=` 자리의 값은 `'NO_AUTO_VALUE_ON_ZERO'` 꼴 글귀와 `@saved_sql_mode` 꼴 이름뿐이라 거짓 차단 0.
-$modeHits = [regex]::Matches($sqlNoComments, "(?is)\bSQL_MODE\b\s*=\s*(.{0,200}?)(?:;|\*/|`r|`n|$)")
+# ⬛ [낡은 줄 · 고침 9 전 · CTO L3 — 문자열·블록주석이 살아 있는 몸에서 돌아 **적법 DDL 2꼴을 거짓 차단**했다
+#   (열 `COMMENT '…sql_mode=CONCAT(…)…'` · 블록 주석 `/* …CONCAT(…) 금지 */`). 고침 7 이 풀어 준 자리를 고침 8 이 다시 좁힌 것 = **되돌림 3회째의 씨**]
+# ⬛ $modeHits = [regex]::Matches($sqlNoComments, "(?is)\bSQL_MODE\b\s*=\s*(.{0,200}?)(?:;|\*/|`r|`n|$)")
+# 🔴 고침 9(CTO 판정 L3 · 발행 전 필수) — **모드를 세우는 문장**(문장 머리가 `SET`, 조건부 구문 `/*!NNNNN SET …*/` 포함)만 본다.
+#   설명 글·주석 안의 같은 글자는 문장 머리가 `SET` 이 아니라 **닿지 않는다**(거짓 차단 0).
+$modeHits = [regex]::Matches($sqlNoComments, "(?is)(?:^|;)\s*(?:/\*!\d*\s*)?SET\b[^;]{0,400}?\bSQL_MODE\b\s*=\s*([^;]{0,200}?)(?=;|\*/|$)")
 foreach ($modeHit in $modeHits) {
     $modeVal = $modeHit.Groups[1].Value
     if ($modeVal -match '\(') {
@@ -385,7 +390,13 @@ foreach ($stmtOne in $stmtList) {
         # 데이터 문장 — 값 꼴은 문장 **안 어디든** 있으면 된다(PARTITION 절 따위가 끼어도 센다)
         if ($stmtOne -notmatch $valueShape) { continue }
         $mName = [regex]::Match($stmtOne, $dataVerb + $dataName)
-        if ($mName.Success) { $dataTables += (Get-SqlLastNameSegment $mName.Groups[1].Value) }
+        if ($mName.Success) {
+            # 🔴 고침 9(CTO 판정 ⒠ · 실측) — 허용 판정이 **마지막 이름 조각만** 보던 탓에 `otherdb.common_codes` 가 통과했다.
+            #   ⇒ **수식 이름(`a.b`)은 허용으로 세지 않는다** — 수식째로 넣어 허용 목록에 안 걸리게 한다(막는 쪽 · 정본은 수식 이름 0건이라 거짓 차단 0).
+            $rawName = ($mName.Groups[1].Value -replace '\s', '')
+            if ($rawName -match '\.') { $dataTables += $rawName.Trim('`').ToLowerInvariant() }
+            else { $dataTables += (Get-SqlLastNameSegment $rawName) }
+        }
         else { $dataTables += '(이름을 읽지 못함)' }   # 🔴 못 읽으면 허용 아님으로 센다 = 막는 쪽
     }
 }
@@ -454,7 +465,12 @@ if ($loadDataCount -gt 0) { throw "  ❌ 게이트4 실패: LOAD DATA · LOAD XM
 
 Copy-Item $dbDumpSrc $dbDumpDst -Force
 $size = (Get-Item $dbDumpDst).Length
-Write-Host "  ✅ DB 빈 스키마 게이트 4/4 통과 — 구조보존(테이블 $tableCount·트리거 $triggerCount), 데이터0, 백도어0 ($([Math]::Round($size/1KB, 0)) KB)" -ForegroundColor Green
+# ⬛ [낡은 줄 · 고침 9 전 · CTO 판정 L2 — 코드가 스스로 「데이터0」 을 찍으면 문서에서 금지한 **과장된 합격 문구**가 그 로그로 인용된다]
+# ⬛ Write-Host "  ✅ DB 빈 스키마 게이트 4/4 통과 — 구조보존(테이블 $tableCount·트리거 $triggerCount), 데이터0, 백도어0 (… KB)"
+# 🔴 고침 9(CTO L2) — 이 게이트가 **실제로 잰 것만** 적는다. 「데이터0」 은 이 게이트가 보증할 수 없다
+#   (허용 표 INSERT 의 **행 안 내용**을 안 보고, 루틴 몸 안 문장도 안 센다 · 대장 W-X-18).
+Write-Host ("  ✅ DB 빈 스키마 게이트 4/4 통과 — 표 {0}(하한 {1}) · 트리거 {2} · 허용 표 밖 데이터 문장 0 · LOAD DATA·XML 0 · 백도어 0 ({3} KB)" -f $tableCount, $minTables, $triggerCount, [Math]::Round($size/1KB, 0)) -ForegroundColor Green
+Write-Host "     (이 게이트가 재지 않는 것: 허용 표 행 안 내용 · 루틴 몸 안 문장 · 실출하 워크플로 경로 — 대장 W-X-17 · W-X-18)" -ForegroundColor DarkGray
 
 # ─── 5. Inno Setup 컴파일 ────────────────────────
 Write-Host ""
