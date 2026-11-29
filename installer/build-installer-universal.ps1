@@ -366,8 +366,14 @@ foreach ($stmtOne in $stmtList) {
     }
 }
 $tableCount   = (@($tableNames) | Sort-Object -Unique).Count
-# 트리거는 `/*!50003 … */` 지시 블록 안에 있어 주석 거른 몸에서는 사라진다 ⇒ 종전처럼 `$sql` 에서 센다(손 0).
-$triggerCount = ([regex]::Matches($sql, '(?im)CREATE.*TRIGGER|50003 .*TRIGGER')).Count
+# ⬛ [낡은 글 · 고침 6 전 · [3-V] 5차 5-A — 고침 2 시절 글이고 지금은 **틀렸다**] 트리거는 `/*!50003 … */` 지시 블록 안에 있어 주석 거른 몸에서는 사라진다 ⇒ 종전처럼 `$sql` 에서 센다(손 0).
+# ⬛ [낡은 줄 · 고침 6 전] $triggerCount = ([regex]::Matches($sql, '(?im)CREATE.*TRIGGER|50003 .*TRIGGER')).Count
+# 🔴 고침 6 ([3-V] 5차 5-A · **사고 꼴**) — 트리거 칸만 손 0 으로 남아 **날 `$sql`(주석 포함)에서 글자**를 셌다.
+#   그래서 트리거 1개가 **사라졌는데** `-- ⬛ [낡은 줄] /*!50003 CREATE*/ … TRIGGER …` 주석 한 줄만 있으면 셈이 3 으로 남아 통과했다(실측).
+#   이 저장소의 공식 관습(⬛ 낡은 줄 보존 · 이 PR 자신이 20줄 넘게 더했다)이 곧 우회로였다 — 표 쪽은 이미 닫혔는데 트리거 쪽만 열려 있었다.
+#   무게: 트리거가 조용히 빠진 DDL = 원장 자동계산(`trg_psp_ratio_*`) · 세금계산서 잠금(`trg_tax_invoices_issued_lock`)이 **없는 채로 고객 PC 에 깔린다.**
+#   ⇒ 트리거도 **이미 가른 `$stmtList` 의 문장 머리**로 센다(고침 4·5 가 `/*! … */` 속을 꺼내므로 트리거 문장이 목록 안에 있다 · 정본 실측 글자셈 3 = 문장머리셈 3).
+$triggerCount = @($stmtList | Where-Object { $_ -match '(?is)^\s*CREATE\b[\s\S]{0,200}?\bTRIGGER\b' }).Count
 $minTables    = 154   # main 실측 2026-11-29 (줄머리 `CREATE TABLE` 154 · distinct 이름 154 · 트리거 3)
 if ($tableCount -lt $minTables) { throw "  ❌ 게이트3 실패: 테이블 수 부족($tableCount < $minTables 하한) — DDL 일부 실종 의심. 출시 차단." }
 if ($triggerCount -lt 3) { throw "  ❌ 게이트3 실패: 트리거 누락 — 기대 3 ≠ $triggerCount. 출시 차단." }

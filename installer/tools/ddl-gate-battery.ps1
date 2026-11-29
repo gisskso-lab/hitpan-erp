@@ -28,6 +28,13 @@ $fromLine = ($srcLines | Select-String -SimpleMatch '$backdoorHits = ([regex]' |
 $toLine   = ($srcLines | Select-String -SimpleMatch 'Copy-Item $dbDumpSrc'     | Select-Object -First 1).LineNumber
 if (-not $fromLine -or -not $toLine) { throw '게이트 블록 닻을 못 찾았다(스크립트가 바뀌었나).' }
 $gateBlock = ($srcLines[($fromLine - 1)..($toLine - 2)]) -join "`n"
+# 🔴 닻 점검 ([3-V] 5차 5-C) — 닻을 **못 찾으면** 크게 터져 좋지만, **잘못 찾으면 조용히** 짧은 블록을 돌려 거짓 초록이 된다
+#   (⬛ 주석이 닻 위에 생기면 `SimpleMatch` 첫 줄이 옮겨갈 수 있다). 그래서 떼어낸 블록이 게이트 4단을 **다 품었는지** 확인한다.
+#   표지는 **블록 안 코드**에 있는 글자여야 한다(머리 주석 「── 게이트 1: …」 은 닻보다 위라 블록에 안 들어온다 — 첫 판에서 이 점으로 걸렸다).
+$need = @('게이트1 실패', '게이트2 실패', '게이트3 실패', '게이트4 실패', 'Get-SqlStatementList', 'allowInsertTables', 'minTables')
+$miss = @($need | Where-Object { $gateBlock -notmatch [regex]::Escape($_) })
+if ($miss.Count -gt 0) { throw ("떼어낸 게이트 블록이 온전하지 않다(빠진 표지: {0}) — 닻이 옮겨갔는지 확인하라." -f ($miss -join ' · ')) }
+if (($gateBlock -split "`n").Count -lt 80) { throw ("떼어낸 게이트 블록이 너무 짧다({0} 줄) — 닻이 옮겨갔을 가능성이 크다." -f ($gateBlock -split "`n").Count) }
 $baseSql   = Get-Content $ddlFile -Raw -Encoding UTF8
 
 function Invoke-Gate {
@@ -128,7 +135,14 @@ $cases = @(
   @{ N = 'B46 짝 없는 BEGIN 을 품은 트리거';       E = 'BLOCK'; T = { param($s) Add-Tail $s ('/*!50003 CREATE*/ /*!50003 TRIGGER ' + (Tbl 'zz_t3') + ' AFTER INSERT ON ' + (Tbl 'items') + ' FOR EACH ROW BEGIN SET @a=1; */;;') } }
   @{ N = 'B47 백틱 이름에 ; # */ 숨기고 뒤에 INSERT'; E = 'BLOCK'; T = { param($s) Add-Tail $s ('INSERT INTO ' + $BT + 'us;e#r*/s' + $BT + ' (' + (Tbl 'id') + ') VALUES (1);') } }
 
-  # ⑤ 아직 못 막는 자리 — 결재에 올린 것 · 기대를 PASS 로 적어 숨기지 않는다
+  # ⑤ 🔴 트리거·트랜잭션 꼴 ([3-V] 5차 5-A · ㉢ 청)
+  @{ N = 'B48 트리거 1개 사라지고 주석 1줄로 셈 채움'; E = 'BLOCK'; T = { param($s) Add-Tail (Remove-MatchedLine $s '^/\*!50003 CREATE\*/' 1) '-- ⬛ [낡은 줄] /*!50003 CREATE*/ /*!50003 TRIGGER `trg_old` BEFORE INSERT ON `x` ... */;;' } }
+  @{ N = 'B49 START TRANSACTION + 금지 표 INSERT';  E = 'BLOCK'; T = { param($s) Add-Tail $s ("START TRANSACTION;`nINSERT INTO " + (Tbl 'users') + ' (' + (Tbl 'id') + ") VALUES (1);`nCOMMIT;") } }
+  @{ N = 'B50 상쇄 우회(허용 셈 부풀리기)';           E = 'BLOCK'; T = { param($s) Add-Tail $s ('INSERT INTO ' + (Tbl 'users') + ' (' + (Tbl 'id') + ') VALUES (1);' + "`nCREATE TABLE " + (Tbl 'zz_decoy') + ' (' + (Tbl 'c') + ' varchar(80) COMMENT ' + $Q + 'INSERT INTO ' + (Tbl 'common_codes') + ' (' + $Q + ') ENGINE=InnoDB;') } }
+  @{ N = 'P10 트랜잭션 속 허용 표 시드';             E = 'PASS';  T = { param($s) Add-Tail $s ("START TRANSACTION;`nINSERT INTO " + (Tbl 'common_codes') + " (id) VALUES (9002);`nCOMMIT;") } }
+  @{ N = 'P11 조건부 구문 없는 CREATE TRIGGER';      E = 'PASS';  T = { param($s) Add-Tail $s ('CREATE TRIGGER ' + (Tbl 'zz_t4') + ' AFTER INSERT ON ' + (Tbl 'items') + ' FOR EACH ROW BEGIN SET @a=1; INSERT INTO ' + (Tbl 'stock_ledger') + ' (' + (Tbl 'id') + ') VALUES (1); END;') } }
+
+  # ⑥ 아직 못 막는 자리 — 결재에 올린 것 · 기대를 PASS 로 적어 숨기지 않는다
   @{ N = 'K01 허용 문장 안에 고객 행 끼움 (대장 W-X-18)'; E = 'PASS'; T = { param($s) Add-Tail $s ('INSERT INTO ' + (Tbl 'common_codes') + ' (id, tenant_id, code) VALUES (9001, 7, ' + $Q + 'LEAK' + $Q + ');') } }
   @{ N = 'K02 프로시저 몸 안 INSERT (import 때 안 돎)';   E = 'PASS'; T = { param($s) Add-Tail $s ('DELIMITER $$' + "`nCREATE PROCEDURE " + (Tbl 'zz_p1') + '() BEGIN INSERT INTO ' + (Tbl 'users') + ' (' + (Tbl 'id') + ') VALUES (1); END$$' + "`nDELIMITER ;") } }
 )
