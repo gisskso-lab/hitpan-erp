@@ -393,9 +393,16 @@ foreach ($stmtOne in $stmtList) {
         if ($mName.Success) {
             # 🔴 고침 9(CTO 판정 ⒠ · 실측) — 허용 판정이 **마지막 이름 조각만** 보던 탓에 `otherdb.common_codes` 가 통과했다.
             #   ⇒ **수식 이름(`a.b`)은 허용으로 세지 않는다** — 수식째로 넣어 허용 목록에 안 걸리게 한다(막는 쪽 · 정본은 수식 이름 0건이라 거짓 차단 0).
-            $rawName = ($mName.Groups[1].Value -replace '\s', '')
-            if ($rawName -match '\.') { $dataTables += $rawName.Trim('`').ToLowerInvariant() }
-            else { $dataTables += (Get-SqlLastNameSegment $rawName) }
+            # ⬛ [낡은 줄 · 고침 11 전 · [3-V] 9-A 🔴 — **공백 지운 사본으로 이름을 세어 허용 바구니가 넓어졌다**]
+            # ⬛   $rawName = ($mName.Groups[1].Value -replace '\s', ''); if ($rawName -match '\.') {…} else { $dataTables += (Get-SqlLastNameSegment $rawName) }
+            # 🔴 고침 11([3-V] 9-A · 발행 전 필수) — 백틱 이름 **안의 공백**까지 지운 사본으로 세어
+            #   `` `common _codes` `` · `` `common_codes ` `` · 백틱 안 줄바꿈이 **허용 표로 읽혔다** ⇒ `tenant_id` 든 고객 행이 게이트 4단을 통과했다(#18 · #22 직결 · 허용 바구니 안이라 대조 셈도 못 잡는다).
+            #   아홉 판 중 **허용 목록이 넓어진 것은 이번이 처음**이고, 이 게이트가 스스로 적은 원칙(「못 읽으면 허용 아님 = 막는 쪽」)과 **반대 방향**이었다.
+            #   ⇒ 공백 지운 사본은 **수식 이름 가름(`.`)에만** 쓰고, **이름은 원문으로 센다.**
+            $nameRaw  = $mName.Groups[1].Value
+            $nameNoWs = ($nameRaw -replace '\s', '')
+            if ($nameNoWs -match '\.') { $dataTables += $nameNoWs.Trim('`').ToLowerInvariant() }
+            else { $dataTables += (Get-SqlLastNameSegment $nameRaw) }
         }
         else { $dataTables += '(이름을 읽지 못함)' }   # 🔴 못 읽으면 허용 아님으로 센다 = 막는 쪽
     }
@@ -469,8 +476,10 @@ $size = (Get-Item $dbDumpDst).Length
 # ⬛ Write-Host "  ✅ DB 빈 스키마 게이트 4/4 통과 — 구조보존(테이블 $tableCount·트리거 $triggerCount), 데이터0, 백도어0 (… KB)"
 # 🔴 고침 9(CTO L2) — 이 게이트가 **실제로 잰 것만** 적는다. 「데이터0」 은 이 게이트가 보증할 수 없다
 #   (허용 표 INSERT 의 **행 안 내용**을 안 보고, 루틴 몸 안 문장도 안 센다 · 대장 W-X-18).
-Write-Host ("  ✅ DB 빈 스키마 게이트 4/4 통과 — 표 {0}(하한 {1}) · 트리거 {2} · 허용 표 밖 데이터 문장 0 · LOAD DATA·XML 0 · 백도어 0 ({3} KB)" -f $tableCount, $minTables, $triggerCount, [Math]::Round($size/1KB, 0)) -ForegroundColor Green
-Write-Host "     (이 게이트가 재지 않는 것: 허용 표 행 안 내용 · 루틴 몸 안 문장 · 실출하 워크플로 경로 — 대장 W-X-17 · W-X-18)" -ForegroundColor DarkGray
+# ⬛ [낡은 줄 · 고침 11 전 · [3-V] ④ — 「백도어 0」 은 과장이다(게이트1 이 세는 것은 **알려진 글자 4꼴**뿐) · 「재지 않는 것」 에 ⓒ ⓓ 가 빠졌다]
+# 🔴 고침 11 — **보안상무가 써 준 문장을 그대로** 넣는다.
+Write-Host ("  ✅ DB 빈 스키마 게이트 4/4 통과 — 표 {0}(하한 {1}) · 트리거 {2} · 허용 표 밖 데이터 문장 0 · LOAD DATA·XML 0 · 알려진 시험계정 글자 4꼴 0 ({3} KB)" -f $tableCount, $minTables, $triggerCount, [Math]::Round($size/1KB, 0)) -ForegroundColor Green
+Write-Host "     (이 게이트가 재지 않는 것: 허용 표 행 안 내용 · 루틴 몸 안 문장 · 표 수가 같은 채 다른 표로 바뀜 · 하한 숫자를 낮춘 코드 사본 · 실출하 워크플로 경로 — 대장 W-X-17 · W-X-18 · W-X-19)" -ForegroundColor DarkGray
 
 # ─── 5. Inno Setup 컴파일 ────────────────────────
 Write-Host ""
