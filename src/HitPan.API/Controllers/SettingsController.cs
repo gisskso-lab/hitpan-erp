@@ -20,6 +20,11 @@ public sealed class SettingsController : ControllerBase
         _logger = logger;
     }
 
+    // 🔴 W-S-01 갈래 A (2026-11-27 · 작업지시서 20261127작 §2 · 설계 §2-1 · PM 결재 P4) — 01a-6 사용환경 설정 서버 닫음.
+    //   [NonAction] — 서버 라우트에 등록하지 않는다(부르면 404 가 아니다 — 실측(M-5a): GET 은 화면 첫 장 200 HTML · 그 밖 방법은 405 빈 본문 · 처리기에 닿지 않음). 닫는 액션 = 루트 GET · 루트 PUT · validate-unit-price ·
+    //   verify-force-edit-password 4개뿐. 같은 컨트롤러의 company · print-common · company-image 는 손대지 않는다.
+    //   아래 속성·본문은 보존한다(#1 · 다시 열 때 = [NonAction] 한 줄 뗌 · 정식 판).
+    [NonAction]
     [HttpGet]
     [Authorize(Policy = "TenantAdminOnly")]
     public async Task<IActionResult> Get(CancellationToken ct)
@@ -34,6 +39,8 @@ public sealed class SettingsController : ControllerBase
         return Ok(dto);
     }
 
+    // W-S-01 갈래 A — 01a-6 루트 PUT 닫음(위 GET 주석과 같음 · 본문 보존 #1).
+    [NonAction]
     [HttpPut]
     [Authorize(Policy = "TenantAdminOnly")]
     public async Task<IActionResult> Save([FromBody] UpdateTenantSettingsDto dto, CancellationToken ct)
@@ -44,7 +51,19 @@ public sealed class SettingsController : ControllerBase
             return Forbid();
         }
 
-        await _settingsService.SaveAsync(dto, tenantId, ct).ConfigureAwait(false);
+        // ⬛ [낡은 줄 · 20260928작4 이전] `await _settingsService.SaveAsync(dto, tenantId, ct)` 를 감싸지 않았다.
+        // 🆕 20260928작4 쿨타임 §5-1 — 켜짐인데 시각이 비거나 시각 모양이 틀리면 서비스가 아무것도 저장하지 않고
+        //   ArgumentException 을 던진다 ⇒ 400 + 고객 언어 문구(서비스 상수 그대로).
+        try
+        {
+            await _settingsService.SaveAsync(dto, tenantId, ct).ConfigureAwait(false);
+        }
+        catch (ArgumentException ex) when (
+            ex.Message == HitPan.Application.Services.SettingsService.CooltimeNeedsTimesMessage
+            || ex.Message == HitPan.Application.Services.SettingsService.CooltimeBadTimeMessage)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
         return Ok();
     }
 
@@ -107,6 +126,8 @@ public sealed class SettingsController : ControllerBase
         return Ok(new { saved = true, rejectedFields = Array.Empty<string>() });
     }
 
+    // W-S-01 갈래 A — 01a-6 validate-unit-price 닫음(화면 호출 0 · 본문 보존 #1).
+    [NonAction]
     [HttpPost("validate-unit-price")]
     public async Task<IActionResult> ValidateUnitPrice(
         [FromBody] ValidateUnitPriceRequestDto dto,
@@ -127,6 +148,8 @@ public sealed class SettingsController : ControllerBase
         return Ok(result);
     }
 
+    // W-S-01 갈래 A — 01a-6 verify-force-edit-password 닫음(화면 호출 0 · 본문 보존 #1).
+    [NonAction]
     [HttpPost("verify-force-edit-password")]
     [Authorize(Policy = "TenantAdminOnly")]
     public async Task<IActionResult> VerifyForceEditPassword(
@@ -185,6 +208,50 @@ public sealed class SettingsController : ControllerBase
         await _settingsService.SavePrintCommonAsync(tenantId, dto, ct).ConfigureAwait(false);
         _logger.LogInformation("인쇄 공통 설정 저장: tenant={Tenant}", tenantId);
         return NoContent();
+    }
+
+    // ═══════════════════════════════════════════════════════════════════
+    // 🆕 2026-11-28 쿨타임1b(작업지시서 20261128작 · 설계 쿨타임_설정자리옮김 §3 · 대표 §313 ①)
+    //   자동 로그아웃 세 칸(켬/끔 · 자동 로그아웃 시각 · 정시 퇴근 시각)만 오가는 좁은 주소 둘.
+    //   루트 GET/PUT(위 [NonAction])은 **닫힌 채** 둔다 — 이 두 액션은 덧붙임(#1)이다.
+    //   권한 = 부모계정(TenantAdminOnly) · tenant = HttpContext.Items["TenantId"] 만(#2 · 본문·주소에 tenant 칸 0).
+    // ═══════════════════════════════════════════════════════════════════
+
+    /// <summary>자동 로그아웃 설정 세 칸을 읽는다(행 없음 = 끔 · 빈 시각).</summary>
+    [HttpGet("cooltime")]
+    [Authorize(Policy = "TenantAdminOnly")]
+    public async Task<IActionResult> GetCooltime(CancellationToken ct)
+    {
+        var tenantId = HttpContext.Items["TenantId"]?.ToString();
+        if (string.IsNullOrEmpty(tenantId)) return Forbid();
+
+        var dto = await _settingsService.GetCooltimeAsync(tenantId, ct).ConfigureAwait(false);
+        return Ok(dto);
+    }
+
+    /// <summary>
+    /// 자동 로그아웃 설정 세 칸만 저장한다(<c>null</c> = 그대로). 다른 회사 설정 칸은 손대지 않는다.
+    /// 켜짐인데 시각이 비거나 시각 모양이 틀리면 아무것도 저장하지 않고 400 + 고객 문구(루트 PUT 의 잡는 꼴과 같음).
+    /// </summary>
+    [HttpPut("cooltime")]
+    [Authorize(Policy = "TenantAdminOnly")]
+    public async Task<IActionResult> SaveCooltime([FromBody] UpdateCooltimeSettingsDto dto, CancellationToken ct)
+    {
+        var tenantId = HttpContext.Items["TenantId"]?.ToString();
+        if (string.IsNullOrEmpty(tenantId)) return Forbid();
+
+        try
+        {
+            await _settingsService.SaveCooltimeOnlyAsync(dto, tenantId, ct).ConfigureAwait(false);
+        }
+        catch (ArgumentException ex) when (
+            ex.Message == HitPan.Application.Services.SettingsService.CooltimeNeedsTimesMessage
+            || ex.Message == HitPan.Application.Services.SettingsService.CooltimeBadTimeMessage)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+        _logger.LogInformation("자동 로그아웃 설정 저장: tenant={Tenant}", tenantId);
+        return Ok();
     }
 
     // ═══════════════════════════════════════════════════════════════════
