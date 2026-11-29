@@ -207,6 +207,18 @@ $sql = Get-Content $dbDumpSrc -Raw -Encoding UTF8
 $backdoorHits = ([regex]::Matches($sql, 'admin@hitpan\.kr|reseller@hitpan\.kr|tenant@hitpan\.kr|Admin1234')).Count
 if ($backdoorHits -gt 0) { throw "  ❌ 게이트1 실패: 백도어 테스트계정 $backdoorHits 건. 출시 차단." }
 
+# 🔴 고침 15 칸 E (2026-11-30 · [3-V] P0-3 · PM 직접대조 §5 · 지시서 §2 ⒞) — 줄끝을 **한 번 정규화**한다.
+#   적발: 아래 `DELIMITER` 걷기와 `(?m)^…$` 꼴 검사들은 `\r` 을 못 넘는다. 그래서 정본이 CRLF 로 체크아웃되면
+#   그 검사들이 **조용히 죽는다**(기계에 따라 꺼지는 침묵 고장 · 끝 경로는 mariadb CLI 라 해석차는 **새는 쪽으로만** 난다).
+#   🔴 이 작업나무 실측(2026-11-30) — `git ls-files --eol` = `i/lf w/crlf` · 레포 `core.autocrlf` = **true** ·
+#      작업나무 정본 **5,081줄 전부 CR 있음**. [3-V] 가 걱정한 「CRLF 체크아웃」은 가정이 아니라 **지금 이 체크아웃의 사실**이다
+#      (PM 직접대조 §5 의 「CR 0건」은 PM 이 본 체크아웃의 값이고, 기계가 바뀌면 값이 바뀐다 = 그래서 침묵 고장이다).
+#   ⇒ ㉠ 여기서 줄끝을 LF 로 한 번 모으고 ㉡ `.gitattributes` 에 `installer/*.sql text eol=lf` 를 박아 **들어오는 쪽도** 묶는다(#36 단일 진실원).
+#   자리: 게이트1 **바로 뒤**(= 변이 묶음이 떼어내는 블록 **안**)에 둔다. 읽는 줄(`Get-Content`)은 블록 밖이라
+#     거기서 정규화하면 묶음이 그 고침을 **잴 수 없다**(= 묶음에 칸이 0개인 축이 또 생긴다 — 고침 12·13·14 가 세 판 내리 그래서 샜다).
+#   게이트1 이 이 줄 위인 까닭: 백도어 검사는 줄끝과 무관한 글자 셈이고, 떼어내는 **시작 닻이 게이트1 첫 줄**이다(닻 글자는 적지 않는다).
+$sql = ($sql -replace "`r`n", "`n") -replace "`r", "`n"
+
 # 🔴 고침 12 #1 (2026-11-30 · [4-X] HQA ② · 지시서 §2-1) — `Get-SqlStatementList` 정의를 **여기로 옮겼다**(옮김만 · 함수 글자 손 0).
 #   까닭: 게이트2 도 **문장 목록**(문자열 속 비움 · 주석 걷음)에서 금지 구문을 세야 하는데, 정의가 게이트3 자리(종전 255행)에 있어 게이트2 가 쓸 수 없었다.
 #   자리: 지시서는 「게이트1 앞」이었지만, 변이 묶음이 떼어내는 **시작 닻이 게이트1 첫 줄**(바로 아래 `$backdoorHits` 셈 줄)이다.
@@ -223,7 +235,10 @@ function Get-SqlStatementList {
     # 🔴 고침 8([3-V] 6차 6-C) — 지우는 조건을 **홀로 있는 줄**로 좁힌다. 종전은 줄 끝까지 지워
     #   `DELIMITER ; INSERT INTO users …;` 한 줄이면 **데이터 문장까지 함께 사라졌다**(그 꼴은 실제로 돌지 않지만 의심은 남긴다).
     # ⬛ [낡은 줄 · 고침 8 전] $Body = [regex]::Replace($Body, '(?im)^[ \t]*DELIMITER\b.*$', ' ')
-    $Body = [regex]::Replace($Body, '(?im)^[ \t]*DELIMITER[ \t]+\S+[ \t]*$', ' ')
+    # 🔴 고침 15 칸 E — 줄끝 글자(`\r`)를 넘긴다. 위에서 `$sql` 을 LF 로 모았으므로 지금은 영향 0 이지만,
+    #   이 함수는 `$Body` 를 **인자로** 받는다(다른 길로 CRLF 가 들어올 수 있다) ⇒ 두 자리 다 묶는다(막는 쪽 · 더하기만).
+    # ⬛ [낡은 줄 · 고침 15 전 · `[ \t]` 에 `\r` 이 없어 **CRLF 줄에서는 안 걸렸다**([3-V] P0-3)] $Body = [regex]::Replace($Body, '(?im)^[ \t]*DELIMITER[ \t]+\S+[ \t]*$', ' ')
+    $Body = [regex]::Replace($Body, '(?im)^[ \t\r]*DELIMITER[ \t]+\S+[ \t\r]*$', ' ')
     $txt = $Body; $i = 0; $depth = 0
     while ($i -lt $txt.Length) {
         $ch = $txt[$i]
@@ -264,10 +279,36 @@ function Get-SqlStatementList {
                 $j = $bangAt + 1
                 while ($j -lt $txt.Length -and [char]::IsDigit($txt[$j])) { $j++ }
                 if ($close -lt $j) { $close = $j }   # 🔴 고침 12 #2 — 음수 길이 막기(A7 · 글 끝이 `/*!`)
+                # 🔴 고침 15 칸 C (2026-11-30 · 지시서 §2 ⒝) — **판 번호를 견준다.** 종전은 숫자를 건너뛰기만 하고 **한 번도 보지 않았다**:
+                #   `/*M!999999`(어떤 서버도 안 닿는 수 · 정본 `hitpan_db_clean.sql:10` 자신이 쓴다)와
+                #   `/*M!100616`(11.4.10 = 110410 ≥ 100616 이라 **우리 서버에서 도는 수** · 정본 `:26` · `:5079`)를 똑같이 다뤘다.
+                #   ⇒ 둘 다 **속을 검사한다**(어느 쪽이든 막는 쪽으로 틀린다 — 해석차가 새는 쪽으로만 나기 때문).
+                #     닿는 수 = 우리 서버가 **실행한다** · 안 닿는 수 = 다른 서버·다음 판에서 **실행될 수 있다** ⇒ 검사 대상에서 빼는 근거가 없다.
+                #   그리고 **읽을 수 없는 판번호는 막는다**: MariaDB·MySQL 판번호는 5~6자리다(`mariadb-dump` 실측 = 5자리 `/*!40101` · 6자리 `/*M!100616`).
+                #     7자리 이상이면 어느 서버에서 도는지 **우리가 셀 수 없다** ⇒ 이 게이트가 스스로 적은 「못 읽으면 막는 쪽」으로 받는다.
+                #   정본 영향 0 실측(2026-11-30): 조건부 표지 **649곳** 전부 5~6자리(`/*!40101` 468 · `/*!50001` 126 · `/*!50003` 42 ·
+                #     `/*!40014` 4 · `/*!50017` 3 · `/*!40103` 3 · `/*M!100616` 2 · `/*M!999999` 1) · **7자리 이상 0건**.
+                $condDigits = $j - ($bangAt + 1)
+                if ($condDigits -gt 6) { $script:sqlCondUnreadable = $true }
+                elseif ($condDigits -eq 0) { $script:sqlCondAlways++ }
+                elseif ([int64]$txt.Substring($bangAt + 1, $condDigits) -le $script:sqlServerVerId) { $script:sqlCondReach++ }
+                else { $script:sqlCondFuture++ }
                 $tailAfter = ''
                 if ($close + 2 -lt $txt.Length) { $tailAfter = $txt.Substring($close + 2) }
+                # 🔴 고침 15 칸 B (2026-11-30 · PM 직접대조 §2 `N5`·`N5b`·`N5c` — **P0 되돌림 + P0 선재**) — 속에 `/*` 가 **또 열리면 막는다.**
+                #   적발: `/*M!999999 /* */` 는 우리 눈과 서버의 해석이 **갈린다**.
+                #     우리: 첫 `*/` 로 닫고 속(` /* `)을 흘려보낸다 ⇒ 그 ` /* ` 가 **다시 주석을 열어** 뒤 문장(실 `tenant_id` INSERT)을 삼킨다.
+                #       삼키고도 뒤에 `/* pad */` 가 있으면 닫는 표지를 찾으므로 `sqlUnterminatedComment` 깃발이 **서지 않는다** ⇒ 조용히 PASS.
+                #     서버: MariaDB·MySQL 은 주석을 **중첩하지 않는다** ⇒ 판번호가 안 닿으면 통째로 건너뛰고 **그 다음 INSERT 를 실행한다.**
+                #   ⇒ 해석이 갈리는 꼴은 **읽을 수 없는 꼴**이다. `$sqlUnterminated` 집안과 **같은 원칙**으로 막는다(지시서 칸 B).
+                #   🔴 고침 13 은 이 꼴을 BLOCK 했고(`/*M!` 를 몰라 통째로 버려서 INSERT 가 문장 머리에 섰다) 고침 14 가 **열었다**
+                #     = 「눈이 생기자 눈먼 곳이 옮겨 갔다」(지시서 §2 ⒜). 눈을 끄지 않고 **갈림 자체를 막아** 양쪽을 닫는다.
+                #   정본 영향 — 아래 묶음 `P01`(정본 그대로) PASS 로 센다(조건부 속에 `/*` 든 곳 0건).
+                $condInside = $txt.Substring($j, $close - $j)
+                if ($condInside.Contains('/*')) { $script:sqlCondUnreadable = $true }
                 # ⬛ [낡은 줄 · 고침 12 전 · 꼬리를 늘 Substring 해 글 끝 꼴에서 터졌다] $txt = $txt.Substring(0, $i) + ' ' + $txt.Substring($j, $close - $j) + ' ' + $txt.Substring($close + 2)
-                $txt = $txt.Substring(0, $i) + ' ' + $txt.Substring($j, $close - $j) + ' ' + $tailAfter
+                # ⬛ [낡은 줄 · 고침 15 전 · 속을 꺼내 쓰기만 하고 **중첩을 보지 않았다**] $txt = $txt.Substring(0, $i) + ' ' + $txt.Substring($j, $close - $j) + ' ' + $tailAfter
+                $txt = $txt.Substring(0, $i) + ' ' + $condInside + ' ' + $tailAfter
                 continue
             }
             $i = $close + 2; [void]$buf.Append(' '); continue
@@ -360,6 +401,13 @@ $script:sqlDepthLeft = 0
 $script:sqlUnterminated = $false
 $script:sqlUnterminatedComment = $false
 $script:sqlUnterminatedBacktick = $false   # 🔴 고침 14 #3 — 네 번째 깃발(미종료 백틱)
+# 🔴 고침 15 칸 B·C — **다섯 번째 깃발**(읽을 수 없는 조건부 실행 구문 = 중첩 `/*` · 7자리 이상 판번호).
+#   앞 네 깃발과 같은 꼴로 **두 겹**(게이트2 + 게이트3·4)으로 세운다. 판번호 셈 셋은 사유 글에 실어 **무엇을 봤는지** 적는다.
+$script:sqlCondUnreadable = $false
+$script:sqlCondReach  = 0     # 닿는 판번호(≤ 서버 판) — 우리 서버가 실행한다
+$script:sqlCondFuture = 0     # 안 닿는 판번호(> 서버 판) — 다른 서버·다음 판에서 실행될 수 있다
+$script:sqlCondAlways = 0     # 판번호 0자리(`/*!` 뒤 바로 글) — 늘 실행된다
+$script:sqlServerVerId = 110410   # 우리 서버 11.4.10 (= MariaDB version_id) · 하한을 올리는 일은 별건 결재
 $stmtList   = Get-SqlStatementList -Body $sqlNoComments
 # 🔴 고침 12 #3 (지시서 §2-3 · [4] 독립실측 2) — 문장을 **못 읽는 꼴**은 게이트2 에서 **막는 쪽**으로 끝낸다.
 #   게이트2 가 이제 문장 목록을 믿고 세므로, 목록을 믿을 수 없으면 **게이트2 부터** 서야 한다(종전엔 게이트3·4 자리에서만 섰다).
@@ -371,6 +419,8 @@ if ($script:sqlUnterminated) { throw "  ❌ 게이트2 실패: 미종료 문자�
 if ($script:sqlDepthLeft -gt 0) { throw "  ❌ 게이트2 실패: 열린 덩이 $($script:sqlDepthLeft)개 — BEGIN…END 짝이 안 맞아 문장 가름을 믿을 수 없다. 출시 차단." }
 # 🔴 고침 14 #3 — 네 번째 깃발의 **앞 그물**(두 겹 중 첫 겹 · 뒤 그물은 게이트3·4 자리에 나란히 더했다)
 if ($script:sqlUnterminatedBacktick) { throw "  ❌ 게이트2 실패: 미종료 백틱 식별자 — 닫히지 않은 백틱(``)이 있어 이름·문장 가름을 믿을 수 없다(문장이 머리를 바꿔 달고 숨는다). 출시 차단." }
+# 🔴 고침 15 칸 B·C — 다섯 번째 깃발의 **앞 겹**(뒤 겹은 게이트3·4 자리에 나란히 더했다 · 칸 H 가 두 겹을 실측한다)
+if ($script:sqlCondUnreadable) { throw "  ❌ 게이트2 실패: 읽을 수 없는 조건부 실행 구문 — 속에 블록주석 여는 표지가 또 열리거나 판번호가 5~6자리가 아니다. 서버와 해석이 갈려(서버는 주석을 중첩하지 않는다) 그 뒤 데이터 문장·금지 구문이 숨는다. 출시 차단(판번호 셈 — 닿는 $($script:sqlCondReach) · 안 닿는 $($script:sqlCondFuture) · 늘 $($script:sqlCondAlways))." }
 
 # ── 게이트 2: 금지 구문(USE/CREATE DATABASE/DEFINER) 0건 (회사별 DB import 깨짐 방지, 로그인 500 진범) ──
 # 🔴 고침 12 #4 (2026-11-30 · [4-X] HQA ② · PM 실측 + [4] 독립실측 1) — 금지 구문을 **문장마다** 센다.
@@ -434,7 +484,18 @@ foreach ($stmtBan in $stmtList) {
     if ([string]::IsNullOrWhiteSpace($stmtBan)) { continue }
     # ⒞ 판정용 사본 — 백틱 식별자 속을 비운다(`$stmtList` 원본은 손 0 · 게이트4 가 이름을 읽는다)
     $stmtJudge = [regex]::Replace($stmtBan, '`(?:``|[^`])*`', '``')
-    if ($stmtJudge -match '(?is)(?:^|;|\bBEGIN\b)\s*USE\b') { $banHits++; $banWhat += 'USE' }
+    # 🔴 고침 15 칸 D (2026-11-30 · 지시서 §2 ⒜ · §3 칸 D) — `USE` 의 **자리 닻을 걷는다.**
+    #   적발: 자리 닻(`^` · `;` · `BEGIN` 뒤)은 조건부 주석과 만나면 무력해진다.
+    #     `/*!999999 ZZ */USE hitpan;` ⇒ 속을 흘려보내면 문장이 ` ZZ USE hitpan` 이 되어 **머리가 `ZZ` 로 바뀐다** ⇒ 닻이 안 걸려 PASS.
+    #     머리로 올 수 있는 글자는 **아무 낱말이나**이므로 닻 목록을 늘리는 길로는 영원히 못 닫는다(고침 13·14 가 그 길로 갔다 = 지시서 §2 ⒜).
+    #   ⇒ 자리를 보지 말고 **문장 어디서나** 본다. 거짓 차단이 안 나는 까닭: 이 판정이 보는 몸은
+    #     ㉠ 문자열 속이 비워지고 ㉡ 주석이 걷히고 ㉢ 백틱 식별자 속이 비워진 사본(`$stmtJudge`)이다
+    #     — 거짓 차단의 뿌리였던 설명·주석·이름 글자가 **구조로 이미 없다**(고침 13 ⒝ 와 같은 근거).
+    #   넓혀서 새로 걸릴 적법한 꼴 하나는 **이름으로 뺀다**: `USE INDEX` · `USE KEY`(옵티마이저 힌트 = 금지 구문이 아니다).
+    #   `USE` 는 MySQL·MariaDB **예약어**라 따옴표 없는 칸 이름으로 올 수 없고, 백틱 이름은 위에서 비워졌다.
+    #   정본 영향 0 실측(2026-11-30): 날 `USE` 낱말 **0건** · `USE INDEX|KEY` **0건**(묶음 `P27` = 여러 줄 COMMENT 안 줄머리 USE 가 PASS 로 받친다).
+    # ⬛ [낡은 줄 · 고침 15 전 · **머리 닻**이라 조건부 주석이 머리를 바꾸면 안 보였다(PM 직접대조 §2 집안)] if ($stmtJudge -match '(?is)(?:^|;|\bBEGIN\b)\s*USE\b') { $banHits++; $banWhat += 'USE' }
+    if ($stmtJudge -match '(?is)\bUSE\b(?!\s+(?:INDEX|KEY)\b)') { $banHits++; $banWhat += 'USE' }
     if ($stmtJudge -match '(?is)\b(?:CREATE|DROP|ALTER)\s+(?:OR\s+REPLACE\s+)?(?:DATABASE|SCHEMA)\b') { $banHits++; $banWhat += 'CREATE/DROP/ALTER DATABASE·SCHEMA' }
     if ($stmtJudge -match '(?i)(?<![A-Za-z0-9_@$.])DEFINER\s*=') { $banHits++; $banWhat += 'DEFINER=' }
     # ⬛ [낡은 줄 · 고침 14 전 · **자리를 안 보아** 적법 DDL 2꼴을 거짓 차단했다([4] 조건 1 · V1 · V2)]
@@ -450,9 +511,29 @@ foreach ($stmtBan in $stmtList) {
     #     ㉡ 를 따로 적지 않으면 `DEALLOCATE` 뒤의 `PREPARE` 가 자리 조건에 안 걸려 **고침 13 이 막던 꼴이 열린다**(되돌림) — 실측으로 확인하고 더했다.
     #   정본 영향 0(정본 `PREPARE`·`EXECUTE`·`DEALLOCATE` **0건** · [4] 조건 2 의 마이그 숫자는 §19-6).
     #   🔴 기존 BLOCK 칸 유지: 묶음 `B75`·`B76`·`B77`·`B83` 는 전부 `;` 뒤·문장 머리의 `PREPARE`/`EXECUTE` 라 그대로 막힌다(§19-4 실측).
-    if ($stmtJudge -match '(?is)(?:^|;|\bBEGIN\b|\bTHEN\b|\bELSE\b|\bDO\b)\s*(?:PREPARE|EXECUTE)\b' `
+    # 🔴 고침 15 칸 F (2026-11-30 · PM 직접대조 §2 `N7` **P1 되돌림** · 지시서 §3 칸 F) — 자리 닻에 **루틴 흐름 낱말**을 더한다.
+    #   적발: 자리 목록에 `LOOP` 가 없어 `BEGIN LOOP PREPARE s FROM @z; END LOOP;` 가 **고침 13 은 막고 고침 14 는 열었다.**
+    #   ⇒ `LOOP` · `REPEAT` · `UNTIL` · `WHEN` · `ELSEIF` 를 더한다(모두 **문장을 잇는 자리** = 실행 장치가 올 수 있는 자리).
+    # 🔴 고침 15 칸 D·F — 그런데 **닻 목록을 늘리는 길만으로는 못 닫는다**(머리로 올 글자는 아무 낱말이나다 · 지시서 §2 ⒜).
+    #   ⇒ **둘째 겹**을 더한다: 적법한 DDL 이 이 낱말을 쓸 수 있는 **문장 꼴을 이름으로 빼고**(머리가
+    #     `CREATE TABLE` · `ALTER TABLE` · `GRANT` · `REVOKE` 인 문장 = 칸 이름 · 권한 이름이 오는 자리),
+    #     그 밖 문장에서는 **자리와 무관하게** 낱말을 막는다. 고침 14 가 푼 거짓 차단 2꼴은 바로 이 두 머리였다:
+    #       ⓐ `CREATE TABLE zz_v1 (id int, prepare int, execute int)` (묶음 `P37`)  ⓑ `GRANT EXECUTE ON PROCEDURE …` (묶음 `P38`)
+    #     ⇒ 거짓 차단을 되돌리지 않고 **양쪽을 다 닫는다**(고침 13 이 쓴 방식과 같은 꼴 · 지시서 「막는 쪽으로 틀리되 적법은 PASS」).
+    #   🔴 `CALL` 을 같은 줄에 더한다 (PM 직접대조 §2 `N6` **P1 선재**):
+    #     묶음 `K02` 가 「프로시저 몸 안 INSERT 는 import 때 안 돈다」로 PASS 를 적어 뒀는데, 그 전제는 **`CALL` 이 없을 때만** 참이다.
+    #     `CREATE PROCEDURE … BEGIN INSERT INTO users … END; CALL zz_p();` 는 **import 때 진짜 돈다** ⇒ `K02` 의 받침이 무너진다.
+    #     출하 DDL 정본에 `CALL` 은 있을 이유가 없다(고침 13 ⒡ 가 `PREPARE`·`EXECUTE` 에 쓴 것과 같은 근거 = 글이 아니라 **실행 장치를 막는다**).
+    #   정본 영향 0 실측(2026-11-30 · 날 낱말 셈): `PREPARE` **0건** · `EXECUTE` **0건** · `CALL` **0건** · `DEALLOCATE` **0건**.
+    # ⬛ [낡은 줄 · 고침 15 전 · 자리 목록에 `LOOP`·`REPEAT`·`UNTIL`·`WHEN`·`ELSEIF` 가 없고 `CALL` 을 안 봤다 · 세 줄 그대로 보존]
+    # ⬛     if ($stmtJudge -match '(?is)(?:^|;|\bBEGIN\b|\bTHEN\b|\bELSE\b|\bDO\b)\s*(?:PREPARE|EXECUTE)\b' `
+    # ⬛         -or $stmtJudge -match '(?i)\bEXECUTE\s+IMMEDIATE\b' `
+    # ⬛         -or $stmtJudge -match '(?i)\bDEALLOCATE\s+PREPARE\b') { $banHits++; $banWhat += '동적 SQL(PREPARE/EXECUTE)' }
+    $dynHeadOk = '(?is)^\s*(?:CREATE\s+TABLE|ALTER\s+TABLE|GRANT|REVOKE)\b'
+    if ($stmtJudge -match '(?is)(?:^|;|\bBEGIN\b|\bTHEN\b|\bELSE\b|\bDO\b|\bLOOP\b|\bREPEAT\b|\bUNTIL\b|\bWHEN\b|\bELSEIF\b)\s*(?:PREPARE|EXECUTE|CALL)\b' `
         -or $stmtJudge -match '(?i)\bEXECUTE\s+IMMEDIATE\b' `
-        -or $stmtJudge -match '(?i)\bDEALLOCATE\s+PREPARE\b') { $banHits++; $banWhat += '동적 SQL(PREPARE/EXECUTE)' }
+        -or $stmtJudge -match '(?i)\bDEALLOCATE\s+PREPARE\b' `
+        -or (($stmtJudge -notmatch $dynHeadOk) -and ($stmtJudge -match '(?i)\b(?:PREPARE|EXECUTE|CALL)\b'))) { $banHits++; $banWhat += '동적 SQL(PREPARE/EXECUTE/CALL)' }
 }
 if ($banHits -gt 0) {
     # ⬛ [낡은 줄 · 고침 13 전 · 머리글이 재는 것을 다 안 적었다(`SCHEMA`·동적 SQL 이 빠졌다)]
@@ -527,6 +608,10 @@ if ($script:sqlUnterminated) { throw "  ❌ 게이트3·4 실패: 닫히지 않�
 # 🔴 고침 14 #3 — 네 번째 깃발의 **뒤 그물**([3-V] 반려 요건 3 「두 겹」 · 더하기만 · 지우기 0 · 원칙 #1).
 #   앞 그물(게이트2) 한 줄을 지워도 여기서 다시 막혀야 깃발이 두 겹이다 — §19 에서 변이로 보인다.
 if ($script:sqlUnterminatedBacktick) { throw "  ❌ 게이트3·4 실패: 미종료 백틱 식별자 — 닫히지 않은 백틱(``)이 있어 이름을 믿을 수 없다(데이터 문장이 머리를 바꿔 달고 숨을 수 있다). 출시 차단." }
+# 🔴 고침 15 칸 B·C — 다섯 번째 깃발의 **뒤 겹**(앞 겹 한 줄을 지워도 여기서 다시 막혀야 두 겹이다 · 더하기만 · 지우기 0 · 원칙 #1).
+#   🔴 고침 14 는 「두 겹으로 닫았다」고 **글로만** 적었다 — [3-V]·PM 실측은 뒤 겹을 내려도 묶음이 **0/120 그대로**(= 뒤 겹에 잡는 칸이 0개)였다.
+#   ⇒ 이 판은 묶음 **칸 H** 가 「앞 겹을 끈 판」을 만들어 뒤 겹이 실제로 잡는지 센다(글이 아니라 동작으로).
+if ($script:sqlCondUnreadable) { throw "  ❌ 게이트3·4 실패: 읽을 수 없는 조건부 실행 구문 — 서버와 해석이 갈려 데이터 문장이 숨을 수 있다. 출시 차단." }
 # 🔴 고침 5([4] 4차 P2 4-5) — `SQL_MODE` 에 `NO_BACKSLASH_ESCAPES` 가 있으면 **문자열 가름이 달라진다**(`'x\'` 가 닫힌 문자열이 된다).
 #   이 게이트는 역슬래시 피함이 늘 켜진 것으로 읽으므로, 그 모드가 나오면 **읽기 전제가 깨진 것**이다 ⇒ 막는 쪽으로 끝낸다.
 #   정본 실측 = `NO_AUTO_VALUE_ON_ZERO` 뿐이라 지금 영향 0.
@@ -543,7 +628,17 @@ if ($script:sqlUnterminatedBacktick) { throw "  ❌ 게이트3·4 실패: 미종
 # ⬛ $modeHits = [regex]::Matches($sqlNoComments, "(?is)\bSQL_MODE\b\s*=\s*(.{0,200}?)(?:;|\*/|`r|`n|$)")
 # 🔴 고침 9(CTO 판정 L3 · 발행 전 필수) — **모드를 세우는 문장**(문장 머리가 `SET`, 조건부 구문 `/*!NNNNN SET …*/` 포함)만 본다.
 #   설명 글·주석 안의 같은 글자는 문장 머리가 `SET` 이 아니라 **닿지 않는다**(거짓 차단 0).
-$modeHits = [regex]::Matches($sqlNoComments, "(?is)(?:^|;)\s*(?:/\*!\d*\s*)?SET\b[^;]{0,400}?\bSQL_MODE\b\s*=\s*([^;]{0,200}?)(?=;|\*/|$)")
+# 🔴 고침 15 칸 G (2026-11-30 · 지시서 §3 칸 G) — 이 검사의 `/*M!` **눈먼 자리**를 닫는다.
+#   적발: 머리 자리의 조건부 표지를 `/\*!\d*` 로만 보아 **`/*M!NNNNN SET … SQL_MODE=… */` 는 이 눈에 아예 안 들어왔다**
+#     (고침 14 가 가름 장치에서는 `/*M!` 를 보게 했는데, **이 검사만 손이 안 갔다** — 같은 판에서 한 자리가 남은 꼴).
+#     무게: `SQL_MODE` 전제가 깨지면 문자열 가름이 달라져 **데이터 문장이 숨는다**(고침 5 가 이 검사를 세운 까닭 그대로).
+#   ⇒ 표지를 `/\*[Mm]?!\d*` 로 넓힌다(`/*m!` 소문자까지 · 가름 장치의 `$bangAt` 판정과 **같은 꼴**로 맞춘다).
+#   정본 영향 0 실측(2026-11-30): 정본의 `/*M!` 3곳은 `/*M!999999 \- enable the sandbox mode */`(SET 없음) ·
+#     `/*M!100616 SET @OLD_NOTE_VERBOSITY=… */`(SQL_MODE 아님) · `/*M!100616 SET NOTE_VERBOSITY=… */`(SQL_MODE 아님) ⇒ 새로 걸리는 것 0건.
+#     `SQL_MODE=` 를 세우는 정본 줄은 종전처럼 `/*!40101 SET @OLD_SQL_MODE=@@SQL_MODE, SQL_MODE='NO_AUTO_VALUE_ON_ZERO' */;` 뿐이고 값에 `(` 가 없다.
+# ⬛ [낡은 줄 · 고침 15 전 · 머리 표지가 `/\*!\d*` 라 `/*M!` · `/*m!` 를 **못 봤다**]
+# ⬛ $modeHits = [regex]::Matches($sqlNoComments, "(?is)(?:^|;)\s*(?:/\*!\d*\s*)?SET\b[^;]{0,400}?\bSQL_MODE\b\s*=\s*([^;]{0,200}?)(?=;|\*/|$)")
+$modeHits = [regex]::Matches($sqlNoComments, "(?is)(?:^|;)\s*(?:/\*[Mm]?!\d*\s*)?SET\b[^;]{0,400}?\bSQL_MODE\b\s*=\s*([^;]{0,200}?)(?=;|\*/|$)")
 foreach ($modeHit in $modeHits) {
     $modeVal = $modeHit.Groups[1].Value
     if ($modeVal -match '\(') {
@@ -552,21 +647,50 @@ foreach ($modeHit in $modeHits) {
     if ($modeVal -match '(?i)NO_BACKSLASH_ESCAPES') {
         throw "  ❌ 게이트3·4 실패: SQL_MODE 에 NO_BACKSLASH_ESCAPES 를 세운다 — 문자열 가름 전제가 달라져 데이터 문장이 숨을 수 있다. 출시 차단."
     }
+    # 🔴 고침 15 칸 G — 목록에 **ANSI_QUOTES** 를 더한다(지시서 §3 칸 G).
+    #   까닭: `ANSI_QUOTES` 가 켜지면 겹따옴표(")가 **문자열이 아니라 식별자 인용**이 된다.
+    #     이 게이트의 가름 장치는 `'…'` 와 `"…"` 를 **둘 다 문자열로 보아 속을 비운다** ⇒ 그 모드에서는
+    #     `"…"` 안의 글자가 실제로는 **이름**인데 우리는 비워 버리고, 반대로 이름 안의 `;` 를 문장 가름으로 세지 않는다
+    #     = `NO_BACKSLASH_ESCAPES` 와 **똑같이 읽기 전제가 깨진 것**이므로 같은 대접으로 막는다(막는 쪽).
+    #   정본 영향 0 실측(2026-11-30): 정본에 `ANSI_QUOTES` 글자 **0건**(모드 값은 `NO_AUTO_VALUE_ON_ZERO` 뿐).
+    if ($modeVal -match '(?i)ANSI_QUOTES') {
+        throw "  ❌ 게이트3·4 실패: SQL_MODE 에 ANSI_QUOTES 를 세운다 — 겹따옴표가 이름 인용이 되어 문자열·이름 가름 전제가 달라져 데이터 문장이 숨을 수 있다. 출시 차단."
+    }
 }
 $tableHead  = '(?is)^\s*CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?((?:`[^`]+`|[A-Za-z0-9_$]+)(?:\s*\.\s*(?:`[^`]+`|[A-Za-z0-9_$]+))*)'
 $dataVerb   = '(?is)^\s*(?:INSERT|REPLACE)\b(?:\s+(?:LOW_PRIORITY|DELAYED|HIGH_PRIORITY|IGNORE))*\s*(?:INTO\b)?\s*'
 $dataName   = '((?:`[^`]+`|[A-Za-z0-9_$]+)(?:\s*\.\s*(?:`[^`]+`|[A-Za-z0-9_$]+))*)'
 $valueShape = '(?is)(\(|\bVALUES\b|\bVALUE\b|\bSET\b|\bSELECT\b)'
+# 🔴 고침 15 칸 D (2026-11-30 · PM 직접대조 §2 `N5`·`N5c` 집안 · 지시서 §2 ⒜ · §3 칸 D) — 데이터 문장의 **머리 닻을 걷는다.**
+#   적발: `$dataVerb` 의 `^\s*` 때문에 **머리가 바뀌면 같은 INSERT 가 안 보인다**:
+#     `/*M!999999 ZZ */INSERT INTO ` + 백틱 users + ` …` ⇒ 속을 흘려보내면 문장이 ` ZZ INSERT INTO …` 이 되어 머리가 `ZZ` ⇒ **PASS**.
+#     같은 꼴로 `REPLACE` 도 샌다. 머리로 올 글자는 **아무 낱말이나**라 닻 목록으로는 영원히 못 닫는다(지시서 §2 ⒜ 「병은 주석이 아니라 머리 닻이다」).
+#   ⇒ 머리 닻 없는 `$dataVerbAny` 를 **둘째 겹**으로 더한다(머리 닻 판정은 **그대로 먼저** 본다 · 더하기만 · 지우기 0 · 원칙 #1).
+#   🔴 거짓 차단을 같이 재야 하는 자리다(고침 13 이 이 자리에서 2꼴을 거짓 차단했다) ⇒ **루틴 정의 문장은 둘째 겹에서 뺀다**:
+#     `CREATE … TRIGGER|PROCEDURE|FUNCTION|EVENT` 몸 안의 `INSERT` 는 import 때 돌지 않는다(묶음 `P07`·`P08`·`P11`·`P13`·`K02` 가 PASS 로 받친다).
+#     그 전제가 깨지는 꼴(`CALL` 로 실제로 돌리는 꼴 = `N6`)은 위 칸 F 가 게이트2 에서 막는다 — **두 칸이 한 벌**이다.
+#   거짓 차단이 안 나는 까닭(머리 닻을 걷어도): 이 판정이 보는 몸은 문자열 속이 **비워지고** 주석이 **걷힌** 문장이다
+#     ⇒ 정본 `COMMENT='… INSERT ONLY …'` 14곳 · 줄머리·줄끝 주석의 `INSERT` 글자는 **구조로 이미 없다**(묶음 `P04`·`P06`·`P25`·`P31` 가 받친다).
+#   정본 영향 0 실측(2026-11-30 · 날 낱말 셈): `insert` **23건** 전부 ㉠ 주석 줄 ㉡ `COMMENT '…'` 글귀 ㉢ 트리거 정의(`… BEFORE/AFTER INSERT ON …`)
+#     ⇒ 둘째 겹에 새로 걸리는 정본 문장 **0건**(묶음 `P01` 정본 그대로 PASS 로 센다).
+$dataVerbAny = '(?is)(?:INSERT|REPLACE)\b(?:\s+(?:LOW_PRIORITY|DELAYED|HIGH_PRIORITY|IGNORE))*\s*(?:INTO\b)?\s*'
+$routineDef  = '(?is)\bCREATE\b[\s\S]{0,300}?\b(?:TRIGGER|PROCEDURE|FUNCTION|EVENT)\b'
 $tableNames = @(); $dataTables = @(); $loadDataCount = 0
 foreach ($stmtOne in $stmtList) {
     if ([string]::IsNullOrWhiteSpace($stmtOne)) { continue }
     if ($stmtOne -match '(?is)\bLOAD\s+(?:DATA|XML)\b') { $loadDataCount++; continue }
     $mTable = [regex]::Match($stmtOne, $tableHead)
     if ($mTable.Success) { $tableNames += (Get-SqlLastNameSegment $mTable.Groups[1].Value); continue }
-    if ($stmtOne -match $dataVerb) {
+    # 🔴 고침 15 칸 D — 어느 겹으로 잡았는지 기억해 **이름도 그 겹으로 읽는다**(머리 닻으로 잡은 것은 종전 그대로).
+    $verbUsed = ''
+    if ($stmtOne -match $dataVerb) { $verbUsed = $dataVerb }
+    elseif (($stmtOne -notmatch $routineDef) -and ($stmtOne -match $dataVerbAny)) { $verbUsed = $dataVerbAny }
+    # ⬛ [낡은 줄 · 고침 15 전 · **머리 닻**이라 조건부 주석이 머리를 바꾸면 안 보였다] if ($stmtOne -match $dataVerb) {
+    if ($verbUsed -ne '') {
         # 데이터 문장 — 값 꼴은 문장 **안 어디든** 있으면 된다(PARTITION 절 따위가 끼어도 센다)
         if ($stmtOne -notmatch $valueShape) { continue }
-        $mName = [regex]::Match($stmtOne, $dataVerb + $dataName)
+        # ⬛ [낡은 줄 · 고침 15 전 · 이름도 **머리 닻**으로만 읽어 둘째 겹으로 잡은 문장의 이름을 못 읽었다] $mName = [regex]::Match($stmtOne, $dataVerb + $dataName)
+        $mName = [regex]::Match($stmtOne, $verbUsed + $dataName)
         if ($mName.Success) {
             # 🔴 고침 9(CTO 판정 ⒠ · 실측) — 허용 판정이 **마지막 이름 조각만** 보던 탓에 `otherdb.common_codes` 가 통과했다.
             #   ⇒ **수식 이름(`a.b`)은 허용으로 세지 않는다** — 수식째로 넣어 허용 목록에 안 걸리게 한다(막는 쪽 · 정본은 수식 이름 0건이라 거짓 차단 0).

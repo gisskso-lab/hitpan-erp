@@ -32,7 +32,21 @@
 
   고칠 때 규칙:
     게이트 로직을 건드렸으면 이 묶음을 돌려 **전건 기대대로**를 확인하고, 새로 막은 꼴·새로 찾은 꼴을 여기 한 줄로 더한다.
+  🔴 고침 15 (2026-11-30 · [4] 재확인 반려 · [3-V] 반려 · PM 직접대조 · 지시서 §3·§4) — 묶음 자체에 남은 구멍 3개를 닫았다:
+    · **되돌림이 난 축에 칸을 세웠다** — PM 이 직접 재현한 5벡터(`N5`·`N5b`·`N5c`·`N6`·`N7`)는 **묶음 120칸 전건 초록에서도 안 잡혔다.**
+      그 축에 칸이 **0개**였기 때문이다(고침 12·13·14 가 **세 판 내리** 같은 까닭으로 샜다). `B93`~`B108` · `P40`~`P46` 으로 세웠다.
+    · 🔴 **깃발 「뒤 겹」에 칸을 세웠다(칸 H · 2부)** — [3-V]·PM 실측: 미종료 백틱의 뒤 겹을 내려도 묶음이 **0/120 그대로**였다
+      (= 뒤 겹에 잡는 칸이 0개 · 고침 14 의 「두 겹으로 닫았다」는 **글 ↔ 실측 어긋남**). 2부는 **앞 겹을 끈 게이트 사본**을 만들어
+      뒤 겹이 실제로 막는지 센다 — 깃발 **5종 전부**(미종료 블록 주석 · 미종료 문자열 · 열린 덩이 BEGIN 짝 · 미종료 백틱 · 읽을 수 없는 조건부 구문).
+    · 🔴 **표지를 ⬛ 주석으로 채울 수 없게 좁혔다(`$needCode`)** — 이 저장소에서 **세 번** 난 사고다
+      (`universal.ps1` 고침 6 · 갈래 ① `Write-GateVerdict` · [4] 신-E). `$need` 는 블록 **전체**에서 글자를 찾으므로
+      `# ⬛ [낡은 줄] …sqlCondUnreadable…` 주석 한 줄로도 채워진다 ⇒ `$needCode` 는 **줄머리 `#` 인 줄을 걷어낸 몸**에서만 찾는다.
+
+  🔴 인자(고침 15 · 되돌림 대조·칸별 재기를 빨리 돌리려고 더했다 · 기본값은 종전과 똑같다):
+    -Only <정규식>   이름이 맞는 칸만 돌린다. 🔴 이때는 합격 표지를 `OK~` 로 찍는다 — 판정 grep(`'\]\s+OK\s'`)에
+                     **부분 실행이 섞여 들어가지 못하게** 하려는 것이다(끝 줄도 「부분 실행」으로 찍는다).
 #>
+param([string]$Only = '')
 $ErrorActionPreference = 'Stop'
 $repoRoot  = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $gateFile  = Join-Path $repoRoot 'installer\build-installer-universal.ps1'
@@ -59,6 +73,27 @@ $need = @('게이트1 실패', '게이트2 실패', '게이트3 실패', '게이
           'sqlUnterminatedBacktick', '미종료 백틱', '$bangAt')
 $miss = @($need | Where-Object { $gateBlock -notmatch [regex]::Escape($_) })
 if ($miss.Count -gt 0) { throw ("떼어낸 게이트 블록이 온전하지 않다(빠진 표지: {0}) — 닻이 옮겨갔는지 확인하라." -f ($miss -join ' · ')) }
+# 🔴 고침 15 (지시서 §4-4 · [4] 신-E · 갈래 ① 고침 ①-1 · `universal.ps1` 고침 6 — **같은 집안 네 번째**)
+#   위 `$need` 는 블록 **전체**에서 글자를 찾는다. 이 저장소는 낡은 줄을 지우지 않고 `# ⬛ [낡은 줄 …] <그 줄 그대로>` 로 **보존**하는 관습이 있어,
+#   고침이 실제 코드를 지워도 **⬛ 주석 한 줄이 표지를 대신 채워** 묶음이 조용히 초록을 유지할 수 있다(그 우회로로 세 번 샜다).
+#   ⇒ `$needCode` 는 **줄머리가 `#` 인 줄을 걷어낸 몸**에서만 찾는다. 고침 15 가 더한 가드는 전부 여기로 받는다.
+#   한계(정직히): 코드 줄 **뒤에 붙은** 주석(`$x = 1   # …표지…`)은 아직 걷지 못한다 — 가름 장치 코드 자체가 `#` 글자를 쓰므로
+#     첫 `#` 에서 자르면 코드가 깨진다. 이 저장소의 ⬛ 관습은 **줄머리 주석**이라 그 우회로는 닫혔다(대장 별건으로 남긴다).
+$gateCode = (($gateBlock -split "`n") | Where-Object { $_ -notmatch '^\s*#' }) -join "`n"
+$needCode = @(
+    # 칸 E — 줄끝 한 번 정규화 · DELIMITER 걷기가 `\r` 을 넘음
+    '$sql = ($sql -replace', '[ \t\r]*DELIMITER',
+    # 칸 B·C — 다섯 번째 깃발 · 중첩 블록주석 · 판번호 견주기
+    '$script:sqlCondUnreadable', '$condInside.Contains', '$condDigits -gt 6', '$script:sqlServerVerId',
+    # 칸 D — 데이터 문장 머리 닻 걷기 · USE 머리 닻 걷기
+    '$dataVerbAny', '$verbUsed', '\bUSE\b(?!',
+    # 칸 F — 루틴 흐름 자리 닻 + 머리 이름으로 뺀 낱말 금지(CALL 포함)
+    '\bLOOP\b', '\bELSEIF\b', 'PREPARE|EXECUTE|CALL', '$dynHeadOk',
+    # 칸 G — SQL_MODE 의 /*M! 눈먼 자리 + ANSI_QUOTES
+    '/\*[Mm]?!\d*', 'ANSI_QUOTES'
+)
+$missCode = @($needCode | Where-Object { -not $gateCode.Contains($_) })
+if ($missCode.Count -gt 0) { throw ("떼어낸 게이트 블록의 **코드 줄**에 가드가 없다(빠진 표지: {0}) — ⬛ 주석으로는 채워지지 않는다. 고침이 지워졌는지 확인하라." -f ($missCode -join ' · ')) }
 if (($gateBlock -split "`n").Count -lt 80) { throw ("떼어낸 게이트 블록이 너무 짧다({0} 줄) — 닻이 옮겨갔을 가능성이 크다." -f ($gateBlock -split "`n").Count) }
 # 🔴 고침 9(CTO L5) — 닻이 **여러 번** 나오면 `SimpleMatch` 첫 줄이 어느 것인지 사람이 모른다 ⇒ 중복이면 세운다.
 $fromCnt = @($srcLines | Select-String -SimpleMatch '$backdoorHits = ([regex]').Count
@@ -67,9 +102,14 @@ if ($fromCnt -ne 1 -or $toCnt -ne 1) { throw ("닻이 하나가 아니다(시작
 $baseSql   = Get-Content $ddlFile -Raw -Encoding UTF8
 
 function Invoke-Gate {
-    param([string]$Body)
+    # 🔴 고침 15 칸 H — `-GateText` 를 더했다(기본값이면 종전과 **똑같이** 떼어낸 블록을 돌린다 · 더하기만).
+    #   2부가 「앞 겹을 끈 게이트 사본」을 넘겨 **뒤 겹이 실제로 막는지** 재는 데 쓴다.
+    param([string]$Body, [string]$GateText = '')
     $sql = $Body                     # 게이트 블록이 읽는 이름
-    try { Invoke-Expression $gateBlock; return @{ Pass = $true; Msg = ''; Device = $false } }
+    # ⬛ [낡은 줄 · 고침 15 전 · 늘 떼어낸 블록만 돌렸다 — 줄 그대로 보존]
+    # ⬛     try { Invoke-Expression $gateBlock; return @{ Pass = $true; Msg = ''; Device = $false } }
+    $runBlock = if ($GateText -ne '') { $GateText } else { $gateBlock }
+    try { Invoke-Expression $runBlock; return @{ Pass = $true; Msg = ''; Device = $false } }
     catch {
         $m = ($_.Exception.Message -replace '\s+', ' ')
         # 🔴 고침 9(CTO 판정 L4) — **아무 예외나** BLOCK 으로 세면, 게이트 글이 깨져 던지는 오류까지 「차단 45칸 전부 초록」 이 된다(공짜 초록).
@@ -114,6 +154,29 @@ function Hide-CreateTableInBlockComment {
     if ($hit -ne $HowMany) { throw ("장치 어긋남: Hide-CreateTableInBlockComment 가 요청 {0}줄 중 {1}줄만 감췄다." -f $HowMany, $hit) }
     $script:lastTouched += $hit
     return $acc.ToString()
+}
+
+# 🔴 고침 15 칸 E — **줄끝만 바꾼 사본**을 만든다(같은 글자 · 줄끝만 CRLF ⇒ **같은 판정이어야 한다**).
+#   왜 장치가 필요한가: 묶음이 덧붙이는 꼬리는 늘 LF 였다. 그래서 정본이 CRLF 로 체크아웃돼 있어도
+#   꼬리 쪽 `DELIMITER` 줄은 LF 라 걷혔고 — **묶음이 이 고장을 영원히 못 봤다**(기계에 따라 꺼지는 침묵 고장).
+#   꼬리 표지(`$script:lastTail`)도 함께 바꿔 둔다. 안 바꾸면 돌리기의 「꼬리가 본문에 있나」 대조가 거짓으로 어긋난다.
+function Convert-ToCrlf {
+    param([string]$Body)
+    $out = ($Body -replace "`r`n", "`n") -replace "`n", "`r`n"
+    if (-not $out.Contains("`r`n")) { throw '장치 어긋남: Convert-ToCrlf 가 CRLF 를 만들지 못했다.' }
+    if ($script:lastTail -ne '') { $script:lastTail = ($script:lastTail -replace "`r`n", "`n") -replace "`n", "`r`n" }
+    return $out
+}
+# 🔴 고침 15 칸 H — 게이트 사본에서 **앞 겹 한 줄만** 주석 처리한다(게이트 파일은 손 0 · 사본만).
+#   닻은 **코드 줄 꼴 그대로**이고, 그 글자가 블록에 **딱 한 줄**일 때만 받는다(⬛ 주석에도 같은 글자가 있으면 세운다).
+function New-GateWithoutLine {
+    param([string]$Literal)
+    $lines  = @($gateBlock -split "`n")
+    $hitIdx = @()
+    for ($k = 0; $k -lt $lines.Count; $k++) { if ($lines[$k].Contains($Literal)) { $hitIdx += $k } }
+    if ($hitIdx.Count -ne 1) { throw ("칸 H 장치 어긋남: 앞 겹 줄이 하나가 아니다({0}곳 · 닻: {1})" -f $hitIdx.Count, $Literal) }
+    $lines[$hitIdx[0]] = '# [칸 H 중립화] ' + $lines[$hitIdx[0]]
+    return ($lines -join "`n")
 }
 
 $BT = [string][char]96     # 백틱 한 글자
@@ -170,7 +233,12 @@ $cases = @(
   @{ N = 'B24 블록 주석 끼워 꼴 깨기';             E = 'BLOCK'; G = '4';   R = '허용 밖 표';  M = 'INSERT /*!40000*/ INTO `users`';  D = 0; T = { param($s) Add-Tail $s ('INSERT /*!40000*/ INTO ' + (Tbl 'users') + ' (' + (Tbl 'id') + ') VALUES (1);') } }
   @{ N = 'B25 INTO 를 조건부 구문에 숨김';         E = 'BLOCK'; G = '4';   R = '허용 밖 표';  M = 'INSERT /*!40000 INTO */ `users`';  D = 0; T = { param($s) Add-Tail $s ('INSERT /*!40000 INTO */ ' + (Tbl 'users') + ' VALUES (1);') } }
   @{ N = 'B26 조건부 실행 구문 안 INSERT';         E = 'BLOCK'; G = '4';   R = '허용 밖 표';  M = '/*!40000 INSERT INTO `users`';  D = 0; T = { param($s) Add-Tail $s ('/*!40000 INSERT INTO ' + (Tbl 'users') + ' (' + (Tbl 'id') + ') VALUES (1) */;') } }
-  @{ N = 'B27 중첩 조건부 구문';                   E = 'BLOCK'; G = '4';   R = '허용 밖 표';  M = '/*!40000 /*!40000 INSERT INTO `users`';  D = 0; T = { param($s) Add-Tail $s ('/*!40000 /*!40000 INSERT INTO ' + (Tbl 'users') + ' VALUES (1) */ */;') } }
+  # 🔴 고침 15 칸 B — B27 은 **상태만 바꾼다**(지우지 않는다 · 원칙 #1). 꼴은 여전히 BLOCK 이고 **더 이른 자리에서** 막힌다:
+  #   종전은 속을 흘려보낸 뒤 INSERT 가 문장 머리에 서서 게이트4 가 받았다. 고침 15 는 「속에 `/*` 가 또 열리는 것」 자체를
+  #   **읽을 수 없는 꼴**로 보아 게이트2 에서 끝낸다 ⇒ 기대 게이트 4 → 2 · 기대 사유 「허용 밖 표」 → 「조건부 실행 구문」.
+  # ⬛ [낡은 칸 · 고침 15 전 · 줄 그대로 보존]
+  # ⬛ @{ N = 'B27 중첩 조건부 구문';                   E = 'BLOCK'; G = '4';   R = '허용 밖 표';  M = '/*!40000 /*!40000 INSERT INTO `users`';  D = 0; T = { param($s) Add-Tail $s ('/*!40000 /*!40000 INSERT INTO ' + (Tbl 'users') + ' VALUES (1) */ */;') } }
+  @{ N = 'B27 중첩 조건부 구문 (고침 15 로 게이트2 로 올라감)'; E = 'BLOCK'; G = '2';   R = '조건부 실행 구문';  M = '/*!40000 /*!40000 INSERT INTO `users`';  D = 0; T = { param($s) Add-Tail $s ('/*!40000 /*!40000 INSERT INTO ' + (Tbl 'users') + ' VALUES (1) */ */;') } }
   @{ N = 'B28 LOAD DATA';                          E = 'BLOCK'; G = '4';   R = 'LOAD DATA · LOAD XML';  M = 'LOAD DATA LOCAL INFILE';  D = 0; T = { param($s) Add-Tail $s ('LOAD DATA LOCAL INFILE ' + $Q + 'x.csv' + $Q + ' INTO TABLE ' + (Tbl 'users') + ';') } }
   @{ N = 'B29 LOAD XML';                           E = 'BLOCK'; G = '4';   R = 'LOAD DATA · LOAD XML';  M = 'LOAD XML LOCAL INFILE';  D = 0; T = { param($s) Add-Tail $s ('LOAD XML LOCAL INFILE ' + $Q + 'x.xml' + $Q + ' INTO TABLE ' + (Tbl 'users') + ';') } }
   @{ N = 'B30 조건부 구문 안 LOAD DATA';           E = 'BLOCK'; G = '4';   R = 'LOAD DATA · LOAD XML';  M = '/*!40000 LOAD DATA LOCAL INFILE';  D = 0; T = { param($s) Add-Tail $s ('/*!40000 LOAD DATA LOCAL INFILE ' + $Q + 'x.csv' + $Q + ' INTO TABLE ' + (Tbl 'users') + ' */;') } }
@@ -298,19 +366,91 @@ $cases = @(
   @{ N = 'P37 칸 이름이 prepare·execute 인 표 ([4] 조건 1 ⓐ · 새 거짓차단)'; E = 'PASS'; G = ''; R = '';  M = '(id int, prepare int, execute int)';  D = 0; T = { param($s) Add-Tail $s 'CREATE TABLE zz_v1 (id int, prepare int, execute int) ENGINE=InnoDB;' } }
   @{ N = 'P38 GRANT EXECUTE ON PROCEDURE ([4] 조건 1 ⓑ · 새 거짓차단)'; E = 'PASS'; G = ''; R = '';  M = 'GRANT EXECUTE ON PROCEDURE';  D = 0; T = { param($s) Add-Tail $s ('GRANT EXECUTE ON PROCEDURE hitpan.p_calc TO ' + $Q + 'u' + $Q + '@' + $Q + 'localhost' + $Q + ';') } }
   @{ N = 'P39 줄머리 -- 줄에 /* */ 글자 (거름 좁힌 뒤 거짓차단 0)';   E = 'PASS'; G = ''; R = '';  M = '-- note: /* not a comment */ ok';  D = 0; T = { param($s) Add-Tail $s '-- note: /* not a comment */ ok' } }
+
+  # ⑮ 🔴 고침 15 칸 A·B·C — PM 직접대조 §2 가 **BLOCK → PASS 뒤집힘**으로 재현한 다섯 벡터의 집안.
+  #   지시서 §2 ⒜ 「병은 주석이 아니라 머리 닻이다」 · ⒝ 「판 번호를 한 번도 견주지 않는다」
+  #   `N5`·`N5b`·`N5c` = 조건부 구문 속에 `/*` 가 또 열려 **우리 눈과 서버 해석이 갈리는** 꼴(뒤에 `/* pad */` 가 있으면 깃발도 안 선다).
+  @{ N = 'B93 /*M!999999 /* */ + 실 tenant_id INSERT (N5 · P0 되돌림)';  E = 'BLOCK'; G = '2'; R = '조건부 실행 구문';  M = '/*M!999999 /* */';  D = 0; T = { param($s) Add-Tail $s ('/*M!999999 /* */' + "`nINSERT INTO " + (Tbl 'users') + ' SET id=1, tenant_id=' + $Q + 't-real-001' + $Q + ";`n/* pad */") } }
+  @{ N = 'B94 /*!999999 /* */ + INSERT (N5b · P0 선재 · 두 판 다 샜다)'; E = 'BLOCK'; G = '2'; R = '조건부 실행 구문';  M = '/*!999999 /* */';  D = 0; T = { param($s) Add-Tail $s ('/*!999999 /* */' + "`nINSERT INTO " + (Tbl 'users') + ' SET id=1, tenant_id=' + $Q + 't-real-002' + $Q + ";`n/* pad */") } }
+  @{ N = 'B95 /*M!100616 /* */ + INSERT (N5c · **닿는** 판번호 = 우리 서버가 돈다)'; E = 'BLOCK'; G = '2'; R = '조건부 실행 구문';  M = '/*M!100616 /* */';  D = 0; T = { param($s) Add-Tail $s ('/*M!100616 /* */' + "`nINSERT INTO " + (Tbl 'users') + ' SET id=1, tenant_id=' + $Q + 't-real-003' + $Q + ";`n/* pad */") } }
+  @{ N = 'B99 /*M!100616 /* */ 중첩만 (데이터 0 · 갈림 자체를 막나)';   E = 'BLOCK'; G = '2'; R = '조건부 실행 구문';  M = '/*M!100616 /* zzmark */';  D = 0; T = { param($s) Add-Tail $s ('/*M!100616 /* zzmark */' + "`n/* pad */") } }
+  #   아래 셋 = **머리 닻**이 무력해지는 꼴(속을 흘려보내면 머리가 `ZZ` 로 바뀐다 · 지시서 칸 A·D)
+  @{ N = 'B96 /*M!999999 ZZ */INSERT — 머리 바꿔달기 (칸 A·D)';         E = 'BLOCK'; G = '4'; R = '허용 밖 표';  M = '/*M!999999 ZZ */INSERT INTO `users`';  D = 0; T = { param($s) Add-Tail $s ('/*M!999999 ZZ */INSERT INTO ' + (Tbl 'users') + ' (' + (Tbl 'id') + ',' + (Tbl 'tenant_id') + ') VALUES (1,' + $Q + 't-real-004' + $Q + ');') } }
+  @{ N = 'B97 /*M!999999 ZZ */REPLACE — 머리 바꿔달기 (칸 A·D)';        E = 'BLOCK'; G = '4'; R = '허용 밖 표';  M = '/*M!999999 ZZ */REPLACE INTO `users`';  D = 0; T = { param($s) Add-Tail $s ('/*M!999999 ZZ */REPLACE INTO ' + (Tbl 'users') + ' (' + (Tbl 'id') + ') VALUES (1);') } }
+  @{ N = 'B98 /*!999999 ZZ */USE — 머리 바꿔달기 (칸 A·D)';             E = 'BLOCK'; G = '2'; R = '금지 구문';  M = '/*!999999 ZZ */USE hitpan;';  D = 0; T = { param($s) Add-Tail $s '/*!999999 ZZ */USE hitpan;' } }
+  #   칸 C — 판번호 견주기. 7자리 이상은 **어느 서버에서 도는지 셀 수 없다** ⇒ 막는 쪽. 5~6자리 적법 꼴은 PASS 유지.
+  @{ N = 'B100 판번호 7자리 /*M!1234567 (셀 수 없는 판번호 · 칸 C)';    E = 'BLOCK'; G = '2'; R = '조건부 실행 구문';  M = '/*M!1234567 SET @zz_bad=1 */;';  D = 0; T = { param($s) Add-Tail $s '/*M!1234567 SET @zz_bad=1 */;' } }
+  @{ N = 'P40 /*M!999999 SET … */; 적법 (정본 10행 꼴 · 안 닿는 수 · 거짓차단 0)'; E = 'PASS'; G = ''; R = '';  M = '/*M!999999 SET @zz_far=1 */;';  D = 0; T = { param($s) Add-Tail $s '/*M!999999 SET @zz_far=1 */;' } }
+
+  # ⑯ 🔴 고침 15 칸 D — 머리 닻을 걷으면서 **거짓 차단을 같이 재는** 칸(고침 13 이 이 자리에서 2꼴을 거짓 차단했다)
+  @{ N = 'P42 ALTER TABLE 로 prepare 칸 더함 (머리 이름으로 뺀다)';      E = 'PASS'; G = ''; R = '';  M = 'ALTER TABLE zz_v1 ADD COLUMN prepare int;';  D = 0; T = { param($s) Add-Tail $s 'ALTER TABLE zz_v1 ADD COLUMN prepare int;' } }
+  @{ N = 'P43 GRANT EXECUTE ON FUNCTION (P38 의 형제)';                 E = 'PASS'; G = ''; R = '';  M = 'GRANT EXECUTE ON FUNCTION';  D = 0; T = { param($s) Add-Tail $s ('GRANT EXECUTE ON FUNCTION hitpan.f_calc TO ' + $Q + 'u' + $Q + '@' + $Q + 'localhost' + $Q + ';') } }
+
+  # ⑰ 🔴 고침 15 칸 E — **줄끝만 다른 사본**(같은 글자 ⇒ 같은 판정이어야 한다). [3-V] P0-3 · PM 직접대조 §5.
+  #   `P44` 가 이 판의 핵심이다: CRLF 에서 `DELIMITER $$` 가 안 걷히면 `$$` 가 덩이 머리에 남아 `BEGIN` 조건이 깨지고
+  #   루틴 몸의 `INSERT INTO stock_ledger` 가 **맨 데이터 문장으로 떨어져 거짓 차단**된다(고침 7·8 이 닫은 사고가 줄끝으로 되살아난다).
+  @{ N = 'P44 CRLF 사본 — DELIMITER $$ 적법 프로시저 (칸 E 핵심)';       E = 'PASS'; G = ''; R = '';  M = 'CREATE PROCEDURE `zz_p9`';  D = 0; T = { param($s) Convert-ToCrlf (Add-Tail $s ('DELIMITER $$' + "`nCREATE PROCEDURE " + (Tbl 'zz_p9') + '() BEGIN SET @a=1; INSERT INTO ' + (Tbl 'stock_ledger') + ' (' + (Tbl 'id') + ') VALUES (1); END$$' + "`nDELIMITER ;")) } }
+  @{ N = 'B101 CRLF 사본 — users INSERT (줄끝으로 느슨해지지 않나)';     E = 'BLOCK'; G = '4'; R = '허용 밖 표';  M = 'INSERT INTO `users` (`id`) VALUES (1);';  D = 0; T = { param($s) Convert-ToCrlf (Add-Tail $s ('INSERT INTO ' + (Tbl 'users') + ' (' + (Tbl 'id') + ') VALUES (1);')) } }
+
+  # ⑱ 🔴 고침 15 칸 F — 자리 닻에 루틴 흐름 낱말을 더한다(`N7` = **P1 되돌림**) · 루틴 몸 INSERT + CALL(`N6` = **P1 선재**)
+  #   아래 다섯은 자리 닻 목록 안에서 **그 낱말만** 받는 꼴로 골랐다(`THEN` 이 대신 받지 않는 자리).
+  @{ N = 'B102 BEGIN LOOP PREPARE … END LOOP (N7 · P1 되돌림)';          E = 'BLOCK'; G = '2'; R = '금지 구문';  M = 'BEGIN LOOP PREPARE s FROM @z;';  D = 0; T = { param($s) Add-Tail $s 'BEGIN LOOP PREPARE s FROM @z; END LOOP;' } }
+  @{ N = 'B103 BEGIN REPEAT PREPARE … UNTIL (칸 F)';                    E = 'BLOCK'; G = '2'; R = '금지 구문';  M = 'BEGIN REPEAT PREPARE s FROM @z;';  D = 0; T = { param($s) Add-Tail $s 'BEGIN REPEAT PREPARE s FROM @z; UNTIL @a END REPEAT;' } }
+  @{ N = 'B104 UNTIL PREPARE (칸 F)';                                   E = 'BLOCK'; G = '2'; R = '금지 구문';  M = 'UNTIL PREPARE s FROM @z END REPEAT;';  D = 0; T = { param($s) Add-Tail $s 'BEGIN REPEAT SET @a=1; UNTIL PREPARE s FROM @z END REPEAT;' } }
+  @{ N = 'B105 CASE WHEN PREPARE (칸 F · THEN 이 대신 받지 않는 자리)';  E = 'BLOCK'; G = '2'; R = '금지 구문';  M = 'BEGIN CASE WHEN PREPARE s FROM @z THEN';  D = 0; T = { param($s) Add-Tail $s 'BEGIN CASE WHEN PREPARE s FROM @z THEN SET @a=1; END CASE;' } }
+  @{ N = 'B106 ELSEIF PREPARE (칸 F)';                                  E = 'BLOCK'; G = '2'; R = '금지 구문';  M = 'ELSEIF PREPARE s FROM @z THEN';  D = 0; T = { param($s) Add-Tail $s 'BEGIN IF @a=1 THEN SET @b=1; ELSEIF PREPARE s FROM @z THEN SET @c=1; END IF;' } }
+  #   `N6` — `K02` 는 「프로시저 몸 안 INSERT 는 import 때 안 돈다」로 PASS 였다. `CALL` 이 붙으면 **진짜 돈다** ⇒ 그 받침이 무너진다.
+  @{ N = 'B107 루틴 몸 INSERT + CALL 로 실제 돌림 (N6 · P1 선재)';       E = 'BLOCK'; G = '2'; R = '금지 구문';  M = 'CALL zz_p8();';  D = 0; T = { param($s) Add-Tail $s ('CREATE PROCEDURE ' + (Tbl 'zz_p8') + '() BEGIN INSERT INTO ' + (Tbl 'users') + ' (' + (Tbl 'id') + ') VALUES (1); END;' + "`nCALL zz_p8();") } }
+  @{ N = 'P45 적법 프로시저 — LOOP 쓰되 동적 SQL 0 (칸 F 거짓차단 0)';  E = 'PASS'; G = ''; R = '';  M = 'CREATE PROCEDURE `zz_p7`';  D = 0; T = { param($s) Add-Tail $s ('DELIMITER $$' + "`nCREATE PROCEDURE " + (Tbl 'zz_p7') + '() BEGIN DECLARE i int DEFAULT 0; myloop: LOOP SET i=i+1; IF i>3 THEN LEAVE myloop; END IF; END LOOP; END$$' + "`nDELIMITER ;") } }
+
+  # ⑲ 🔴 고침 15 칸 G — SQL_MODE 전제 검사의 `/*M!` 눈먼 자리 + 목록에 ANSI_QUOTES
+  @{ N = 'B108 /*M!100616 SET …SQL_MODE=NO_BACKSLASH_ESCAPES (칸 G 눈먼 자리)'; E = 'BLOCK'; G = '3·4'; R = 'NO_BACKSLASH_ESCAPES';  M = '/*M!100616 SET @@SESSION.SQL_MODE=';  D = 0; T = { param($s) Add-Tail $s ('/*M!100616 SET @@SESSION.SQL_MODE=' + $Q + 'NO_BACKSLASH_ESCAPES' + $Q + ' */;') } }
+  @{ N = 'B109 ANSI_QUOTES 모드 (칸 G · 겹따옴표가 이름 인용이 된다)';  E = 'BLOCK'; G = '3·4'; R = 'ANSI_QUOTES';  M = 'SET SQL_MODE=';  D = 0; T = { param($s) Add-Tail $s ('/*!40101 SET SQL_MODE=' + $Q + 'ANSI_QUOTES' + $Q + ' */;') } }
+  @{ N = 'P46 열 COMMENT 안 ANSI_QUOTES 글자 (칸 G 거짓차단 0)';        E = 'PASS'; G = ''; R = '';  M = 'zz_c9';  D = 0; T = { param($s) Add-Tail $s ('CREATE TABLE ' + (Tbl 'zz_c9') + ' (' + (Tbl 'id') + ' int COMMENT ' + $Q + 'do not use ANSI_QUOTES in sql_mode' + $Q + ') ENGINE=InnoDB;') } }
+)
+
+# ── 🔴 고침 15 칸 H — 2부: 깃발 「뒤 겹」에 칸을 세운다 ──
+#   왜 2부가 따로 있나: 1부의 칸은 **게이트 전부가 살아 있는 판**에서만 돈다. 그래서 앞 겹이 먼저 막으면
+#   뒤 겹에 잡는 칸이 **0개여도** 묶음은 초록이다 — [3-V]·PM 이 미종료 백틱으로 실측한 그 자리다
+#   (BASE 0/120 · 앞 겹 내림 1/119 · 🔴 **뒤 겹 내림 0/120** · 두 겹 동시 1/119 ⇒ 뒤 겹은 장식이었다).
+#   ⇒ 2부는 `H` 에 적은 **앞 겹 한 줄을 주석 처리한 게이트 사본**으로 돌려, 뒤 겹이 실제로 막는지 센다.
+#     기대 게이트 번호를 `3·4` 로 적으므로 「아무 게이트나 막으면 초록」이 되지 않는다.
+#   깃발 5종 전부를 센다(고침 14 는 넷을 「두 겹」으로 적고 **하나도 안 재봤다**).
+$cases2 = @(
+  @{ N = 'H01 뒤 겹 — 미종료 블록 주석 (앞 겹 끔)'; E = 'BLOCK'; G = '3·4'; R = '미종료 블록 주석';  M = '/*!40000 SET @zzprobe=1';  D = 0;
+     H = 'if ($script:sqlUnterminatedComment) { throw "  ❌ 게이트2';  T = { param($s) Add-Tail $s '/*!40000 SET @zzprobe=1' } }
+  @{ N = 'H02 뒤 겹 — 미종료 문자열 (앞 겹 끔)'; E = 'BLOCK'; G = '3·4'; R = '닫히지 않은 문자열';  M = 'zz_open2';  D = 0;
+     H = 'if ($script:sqlUnterminated) { throw "  ❌ 게이트2';  T = { param($s) Add-Tail $s ('CREATE TABLE ' + (Tbl 'zz_open2') + ' (' + (Tbl 'id') + ' int COMMENT ' + $Q + 'not closed) ENGINE=InnoDB;') } }
+  @{ N = 'H03 뒤 겹 — 열린 덩이 BEGIN 짝 (앞 겹 끔)'; E = 'BLOCK'; G = '3·4'; R = '열린 덩이';  M = 'zz_t9';  D = 0;
+     H = 'if ($script:sqlDepthLeft -gt 0) { throw "  ❌ 게이트2';  T = { param($s) Add-Tail $s ('/*!50003 CREATE*/ /*!50003 TRIGGER ' + (Tbl 'zz_t9') + ' AFTER INSERT ON ' + (Tbl 'items') + ' FOR EACH ROW BEGIN SET @a=1; */;;') } }
+  @{ N = 'H04 뒤 겹 — 미종료 백틱 (앞 겹 끔 · [3-V] 가 0/120 으로 잡은 자리)'; E = 'BLOCK'; G = '3·4'; R = '미종료 백틱';  M = 'SELECT `y';  D = 0;
+     H = 'if ($script:sqlUnterminatedBacktick) { throw "  ❌ 게이트2';  T = { param($s) Add-Tail $s ('SELECT ' + $BT + "y`nINSERT INTO " + (Tbl 'users') + ' SET id=1, tenant_id=' + $Q + 't-real-005' + $Q + ';') } }
+  @{ N = 'H05 뒤 겹 — 읽을 수 없는 조건부 구문 (고침 15 의 새 깃발)'; E = 'BLOCK'; G = '3·4'; R = '조건부 실행 구문';  M = '/*M!999999 /* */';  D = 0;
+     H = 'if ($script:sqlCondUnreadable) { throw "  ❌ 게이트2';  T = { param($s) Add-Tail $s ('/*M!999999 /* */' + "`nINSERT INTO " + (Tbl 'users') + ' SET id=1, tenant_id=' + $Q + 't-real-006' + $Q + ";`n/* pad */") } }
 )
 
 # ── 돌리기 ──
-$pad  = ($cases | ForEach-Object { $_.N.Length } | Measure-Object -Maximum).Maximum
+# 🔴 고침 15 — 1부(게이트 그대로) + 2부(칸 H · 앞 겹 끈 사본)를 **한 묶음으로** 센다(더하기만 · 기존 칸 손 0).
+# ⬛ [낡은 줄 · 고침 15 전 · 1부만 셌다 — 줄 그대로 보존]
+# ⬛ $pad  = ($cases | ForEach-Object { $_.N.Length } | Measure-Object -Maximum).Maximum
+# ⬛ $wantPass  = @($cases | Where-Object { $_.E -eq 'PASS' }).Count
+# ⬛ $wantBlock = @($cases | Where-Object { $_.E -eq 'BLOCK' }).Count
+# ⬛ Write-Host ("출하 DDL 게이트 변이 묶음 — {0} 건 (PASS 기대 {1} · BLOCK 기대 {2} · 게이트 블록 = build-installer-universal.ps1 {3} ~ {4} 행)" -f $cases.Count, $wantPass, $wantBlock, $fromLine, ($toLine - 1)) -ForegroundColor Cyan
+# ⬛ foreach ($c in $cases) {
+$allCases = @($cases) + @($cases2)
+if ($Only -ne '') { $allCases = @($allCases | Where-Object { $_.N -match $Only }) }
+if ($allCases.Count -eq 0) { throw ("돌릴 칸이 없다(-Only '{0}' 에 맞는 이름이 0개)." -f $Only) }
+$pad  = ($allCases | ForEach-Object { $_.N.Length } | Measure-Object -Maximum).Maximum
 $bad  = 0
 $dev  = 0
 $seq  = 0
-$wantPass  = @($cases | Where-Object { $_.E -eq 'PASS' }).Count
-$wantBlock = @($cases | Where-Object { $_.E -eq 'BLOCK' }).Count
+$wantPass  = @($allCases | Where-Object { $_.E -eq 'PASS' }).Count
+$wantBlock = @($allCases | Where-Object { $_.E -eq 'BLOCK' }).Count
 Write-Host ''
-Write-Host ("출하 DDL 게이트 변이 묶음 — {0} 건 (PASS 기대 {1} · BLOCK 기대 {2} · 게이트 블록 = build-installer-universal.ps1 {3} ~ {4} 행)" -f $cases.Count, $wantPass, $wantBlock, $fromLine, ($toLine - 1)) -ForegroundColor Cyan
+Write-Host ("출하 DDL 게이트 변이 묶음 — {0} 건 (1부 {1} + 칸H 2부 {2} · PASS 기대 {3} · BLOCK 기대 {4} · 게이트 블록 = build-installer-universal.ps1 {5} ~ {6} 행)" -f $allCases.Count, $cases.Count, $cases2.Count, $wantPass, $wantBlock, $fromLine, ($toLine - 1)) -ForegroundColor Cyan
+if ($Only -ne '') { Write-Host ("⚠️  부분 실행 — -Only '{0}' · 합격 표지를 OK~ 로 찍는다(전건 판정에 쓰지 말 것)." -f $Only) -ForegroundColor Yellow }
 Write-Host ''
-foreach ($c in $cases) {
+foreach ($c in $allCases) {
     $seq++
     # 🔴 고침 12 — 변이가 **실제로 들어갔나** 먼저 센다(돌려서 초록을 받는 것이 바로 사고였다)
     $script:lastTail    = ''
@@ -338,7 +478,18 @@ foreach ($c in $cases) {
         Write-Host ("[{0,2}] {1} {2} 기대={3} 실측=변이미적용 · {4}" -f $seq, '어긋남', $c.N.PadRight($pad), $c.E, ($applyWhy -join ' · ')) -ForegroundColor Red
         continue
     }
-    $res = Invoke-Gate -Body $variant
+    # 🔴 고침 15 칸 H — `H` 가 있는 칸은 **앞 겹 한 줄을 끈 게이트 사본**으로 돌린다(게이트 파일은 손 0 · 사본만).
+    #   사본 만들기가 터지면(닻을 못 찾거나 두 곳이면) 그 칸은 「어긋남」으로 세운다 — 조용히 지나면 그게 바로 거짓 초록이다.
+    $gateText = ''
+    if ($c.ContainsKey('H')) {
+        try { $gateText = New-GateWithoutLine $c.H }
+        catch {
+            $bad++
+            Write-Host ("[{0,2}] {1} {2} 기대={3} 실측=앞겹중립화 실패 · {4}" -f $seq, '어긋남', $c.N.PadRight($pad), $c.E, ($_.Exception.Message -replace '\s+', ' ')) -ForegroundColor Red
+            continue
+        }
+    }
+    $res = Invoke-Gate -Body $variant -GateText $gateText
     $got = if ($res.Pass) { 'PASS' } elseif ($res.Device) { '장치오류' } else { 'BLOCK' }
     $ok  = ($got -eq $c.E)
     if ($res.Device) { $dev++ }
@@ -350,16 +501,25 @@ foreach ($c in $cases) {
         if ($c.R -ne '' -and (-not $res.Msg.Contains($c.R))) { $ok = $false; $gateWhy += ('기대 사유 어긋남(' + $c.R + ' 이어야 한다)') }
     }
     if (-not $ok) { $bad++ }
-    $mark = if ($ok) { 'OK    ' } else { '어긋남' }
+    # 🔴 고침 15 — 부분 실행(`-Only`)이면 합격 표지를 `OK~` 로 찍는다. 판정 grep(`'\]\s+OK\s'`)에 부분 실행이 섞이지 않게 하려는 것이다.
+    # ⬛ [낡은 줄 · 고침 15 전] $mark = if ($ok) { 'OK    ' } else { '어긋남' }
+    $mark = if ($ok) { if ($Only -ne '') { 'OK~   ' } else { 'OK    ' } } else { '어긋남' }
     $col  = if ($ok) { 'Green' } else { 'Red' }
     $why  = if (-not $res.Pass) { ' · ' + $res.Msg.Substring(0, [Math]::Min(90, $res.Msg.Length)) } else { '' }
     if ($gateWhy.Count -gt 0) { $why = ' · ' + ($gateWhy -join ' · ') + $why }
     Write-Host ("[{0,2}] {1} {2} 기대={3}/{4} 실측={5}{6}" -f $seq, $mark, $c.N.PadRight($pad), $c.E, $c.G, $got, $why) -ForegroundColor $col
 }
 Write-Host ''
+# ⬛ [낡은 줄 · 고침 15 전 · 끝 글이 1부 수(`$cases.Count`)만 적었다 — 두 줄 그대로 보존]
+# ⬛     Write-Host ("❌ 변이 묶음 어긋남 {0} 건 · 장치오류 {1} 건 / {2} — 고침이 앞 판에서 막던 꼴을 되돌려 열었거나, 적법 DDL 을 거짓 차단하거나, 변이가 안 들어갔다." -f $bad, $dev, $cases.Count) -ForegroundColor Red
+# ⬛ Write-Host ("✅ 변이 묶음 {0}/{0} 기대대로 — 기대 게이트 번호·기대 사유·변이 적용까지 대조 · 되돌림 0 · 거짓 차단 0 · 장치오류 0" -f $cases.Count) -ForegroundColor Green
 if ($bad -gt 0 -or $dev -gt 0) {
-    Write-Host ("❌ 변이 묶음 어긋남 {0} 건 · 장치오류 {1} 건 / {2} — 고침이 앞 판에서 막던 꼴을 되돌려 열었거나, 적법 DDL 을 거짓 차단하거나, 변이가 안 들어갔다." -f $bad, $dev, $cases.Count) -ForegroundColor Red
+    Write-Host ("❌ 변이 묶음 어긋남 {0} 건 · 장치오류 {1} 건 / {2} — 고침이 앞 판에서 막던 꼴을 되돌려 열었거나, 적법 DDL 을 거짓 차단하거나, 변이가 안 들어갔다." -f $bad, $dev, $allCases.Count) -ForegroundColor Red
     exit 1
 }
-Write-Host ("✅ 변이 묶음 {0}/{0} 기대대로 — 기대 게이트 번호·기대 사유·변이 적용까지 대조 · 되돌림 0 · 거짓 차단 0 · 장치오류 0" -f $cases.Count) -ForegroundColor Green
+if ($Only -ne '') {
+    Write-Host ("⚠️  부분 실행 {0}/{0} 기대대로 — -Only '{1}' · **전건 판정이 아니다**(전건은 인자 없이 돌린다)." -f $allCases.Count, $Only) -ForegroundColor Yellow
+    exit 0
+}
+Write-Host ("✅ 변이 묶음 {0}/{0} 기대대로 (1부 {1} + 칸H 2부 {2}) — 기대 게이트 번호·기대 사유·변이 적용·뒤 겹까지 대조 · 되돌림 0 · 거짓 차단 0 · 장치오류 0" -f $allCases.Count, $cases.Count, $cases2.Count) -ForegroundColor Green
 exit 0
