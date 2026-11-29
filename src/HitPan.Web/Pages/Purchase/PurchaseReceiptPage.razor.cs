@@ -32,6 +32,15 @@ public partial class PurchaseReceiptPage : ComponentBase
     // 라인에 창고가 비어 있을 때 CreateReceiptItemRequest.WarehouseId 에 넣을 헤더 기본 창고 Id.
     private string _headerWarehouseId = string.Empty;
 
+    // 🔴 2026-11-29 §20 고침 7 ④ (PR #1058 · [3-V] 고침 6 W-6) — 머리 입고창고가 **사람이 고른 값인가, 화면이
+    //   맞춰 둔 값인가**. 거짓이면 사람이 고른 값이다.
+    //   왜 필요한가 — 종전에는 「고른 창고가 쉬게 됐으면」 화면이 MAIN(없으면 활성 첫 줄)을 **말없이** 세웠다.
+    //   줄 창고가 전부 빈 꼴에서는 쉬는 줄 수가 0 이라(빈 칸은 세지 않는다) 확인창이 **안 뜨고**, 다음 저장이
+    //   **사람이 고르지 않은 창고**로 들어가 확정 때 재고 원장(IN)에 쌓였다. 원장은 INSERT ONLY(헌법 #3)라
+    //   되돌릴 길이 없고, 제안 → 사람 확정(반자동)도 아니다.
+    //   ⇒ 맞춰 둔 값이면 ⓐ 그 자리에서 알리고 ⓑ 저장 전에 **확인창으로 확정받는다**(쉬는 줄이 0 이어도).
+    private bool _headerWarehouseAutoSet;
+
     // 창고 마스터 캐시(ID 자동 선택·라벨 표시용). "MAIN" 하드코딩 대신 실제 warehouse_id 사용.
     private List<WarehouseSimple> _warehouses = new();
 
@@ -84,6 +93,9 @@ public partial class PurchaseReceiptPage : ComponentBase
         var mainWh = _warehouses.FirstOrDefault(x => x.IsActive && (x.WhCode == "MAIN" || x.WhCode == "WH-MAIN"))
                      ?? _warehouses.FirstOrDefault(x => x.IsActive);
         _headerWarehouseId = mainWh?.WarehouseId ?? string.Empty;
+
+        // 🔴 §20 고침 7 ④ — 이 값은 화면이 **맞춰 둔** 값이다(사람이 고른 값이 아니다). 저장 전에 확인창으로 묻는다.
+        _headerWarehouseAutoSet = mainWh is not null;
 
         // 🔴 쓸 수 있는 창고가 0 이면 조용히 끝내지 않는다 — 무엇을 해야 하는지 알린다(막다른 길 금지).
         //   목록을 못 읽은 경우는 위에서 이미 알렸으므로 두 번 알리지 않는다.
@@ -154,6 +166,8 @@ public partial class PurchaseReceiptPage : ComponentBase
                 && string.Equals(x.WarehouseId, chosen, StringComparison.OrdinalIgnoreCase)))
         {
             _headerWarehouseId = chosen;
+            // 🔴 §20 고침 7 ④ — 사람이 고른 값을 그대로 돌려줬다 = 맞춰 둔 값이 아니다.
+            _headerWarehouseAutoSet = false;
             return;
         }
 
@@ -161,6 +175,19 @@ public partial class PurchaseReceiptPage : ComponentBase
         var mainWh = _warehouses.FirstOrDefault(x => x.IsActive && (x.WhCode == "MAIN" || x.WhCode == "WH-MAIN"))
                      ?? _warehouses.FirstOrDefault(x => x.IsActive);
         _headerWarehouseId = mainWh?.WarehouseId ?? string.Empty;
+
+        // 🔴 2026-11-29 §20 고침 7 ④ ([3-V] 고침 6 W-6) — **말없이 갈아끼우지 않는다.**
+        //   ⬛ 고침 6 까지의 꼴(보존): 바로 위 두 줄만 있고 사람에게 알리는 자리도, 확정받는 자리도 없었다.
+        //   여기서 알리고, 저장 전 확인창에서 한 번 더 확정받는다(아래 _headerWarehouseAutoSet 쓰는 자리).
+        _headerWarehouseAutoSet = mainWh is not null;
+        if (mainWh is not null)
+        {
+            var movedTo = string.IsNullOrWhiteSpace(mainWh.WhName) ? mainWh.WarehouseId : mainWh.WhName;
+            Snackbar.Add(
+                $"고르셨던 입고창고를 지금 쓸 수 없어 「{movedTo}」(으)로 맞춰 두었습니다. "
+                + "그대로 저장하시려면 저장할 때 한 번 더 확인해 주시고, 다른 창고로 하시려면 위쪽 입고창고에서 골라 주세요.",
+                Severity.Warning);
+        }
     }
 
     // 푸터 합계
@@ -274,6 +301,8 @@ public partial class PurchaseReceiptPage : ComponentBase
     private async Task OnHeaderWarehouseChangedAsync(string value)
     {
         _headerWarehouseId = value ?? string.Empty;
+        // 🔴 §20 고침 7 ④ — 사람이 직접 골랐다 = 더 묻지 않는다.
+        _headerWarehouseAutoSet = false;
         MarkDirty();
         await InvokeAsync(StateHasChanged);
     }
@@ -456,7 +485,11 @@ public partial class PurchaseReceiptPage : ComponentBase
                 var wh = DocumentLineWarehouseRule.Resolve(line.Warehouse, _headerWarehouseId, activeWarehouseIds);
                 if (string.IsNullOrWhiteSpace(wh))
                 {
-                    Snackbar.Add("모든 라인에 입고창고 Id 가 필요합니다. 헤더 입고창고 또는 라인 창고를 입력하세요.", Severity.Warning);
+                    // 🔴 2026-11-29 §20 고침 7 ⑤ⓓ ([3-V] 고침 6 W-9 · 헌법 #23) — 따를 수 있는 말로 바꾼다.
+                    //   ⬛ 낡음: "모든 라인에 입고창고 Id 가 필요합니다. 헤더 입고창고 또는 라인 창고를 입력하세요."
+                    //   까닭 — 「Id」·「헤더」·「라인」 이 개발 용어이고, **그리드에 창고 칸이 없어** 「라인 창고를
+                    //   입력」 은 사람이 할 수가 없는 안내였다(바로 아래 주석이 스스로 그렇게 적어 두었다).
+                    Snackbar.Add("입고창고를 먼저 골라 주세요. 위쪽 입고창고를 고르면 모든 줄에 함께 적용됩니다. 저장되지 않았습니다.", Severity.Warning);
                     return;
                 }
             }
@@ -466,7 +499,10 @@ public partial class PurchaseReceiptPage : ComponentBase
             //   쉬는 줄이 0 이면 확인창이 안 뜨고 지금까지와 똑같다.
             var inactiveLineCount = DocumentLineWarehouseRule.CountInactive(
                 lines.Select(x => x.Warehouse), activeWarehouseIds);
-            if (inactiveLineCount > 0)
+            // 🔴 2026-11-29 §20 고침 7 ④ ([3-V] 고침 6 W-6) — 쉬는 줄이 0 이어도, 머리 입고창고가 **화면이 맞춰 둔
+            //   값**이면 묻는다. ⬛ 낡은 조건(보존): `if (inactiveLineCount > 0)` — 줄 창고가 전부 빈 꼴에서는 쉬는
+            //   줄 수가 0 이어서 확인창이 안 뜨고, 사람이 고르지 않은 창고로 재고 원장이 쌓였다.
+            if (inactiveLineCount > 0 || _headerWarehouseAutoSet)
             {
                 var headerWarehouseName = _warehouses
                     .FirstOrDefault(x => string.Equals(x.WarehouseId, _headerWarehouseId, StringComparison.OrdinalIgnoreCase))
@@ -476,15 +512,41 @@ public partial class PurchaseReceiptPage : ComponentBase
                     headerWarehouseName = _headerWarehouseId;
                 }
 
+                // 🔴 §20 고침 7 ⑤ⓔ ([3-V] W-6) — 「**위에서 고른**」 은 사람이 고르지 않았을 때도 그렇게 말했다.
+                //   ⬛ 낡은 본문(보존): "지금 쓰지 않는 창고가 든 줄이 {n}개 있습니다. 위에서 고른 입고창고
+                //   「{이름}」(으)로 저장할까요?"
+                //   ⇒ 세 장면을 가려 말한다: ⓐ 사람이 고른 창고 + 쉬는 줄 있음 ⓑ 맞춰 둔 창고 + 쉬는 줄 없음
+                //     ⓒ 맞춰 둔 창고 + 쉬는 줄 있음.
+                string body;
+                if (inactiveLineCount > 0 && !_headerWarehouseAutoSet)
+                {
+                    body = $"지금 쓰지 않는 창고가 적힌 줄이 {inactiveLineCount}개 있습니다. "
+                         + $"이 줄을 입고창고 「{headerWarehouseName}」(으)로 바꿔 저장할까요?";
+                }
+                else if (inactiveLineCount > 0)
+                {
+                    body = $"지금 쓰지 않는 창고가 적힌 줄이 {inactiveLineCount}개 있습니다. "
+                         + $"입고창고 「{headerWarehouseName}」 은 직접 고르신 창고가 아니라 화면이 맞춰 둔 창고입니다. "
+                         + "이 창고로 바꿔 저장할까요?";
+                }
+                else
+                {
+                    body = $"입고창고가 「{headerWarehouseName}」(으)로 맞춰져 있습니다. 직접 고르신 창고가 아닙니다. "
+                         + "이 창고로 입고해 저장할까요? 확정하면 이 창고의 재고 기록은 지울 수 없습니다.";
+                }
+
                 var go = await DialogService.ShowMessageBoxAsync(
                     "입고창고 확인",
-                    $"지금 쓰지 않는 창고가 든 줄이 {inactiveLineCount}개 있습니다. 위에서 고른 입고창고 「{headerWarehouseName}」(으)로 저장할까요?",
+                    body,
                     yesText: "저장", cancelText: "취소");
                 if (go != true)
                 {
                     Snackbar.Add("저장하지 않았습니다. 입고창고를 고른 뒤 다시 저장해 주세요.", Severity.Warning);
                     return;
                 }
+
+                // 🔴 §20 고침 7 ④ — 사람이 「저장」 을 눌러 **확정했다** = 다음 저장에서 다시 묻지 않는다.
+                _headerWarehouseAutoSet = false;
             }
 
             // 추후 PurchaseService 연동 필요: Blazor WebAssembly 가 Application 을 참조하지 않으므로 현재는 JSON DTO 로만 직렬화한다.
@@ -603,7 +665,11 @@ public partial class PurchaseReceiptPage : ComponentBase
             }
             catch (Exception ex)
             {
-                Snackbar.Add($"매입명세서 저장 실패: {ex.Message}. 저장되지 않았습니다. 다시 시도해주세요.", Severity.Error);
+                // 🔴 2026-11-29 §20 고침 7 ⑤ⓒ ([3-V] 고침 6 W-8 · 헌법 #23·#15) — ex.Message 를 화면에 뿌리지 않는다.
+                //   ⬛ 낡음: $"매입명세서 저장 실패: {ex.Message}. 저장되지 않았습니다. 다시 시도해주세요."
+                //   까닭 — WASM 에서 이 글은 "TypeError: Failed to fetch" 같은 **영문 기계 글**이다. 까닭은 로그로만.
+                _logger.LogWarning(ex, "매입명세서 저장 중 오류");
+                Snackbar.Add("매입명세서를 저장하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 저장해 주세요. 저장되지 않았습니다.", Severity.Error);
             }
         }
         finally
@@ -873,7 +939,17 @@ public partial class PurchaseReceiptPage : ComponentBase
                 // 🔴 2026-11-29 §19 고침 6 (V-5 · 헌법 #23) — 서버 본문을 날것으로 뿌리지 않는다.
                 //   ⬛ 낡음: Snackbar.Add($"확정 실패: {(string.IsNullOrWhiteSpace(body) ? $"HTTP {(int)resp.StatusCode}" : body)}", …);
                 //   저장 쪽(§18 고침 5 ③)과 같은 길로 ApiErrorText 가 사람 말만 꺼낸다 — 개발 용어·기계 코드 0.
-                Snackbar.Add($"매입을 확정하지 못했습니다. {ApiErrorText.Extract(body, (int)resp.StatusCode)}", Severity.Error);
+                // 🔴 2026-11-29 §20 고침 7 ⑤ⓐ ([3-V] 고침 6 W-7 · 헌법 #23) — ApiErrorText 가 꺼내 준 글을 **그대로
+                //   믿지 않는다**. [3-V] 가 Extract 를 실제로 불러 쟀더니 ① ASP.NET 기본 영문 보일러플레이트
+                //   ② 「멱등키 길이는 8~64」 ③ 「'Idempotency-Key' 헤더가 필요합니다」 ④ 「서버 오류 (401)」
+                //   ⑤ 생짜 스택 글자(형식명·클래스·메서드·ORM 이름) ⑥ 생짜 502 HTML(cloudflared) 이 **고객 화면
+                //   문장에 그대로 실렸다**. 🔴 ApiErrorText 자체 손질은 **모든 화면 공용**이라 이 PR 밖(대장 W-X-16) —
+                //   그래서 이 화면에서 **상태코드별 사람 말**로 가리고, 서버 글은 「사람 말이 맞을 때만」 살린다.
+                _logger.LogWarning(
+                    "매입 확정 거절 — HTTP {Status} · 서버 본문(화면에는 쓰지 않는다) {Body}",
+                    (int)resp.StatusCode,
+                    body);
+                Snackbar.Add(ConfirmFailMessage(resp.StatusCode, body), Severity.Error);
                 return;
             }
 
@@ -883,13 +959,92 @@ public partial class PurchaseReceiptPage : ComponentBase
         }
         catch (Exception ex)
         {
-            Snackbar.Add($"확정 중 오류: {ex.Message}", Severity.Error);
+            // 🔴 2026-11-29 §20 고침 7 ⑤ⓑ ([3-V] 고침 6 W-8 · 헌법 #23·#15) — ⬛ 낡음: $"확정 중 오류: {ex.Message}"
+            _logger.LogWarning(ex, "매입 확정 중 오류");
+            Snackbar.Add("매입을 확정하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 확정해 주세요. 확정되지 않았습니다.", Severity.Error);
         }
         finally
         {
             _isConfirming = false;
             await InvokeAsync(StateHasChanged);
         }
+    }
+
+    /// <summary>
+    /// 🔴 2026-11-29 §20 고침 7 ⑤ⓐ (PR #1058 · [3-V] 고침 6 W-7) — 확정 실패를 <b>상태코드별 사람 말</b>로 바꾼다.
+    /// </summary>
+    /// <remarks>
+    /// 서버 글을 쓰는 경우는 <b>400 한 곳뿐</b>이고, 그마저 <see cref="IsCustomerSafeReason"/> 를 지난 글만 쓴다.
+    /// 🔴 <c>ApiErrorText</c> 는 손대지 않는다 — 모든 화면이 함께 쓰는 자리라 이 PR 밖이다(대장 W-X-16).
+    /// </remarks>
+    /// <param name="code">서버가 준 상태코드.</param>
+    /// <param name="body">서버 본문(화면에는 걸러서만 쓴다).</param>
+    /// <returns>고객 화면에 띄울 문장.</returns>
+    private static string ConfirmFailMessage(System.Net.HttpStatusCode code, string? body)
+    {
+        var status = (int)code;
+        var reason = ApiErrorText.Extract(body, status);
+
+        return status switch
+        {
+            401 => "로그인이 풀렸습니다. 다시 로그인한 뒤 확정해 주세요. 확정되지 않았습니다.",
+            403 => "이 매입을 확정할 권한이 없습니다. 관리자에게 권한을 요청해 주세요.",
+            408 or 502 or 504 => "서버에 연결하지 못해 확정하지 못했습니다. 잠시 뒤 다시 확정해 주세요. 확정되지 않았습니다.",
+            400 when IsCustomerSafeReason(reason) => $"매입을 확정하지 못했습니다. {reason}",
+            400 => "매입을 확정하지 못했습니다. 입력한 내용 가운데 맞지 않는 값이 있습니다. "
+                   + "수량·단가·입고창고를 확인한 뒤 다시 확정해 주세요.",
+            _ => "매입을 확정하지 못했습니다. 잠시 뒤 다시 확정해 주세요. 계속 안 되면 화면을 새로 열어 주세요.",
+        };
+    }
+
+    /// <summary>
+    /// 🔴 서버가 준 글이 <b>고객 화면에 띄울 수 있는 사람 말</b>인가(고침 7 ⑤ⓐ · 헌법 #23).
+    /// </summary>
+    /// <remarks>
+    /// [3-V] 실측에서 고객 화면까지 간 것들을 그대로 거른다 — 영문 보일러플레이트 · 개발 용어(멱등키) ·
+    /// 내부 헤더 이름 · 예외 형식명과 스택 글자 · HTML 태그 · 인프라 이름 · <c>ApiErrorText</c> 가 본문을
+    /// 못 읽었을 때 돌려주는 「서버 오류 (nnn)」.
+    /// 🔴 <b>한글 문장이 아니면 쓰지 않는다</b> — 영문 글은 그 자체로 고객 화면에 띄울 말이 아니다.
+    /// </remarks>
+    /// <param name="text">서버에서 꺼낸 글.</param>
+    /// <returns>띄울 수 있으면 참.</returns>
+    private static bool IsCustomerSafeReason(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return false;
+        }
+
+        var hasHangul = false;
+        foreach (var ch in text)
+        {
+            if (ch >= '\uAC00' && ch <= '\uD7A3')
+            {
+                hasHangul = true;
+                break;
+            }
+        }
+
+        if (!hasHangul)
+        {
+            return false;
+        }
+
+        string[] banned =
+        {
+            "멱등", "Idempotency", "헤더", "서버 오류", "Exception", "Stack", "   at ", "System.", "Microsoft.",
+            "HitPan.", "Dapper", "MySql", "SQL", "<", ">", "cloudflared", "localhost", "null",
+        };
+
+        foreach (var word in banned)
+        {
+            if (text.Contains(word, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>브라우저 인쇄 대화상자를 연다.</summary>

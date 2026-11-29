@@ -1,6 +1,6 @@
 // EVF 영역3~6 — 부하 제외 (Rate Limiter 회피용, 요청 간 딜레이 포함)
 import { randomUUID } from 'crypto';
-import { requireWriteConsent } from './write-gate.mjs';
+import { guardWriteCall, REJECT_EXPECTED } from './write-gate.mjs';
 
 const API = 'http://localhost:5257';
 const TOKEN = process.env.TOKEN;
@@ -46,7 +46,10 @@ async function realRefs() {
   return { partnerId, itemId, warehouseId };
 }
 
-async function apiCall(method, path, body, headers = {}) {
+async function apiCall(method, path, body, headers = {}, gate = {}) {
+  // 🔴 고침 7 ① — **쓰는 호출 바로 앞** 관문. 이 파일의 쓰기는 전부 **거절을 기대하는 두드림**이라
+  //   호출 자리에서 REJECT_EXPECTED 로 밝힌다. 읽기 측정(GET)은 동의 없이 돈다 ⇒ EVF 가 죽지 않는다.
+  guardWriteCall(API, 'EVF 영역3~6 스모크', method, path, gate);
   const h = { 'Content-Type': 'application/json', Authorization: `Bearer ${TOKEN}`, ...headers };
   const opts = { method, headers: h };
   if (body !== undefined) opts.body = JSON.stringify(body);
@@ -56,6 +59,13 @@ async function apiCall(method, path, body, headers = {}) {
   try { json = text ? JSON.parse(text) : null; } catch { json = text; }
   return { ok: r.ok, status: r.status, body: json, raw: text };
 }
+
+// 🔴 2026-11-29 §20 고침 7 ① ([3-V] 고침 6 W-4) — **거절을 기대하는 두드림**은 이 이름으로만 부른다.
+//   이 파일의 쓰기 호출은 전부 ⓐ 없는 Id 거나 ⓑ 일부러 틀린 값을 보내 **400/401/404 거절을 합격으로 기대**하거나
+//   ⓒ 지울 수 있는 품목 마스터다 — 재고 원장에 쌓는 칸이 0 이다. 그래서 동의 없이도 **측정은 돈다**(EVF 는
+//   사장님 품질 헌법의 베타 절대 게이트). 반대로 **성공을 기대하는 쓰기를 새로 더하면** apiCall 로 부르게 되고
+//   그때는 관문이 동의를 묻는다 = 기본값이 「막는다」 쪽이다.
+const probeCall = (method, path, body, headers = {}) => apiCall(method, path, body, headers, REJECT_EXPECTED);
 
 // ─────────────────────────────────────────
 // 영역3: 악의
@@ -82,7 +92,7 @@ async function testMalicious() {
     `HTTP ${crossTenant.status} — JWT tenant만 반영이면 안전`);
   await delay(1000);
 
-  const xss = await apiCall('POST', '/api/items', {
+  const xss = await probeCall('POST', '/api/items', {
     itemCode: 'XSS-T01', itemName: '<script>alert(1)</script>',
     itemType: 'product', unit: 'EA',
     salePrice: 100, purchasePrice: 80, stdPrice: 90, taxType: 'taxable'
@@ -103,12 +113,12 @@ async function testChaos() {
 
   // ⬛ 낡음 (고침 5 ①): apiCall('POST', …/confirm, {}) — 키 0. 확정 입구의 [IdempotencyKey] 는 이 PR 전부터
   //   있었으므로 이 두 칸은 고침 4 의 회귀가 아니라 **이전부터 거짓 초록**이었다(400 을 합격으로 읽는다).
-  const r1 = await apiCall('POST', `/api/purchase/receipts/${fakeId}/confirm`, {}, { 'Idempotency-Key': idem() });
+  const r1 = await probeCall('POST', `/api/purchase/receipts/${fakeId}/confirm`, {}, { 'Idempotency-Key': idem() });
   log('혼돈', '없는 receipt 확정', (r1.status === 404 || r1.status === 400) && notIdemReject(r1),
     `HTTP ${r1.status} — ${r1.raw.slice(0, 100)}`);
   await delay(1000);
 
-  const r2 = await apiCall('POST', `/api/sales/deliveries/${fakeId}/confirm`, {}, { 'Idempotency-Key': idem() });
+  const r2 = await probeCall('POST', `/api/sales/deliveries/${fakeId}/confirm`, {}, { 'Idempotency-Key': idem() });
   log('혼돈', '없는 delivery 확정', (r2.status === 404 || r2.status === 400) && notIdemReject(r2),
     `HTTP ${r2.status} — ${r2.raw.slice(0, 100)}`);
   await delay(1000);
@@ -127,7 +137,7 @@ async function testChaos() {
     return;
   }
 
-  const r3 = await apiCall('POST', '/api/purchase/receipts', {
+  const r3 = await probeCall('POST', '/api/purchase/receipts', {
     poId: null, partnerId: refs.partnerId,
     receiptDate: new Date().toISOString().slice(0, 10),
     memo: '혼돈테스트',
@@ -138,7 +148,7 @@ async function testChaos() {
     `HTTP ${r3.status} — ${r3.raw.slice(0, 160)}`);
   await delay(1000);
 
-  const r4 = await apiCall('POST', '/api/purchase/receipts', {
+  const r4 = await probeCall('POST', '/api/purchase/receipts', {
     poId: null, partnerId: refs.partnerId,
     receiptDate: new Date().toISOString().slice(0, 10),
     memo: '단가0테스트',
@@ -156,12 +166,12 @@ async function testChaos() {
 async function testIgnorance() {
   console.log('\n[영역5: 무지] 경계값 / 잘못된 입력');
 
-  const r1 = await apiCall('POST', '/api/purchase/receipts', {}, { 'Idempotency-Key': idem() });
+  const r1 = await probeCall('POST', '/api/purchase/receipts', {}, { 'Idempotency-Key': idem() });
   log('무지', '빈 body POST', r1.status === 400 && notIdemReject(r1),
     `HTTP ${r1.status} — ${r1.raw.slice(0, 100)}`);
   await delay(1000);
 
-  const r2 = await apiCall('POST', '/api/purchase/receipts', {
+  const r2 = await probeCall('POST', '/api/purchase/receipts', {
     partnerId: '00000000-0000-0000-0000-000000000000',
     receiptDate: 'not-a-date', items: []
   }, { 'Idempotency-Key': idem() });
@@ -169,7 +179,7 @@ async function testIgnorance() {
     `HTTP ${r2.status} — ${r2.raw.slice(0, 100)}`);
   await delay(1000);
 
-  const r3 = await apiCall('POST', '/api/partners', {
+  const r3 = await probeCall('POST', '/api/partners', {
     partnerName: 'A'.repeat(10000), partnerType: 'supplier',
     bizNo: '0000000000', phone: '02-0000-0000', address: '서울'
   });
@@ -210,8 +220,10 @@ async function testAge() {
 }
 
 (async () => {
-  // 🔴 2026-11-29 §19 고침 6 ⑥ ([3-V] V-3) — 쓰기 전에 관문을 지난다. 동의 없으면 한 줄도 쓰지 않고 멈춘다.
-  requireWriteConsent(API, 'EVF 영역3~6 스모크');
+  // ⬛ 고침 6 ⑥ 의 꼴(보존): 여기 `requireWriteConsent(API, 'EVF 영역3~6 스모크')` 가 있었다 — **파일 머리**에서 막는 꼴.
+  // 🔴 2026-11-29 §20 고침 7 ① ([3-V] 고침 6 W-1·W-4) — 관문을 **쓰는 호출 바로 앞**(api/apiCall 들목)으로 내렸다.
+  //   까닭: 머리에서 막으면 읽기·거절 기대 측정까지 0건이 되고(EVF 는 베타 절대 게이트), 반대로 머리에 관문을
+  //   안 적은 파일(extended.mjs)의 원장 쓰기는 그냥 지나갔다. 자리를 내리면 둘이 한 번에 닫힌다.
   if (!TOKEN) { console.error('TOKEN 환경변수 필요'); process.exit(2); }
   console.log('=== EVF 영역3~6 (악의/혼돈/무지/노후) ===\n');
 

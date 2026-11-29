@@ -368,15 +368,52 @@ public sealed class PurchaseSaveReentryGuardTests
     {
         var smoke = Path.Combine(RepoRoot(), "tools", "smoke-test");
 
-        foreach (var file in new[] { "e2e-run.mjs", "evf-load.mjs", "evf-no-load.mjs", "pipeline.mjs", "test.mjs" })
+        // 🔴 2026-11-29 §20 고침 7 ③ ([3-V] 고침 6 W-5) — 닻을 **이름 나열 → 폴더 훑기**로 바꾼다.
+        // ⬛ 고침 6 의 꼴(보존): `foreach (var file in new[] { "e2e-run.mjs", "evf-load.mjs", "evf-no-load.mjs",
+        //   "pipeline.mjs", "test.mjs" })` — 파일 이름 다섯을 손으로 적어 두었다. 그래서 변이 2건이 **둘 다 초록**이었다:
+        //   M-1 `if (false) requireWriteConsent(…)`(글자는 남고 동작 0) · M-2 관문 import 0 인 **새 쓰기 스모크 파일**.
+        // 고침 7 의 꼴: 폴더의 `*.mjs` 를 전부 훑어 「쓰는 호출이 있는데 관문을 안 지나는 파일 = 0」 을 센다.
+        var files = Directory.GetFiles(smoke, "*.mjs")
+            .Where(f => !string.Equals(Path.GetFileName(f), "write-gate.mjs", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        Assert.True(files.Length >= 7, $"스모크 파일이 너무 적다({files.Length}) — 폴더 훑기가 빈 채로 초록이 되는 길");
+
+        var writers = 0;
+        foreach (var file in files)
         {
-            var text = File.ReadAllText(Path.Combine(smoke, file));
-            Assert.Contains("requireWriteConsent(", text, StringComparison.Ordinal);
+            var fileName = Path.GetFileName(file);
+            var text = File.ReadAllText(file);
+            // 주석 줄(⬛ 보존 기록)은 세지 않는다 — 실제 호출만 본다.
+            var code = string.Join("\n", text.Split('\n').Where(l => !l.TrimStart().StartsWith("//", StringComparison.Ordinal)));
+
+            var writesByApi = Regex.IsMatch(code, @"(?:api|apiCall|probeCall)\(\s*(['""])(?:POST|PUT|PATCH|DELETE)\1");
+            var writesByFetch = Regex.IsMatch(code, @"method:\s*(['""])(?:POST|PUT|PATCH|DELETE)\1");
+            var writesByClick = Regex.IsMatch(code, @"getByRole\(\s*(['""])button\1[^)]*(?:저장|확정|삭제)");
+            if (!writesByApi && !writesByFetch && !writesByClick) continue;   // 읽기만 하는 파일 — 관문 필요 없음
+            writers++;
+
+            Assert.Contains("write-gate.mjs", text, StringComparison.Ordinal);
+            Assert.Matches(@"(?:guardWriteCall|requireWriteConsent)\(", code);
+            // 글자만 남기고 동작을 죽이는 길(M-1 꼴)을 막는다.
+            Assert.DoesNotMatch(@"if\s*\(\s*(?:false|0)\s*\)\s*(?:guardWriteCall|requireWriteConsent)", code);
+            // 「거절 기대」 밝힘은 **EVF 측정 파일에서만** — 다른 파일이 쓰기를 밝혀 지나가는 길을 막는다.
+            if (!fileName.StartsWith("evf-", StringComparison.OrdinalIgnoreCase))
+            {
+                Assert.DoesNotContain("REJECT_EXPECTED", code, StringComparison.Ordinal);
+            }
         }
+        Assert.True(writers >= 6, $"쓰는 스모크가 {writers}개로 세어졌다 — 훑기 자체가 헛도는 꼴");
 
         var gate = File.ReadAllText(Path.Combine(smoke, "write-gate.mjs"));
         Assert.Contains("HITPAN_SMOKE_ALLOW_WRITE", gate, StringComparison.Ordinal);
         Assert.Contains("process.exit(1)", gate, StringComparison.Ordinal);
+        // 고침 7 ② — 주소를 **소문자로 내려** 견주고, 목록이 히트판 도메인 전체·설치 꼴·터널·사설 IP 를 덮는다.
+        Assert.Contains("toLowerCase()", gate, StringComparison.Ordinal);
+        Assert.Contains(".hitpan.kr", gate, StringComparison.Ordinal);
+        Assert.Contains("trycloudflare.com", gate, StringComparison.Ordinal);
+        Assert.Contains("192.168", gate, StringComparison.Ordinal);
+        // 고침 7 ① — 쓰는 호출 앞에서 부르는 들목이 관문 쪽에 실재한다.
+        Assert.Contains("export function guardWriteCall(", gate, StringComparison.Ordinal);
 
         foreach (var file in new[] { "evf-load.mjs", "evf-no-load.mjs" })
         {

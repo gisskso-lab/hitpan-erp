@@ -9,7 +9,7 @@
 
 import { chromium } from 'playwright';
 import { randomUUID } from 'crypto';
-import { requireWriteConsent } from './write-gate.mjs';
+import { guardWriteCall } from './write-gate.mjs';
 
 const API = 'http://localhost:5257';
 const WEB = 'http://localhost:5234';
@@ -27,6 +27,8 @@ function log(step, ok, detail) {
 }
 
 async function api(method, path, body, extraHeaders = {}) {
+  // 🔴 고침 7 ① — **쓰는 호출 바로 앞** 관문. 읽기·로그인은 그냥 지나고, 쓰기는 동의 없으면 여기서 멈춘다.
+  guardWriteCall(API, '파이프라인 완주 스모크', method, path);
   const h = { 'Content-Type': 'application/json', ...extraHeaders };
   if (token) h.Authorization = `Bearer ${token}`;
   const opts = { method, headers: h };
@@ -280,8 +282,10 @@ async function uiSmoke() {
 // 실행
 // ──────────────────────────────────────────────────────
 (async () => {
-  // 🔴 2026-11-29 §19 고침 6 ⑥ ([3-V] V-3) — 쓰기 전에 관문을 지난다. 동의 없으면 한 줄도 쓰지 않고 멈춘다.
-  requireWriteConsent(API, '파이프라인 완주 스모크');
+  // ⬛ 고침 6 ⑥ 의 꼴(보존): 여기 `requireWriteConsent(API, '파이프라인 완주 스모크')` 가 있었다 — **파일 머리**에서 막는 꼴.
+  // 🔴 2026-11-29 §20 고침 7 ① ([3-V] 고침 6 W-1·W-4) — 관문을 **쓰는 호출 바로 앞**(api/apiCall 들목)으로 내렸다.
+  //   까닭: 머리에서 막으면 읽기·거절 기대 측정까지 0건이 되고(EVF 는 베타 절대 게이트), 반대로 머리에 관문을
+  //   안 적은 파일(extended.mjs)의 원장 쓰기는 그냥 지나갔다. 자리를 내리면 둘이 한 번에 닫힌다.
   console.log('=== 히트판 ERP 파이프라인 완주 스모크 ===\n');
   try {
     await login();

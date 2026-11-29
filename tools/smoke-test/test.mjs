@@ -5,12 +5,20 @@
 // 4. 계산서 발행 (오류 없이 진행되는지)
 
 import { chromium } from 'playwright';
-import { requireWriteConsent } from './write-gate.mjs';
+import { guardWriteCall } from './write-gate.mjs';
 
 const WEB = 'http://localhost:5234';
 const API = 'http://localhost:5257';
 const EMAIL = 'tenant@hitpan.kr';
 const PASSWORD = 'Admin1234!';
+
+// 🔴 2026-11-29 §20 고침 7 ① ([3-V] 고침 6 W-1·W-4) — 쓰는 fetch 를 감싸는 들목. 관문이 **이 호출 바로 앞**에서
+//   돈다. 읽기(apiGet)·로그인·화면 훑기(browserSmoke)는 이 들목을 지나지 않으므로 동의 없이 돈다.
+//   ⬛ 고침 6 의 꼴(보존): 파일 머리 `(async () => {` 첫 줄에서 requireWriteConsent(API, '기본 스모크') 를 불렀다.
+const writeFetch = (path, init) => {
+  guardWriteCall(API, '기본 스모크', init?.method ?? 'GET', path);
+  return fetch(`${API}${path}`, init);
+};
 
 const results = [];
 function log(step, ok, detail) {
@@ -56,7 +64,7 @@ async function scenario1_매입처리(token, sample) {
   };
   // 🔴 고침 5 ① — 저장 입구도 멱등키가 필요하다(고침 4 ①). 키 0 이면 400 이라 아래 시나리오가 다 끊겼다.
   //   계산서 쪽(scenario3)과 같은 꼴로 호출마다 새 키를 만든다.
-  const r = await fetch(`${API}/api/purchase/receipts`, {
+  const r = await writeFetch(`/api/purchase/receipts`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -94,7 +102,7 @@ async function scenario2_거래명세서(token, sample) {
     }]
   };
   // 🔴 고침 5 ① — POST /api/sales/deliveries 에도 [IdempotencyKey] 가 있다(이 PR 전부터 · 회귀 아님).
-  const create = await fetch(`${API}/api/sales/deliveries`, {
+  const create = await writeFetch(`/api/sales/deliveries`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -114,7 +122,7 @@ async function scenario2_거래명세서(token, sample) {
 
   // 2) 단건 confirm
   // 🔴 고침 5 ① — 확정 입구도 [IdempotencyKey](이 PR 전부터 · 회귀 아님).
-  const conf = await fetch(`${API}/api/sales/deliveries/${id}/confirm`, {
+  const conf = await writeFetch(`/api/sales/deliveries/${id}/confirm`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -131,7 +139,7 @@ async function scenario2_거래명세서(token, sample) {
   log('거래명세서 확정', true, 'confirmed');
 
   // 3) bulk-confirm 라우트(프론트 호출) 존재 확인 — 새 ID는 없으니 빈 배열로 405 여부만
-  const bulk = await fetch(`${API}/api/sales/deliveries/bulk-confirm`, {
+  const bulk = await writeFetch(`/api/sales/deliveries/bulk-confirm`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify({ deliveryIds: [] })
@@ -151,7 +159,7 @@ async function scenario3_계산서(token, deliveryId) {
     return;
   }
   const idem = crypto.randomUUID().replaceAll('-', '');
-  const r = await fetch(`${API}/api/sales/tax-invoices`, {
+  const r = await writeFetch(`/api/sales/tax-invoices`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -193,8 +201,8 @@ async function browserSmoke() {
 }
 
 (async () => {
-  // 🔴 2026-11-29 §19 고침 6 ⑥ ([3-V] V-3) — 쓰기 전에 관문을 지난다. 동의 없으면 한 줄도 쓰지 않고 멈춘다.
-  requireWriteConsent(API, '기본 스모크');
+  // ⬛ 고침 6 ⑥ 의 꼴(보존): 여기 `requireWriteConsent(API, '기본 스모크')` 가 있었다 — 파일 머리에서 막는 꼴.
+  // 🔴 2026-11-29 §20 고침 7 ① — 쓰는 다섯 자리를 감싼 writeFetch 들목으로 내렸다(위 선언 참조).
   try {
     await browserSmoke();
 

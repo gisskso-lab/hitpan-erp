@@ -3,6 +3,9 @@
 // 대상: 사장님이 수동 테스트에서 발견한 6버그 전부 재현 + 원인 식별
 
 import { chromium } from 'playwright';
+// 🔴 2026-11-29 §20 고침 7 ① ([3-V] 고침 6 W-1) — 이 파일도 **관문 밖**이었다. 아래 BOM 「저장」 누름은
+//   화면을 거쳐 서버에 실제로 쓴다(BOM 저장 → 조립이면 재고 원장). 누르기 **바로 앞**에서 관문을 지난다.
+import { requireWriteConsent } from './write-gate.mjs';
 import fs from 'fs';
 import path from 'path';
 
@@ -131,6 +134,8 @@ async function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
     // 저장 버튼
     const saveBtn = page.getByRole('button', { name: /^저장$/ });
     if (await saveBtn.count() > 0) {
+      // 🔴 고침 7 ① — 쓰는 누름 바로 앞 관문. 동의가 없으면 누르지 않고 멈춘다(앞의 화면 훑기·스크린샷은 돈다).
+      requireWriteConsent(WEB, 'UI 클릭 스모크', 'BOM 화면 「저장」 누름');
       await saveBtn.first().click().catch(() => {});
       await sleep(3000);
       await shot(page, 'bom_save_result');
