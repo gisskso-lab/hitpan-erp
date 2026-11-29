@@ -39,10 +39,16 @@ function Get-ShipDdlGateBlock {
     #   표지는 **블록 안 코드**에 있는 글자여야 한다(머리 주석 「── 게이트 1: …」 은 닻보다 위라 블록에 안 들어온다 — 첫 판에서 이 점으로 걸렸다).
     # 🔴 고침 9(CTO 판정 L5) — 표지에 **마지막 두 throw**(대조 셈 · LOAD DATA·XML)까지 넣는다(종전 7개는 그 둘을 안 품어, 블록이 중간에서 잘려도 조용히 지났다).
     # 🔴 고침 12 — 표지 3개를 **더한다**(더하기만 · 지우기 0): 게이트2 가 쓰는 문장 목록 · 미종료 블록 주석 깃발 · 게이트4 사유 글의 「허용 밖」.
-    # 🔴 2026-11-30 갈래 ①(W-X-28) — 표지 `Write-GateVerdict` 를 **더한다**(더하기만). 합격 문구 함수가 블록 밖으로 나가면 여기서 선다.
+    # 🔴 2026-11-30 갈래 ①(W-X-28) — 표지를 **더한다**(더하기만). 합격 문구 함수가 블록 밖으로 나가면 여기서 선다.
+    # 🔴 고침 ①-1 (같은 날 · 변이 ⑯ 실측으로 잡았다) — 표지를 `Write-GateVerdict` **맨 낱말로 두면 주석이 표지를 채운다.**
+    #   실측: 함수 정의와 호출을 블록 밖으로 옮겼는데도 가드가 서지 않았다 — 블록 안 **⬛·🔴 주석 한 줄**에 그 낱말이 있었기 때문이다
+    #   (트리거 셈이 주석 글자에 속았던 `universal.ps1` 고침 6 과 **같은 집안**: 이 저장소의 「주석 보존」 관습이 곧 우회로가 된다).
+    #   ⇒ 표지를 **정의 줄 꼴**(`function Write-GateVerdict`)로 좁힌다. 주석은 이 꼴로 안 적으므로 못 채운다.
+    #   호출 줄을 표지로 넣지 **않는** 까닭: 호출만 사라진 꼴은 가드가 아니라 **포획한 합격 문구가 비는 것**으로 잡아야 한다
+    #   (설계 변이 ⑭ = 「정의만으로는 안 된다」를 동작으로 못박는 칸 · 가드로 당기면 그 칸이 재는 것이 바뀐다).
     $need = @('게이트1 실패', '게이트2 실패', '게이트3 실패', '게이트4 실패', 'Get-SqlStatementList', 'allowInsertTables', 'minTables',
               '대조 셈 어긋남', 'LOAD DATA · LOAD XML', 'sqlUnterminated', 'NO_BACKSLASH_ESCAPES',
-              'sqlUnterminatedComment', '미종료 블록 주석', '허용 밖 표', 'Write-GateVerdict')
+              'sqlUnterminatedComment', '미종료 블록 주석', '허용 밖 표', 'function Write-GateVerdict')
     $miss = @($need | Where-Object { $gateBlock -notmatch [regex]::Escape($_) })
     if ($miss.Count -gt 0) { throw ("떼어낸 게이트 블록이 온전하지 않다(빠진 표지: {0}) — 닻이 옮겨갔는지 확인하라." -f ($miss -join ' · ')) }
     if (($gateBlock -split "`n").Count -lt 80) { throw ("떼어낸 게이트 블록이 너무 짧다({0} 줄) — 닻이 옮겨갔을 가능성이 크다." -f ($gateBlock -split "`n").Count) }
