@@ -5,6 +5,7 @@
 // 4. 계산서 발행 (오류 없이 진행되는지)
 
 import { chromium } from 'playwright';
+import { requireWriteConsent } from './write-gate.mjs';
 
 const WEB = 'http://localhost:5234';
 const API = 'http://localhost:5257';
@@ -192,6 +193,8 @@ async function browserSmoke() {
 }
 
 (async () => {
+  // 🔴 2026-11-29 §19 고침 6 ⑥ ([3-V] V-3) — 쓰기 전에 관문을 지난다. 동의 없으면 한 줄도 쓰지 않고 멈춘다.
+  requireWriteConsent(API, '기본 스모크');
   try {
     await browserSmoke();
 

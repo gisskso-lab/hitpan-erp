@@ -32,7 +32,14 @@ const rec = (id, what, got, pass, note) => {
     if (note) console.log(`         · ${note}`);
 };
 
-function api(path, { method = 'GET', token, deviceId, body } = {}) {
+// 🔴 2026-11-29 §19 고침 6 ③ (PR #1058 · [4] 고침 5 재확인 P2-A) — 보호 입구는 멱등키를 요구한다.
+//   키가 없으면 미들웨어가 **인가 필터보다 먼저** 400 을 돌려준다. 그 400 은 403 이 아니므로 아래 W-3·W-4 는
+//   「403 아님 = 막는 것이 없다」 = **있지도 않은 권한 구멍**을 보고했다(거짓 적발). 요청이 인가까지 가려면
+//   키를 실어야 한다. 호출마다 다른 키를 쓴다 — 같은 키면 캐시 적중이 뒤 칸을 가린다.
+const idem = () => 'w11-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+const isIdemReject = (r) => /idempotency|멱등/i.test(String(r.raw ?? ''));
+
+function api(path, { method = 'GET', token, deviceId, body, idemKey } = {}) {
     return new Promise((resolve, reject) => {
         const url = new URL(BASE + path);
         const lib = url.protocol === 'https:' ? https : http;
@@ -44,6 +51,8 @@ function api(path, { method = 'GET', token, deviceId, body } = {}) {
         }
         if (token) headers['Authorization'] = 'Bearer ' + token;
         if (deviceId) headers['X-HitPan-Device-Id'] = deviceId;
+        // 🔴 고침 6 ③ — 멱등키를 실어야 요청이 인가까지 간다(위 주석).
+        if (idemKey) headers['Idempotency-Key'] = idemKey;
         const req = lib.request({
             hostname: url.hostname,
             port: url.port || (url.protocol === 'https:' ? 443 : 80),
@@ -134,11 +143,19 @@ const enc = v => Buffer.from(JSON.stringify(v), 'utf-8').toString('base64');
         ['W-6', '/api/sales/returns/PLAYWRIGHT-NOEXIST/confirm', '판매반품 확정(유일하게 통제됨)'],
     ];
     for (const [id, ep, label] of CONFIRMS) {
-        const r = await api(ep, { method: 'POST', token: TOKEN, deviceId: DEV, body: {} });
-        rec(id, `${label}`, `HTTP ${r.status}`, r.status !== 403,
-            r.status === 403
-                ? '403 = 권한이 막았다'
-                : '403 아님 = 인가를 통과해 업무로직까지 갔다 (막는 것이 없다)');
+        // 🔴 고침 6 ③ — ⬛ 낡음: api(ep, { method: 'POST', token: TOKEN, deviceId: DEV, body: {} })  ← 키 0
+        //   W-3(거래명세서 확정) · W-4(매입 확정)는 [IdempotencyKey] 가 붙은 **보호 입구**다(10곳 가운데 둘).
+        //   「하위 길이라 키가 필요 없다」 는 전제가 틀렸다 — 속성은 그 하위 길 메서드에 붙어 있다.
+        const r = await api(ep, { method: 'POST', token: TOKEN, deviceId: DEV, body: {}, idemKey: idem() });
+        // 🔴 판정도 고친다 — 멱등 거절(400)은 **인가까지 가지도 못한 응답**이라 「막는 것이 없다」 의 근거가 될 수 없다.
+        //   그 꼴이면 이 칸은 「못 쟀다」 로 빨개져야 맞다(거짓 적발·거짓 초록 둘 다 막는다).
+        const idemBlocked = isIdemReject(r);
+        rec(id, `${label}`, `HTTP ${r.status}`, idemBlocked ? false : r.status !== 403,
+            idemBlocked
+                ? '🔴 못 쟀다 — 멱등키 관문에서 끊겼다(인가까지 가지 않았다). 키를 싣고 다시 재야 한다'
+                : r.status === 403
+                    ? '403 = 권한이 막았다'
+                    : '403 아님 = 인가를 통과해 업무로직까지 갔다 (막는 것이 없다)');
     }
 
     // ── [2] 작10 A — 테넌트 격리: 대조가 판정한다 ──────────────────────

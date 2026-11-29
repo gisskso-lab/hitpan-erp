@@ -9,6 +9,7 @@
 
 import { chromium } from 'playwright';
 import { randomUUID } from 'crypto';
+import { requireWriteConsent } from './write-gate.mjs';
 
 const API = 'http://localhost:5257';
 const WEB = 'http://localhost:5234';
@@ -279,6 +280,8 @@ async function uiSmoke() {
 // 실행
 // ──────────────────────────────────────────────────────
 (async () => {
+  // 🔴 2026-11-29 §19 고침 6 ⑥ ([3-V] V-3) — 쓰기 전에 관문을 지난다. 동의 없으면 한 줄도 쓰지 않고 멈춘다.
+  requireWriteConsent(API, '파이프라인 완주 스모크');
   console.log('=== 히트판 ERP 파이프라인 완주 스모크 ===\n');
   try {
     await login();

@@ -1,8 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel.DataAnnotations;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
+using HitPan.API.Controllers;
+using HitPan.Application.DTOs.Purchase;
+using Microsoft.AspNetCore.Mvc;
 using Xunit;
 
 namespace HitPan.Tests.Integrity;
@@ -162,8 +166,17 @@ public sealed class PurchaseSaveReentryGuardTests
     /// 대조군 <see cref="S5_전수게이트_대조군_키없는_호출자를_실제로_잡는다"/> 가 잰다(「게이트는 글자가 아니라 동작」).
     /// </para>
     /// </remarks>
+    /// <remarks>
+    /// 🔴 2026-11-29 §19 고침 6 ⑦ⓑ ([3-V] 고침 5 재확인 V-2 · 「그게 더 정직하다」) — <b>이름과 글을 낮춘다</b>.
+    /// <para>⬛ 낡은 이름: <c>S4_저장두입구를_POST하는_모든자리가_키를_보낸다</c>(= 「모든 자리」·「전수」).</para>
+    /// 🔴 <b>글자 훑기로는 전수를 보증할 수 없다</b> — [3-V] 가 실측으로 통과시킨 우회만 5꼴이었다:
+    /// 길 글자 쪼갬 · 길 <c>const</c> 가 31줄 위 · <c>.sh</c> 의 <c>curl -X POST</c> · <c>.bat</c> · <c>.yml</c>.
+    /// 고침 6 은 그 가운데 <b>값싼 것만</b> 넓혔다(쪼갠 글자 이어 붙이기 · <c>-X POST</c> · <c>.yml</c>·<c>.bat</c> ·
+    /// 소문자 <c>.post(</c> · 변수로 짠 길 뒤토막). <b>멀리 떨어진 <c>const</c> 와 아직 없는 새 꼴은 여전히 못 본다.</b>
+    /// ⇒ 이 게이트가 재는 것은 「전수 0」 이 아니라 <b>흔한 꼴의 재발이 없다</b> 다.
+    /// </remarks>
     [Fact]
-    public void S4_저장두입구를_POST하는_모든자리가_키를_보낸다()
+    public void S4_저장두입구_키없는POST_흔한꼴이_레포에_없다()
     {
         var root = RepoRoot();
         var offenders = new List<string>();
@@ -180,8 +193,9 @@ public sealed class PurchaseSaveReentryGuardTests
             }
         }
 
+        // 🔴 고침 6 ⑦ⓑ — 문구도 낮춘다. ⬛ 낡음: "저장 두 입구를 POST 하면서 … 안 보내는 자리 {n}곳"(전수 뜻)
         Assert.True(offenders.Count == 0,
-            $"저장 두 입구를 POST 하면서 Idempotency-Key 를 안 보내는 자리 {offenders.Count}곳 — 서버가 키 없으면 " +
+            $"저장 두 입구를 POST 하면서 Idempotency-Key 를 안 보내는 자리(글자로 읽히는 흔한 꼴) {offenders.Count}곳 — 서버가 키 없으면 " +
             $"400 이므로 ① 실동작 흐름은 여기서 끊기고 ② 400 을 합격으로 읽는 시험이면 거짓 초록이 된다:\n  " +
             string.Join("\n  ", offenders));
     }
@@ -234,6 +248,144 @@ public sealed class PurchaseSaveReentryGuardTests
             "if (!create.ok) { continue; }",
             $"const conf = await api('POST', `{RcRoute}/${{rid}}/confirm`, {{}}, {{ 'Idempotency-Key': idem() }});"
         }));
+
+        // ───── 고침 6 ①·④·⑦ 에서 더한 칸 — 거짓 초록·거짓 빨강을 양쪽으로 잰다 ─────
+
+        // ⓗ 🔴 ⬛ 낡음 주석이 **초록을 공급**해서는 안 된다(고침 6 ① · [4] 실측 M-2·M-3b)
+        Assert.Single(FindKeylessSavePosts(new[]
+        {
+            $"const create = await api('POST', '{RcRoute}', createBody);",
+            "//   ⬛ old: req.Headers.Add('Idempotency-Key', idem());"
+        }));
+
+        // ⓘ 🔴 주석이 창 4줄을 **먹어** 진짜 키 줄을 밀어내서도 안 된다(고침 6 ① · [4] 실측 M-1 의 거짓 빨강)
+        Assert.Empty(FindKeylessSavePosts(new[]
+        {
+            $"using var req = new HttpRequestMessage(HttpMethod.Post, \"{RcRoute}\") {{ Content = content }};",
+            "// 주석 1", "// 주석 2", "// 주석 3", "// 주석 4", "// 주석 5",
+            "if (!req.Headers.TryAddWithoutValidation(\"Idempotency-Key\", \"rc-save-\" + _draft.Id))"
+        }));
+
+        // ⓙ 상수로 싣는 꼴은 키 전송이다 — 잡으면 거짓 빨강(고침 6 ④ · 레포 다수 관례)
+        Assert.Empty(FindKeylessSavePosts(new[]
+        {
+            $"using var req = new HttpRequestMessage(HttpMethod.Post, \"{RcRoute}\") {{ Content = content }};",
+            "req.Headers.TryAddWithoutValidation(IdempotencyConstants.HeaderName, \"rc-save-\" + _draft.Id);"
+        }));
+
+        // ⓚ 소문자 POST 표시 — 잡아야 한다(고침 6 ④ · [4] 실측 M-4)
+        Assert.Single(FindKeylessSavePosts(new[] { $"await axios.post('{RcRoute}', body);" }));
+        Assert.Single(FindKeylessSavePosts(new[] { $"await fetch('{RcRoute}', {{ method: 'post', body: b }});" }));
+
+        // ⓛ curl -X POST(.sh·.bat) — 잡아야 한다(고침 6 ⑦ⓐ · [3-V] 우회 3꼴)
+        Assert.Single(FindKeylessSavePosts(new[] { $"curl -s -X POST \"$BASE{RcRoute}\" -d '{{}}'" }));
+        Assert.Empty(FindKeylessSavePosts(
+            new[] { $"curl -s -X POST \"$BASE{RcRoute}\" -H \"Idempotency-Key: $KEY\" -d '{{}}'" }));
+
+        // 🔴 쪼갠 글자·변수로 짠 길은 **여기서 조립한다** — 이 파일에 통째로 적으면 S4 가 이 대조군 줄을 잡는다
+        //   (S5 머리 주석의 RcRoute 쪼갬과 같은 까닭 · 고침 6 에서 그물을 넓혔으니 조립도 한 겹 더 필요해졌다).
+        var rcTail = RcRoute[RcRoute.LastIndexOf('/')..];            // "/receipts"
+        var poTail = PoRoute[PoRoute.LastIndexOf('/')..];            // "/orders"
+        var rcHead = RcRoute[..(RcRoute.LastIndexOf('/') + 1)];      // "/api/purchase/"
+
+        // ⓜ 글자 쪼갬 — 잡아야 한다(고침 6 ④ⓐ · 이 게이트 자신이 대조군에서 쓰던 수를 [3-V] 가 우회로 썼다)
+        Assert.Single(FindKeylessSavePosts(new[] { $"const r = await api('POST', '{rcHead}' + '{rcTail[1..]}', b);" }));
+
+        // ⓝ 길을 변수로 짠 꼴 — 완전히 가를 수 없으니 **못 읽으면 막는 쪽**이다(고침 6 ④ⓒ)
+        Assert.Single(FindKeylessSavePosts(new[] { $"const r = await api('POST', `${{EP}}{rcTail}`, b);" }));
+        Assert.Single(FindKeylessSavePosts(new[] { $"const r = await api('POST', EP + '{poTail}', b);" }));
+
+        // ⓞ 🔴 그 넓힌 그물이 **거짓 빨강을 만들지 않는지** — 키가 있거나 하위 길·조회면 잡으면 안 된다
+        Assert.Empty(FindKeylessSavePosts(
+            new[] { $"const r = await api('POST', `${{EP}}{rcTail}`, b, {{ 'Idempotency-Key': idem() }});" }));
+        Assert.Empty(FindKeylessSavePosts(new[] { $"const r = await api('POST', `${{EP}}{rcTail}/${{rid}}/confirm`, {{}});" }));
+        Assert.Empty(FindKeylessSavePosts(new[] { $"const r = await api('GET', `${{EP}}{rcTail}`);" }));
+    }
+
+    /// <summary>
+    /// 🔴 S6 — EVF 혼돈 두 칸(<b>음수 수량 · 단가 0</b>)이 겨누는 <b>서버 검증이 실제로 있다</b>(고침 6 ②).
+    /// </summary>
+    /// <remarks>
+    /// 왜 필요한가 — 그 두 칸은 「서버가 400 으로 막는다」 를 겨누는데, 없는 품목·창고 Id 로 보내면 400 의
+    /// 까닭이 테넌트 가드일 수 있어 <b>겨눈 검증이 사라져도 초록</b>이었다([4] 고침 5 재확인 P1-B).
+    /// 고침 6 ② 가 칸을 실재 Id + 까닭 되짚기로 바꿨으니, 그 닻이 가리키는 검증이 <b>진짜 있는지</b>를 여기서 잰다.
+    /// <para>
+    /// 글자 훑기가 아니라 <b>동작</b>이다 — ASP.NET 이 쓰는 그 <c>DataAnnotations</c> 를 직접 돌려 본다.
+    /// 그리고 <c>[ApiController]</c> 가 붙어 있어야 그 거절이 <b>핸들러 몸통(테넌트 가드)보다 먼저</b> 400 으로
+    /// 나간다 — 붙어 있지 않으면 EVF 칸이 가드의 400 을 보고 초록이 될 길이 되살아난다.
+    /// </para>
+    /// 🔴 [4] 고침 5 재확인 ③-2 는 「<c>src/HitPan.Contracts/Purchase/</c> 에 <c>Required</c>·<c>Range</c> 0건」
+    /// 이라 적었다. 그 폴더는 <b>없다</b> — 이 DTO 는 <c>src/HitPan.Application/DTOs/Purchase/</c> 에 있고
+    /// <c>[Range]</c> 가 <b>붙어 있다</b>(아래 실측). 「못 찾았다」 는 폴더를 잘못 본 결과였다.
+    /// </remarks>
+    [Fact]
+    public void S6_EVF혼돈칸이_겨눈_서버검증이_실제로_있다()
+    {
+        static List<ValidationResult> Validate(CreateReceiptItemRequest line)
+        {
+            var found = new List<ValidationResult>();
+            Validator.TryValidateObject(line, new ValidationContext(line), found, validateAllProperties: true);
+            return found;
+        }
+
+        // ⓐ 멀쩡한 줄은 통과해야 한다 — 막으면 저장이 전부 막힌다(거짓 빨강의 가장 비싼 꼴)
+        Assert.Empty(Validate(new CreateReceiptItemRequest
+        {
+            ItemId = "item-1", WarehouseId = "wh-1",
+            Qty = 10, UnitPrice = 1000, SupplyAmount = 10000, VatAmount = 1000
+        }));
+
+        // ⓑ 음수 수량 — 「수량」 을 가리키는 안내가 나와야 한다(EVF 혼돈 칸의 닻)
+        var negative = Validate(new CreateReceiptItemRequest
+        {
+            ItemId = "item-1", WarehouseId = "wh-1",
+            Qty = -5, UnitPrice = 1000, SupplyAmount = -5000, VatAmount = -500
+        });
+        Assert.Contains(negative, r => (r.ErrorMessage ?? string.Empty).Contains("수량", StringComparison.Ordinal));
+
+        // ⓒ 단가 0 — 「단가」 를 가리키는 안내가 나와야 한다
+        var zeroPrice = Validate(new CreateReceiptItemRequest
+        {
+            ItemId = "item-1", WarehouseId = "wh-1",
+            Qty = 10, UnitPrice = 0, SupplyAmount = 0, VatAmount = 0
+        });
+        Assert.Contains(zeroPrice, r => (r.ErrorMessage ?? string.Empty).Contains("단가", StringComparison.Ordinal));
+
+        // ⓓ 그 거절이 **핸들러보다 먼저** 나가는 근거 — [ApiController] 의 자동 400
+        Assert.NotEmpty(typeof(PurchaseController).GetCustomAttributes(typeof(ApiControllerAttribute), inherit: true));
+    }
+
+    /// <summary>
+    /// 🔴 S7 — 스모크 <b>쓰기 관문</b>과 EVF 혼돈 칸의 <b>실재 Id·까닭 되짚기</b>가 자리에 있다(고침 6 ②·⑥).
+    /// </summary>
+    /// <remarks>
+    /// 🔴 이것은 <b>글자 닻</b>이다(스크립트를 여기서 돌릴 수는 없다 — 돌리면 그게 바로 막으려는 쓰기다).
+    /// 재는 것은 「관문이 있다」 까지이고, 관문이 <b>실제로 멈추는지</b>는 사람이 손으로 한 번 돌려 확인한다
+    /// (고침 6 실측표 W-1·W-2). 관문이 조용히 사라지는 길(되돌림·되붙이기)을 막는 값싼 닻이다.
+    /// </remarks>
+    [Fact]
+    public void S7_스모크_쓰기관문과_EVF혼돈칸_닻이_있다()
+    {
+        var smoke = Path.Combine(RepoRoot(), "tools", "smoke-test");
+
+        foreach (var file in new[] { "e2e-run.mjs", "evf-load.mjs", "evf-no-load.mjs", "pipeline.mjs", "test.mjs" })
+        {
+            var text = File.ReadAllText(Path.Combine(smoke, file));
+            Assert.Contains("requireWriteConsent(", text, StringComparison.Ordinal);
+        }
+
+        var gate = File.ReadAllText(Path.Combine(smoke, "write-gate.mjs"));
+        Assert.Contains("HITPAN_SMOKE_ALLOW_WRITE", gate, StringComparison.Ordinal);
+        Assert.Contains("process.exit(1)", gate, StringComparison.Ordinal);
+
+        foreach (var file in new[] { "evf-load.mjs", "evf-no-load.mjs" })
+        {
+            var text = File.ReadAllText(Path.Combine(smoke, file));
+            Assert.Contains("itemId: refs.itemId", text, StringComparison.Ordinal);
+            Assert.Contains("warehouseId: refs.warehouseId", text, StringComparison.Ordinal);
+            Assert.Contains("aimsAt(r3, '수량')", text, StringComparison.Ordinal);
+            Assert.Contains("aimsAt(r4, '단가')", text, StringComparison.Ordinal);
+        }
     }
 
     // ──────────── 전수 게이트(S4 · S5)가 쓰는 자리 — 고침 5 ② ────────────
@@ -262,7 +414,10 @@ public sealed class PurchaseSaveReentryGuardTests
     /// </remarks>
     private static IEnumerable<string> RepoCodeFiles(string root)
     {
-        var exts = new[] { ".cs", ".js", ".mjs", ".cjs", ".ts", ".jsx", ".tsx", ".razor", ".sh", ".ps1", ".psm1", ".py", ".http" };
+        // 🔴 2026-11-29 §19 고침 6 ⑦ⓐ ([3-V] 고침 5 재확인 V-2) — .yml·.bat 로 POST 하는 꼴이 그물 밖이었다.
+        //   ⬛ 낡음: ".cs", ".js", ".mjs", ".cjs", ".ts", ".jsx", ".tsx", ".razor", ".sh", ".ps1", ".psm1", ".py", ".http"
+        var exts = new[] { ".cs", ".js", ".mjs", ".cjs", ".ts", ".jsx", ".tsx", ".razor", ".sh", ".ps1", ".psm1", ".py", ".http",
+                           ".yml", ".yaml", ".bat", ".cmd" };
         var skipDirs = new[] { ".git", "node_modules", "bin", "obj", ".vs", "packages", "dist", "TestResults", "artifacts" };
 
         foreach (var file in Directory.EnumerateFiles(root, "*.*", SearchOption.AllDirectories))
@@ -297,7 +452,7 @@ public sealed class PurchaseSaveReentryGuardTests
 
             var chunk = CallChunk(lines, i);
             if (!LooksLikePost(chunk)) continue;
-            if (chunk.Contains("Idempotency-Key", StringComparison.OrdinalIgnoreCase)) continue;
+            if (CarriesIdempotencyKey(chunk)) continue;
 
             hits.Add(i);
         }
@@ -317,35 +472,101 @@ public sealed class PurchaseSaveReentryGuardTests
     }
 
     /// <summary>그 줄이 <b>저장 입구 자체</b>를 가리키는가 — 하위 길·질의문자열은 다른 길이라 세지 않는다.</summary>
+    /// <remarks>
+    /// 🔴 2026-11-29 §19 고침 6 ④·⑦ — ⓐ 쪼갠 글자(<c>'/api/purchase/' + 'receipts'</c>)를 이어 붙여 본다
+    /// ([3-V] 가 실측으로 통과시킨 우회 1꼴 · <b>이 게이트 자신이 대조군에서 쓰는 수</b>라 가장 급했다),
+    /// ⓑ 길을 <b>변수로 짠 꼴</b>(<c>`${{EP}}/receipts`</c> · <c>EP + '/receipts'</c>)도 저장 입구로 **센다**.
+    /// ⓑ 는 완전히 가를 수 없는 꼴이라 <b>못 읽으면 막는 쪽</b>(빨강)으로 둔다 — 대신 그 때문에 거짓 빨강이 생기지
+    /// 않는지는 S5 대조군 ⓗ·ⓘ·ⓙ 가 잰다(거짓 빨강은 게이트를 끄게 만든다).
+    /// </remarks>
     private static bool MentionsSaveEntrance(string line)
     {
+        // ⓐ 쪼갠 글자 이어 붙이기 — 글자 그대로만 보면 `'/api/purchase/' + 'receipts'` 가 그물을 빠져나간다.
+        var joined = JoinSplitLiterals(line);
+
         foreach (var route in new[] { "api/purchase/orders", "api/purchase/receipts" })
         {
             var from = 0;
-            while (from <= line.Length - route.Length)
+            while (from <= joined.Length - route.Length)
             {
-                var at = line.IndexOf(route, from, StringComparison.Ordinal);
+                var at = joined.IndexOf(route, from, StringComparison.Ordinal);
                 if (at < 0) break;
 
                 var after = at + route.Length;
-                var c = after < line.Length ? line[after] : '\0';
 
                 // 길이 여기서 끝나야 저장 입구다. 뒤에 '/'·'?'·글자가 붙으면 확정·상세·조회 등 다른 길이다.
-                if (c is '\0' or '\'' or '"' or '`' or ')' or ',' or ' ' or ';') return true;
+                if (EndsHere(joined, after)) return true;
                 from = after;
+            }
+        }
+
+        // ⓑ 길을 변수로 짠 꼴 — 앞 토막이 변수라 전체 길은 글자에 없다.
+        foreach (var tail in new[] { "/orders", "/receipts" })
+        {
+            if (ComposedSaveEntranceTail(joined, tail)) return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>길 글자가 그 자리에서 <b>끝나는가</b> — 뒤에 글자·'/'·'?' 가 붙으면 다른 길이다.</summary>
+    private static bool EndsHere(string line, int after)
+    {
+        var c = after < line.Length ? line[after] : '\0';
+        return c is '\0' or '\'' or '"' or '`' or ')' or ',' or ' ' or ';';
+    }
+
+    /// <summary>따옴표를 이어 붙인 글자 쪼갬을 되돌린다(<c>"/api/" + "x"</c> → <c>"/api/x"</c>).</summary>
+    private static string JoinSplitLiterals(string line)
+        => line.Replace("' + '", string.Empty, StringComparison.Ordinal)
+               .Replace("\" + \"", string.Empty, StringComparison.Ordinal)
+               .Replace("'+'", string.Empty, StringComparison.Ordinal)
+               .Replace("\"+\"", string.Empty, StringComparison.Ordinal);
+
+    /// <summary>길 뒤토막만 글자로 남은 꼴 — <c>`${EP}/receipts`</c> · <c>EP + '/receipts'</c>.</summary>
+    private static bool ComposedSaveEntranceTail(string line, string tail)
+    {
+        foreach (var lead in new[] { "}" + tail, "+ '" + tail, "+ \"" + tail, "+'" + tail, "+\"" + tail })
+        {
+            var at = line.IndexOf(lead, StringComparison.Ordinal);
+            while (at >= 0)
+            {
+                if (EndsHere(line, at + lead.Length)) return true;
+                at = line.IndexOf(lead, at + 1, StringComparison.Ordinal);
             }
         }
 
         return false;
     }
 
+    /// <summary>그 덩이가 멱등키를 <b>싣는가</b> — 글자든 상수든 같은 뜻이다.</summary>
+    /// <remarks>
+    /// 🔴 2026-11-29 §19 고침 6 ④ ([4] 고침 5 재확인 P2-B · 실측 D-E3) — 글자 <c>"Idempotency-Key"</c> 만 보면
+    /// <c>IdempotencyConstants.HeaderName</c> 상수로 싣는 꼴이 <b>거짓 빨강</b>이 된다. 그 상수 꼴은
+    /// <c>BomService</c>·<c>TaxInvoiceApiService</c>·<c>DeliveryService</c> 가 쓰는 <b>지금 레포의 다수 관례</b>다.
+    /// </remarks>
+    private static bool CarriesIdempotencyKey(string chunk)
+        => chunk.Contains("Idempotency-Key", StringComparison.OrdinalIgnoreCase)
+        || chunk.Contains("IdempotencyConstants.HeaderName", StringComparison.Ordinal);
+
+    /// <remarks>
+    /// 🔴 2026-11-29 §19 고침 6 ④·⑦ⓐ — 값싸게 넓힌 꼴: 소문자 <c>axios.post(</c>·<c>method: 'post'</c>
+    /// ([4] 실측 M-4 의 거짓 초록) · <c>curl -X POST</c>([3-V] 가 통과시킨 우회 · <c>.sh</c> 는 그물에 있는데
+    /// <c>-X POST</c> 를 못 읽어 안 걸렸다).
+    /// </remarks>
     private static bool LooksLikePost(string chunk)
         => chunk.Contains("'POST'", StringComparison.Ordinal)
         || chunk.Contains("\"POST\"", StringComparison.Ordinal)
         || chunk.Contains("POST(", StringComparison.Ordinal)
         || chunk.Contains("HttpMethod.Post", StringComparison.Ordinal)
         || chunk.Contains("PostAsJsonAsync", StringComparison.Ordinal)
-        || chunk.Contains("PostAsync", StringComparison.Ordinal);
+        || chunk.Contains("PostAsync", StringComparison.Ordinal)
+        || chunk.Contains("'post'", StringComparison.OrdinalIgnoreCase)
+        || chunk.Contains("\"post\"", StringComparison.OrdinalIgnoreCase)
+        || chunk.Contains(".post(", StringComparison.OrdinalIgnoreCase)
+        || chunk.Contains("-X POST", StringComparison.OrdinalIgnoreCase)
+        || chunk.Contains("-XPOST", StringComparison.OrdinalIgnoreCase)
+        || chunk.Contains("--request POST", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>그 줄에서 시작하는 <b>호출 한 덩이</b>(괄호가 닫힐 때까지 · 최대 20줄) + 뒤쪽 헤더 짓는 줄.</summary>
     private static string CallChunk(IReadOnlyList<string> lines, int at)
@@ -369,8 +590,21 @@ public sealed class PurchaseSaveReentryGuardTests
         var chunk = string.Join("\n", body);
 
         // C# 은 헤더를 다음 문장에서 싣는다 — 그 꼴의 줄만 덧붙인다(옆 호출의 키에 가려지지 않게).
-        for (var j = end + 1; j < Math.Min(lines.Count, end + 5); j++)
+        // 🔴 2026-11-29 §19 고침 6 ① (PR #1058 · [4] 고침 5 재확인 P1-A) — 되돌아보기 창도 **주석을 세지 않는다**.
+        //   ⬛ 낡음: for (var j = end + 1; j < Math.Min(lines.Count, end + 5); j++) { if (lines[j].Contains(…)) … }
+        //   까닭 — 덩이 본문은 IsCommentLine 으로 걸렀는데 이 고리는 안 걸렀다. 그래서 ⬛ 낡음 주석 안에 글자로
+        //   남은 옛 키 줄이 **초록을 공급**했다([4] 실측 M-2: 진짜 키 블록을 통째로 지우고 주석만 남기면 S4 초록 ·
+        //   M-3b: 다른 호출자도 키를 지우고 「⬛ old: Headers.Add("Idempotency-Key"…)」 주석을 남기면 초록).
+        //   레포 관례(#1 덮어쓰기 금지 · 「지우지 않고 상태만 바꾼다」)가 바로 그 주석을 남기라고 요구하므로,
+        //   관례를 지킨 호출자가 게이트에 안 보였다 = 게이트가 존재하는 까닭이 그대로 남아 있었다.
+        //   거꾸로 주석 한 줄만 지우면 진짜 키 줄이 창 밖으로 밀려 **거짓 빨강**이 났다([4] 실측 M-1).
+        //   ⇒ 주석은 **건너뛰고 창 4줄에도 세지 않는다**. 이 한 줄로 거짓 초록 3꼴 + 거짓 빨강 1꼴이 함께 닫힌다.
+        var looked = 0;
+        for (var j = end + 1; j < lines.Count && looked < 4; j++)
         {
+            if (IsCommentLine(lines[j])) continue;
+            looked++;
+
             if (lines[j].Contains("Headers.TryAddWithoutValidation", StringComparison.Ordinal)
                 || lines[j].Contains("Headers.Add", StringComparison.Ordinal))
             {
@@ -418,7 +652,12 @@ public sealed class PurchaseSaveReentryGuardTests
         var code = CodeOnly(Section(
             TestSource.Read("src", "HitPan.Web", "Pages", "Purchase", page + ".razor.cs"),
             "Task SaveAsync"));
-        var line = code.Find(l => l.Contains("\"Idempotency-Key\"", StringComparison.Ordinal));
+        // 🔴 2026-11-29 §19 고침 6 ④ ([4] 고침 5 재확인 P2-B · 실측 D-E3) — 상수 꼴도 키 전송으로 받는다.
+        //   ⬛ 낡음: var line = code.Find(l => l.Contains("\"Idempotency-Key\"", StringComparison.Ordinal));
+        //   까닭 — 화면 키를 IdempotencyConstants.HeaderName(= "Idempotency-Key") 으로 바꾸면 C# 의미는 똑같은데
+        //   S3 만 빨개졌다(레포 다수 관례가 그 상수다). 거짓 빨강은 시험을 끄게 만든다.
+        var line = code.Find(l => l.Contains("\"Idempotency-Key\"", StringComparison.Ordinal)
+                               || l.Contains("IdempotencyConstants.HeaderName", StringComparison.Ordinal));
         Assert.False(string.IsNullOrEmpty(line),
             $"{page}.SaveAsync: 멱등키 헤더를 보내지 않는다 — 서버가 400 으로 저장을 전부 막는다.");
         Assert.Contains($"\"{keyPrefix}\"", line, StringComparison.Ordinal);

@@ -1,5 +1,6 @@
 // EVF 영역3~6 — 부하 제외 (Rate Limiter 회피용, 요청 간 딜레이 포함)
 import { randomUUID } from 'crypto';
+import { requireWriteConsent } from './write-gate.mjs';
 
 const API = 'http://localhost:5257';
 const TOKEN = process.env.TOKEN;
@@ -21,6 +22,29 @@ const delay = (ms) => new Promise(r => setTimeout(r, ms));
 //      ⓑ 400 이 멱등 거절로 온 것이면 합격으로 세지 않는다(notIdemReject).
 const idem = () => randomUUID().replaceAll('-', '');
 const notIdemReject = (r) => !/idempotency/i.test(String(r.raw ?? ''));
+
+// 🔴 2026-11-29 §19 고침 6 ② (PR #1058 · [4] 고침 5 재확인 P1-B) — 혼돈 칸이 **겨눈 까닭**으로 400 을 받았는지
+//   되짚는다. 닻은 서버 DTO 의 안내 문구다
+//   (src/HitPan.Application/DTOs/Purchase/CreateReceiptRequest.cs — [Range] "수량은 0보다 커야 합니다." ·
+//    "단가는 0보다 커야 합니다."). notIdemReject 는 멱등 거절 하나만 걸러내므로 이것과 함께 써야 한다.
+const aimsAt = (r, word) => String(r.raw ?? '').includes(word);
+
+// 🔴 고침 6 ② — 실재하는 거래처·품목·창고를 하나씩 읽어 온다. 못 읽으면 null → 그 칸은 「못 쟀다」 로 빨개진다
+//   (없는 Id 로 겨누면 400 의 까닭이 품목·창고 가드일 수 있어, 겨눈 검증이 사라져도 초록이 된다).
+async function realRefs() {
+  const rows = (r) => (Array.isArray(r.body) ? r.body : (Array.isArray(r.body?.items) ? r.body.items : []));
+  const ps = await apiCall('GET', '/api/partners');
+  const its = await apiCall('GET', '/api/items');
+  const whs = await apiCall('GET', '/api/warehouses');
+  const p = rows(ps)[0];
+  const it = rows(its)[0];
+  const wh = rows(whs).find((w) => w.isActive) ?? rows(whs)[0];
+  const partnerId = p?.partnerId ?? p?.id;
+  const itemId = it?.itemId ?? it?.id;
+  const warehouseId = wh?.warehouseId ?? wh?.id;
+  if (!partnerId || !itemId || !warehouseId) return null;
+  return { partnerId, itemId, warehouseId };
+}
 
 async function apiCall(method, path, body, headers = {}) {
   const h = { 'Content-Type': 'application/json', Authorization: `Bearer ${TOKEN}`, ...headers };
@@ -89,24 +113,40 @@ async function testChaos() {
     `HTTP ${r2.status} — ${r2.raw.slice(0, 100)}`);
   await delay(1000);
 
+  // 🔴 2026-11-29 §19 고침 6 ② ([4] 고침 5 재확인 P1-B) — 아래 두 칸은 **실재하는** 거래처·품목·창고로 겨눈다.
+  //   ⬛ 낡음: items: [{ poItemId: null, itemId: fakeId, warehouseId: fakeId, qty: -5, … }]  ← 없는 Id
+  //   까닭 — 없는 Id 를 보내면 400 의 까닭이 **품목·창고 테넌트 가드**(PurchaseService 의 첫 줄 · 그 가운데
+  //   창고 쪽은 후9 가 이 PR 에서 넣은 기능)일 수 있다. 그러면 음수 수량·단가 0 을 겨눈 이 칸은 **그 검증이
+  //   사라져도 초록**이고, 후9 가 자기 EVF 칸을 초록으로 만드는 꼴이 된다. notIdemReject 는 멱등 거절만 걸러낸다.
+  //   ⇒ ⓐ 실재 Id 로 보내 가드가 낄 틈을 없애고 ⓑ 400 본문이 겨눈 까닭(수량·단가)을 가리키는지까지 본다.
+  const refs = await realRefs();
+  if (!refs) {
+    log('혼돈', '음수 수량 매입 차단', false,
+      '🔴 못 쟀다 — 실재 거래처·품목·창고를 못 읽어 400 의 까닭을 가릴 수 없다(마스터를 먼저 만들고 다시 재라)');
+    log('혼돈', '단가 0원 매입 차단', false, '🔴 못 쟀다 — 같은 까닭');
+    return;
+  }
+
   const r3 = await apiCall('POST', '/api/purchase/receipts', {
-    poId: null, partnerId: fakeId,
+    poId: null, partnerId: refs.partnerId,
     receiptDate: new Date().toISOString().slice(0, 10),
     memo: '혼돈테스트',
-    items: [{ poItemId: null, itemId: fakeId, warehouseId: fakeId, qty: -5, unitPrice: 1000, supplyAmount: -5000, vatAmount: -500 }]
+    items: [{ poItemId: null, itemId: refs.itemId, warehouseId: refs.warehouseId, qty: -5, unitPrice: 1000, supplyAmount: -5000, vatAmount: -500 }]
   }, { 'Idempotency-Key': idem() });
-  log('혼돈', '음수 수량 매입 차단', (r3.status === 400 || r3.status === 422) && notIdemReject(r3),
-    `HTTP ${r3.status} — ${r3.raw.slice(0, 100)}`);
+  log('혼돈', '음수 수량 매입 차단',
+    (r3.status === 400 || r3.status === 422) && notIdemReject(r3) && aimsAt(r3, '수량'),
+    `HTTP ${r3.status} — ${r3.raw.slice(0, 160)}`);
   await delay(1000);
 
   const r4 = await apiCall('POST', '/api/purchase/receipts', {
-    poId: null, partnerId: fakeId,
+    poId: null, partnerId: refs.partnerId,
     receiptDate: new Date().toISOString().slice(0, 10),
     memo: '단가0테스트',
-    items: [{ poItemId: null, itemId: fakeId, warehouseId: fakeId, qty: 10, unitPrice: 0, supplyAmount: 0, vatAmount: 0 }]
+    items: [{ poItemId: null, itemId: refs.itemId, warehouseId: refs.warehouseId, qty: 10, unitPrice: 0, supplyAmount: 0, vatAmount: 0 }]
   }, { 'Idempotency-Key': idem() });
-  log('혼돈', '단가 0원 매입 차단', (r4.status === 400 || r4.status === 422) && notIdemReject(r4),
-    `HTTP ${r4.status} — ${r4.raw.slice(0, 100)}`);
+  log('혼돈', '단가 0원 매입 차단',
+    (r4.status === 400 || r4.status === 422) && notIdemReject(r4) && aimsAt(r4, '단가'),
+    `HTTP ${r4.status} — ${r4.raw.slice(0, 160)}`);
   await delay(1000);
 }
 
@@ -170,6 +210,8 @@ async function testAge() {
 }
 
 (async () => {
+  // 🔴 2026-11-29 §19 고침 6 ⑥ ([3-V] V-3) — 쓰기 전에 관문을 지난다. 동의 없으면 한 줄도 쓰지 않고 멈춘다.
+  requireWriteConsent(API, 'EVF 영역3~6 스모크');
   if (!TOKEN) { console.error('TOKEN 환경변수 필요'); process.exit(2); }
   console.log('=== EVF 영역3~6 (악의/혼돈/무지/노후) ===\n');
 

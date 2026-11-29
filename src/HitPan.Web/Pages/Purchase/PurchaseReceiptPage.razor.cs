@@ -106,21 +106,61 @@ public partial class PurchaseReceiptPage : ComponentBase
     /// <b>다시 골라도 또 400</b> = F5 로만 풀리는 막다른 길이었다. 그래서 저장이 거절되면 목록을 새로 읽는다.
     /// 사람이 고른 창고가 아직 살아 있으면 그 선택을 돌려준다 — 반자동(제안은 하되 사람 선택을 덮지 않는다).
     /// </remarks>
+    /// <remarks>
+    /// 🔴 2026-11-29 §19 고침 6 ⑤·⑧ ([4] 고침 5 재확인 P2-C · [3-V] V-4) — <b>먼저 비우지 않는다.</b>
+    /// <para>⬛ 낡음(고침 5 ⑥ 의 몸통 · 줄 지움 0 으로 여기 보존):</para>
+    /// <code>
+    ///   var chosen = _headerWarehouseId;
+    ///   _warehouses = new();                      // ← 먼저 비웠다
+    ///   _headerWarehouseId = string.Empty;
+    ///   await EnsureDefaultWarehouseAsync();      // ← 여기서 실패하면 빈 목록이 그대로 남는다
+    ///   if (!string.IsNullOrWhiteSpace(chosen) &amp;&amp; _warehouses.Any(x => x.IsActive &amp;&amp; …)) _headerWarehouseId = chosen;
+    /// </code>
+    /// 🔴 <b>왜 회귀였나</b> — 저장 실패가 망·세션 탓이면(EVF 장애 영역의 기본 꼴 · 헌법 #27) 바로 뒤의
+    /// <c>api/warehouses</c> 재읽기도 함께 실패한다. 그러면 목록은 <b>빈 채</b>로 남고 되돌리기 조건
+    /// (<c>_warehouses.Any(…)</c>)이 빈 목록이라 거짓이어서 <b>사람이 고른 머리 입고창고가 조용히 지워지고
+    /// 콤보가 텅 빈다</b> = 고를 길 0. 고침 전에는 목록이 살아 있어 다시 누르면 됐다.
+    /// ⇒ ⓐ 새로 읽어 <b>성공했을 때만</b> 갈아 끼우고 ⓑ 실패하면 <b>쓰던 목록·선택을 그대로 둔다</b>.
+    /// 안내도 겹치지 않게, 실패는 「저장하지 못했습니다」 한 줄에 맡기고 여기서는 로그만 남긴다(헌법 #15).
+    /// </remarks>
     private async Task ReloadWarehousesAsync()
     {
         var chosen = _headerWarehouseId;
 
-        // 이른 반환을 비켜 가 목록을 반드시 다시 읽게 한다.
-        _warehouses = new();
-        _headerWarehouseId = string.Empty;
-        await EnsureDefaultWarehouseAsync();
+        List<WarehouseSimple>? fresh;
+        try
+        {
+            fresh = await Http.GetFromJsonAsync<List<WarehouseSimple>>("api/warehouses");
+        }
+        catch (Exception ex)
+        {
+            // 🔴 못 읽었으면 아무것도 바꾸지 않는다 — 쓰던 목록이 살아 있어야 다시 고르고 다시 누를 수 있다.
+            _logger.LogWarning(ex, "매입명세서: 창고 목록 재읽기 실패 — 쓰던 목록·선택을 그대로 둔다");
+            return;
+        }
 
+        if (fresh is null)
+        {
+            _logger.LogWarning("매입명세서: 창고 목록 재읽기가 빈 응답 — 쓰던 목록·선택을 그대로 둔다");
+            return;
+        }
+
+        // 여기서부터는 읽기가 성공했다 = 서버가 말하는 현재 목록이다. 이제 갈아 끼운다.
+        _warehouses = fresh;
+
+        // 사람이 고른 창고가 아직 쓸 수 있으면 그 선택을 돌려준다 — 반자동(제안은 하되 사람 선택을 덮지 않는다).
         if (!string.IsNullOrWhiteSpace(chosen)
             && _warehouses.Any(x => x.IsActive
                 && string.Equals(x.WarehouseId, chosen, StringComparison.OrdinalIgnoreCase)))
         {
             _headerWarehouseId = chosen;
+            return;
         }
+
+        // 고른 창고가 정말 쉬게 됐다(= 서버 목록으로 확인) → 활성 가운데서 머리값을 다시 세운다.
+        var mainWh = _warehouses.FirstOrDefault(x => x.IsActive && (x.WhCode == "MAIN" || x.WhCode == "WH-MAIN"))
+                     ?? _warehouses.FirstOrDefault(x => x.IsActive);
+        _headerWarehouseId = mainWh?.WarehouseId ?? string.Empty;
     }
 
     // 푸터 합계
@@ -548,7 +588,15 @@ public partial class PurchaseReceiptPage : ComponentBase
                 var failBody = await resp.Content.ReadAsStringAsync();
 
                 // 🔴 2026-11-29 §18 고침 5 ⑥ — 거절되면 창고 목록을 서버에서 새로 읽는다(꼴② 막다른 길 제거).
-                await ReloadWarehousesAsync();
+                // 🔴 2026-11-29 §19 고침 6 ⑧ⓒ ([3-V] V-4) — 단, **창고와 무관한 실패에서는 읽지 않는다**.
+                //   ⬛ 낡음: await ReloadWarehousesAsync();   ← 409 아닌 모든 실패에서 불렀다
+                //   까닭 — 꼴②(열어 둔 사이 창고가 쉬게 됨)를 서버가 알리는 길은 후9 검사의 **400** 하나뿐이다.
+                //   401(세션 만료) · 403 · 500 · 터널 끊김(408·502)에서 창고를 다시 읽을 까닭이 없고, 그 길에서는
+                //   재읽기도 같이 실패한다(#27). 읽지 않으면 쓰던 목록이 그대로 살아 있어 다시 누르면 된다.
+                if (resp.StatusCode == System.Net.HttpStatusCode.BadRequest)
+                {
+                    await ReloadWarehousesAsync();
+                }
 
                 Snackbar.Add($"매입명세서를 저장하지 못했습니다. {ApiErrorText.Extract(failBody, (int)resp.StatusCode)}", Severity.Error);
                 return;
@@ -808,7 +856,13 @@ public partial class PurchaseReceiptPage : ComponentBase
             if (confirm != true) return;
 
             using var content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json");
-            content.Headers.TryAddWithoutValidation("Idempotency-Key", _draft.Id);
+            // 🔴 2026-11-29 §19 고침 6 ⑨ (PR #1058 · PM 정적 실측) — 같은 키를 **두 번** 싣지 않는다.
+            //   ⬛ 낡음: content.Headers.TryAddWithoutValidation("Idempotency-Key", _draft.Id);
+            //   까닭 — 아래 req.Headers 와 **같은 이름·같은 값**이라 서버가 Request.Headers[…].ToString() 으로 읽을 때
+            //   ", " 로 합쳐져 36+2+36 = 74자가 된다. 상한이 64 라 「멱등키 길이는 8~64 사이여야 합니다」 400 이
+            //   되어 [확정] 이 아예 안 된다. 멱등키는 **요청 헤더**이고 콘텐츠 헤더가 아니다 — 지워도 손해 0.
+            //   이 두 줄은 이 PR 이 만든 것이 아니다(origin/main 에도 같은 꼴) · 레포에서 이 자리만 그랬다.
+            //   🔴 미측정 — WASM HttpClient 가 콘텐츠 헤더를 fetch 로 옮기는지는 도는 화면에서 확인할 몫이다.
             using var req = new HttpRequestMessage(HttpMethod.Post,
                 $"api/purchase/receipts/{Uri.EscapeDataString(_draft.Id)}/confirm") { Content = content };
             req.Headers.TryAddWithoutValidation("Idempotency-Key", _draft.Id);
@@ -816,7 +870,10 @@ public partial class PurchaseReceiptPage : ComponentBase
             if (!resp.IsSuccessStatusCode)
             {
                 var body = await resp.Content.ReadAsStringAsync();
-                Snackbar.Add($"확정 실패: {(string.IsNullOrWhiteSpace(body) ? $"HTTP {(int)resp.StatusCode}" : body)}", Severity.Error);
+                // 🔴 2026-11-29 §19 고침 6 (V-5 · 헌법 #23) — 서버 본문을 날것으로 뿌리지 않는다.
+                //   ⬛ 낡음: Snackbar.Add($"확정 실패: {(string.IsNullOrWhiteSpace(body) ? $"HTTP {(int)resp.StatusCode}" : body)}", …);
+                //   저장 쪽(§18 고침 5 ③)과 같은 길로 ApiErrorText 가 사람 말만 꺼낸다 — 개발 용어·기계 코드 0.
+                Snackbar.Add($"매입을 확정하지 못했습니다. {ApiErrorText.Extract(body, (int)resp.StatusCode)}", Severity.Error);
                 return;
             }
 
