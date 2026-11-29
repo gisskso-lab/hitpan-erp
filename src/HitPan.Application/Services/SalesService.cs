@@ -2290,6 +2290,11 @@ public class SalesService : ISalesService
     /// 🔴 후9 전결 2(PR #1058 고침 1 · 작업지시서 §15-2 #7) — 반품 줄 창고 id 가 <b>공백만</b>(<c>"   "</c> · <c>"\t"</c>)이면 거절한다.
     /// 공용 가드는 공백만을 「서버가 채움」 으로 보고 빼는데, 반품 확정 · 취소는 <c>IsNullOrEmpty</c> 로만 채워 그 값이
     /// <c>stock_ledger</c>(INSERT ONLY · 헌법 #3)에 유령 창고로 남는다 → 입구에서 막는다. <c>null</c> · <c>""</c> 은 통과(화면 빈 칸 = 서버 채움).
+    /// ⬛ 위 「<c>""</c> 은 통과」 는 <b>판매 반품에선 틀림</b>(2026-11-29 CTO 전결 3 ⓔ) — <c>sales_return_items</c> 에는
+    /// 창고 외래 키가 있어(출하 DDL <c>fk_sri_warehouse</c>) <c>""</c> 은 이 도우미를 지나가도 줄 INSERT 에서 <b>1452</b> 로 깨진다.
+    /// 화면은 <c>null</c> 만 보내므로(<c>DeliveryPage.razor</c>) 정상 사용 길은 아니고, API 직접 호출만 만난다.
+    /// 🔴 여기에 트랜잭션이 없어 줄 INSERT 가 <b>어떤 까닭으로든</b> 실패하면 빈 머리가 남는다 → 대장 <b>W-X-09 후4</b>(베타 전).
+    /// 공백만 거절 자체는 반쪽 저장을 막으므로 되돌리지 않는다(전결 3 §4).
     /// </summary>
     private static void RejectWhitespaceOnlyWarehouseIds(IEnumerable<string?> ids)
     {

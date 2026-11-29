@@ -6,9 +6,14 @@ namespace HitPan.Application.Services;
 /// <summary>
 /// 🔴 W-X-11 후7 · W-X-12 후9(작업지시서 20261129작 §2 · 설계 §2 · PM 결재 K2 · K3 · K5 (가)) —
 /// <b>저장 입구는 그 회사 창고만, 그리고 쓰는 중인(활성) 창고만 받는다.</b>
+/// ⬛ 위 한 줄은 <b>낡음</b>(2026-11-29 CTO 전결 3 ⓔ) — 전결 2 뒤 <b>회사만</b> 보는 입구가 <b>정확히 5곳</b> 이다
+/// (전환 안쪽 1 + 반품 4 · <see cref="EnsureWarehousesBelongToTenantAsync"/> · 개발명세서 §8-2). 지우지 않고 덧만 적는다.
 /// </summary>
 /// <remarks>
 /// 🔴 <b>왜 생겼나</b> — <c>warehouses</c> 는 <c>warehouse_id</c> 단일 PK 이고 원장 · 재고 · 전표 줄 쪽에 외래 키가 없다.
+///   ⬛ 위 「외래 키가 없다」 는 <b>반쪽만 맞음</b>(2026-11-29 CTO 전결 3 ⓔ) — <b>판매 반품 줄</b>(<c>sales_return_items</c>)에는
+///   외래 키가 있다(출하 DDL <c>installer/hitpan_db_clean.sql</c> <c>fk_sri_warehouse</c>). 그래서 그 줄만은 <c>""</c> 도 1452 로 깨진다
+///   (대장 W-X-09 후4 · 베타 전). 원장 · 재고 쪽에 외래 키가 없다는 것과 이 가드가 필요한 까닭은 그대로다.
 ///   재고 조정 · 이관 · 매입 · 판매 · 반품 · 배송 묶음 저장 길은 요청 본문의 창고 id 를 회사 확인 없이 저장했다 →
 ///   다른 회사 창고 id · 없는 창고 id 가 INSERT ONLY 원장(헌법 #3)에 영구히 남을 수 있었다(대표 §265 #2).
 /// 🔴 <b>한 번 묻고 수만 맞춘다</b> — <c>SELECT COUNT(*) FROM warehouses WHERE tenant_id = @TenantId AND (…) AND warehouse_id IN @Ids</c>
@@ -55,6 +60,9 @@ public static class WarehouseTenantGuard
     /// 🔴 요청한 창고 id 가 모두 <paramref name="tenantId"/> 회사의 창고인지만 확인한다(활성은 보지 않음).
     /// 🔴 <b>발주→매입 전환 안쪽 한 곳 전용</b>(CTO 전결 K4 (나) · 설계 §2-6 · §4-2 W5c) — 전환에는 창고 고를 칸 · 발주 고칠 길 ·
     ///   쉬게 한 창고 되살릴 길이 없어 활성까지 보면 매입 흐름이 끊긴다(헌법 #20). 다른 저장 입구는 쓰지 않는다.
+    /// ⬛ 위 「안쪽 한 곳 전용」 · 「다른 저장 입구는 쓰지 않는다」 는 <b>낡음</b>(2026-11-29 CTO 전결 3 ⓔ) —
+    ///   전결 2 가 <b>반품 4입구</b>(W6a · W6b · W9a · W9b)를 여기로 옮겼다. 이제 부르는 곳 = <b>정확히 5</b>
+    ///   (전환 W5c 안쪽 1 + 반품 4 · 개발명세서 §8-2). 반품에는 창고를 다시 고를 길이 없어 같은 까닭이 적용된다.
     /// </summary>
     /// <param name="db">부르는 쪽 연결(같은 연결 · 직렬).</param>
     /// <param name="tenantId">JWT 에서 온 회사 id — 비면 거절한다.</param>
