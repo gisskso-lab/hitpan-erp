@@ -152,9 +152,24 @@ const STOP_RELEASE_MS = 1000; // 중지 뒤 붙잡은 처리기를 풀어 주는
 const BACK_LAND_MS = 4000; // 착지 뒤 뒤로 가기 전 기다림
 // 🔴 고침 3(§8-14 ②) — 물러남 판정 수. 제품 상수(30초)를 읽지 않고 따로 적는다(까닭 = 개발명세서 「고침 3」).
 const FALL_MIN_MS = 28000; // 「로그인」 누름 → 물러남 하한(제품 시계는 누름 뒤 이동을 낸 때부터 30초 — 2초 여유)
-const FALL_MAX_MS = 35000; // 중지 · 뒤로 가기 → 물러남 상한(늦어도 30초 + 살핌 0.25초 + 표본 0.5초 · CI 여유 4.25초 · 관찰 45초 안)
+// ⬛ [낡은 줄 · 고침 4 전 · 글이 과장 — back 에선 영구히 안 먹었다] const FALL_MAX_MS = 35000; // 중지 · 뒤로 가기 → 물러남 상한(늦어도 30초 + 살핌 0.25초 + 표본 0.5초 · CI 여유 4.25초 · 관찰 45초 안)
+// 🔴 고침 4(§8-15 ③ · [4] P3-1) — FALL_MAX_MS 는 **중지(stop) 전용**. back 의 30초 시계는 「이동 낸 때」부터 돌아 착지 · 기다림 중에도 흐르므로
+//   실제 fallRefMs ≈ 24 000 이고 뒤로 가기 기준 상한 35 000 은 영구히 안 먹는다(늦은 물러남은 관찰 45초 · 아래 누름 기준 상한이 막는다).
+const FALL_MAX_MS = 35000; // 중지 → 물러남 상한(stop 전용 · 30초 + 살핌 0.25초 + 표본 0.5초 + CI 여유 4.25초 · 관찰 45초 안)
+// 🔴 고침 4(§8-15 ③) — 두 장면 공통 상한은 **누름 기준**. 제품 시계가 「누름 뒤 이동을 낸 때」부터 30초라 물러남은 장면 · 착지 빠르기와 무관하게
+//   누름 +30초 무렵에 온다(그래서 back 은 뒤로 가기 기준 상한이 아니라 이 칸으로 잰다). 실측 stop 누름 +31 000 · back 누름 +31 500 ·
+//   자체시험 정상 모형(뒤로 가기 +6.5초 + 진행 그림 60표본)이 누름 +37 000 ⇒ 40 000(지체 폭 10초 · 관찰 45초 안 · 「누름 +42초」 꼴은 걸린다).
+const FALL_CLICK_MAX_MS = 40000;
 const STOP_MIN_PROG = 20; // 중지 뒤 20초 동안의 진행 그림 표본 하한(0.5초 × 40 의 절반)
-const BACK_MIN_PROG = 1; // 복원 뒤 물러남 전 진행 그림 표본 하한(남은 시간은 착지 빠르기에 달림 — 이르면 FALL_MIN_MS 가 막는다)
+const STOP_EARLY_MS = 20000; // 🔴 고침 4(§8-15 ④) — 「중지 뒤 20초」 창. 화면 안 눈금(t) 으로 센다
+// ⬛ [낡은 줄 · 고침 4 전] const BACK_MIN_PROG = 1; // 복원 뒤 물러남 전 진행 그림 표본 하한(남은 시간은 착지 빠르기에 달림 — 이르면 FALL_MIN_MS 가 막는다)
+// 🔴 고침 4(§8-15 ① · [4] P2-1) — 하한 1 은 44표본 구멍이었다(진행 그림 한 표본 + 흰 화면 29초도 통과 = 거짓 초록 · PM 실측).
+//   구멍은 **수 하한을 올려서가 아니라** 「물러남 전 표본에 두 꼴 밖이 0」(끊김 없음 · stallSum.other) 으로 막는다 — 하한 1 은 글자 그대로 둔다.
+const BACK_MIN_PROG = 1; // 복원 뒤 물러남 전 진행 그림 표본 하한(끊김은 other === 0 이 막는다 · 이른 물러남은 FALL_MIN_MS 가 막는다)
+// 🔴 고침 4(§8-15 ② · [4] P2-3) — 착지가 이보다 늦으면 복원 때 이미 제품 30초가 지나 첫 표본부터 입력 칸(prog 0 · formBefore 90) ⇒ 느린 CI 가 거짓 빨강.
+//   실측 착지 ≈ 2 500ms · 뒤로 가기 전 기다림 4 000ms · 관찰 45 000ms 이므로 20 000 이면 물러남까지 최소 6초가 남는다(여유 8배).
+const BACK_LAND_MAX_MS = 20000;
+const STALL_TICK_MS = 500; // 표본 간격(기준 때 ~ 첫 표본 사이를 한 눈금으로 본다 · STALL_INIT 의 setInterval 과 같은 수)
 const TOKEN_KEY = 'hitpan_access_token'; // AuthStorageKeys.AccessToken(있을 때만 읽어 가림 등록 · 출력 0)
 const STALL_INIT = `(() => {
   try {
@@ -211,18 +226,50 @@ const formBack = (x) => !!x && !x.err && x.path === '/login' && x.bar === false 
 const stallShape = (x) => !!x && !x.err && x.path === '/login' && x.bar === true && x.id === 0;
 // 🔴 고침 3(§8-14 ② · 순수 · 자체시험 K-C30b) — 물러남 = 「진행 그림 표본 뒤의 첫 입력 칸」. 진행 그림이 한 번도 없으면 물러남도 없다(null).
 //   formBefore = 진행 그림보다 먼저 보인 입력 칸 표본 수(0 이어야 함 — 처음부터 입력 칸이던 f301fc57 꼴 막음).
+// 🔴 고침 4(§8-15 ④ · [4] P3-2) — 판정 시각은 **화면 안 눈금(t)** 으로만 센다. 하네스가 콘솔 줄을 받은 때(at)는 CDP 전달 지체를 업고 와서
+//   그대로 쓰면 지체가 fallRefMs 에 더해져 거짓 빨강(실측 35 501 = FAIL)이 된다. at 은 기록(got)에만 남긴다.
+//   기준 때(중지 · 뒤로 가기)부터 센 ms = 그 표본의 t − 창 첫 표본의 t + 한 눈금(첫 표본은 기준 때로부터 한 눈금 뒤에 찍힌다).
+const stallT = (x) => (x && Number.isFinite(x.t) ? x.t : null);
+function stallRelMs(samples, x) {
+  const t0 = samples.length ? stallT(samples[0]) : null;
+  const t = stallT(x);
+  return t0 === null || t === null ? null : t - t0 + STALL_TICK_MS;
+}
+// 🔴 고침 4(§8-15 ①) — 두 꼴 밖(진행 그림도 아니고 입력 칸도 아닌 표본 — 흰 화면 `bar:false id:0` · 다른 경로 · 보기 실패 err).
+const stallOther = (x) => !stallShape(x) && !formBack(x);
+// ⬛ [낡은 줄 · 고침 4 전] function stallSum(samples) { ... prog: samples.filter((x) => stallShape(x) && (!fall || x.at < fall.at)).length, formBefore: …, fallAt: fall ? fall.at : null }
+// 🔴 고침 4 — 요약 칸 넷 더함: other(물러남 전 두 꼴 밖 수) · otherWhen(그 시각 다섯 · 화면 안 눈금) · fallRefMs(화면 안 눈금) · early(중지 뒤 20초 창) ·
+//   noT(화면 안 눈금을 못 읽은 표본 수 — 1 이상이면 장면이 불성립으로 뺀다). fallAt 은 기록용으로 남긴다.
 function stallSum(samples) {
   const i = samples.findIndex(stallShape);
   const fall = i < 0 ? null : samples.slice(i).find(formBack) || null;
+  const rel = (x) => stallRelMs(samples, x);
+  const fallRel = fall ? rel(fall) : null;
+  // 물러남 전 표본 — 물러남 눈금보다 뒤가 아닌 것(눈금을 못 읽은 표본도 앞쪽으로 세어 두 꼴 밖에 걸리게 한다)
+  const before = fall === null ? samples : samples.filter((x) => !(rel(x) !== null && fallRel !== null && rel(x) >= fallRel));
+  const other = before.filter(stallOther);
   return {
-    prog: samples.filter((x) => stallShape(x) && (!fall || x.at < fall.at)).length,
+    prog: before.filter(stallShape).length,
     formBefore: (i < 0 ? samples : samples.slice(0, i)).filter(formBack).length,
-    fallAt: fall ? fall.at : null,
+    other: other.length,
+    otherWhen: other.slice(0, 5).map((x) => rel(x)),
+    early: samples.filter((x) => stallShape(x) && rel(x) !== null && rel(x) < STOP_EARLY_MS).length,
+    noT: samples.filter((x) => stallT(x) === null).length,
+    fallRefMs: fallRel,
+    fallAt: fall ? fall.at : null, // 기록만(하네스가 받은 때 · 판정에 쓰지 않는다)
   };
 }
-// 물러남이 30초 무렵이었나 — 진행 그림이 먼저 보였고 · 누름부터 FALL_MIN_MS 이상 · 중지(뒤로 가기)부터 FALL_MAX_MS 이하
-const fellLate = (o) => o.prog >= 1 && o.formBefore === 0 && Number.isFinite(o.fallClickMs) && o.fallClickMs >= FALL_MIN_MS
-  && Number.isFinite(o.fallRefMs) && o.fallRefMs <= FALL_MAX_MS;
+// ⬛ [낡은 줄 · 고침 4 전 · 두 장면이 같은 상한을 썼다] const fellLate = (o) => o.prog >= 1 && o.formBefore === 0 && Number.isFinite(o.fallClickMs) && o.fallClickMs >= FALL_MIN_MS
+// ⬛ [낡은 줄 · 고침 4 전]   && Number.isFinite(o.fallRefMs) && o.fallRefMs <= FALL_MAX_MS;
+// 🔴 고침 4(§8-15 ① ③) 공통 칸 — 진행 그림이 보였고 · 앞선 입력 칸 0 · **물러남 전 두 꼴 밖 0**(끊김 없음) · 누름부터 FALL_MIN_MS ~ FALL_CLICK_MAX_MS
+const fellLateCore = (o) => o.prog >= 1 && o.formBefore === 0 && o.other === 0
+  && Number.isFinite(o.fallClickMs) && o.fallClickMs >= FALL_MIN_MS && o.fallClickMs <= FALL_CLICK_MAX_MS;
+// stop — 위에 더해 중지 기준 상한(FALL_MAX_MS 는 여기서만 먹는다)
+const fellLateStop = (o) => fellLateCore(o) && Number.isFinite(o.fallRefMs) && o.fallRefMs <= FALL_MAX_MS;
+// back — 상한은 누름 기준만(뒤로 가기 기준 상한은 실제로 재지지 않는다 · [4] P3-1). 물러남을 봤다는 것만 더 잰다.
+const fellLateBack = (o) => fellLateCore(o) && Number.isFinite(o.fallRefMs);
+// 🔴 고침 4(§8-15 ②) — 착지가 너무 늦으면 판정 성립 자체가 안 된다(불성립 = 장치)
+const backLandOk = (landMs) => Number.isFinite(landMs) && landMs <= BACK_LAND_MAX_MS;
 const stallShow = (x) => (x ? (x.err ? `t=${x.t} 실패 ${x.err}` : `t=${x.t} 경로=${x.path} 막대=${x.bar} 아이디칸=${x.id} 단추꺼짐=${x.btn}`) : '없음');
 // ⓒ 뜬 적 있는 알림 글 — 문서마다 새로 돎(로그인 누름 · 다시 열기 = 새 문서 = 빈 목록). 글자 · 요소 클래스(색 가름) 둘만 · 50 상한.
 //   보기 실패는 셈(window.__hpSnackSeenErr)으로 남김 — 조용히 삼키지 않는다.
@@ -824,15 +871,20 @@ const JUDGE = Object.freeze({
   // ⬛ [낡은 줄 · 고침 3 전] stopAfterLogin: (o) => o.valid === true && o.firstHeld === TERMS_PATH && o.samples >= STALL_MIN_SAMPLES && formBack(o.last) && o.btnOn === true
   // ⬛ [낡은 줄 · 고침 3 전]   && o.docsAfter === 0 && o.dclAfter === 0,
   //   🔴 고침 3(§8-14 ②) — 끝 꼴만 재어 f301fc57(진행 그림 0 · 처음부터 입력 칸)이 헛통과했다 ⇒ 진행 그림이 실제로 보였다가 30초 무렵 물러난 것만 참
+  // ⬛ [낡은 줄 · 고침 4 전] stopAfterLogin: … && o.early >= STOP_MIN_PROG && fellLate(o),
+  //   🔴 고침 4(§8-15 ① ③ ④) — fellLate → fellLateStop(두 꼴 밖 0 · 누름 기준 상한 · 중지 기준 상한) · early 는 화면 안 눈금으로 센 값
   stopAfterLogin: (o) => o.valid === true && o.firstHeld === TERMS_PATH && o.samples >= STALL_MIN_SAMPLES && formBack(o.last) && o.btnOn === true
-    && o.docsAfter === 0 && o.dclAfter === 0 && o.early >= STOP_MIN_PROG && fellLate(o),
+    && o.docsAfter === 0 && o.dclAfter === 0 && o.early >= STOP_MIN_PROG && fellLateStop(o),
   // 🔴 HQA 보류 고침 · 길 B(⑪) — 복원 성립(마지막 pageshow persisted=참 · 복원 뒤 /login 문서 요청 0) · 표본기가 돌았고 · 끝 표본 = 고치기 전 꼴 ·
   //   단추 켜짐 · 복원 뒤 새 문서 요청 0. 복원 불성립은 장면이 먼저 거른다(DEVICE).
   // ⬛ [낡은 줄 · 고침 3 전] backRestore: (o) => o.persisted === true && o.loginDocAfter === false && o.samples >= STALL_MIN_SAMPLES && formBack(o.last) && o.btnOn === true
   // ⬛ [낡은 줄 · 고침 3 전]   && o.docsAfter === 0,
   //   🔴 고침 3(§8-14 ②) — 같은 까닭(f301fc57 = 뒤로 가기 +521ms 첫 표본이 입력 칸)
+  // ⬛ [낡은 줄 · 고침 4 전] backRestore: … && o.prog >= BACK_MIN_PROG && fellLate(o),
+  //   🔴 고침 4(§8-15 ① ③) — fellLate → fellLateBack. 하한 1(BACK_MIN_PROG) 의 44표본 구멍은 「두 꼴 밖 0」(fellLateCore) 이 막고,
+  //   뒤로 가기 기준 상한은 실제로 재지지 않으므로 누름 기준 상한으로 잰다([4] P2-1 · P3-1).
   backRestore: (o) => o.persisted === true && o.loginDocAfter === false && o.samples >= STALL_MIN_SAMPLES && formBack(o.last) && o.btnOn === true
-    && o.docsAfter === 0 && o.prog >= BACK_MIN_PROG && fellLate(o),
+    && o.docsAfter === 0 && o.prog >= BACK_MIN_PROG && fellLateBack(o),
 });
 
 // 문서 이동 기록(끝이 「대기」 인 것은 5초까지 기다림 — requestfinished 뒤 응답 읽기가 비동기)
@@ -1257,6 +1309,7 @@ async function holdDocs(kb) {
 // 쓸 수 있나 — 아이디 · 비밀번호 칸에 넣고(Tab) 「로그인」 단추가 켜지는지만 본다. **누르지 않는다**(두 번째 로그인 0).
 //   칸이 없으면(진행 그림에 머묾) 거짓 · 까닭 한 줄.
 async function formUsable(page, loginId, password) {
+  L.mask(password); // 🔴 고침 4(§8-15 ⑤ · 3V-P3-1) — 비번 칸을 다루는 자리라 값을 먼저 가린다(까닭 글 · 예외 글에 섞여도 출력 0)
   try {
     await page.getByLabel('아이디', { exact: true }).fill(loginId, { timeout: 5000 });
     await page.getByLabel('비밀번호', { exact: true }).fill(password, { timeout: 5000 });
@@ -1362,18 +1415,30 @@ async function sceneStopAfterLogin(st) {
       btnOn: usable.on, docsAfter: docs.length - docsAtStop, dclAfter,
       // ⬛ [낡은 줄 · 고침 3 전] 기록(판정 아님) — 물러남 시각(누름부터) · 중지 뒤 20초 안 진행 그림 표본 수(물러남이 일찍 오지 않음 · 설계 §7-2)
       // ⬛ [낡은 줄 · 고침 3 전] fallBackMs: fb ? fb.at - clickAt : null, (early 는 아래 그대로)
-      // 🔴 고침 3 — 이제 판정 칸: 진행 그림 표본 수(물러남 전) · 앞선 입력 칸 수 · 물러남 시각(누름부터 · 중지부터) · 중지 뒤 20초 안 진행 그림 표본 수
-      prog: fall.prog, formBefore: fall.formBefore, fallClickMs: fall.fallAt === null ? null : fall.fallAt - clickAt, fallRefMs: fall.fallAt === null ? null : fall.fallAt - stopAt,
-      early: samples.filter((x) => x.at - stopAt < 20000 && stallShape(x)).length,
+      // ⬛ [낡은 줄 · 고침 4 전 · 하네스가 받은 때(at) 로 셈] prog: fall.prog, formBefore: fall.formBefore, fallClickMs: fall.fallAt === null ? null : fall.fallAt - clickAt,
+      // ⬛ [낡은 줄 · 고침 4 전]   fallRefMs: fall.fallAt === null ? null : fall.fallAt - stopAt, early: samples.filter((x) => x.at - stopAt < 20000 && stallShape(x)).length,
+      // 🔴 고침 3 + 고침 4(§8-15 ① ④) — 판정 칸: 진행 그림 표본 수 · 앞선 입력 칸 수 · **물러남 전 두 꼴 밖 수** · 물러남 시각(중지부터 = 화면 안 눈금 ·
+      //   누름부터 = 하네스가 잰 「누름 → 중지」 + 화면 안 눈금. 콘솔 전달 지체는 둘 다에 안 섞인다) · 중지 뒤 20초 안 진행 그림 수
+      prog: fall.prog, formBefore: fall.formBefore, other: fall.other,
+      fallRefMs: fall.fallRefMs, fallClickMs: fall.fallRefMs === null ? null : (stopAt - clickAt) + fall.fallRefMs,
+      early: fall.early,
     };
     console.log(`K 닫힌문 장면 stop-after-login 표본기 ${arm} · 첫 붙잡음 +${firstHitMs}ms ${o.firstHeld} · 안내 닫음 ${notices} · 중지 ${L.sanitize(stopRes, 80)}`
       + ` · 붙잡은 요청 ${L.sanitize(hold.held.map((x) => `${x.path} ${x.pass}`).join(' | ') || '없음', 200)} · 취소됨 ${cancelled} · 문서 ${L.sanitize(docs.join(' > ') || '없음', 200)}`);
-    console.log(`K 닫힌문 장면 stop-after-login 표본 ${o.samples} · 진행 그림 ${o.prog}(중지 뒤 20초 안 ${o.early}) · 앞선 입력 칸 ${o.formBefore} · 물러남 누름 +${o.fallClickMs}ms 중지 +${o.fallRefMs}ms · 끝 ${stallShow(last)} · 단추 ${usable.why}`
+    // 🔴 고침 4(§8-15 ① ④) — 두 꼴 밖 수 · 그 시각 · at 기준 값(기록)을 같이 찍는다(거짓 초록 · 전달 지체를 사람이 바로 가름)
+    console.log(`K 닫힌문 장면 stop-after-login 표본 ${o.samples} · 진행 그림 ${o.prog}(중지 뒤 20초 안 ${o.early}) · 앞선 입력 칸 ${o.formBefore}`
+      + ` · 두 꼴 밖 ${o.other}${o.other > 0 ? `(눈금 ${fall.otherWhen.join(',')}ms)` : ''} · 물러남 누름 +${o.fallClickMs}ms 중지 +${o.fallRefMs}ms(화면 안 눈금)`
+      + ` · 받은 때 기준 중지 +${fall.fallAt === null ? null : fall.fallAt - stopAt}ms(기록) · 끝 ${stallShow(last)} · 단추 ${usable.why}`
       + ` · 새 문서 요청 ${o.docsAfter} · 새 문서 적재 ${o.dclAfter}`);
     const got = { firstHeld: o.firstHeld, samples: o.samples, last: stallShow(last), btnOn: o.btnOn, docsAfter: o.docsAfter, dclAfter, prog: o.prog, formBefore: o.formBefore,
+      // 🔴 고침 4 — other · otherWhen 더함 · fallRefAtMs(받은 때 기준) 는 기록만 · noT = 화면 안 눈금 못 읽은 표본
+      other: o.other, otherWhen: fall.otherWhen, noT: fall.noT, fallRefAtMs: fall.fallAt === null ? null : fall.fallAt - stopAt,
       fallClickMs: o.fallClickMs, fallRefMs: o.fallRefMs, early: o.early };
     if (!o.valid) {
       recDevice(st, 'stopAfterLogin', { stopRes, pend: pend.length, cancelled });
+    } else if (fall.noT > 0) {
+      // 🔴 고침 4(§8-15 ④) — 화면 안 눈금을 못 읽은 표본이 있으면 판정 성립 안 됨(불성립 = 장치)
+      recDevice(st, 'stopAfterLogin', { noT: fall.noT, samples: o.samples });
     } else {
       const pass = JUDGE.stopAfterLogin(o);
       console.log(`K 닫힌문 장면 stop-after-login 판정=${pass}`);
@@ -1491,17 +1556,33 @@ async function sceneBackRestore(st) {
     const o = {
       persisted, loginDocAfter, samples: samples.length, last, btnOn: usable.on, docsAfter: newDocs.length,
       // ⬛ [낡은 줄 · 고침 3 전] fallBackMs: fb ? fb.at - backAt : null, // 기록 — 뒤로 가기부터 물러남까지
-      // 🔴 고침 3 — 판정 칸: 진행 그림 표본 수(물러남 전) · 앞선 입력 칸 수 · 물러남 시각(누름부터 · 뒤로 가기부터)
-      prog: fall.prog, formBefore: fall.formBefore, fallClickMs: fall.fallAt === null ? null : fall.fallAt - clickAt, fallRefMs: fall.fallAt === null ? null : fall.fallAt - backAt,
+      // ⬛ [낡은 줄 · 고침 4 전 · 받은 때(at) 로 셈] prog: fall.prog, formBefore: fall.formBefore, fallClickMs: fall.fallAt === null ? null : fall.fallAt - clickAt,
+      // ⬛ [낡은 줄 · 고침 4 전]   fallRefMs: fall.fallAt === null ? null : fall.fallAt - backAt,
+      // 🔴 고침 3 + 고침 4(§8-15 ① ④) — 판정 칸: 진행 그림 수 · 앞선 입력 칸 수 · **물러남 전 두 꼴 밖 수** · 물러남 시각(뒤로 가기부터 = 화면 안 눈금 ·
+      //   누름부터 = 하네스가 잰 「누름 → 뒤로 가기」(착지 + 기다림) + 화면 안 눈금)
+      prog: fall.prog, formBefore: fall.formBefore, other: fall.other,
+      fallRefMs: fall.fallRefMs, fallClickMs: fall.fallRefMs === null ? null : (backAt - clickAt) + fall.fallRefMs,
     };
     console.log(`K 닫힌문 장면 back-restore 브라우저 ${st.brBNote} · 착지 ${landed} +${landMs}ms · 안내 닫음 ${notices} · 표지 ${flag} · goBack ${L.sanitize(back, 60)}`
       + ` · 뒤 문서 ${L.sanitize(newDocs.map((d) => `${d.path}=${d.end}`).join(' > ') || '없음', 200)}`
       + ` · 마지막 pageshow ${showAfter ? L.sanitize(showAfter.t.replace(STALL_TAG, '').trim(), 80) : '못 봄'}`);
-    console.log(`K 닫힌문 장면 back-restore 표본 ${o.samples} · 진행 그림 ${o.prog} · 앞선 입력 칸 ${o.formBefore} · 물러남 누름 +${o.fallClickMs}ms 뒤로 가기 +${o.fallRefMs}ms · 끝 ${stallShow(last)} · 단추 ${usable.why} · 복원 뒤 문서 요청 ${o.docsAfter}`);
+    // 🔴 고침 4(§8-15 ① ④) — 두 꼴 밖 수 · 그 시각 · at 기준 값(기록)을 같이 찍는다
+    console.log(`K 닫힌문 장면 back-restore 표본 ${o.samples} · 진행 그림 ${o.prog} · 앞선 입력 칸 ${o.formBefore}`
+      + ` · 두 꼴 밖 ${o.other}${o.other > 0 ? `(눈금 ${fall.otherWhen.join(',')}ms)` : ''} · 물러남 누름 +${o.fallClickMs}ms 뒤로 가기 +${o.fallRefMs}ms(화면 안 눈금)`
+      + ` · 받은 때 기준 뒤로 가기 +${fall.fallAt === null ? null : fall.fallAt - backAt}ms(기록) · 끝 ${stallShow(last)} · 단추 ${usable.why} · 복원 뒤 문서 요청 ${o.docsAfter}`);
     const got = { persisted, loginDocAfter, samples: o.samples, last: stallShow(last), btnOn: o.btnOn, docsAfter: o.docsAfter, landMs, prog: o.prog, formBefore: o.formBefore,
+      // 🔴 고침 4 — other · otherWhen · noT 더함 · fallRefAtMs(받은 때 기준) 는 기록만
+      other: o.other, otherWhen: fall.otherWhen, noT: fall.noT, fallRefAtMs: fall.fallAt === null ? null : fall.fallAt - backAt,
       fallClickMs: o.fallClickMs, fallRefMs: o.fallRefMs };
     if (persisted !== true || loginDocAfter) {
       recDevice(st, 'backRestore', { persisted, loginDocAfter, browser: st.brBNote });
+    } else if (!backLandOk(landMs)) {
+      // 🔴 고침 4(§8-15 ② · [4] P2-3) — 착지가 BACK_LAND_MAX_MS 보다 늦으면 복원 때 이미 제품 30초가 지나 첫 표본부터 입력 칸이 된다.
+      //   느린 CI 탓이라 합격으로도 빨강으로도 세지 않는다(불성립 = 장치).
+      recDevice(st, 'backRestore', { landMs, 상한: BACK_LAND_MAX_MS, 까닭: '착지가 늦어 복원 때 이미 30초 지남 — 판정 성립 안 됨', browser: st.brBNote });
+    } else if (fall.noT > 0) {
+      // 🔴 고침 4(§8-15 ④) — 화면 안 눈금을 못 읽은 표본 = 불성립
+      recDevice(st, 'backRestore', { noT: fall.noT, samples: o.samples });
     } else {
       const pass = JUDGE.backRestore(o);
       console.log(`K 닫힌문 장면 back-restore 판정=${pass}`);
@@ -2113,4 +2194,6 @@ module.exports = { KEY, HANDLER_WORDS, isWelcome, endCode, homeKnown, updateKnow
   // ⬛ [낡은 줄 · 고침 3 전]   STALL_INIT, STALL_TAG, STALL_MIN_SAMPLES, stallParse, formBack, stallShape };
   STALL_INIT, STALL_TAG, STALL_MIN_SAMPLES, stallParse, formBack, stallShape,
   // 🔴 고침 3(§8-14 ② · 자체시험 K-C30b) — 물러남 요약
-  stallSum };
+  // ⬛ [낡은 줄 · 고침 4 전]   stallSum };
+  // 🔴 고침 4(§8-15 ① ② ④ · 자체시험 K-C30a ~ c) — 두 꼴 밖 식 · 화면 안 눈금 셈 · 착지 상한 성립
+  stallSum, stallOther, stallRelMs, backLandOk };
