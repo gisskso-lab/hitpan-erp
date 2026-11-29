@@ -52,7 +52,8 @@ public static class DocumentLineWarehouseRule
             return lineId;
         }
 
-        return Contains(activeIds, lineId) ? lineId : Blank(fallbackId);
+        // MUT-C1: 「활성 목록에 없으면 fallback」 을 뺀다 — 늘 줄 값을 그대로 내놓는다.
+        return lineId;
     }
 
     /// <summary>
@@ -83,7 +84,8 @@ public static class DocumentLineWarehouseRule
     {
         foreach (var active in activeIds)
         {
-            if (string.Equals(active, id, StringComparison.OrdinalIgnoreCase)) return true;
+            // MUT-C3: OrdinalIgnoreCase → Ordinal (대소문자를 가린다).
+            if (string.Equals(active, id, StringComparison.Ordinal)) return true;
         }
 
         return false;

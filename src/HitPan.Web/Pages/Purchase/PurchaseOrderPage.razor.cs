@@ -29,15 +29,6 @@ public partial class PurchaseOrderPage : ComponentBase
     // 발주 전용 납기일(서버 CreatePurchaseOrderRequest.ExpectedDate 에 매핑). DeliveryDraftModel 은 수정 금지이므로 페이지 필드로 둔다.
     private DateTime? _deliveryDueDate;
 
-    // 🔴 2026-11-29 CTO 전결 3 ⓓ — api/warehouses 응답 한 줄(매입명세서 화면과 같은 꼴 · 저장 때만 쓰므로 캐시 필드 0).
-    private sealed class WarehouseSimple
-    {
-        [JsonPropertyName("warehouseId")] public string WarehouseId { get; set; } = string.Empty;
-        [JsonPropertyName("whCode")] public string WhCode { get; set; } = string.Empty;
-        [JsonPropertyName("whName")] public string WhName { get; set; } = string.Empty;
-        [JsonPropertyName("isActive")] public bool IsActive { get; set; }
-    }
-
     // 푸터 합계
     private DeliverySummaryModel _summary = new();
 
@@ -283,29 +274,6 @@ public partial class PurchaseOrderPage : ComponentBase
             return;
         }
 
-        // 🔴 2026-11-29 CTO 전결 3 ⓓ (PR #1058 고침 2) — 발주도 [복사] 가 있어 같은 꼴로 걸린다(전결 3 §0).
-        //   발주 화면에는 창고 칸이 없어 화면에서 새로 만든 발주는 창고가 null 이라 무사하지만,
-        //   레거시 이관 자료(purchase_order_items.warehouse_id)와 API 로 들어온 발주는 옛 창고를 물고 있다.
-        //   옮겨 온 고객이 그 창고를 쉬게 하면 복사 저장이 막힌다 → 줄에 창고가 하나라도 있을 때만 목록을 1회 읽는다.
-        //   발주는 재고를 만들지 않고 입고 때 서버가 품목 기본창고로 채우므로(PurchaseService) 쉬는 줄은 null 로 둔다
-        //   = 화면에서 새로 만든 발주와 같은 길. 확인창을 띄우지 않는 까닭 = 바꿔도 재고·원장에 아무 일이 없다.
-        var activeWarehouseIds = new List<string>();
-        if (lines.Any(x => !string.IsNullOrWhiteSpace(x.Warehouse)))
-        {
-            try
-            {
-                var rows = await Http.GetFromJsonAsync<List<WarehouseSimple>>("api/warehouses");
-                activeWarehouseIds = (rows ?? new List<WarehouseSimple>())
-                    .Where(x => x.IsActive).Select(x => x.WarehouseId).ToList();
-            }
-            catch (Exception)
-            {
-                // 빈 catch 금지(헌법 #15) · 목록을 못 읽으면 줄 값을 그대로 보내고 판정은 서버에 맡긴다.
-                //   빈 목록을 「전부 쉬는 창고」 로 읽으면 멀쩡한 줄까지 지운다(DocumentLineWarehouseRule 주석).
-                Snackbar.Add("창고 목록을 읽지 못했습니다. 줄에 입력된 창고 그대로 저장을 시도합니다.", Severity.Warning);
-            }
-        }
-
         var request = new PurchaseOrderCreateJsonRequest
         {
             PartnerId = _draft.PartnerId!,
@@ -313,17 +281,14 @@ public partial class PurchaseOrderPage : ComponentBase
             PoDate = _draft.SalesDate,
             ExpectedDate = _deliveryDueDate,
             Memo = _draft.Memo,
-            // ⬛ 낡음 (2026-11-29 전결 3 ⓓ): Items = lines.Select(static x => new PurchaseOrderCreateItemJson
-            //   활성 창고 목록을 품으므로 static 람다로는 둘 수 없다(그 밖 손 0).
-            Items = lines.Select(x => new PurchaseOrderCreateItemJson
+            Items = lines.Select(static x => new PurchaseOrderCreateItemJson
             {
                 ItemId = x.ItemId,
                 OrderedQty = x.Qty,
                 UnitPrice = x.UnitPrice,
                 SupplyAmount = x.Amount,
                 VatAmount = x.VatAmount,
-                // ⬛ 낡음 (2026-11-29 전결 3 ⓓ): WarehouseId = string.IsNullOrWhiteSpace(x.Warehouse) ? null : x.Warehouse
-                WarehouseId = DocumentLineWarehouseRule.Resolve(x.Warehouse, null, activeWarehouseIds)
+                WarehouseId = string.IsNullOrWhiteSpace(x.Warehouse) ? null : x.Warehouse
             }).ToList()
         };
 
@@ -358,10 +323,7 @@ public partial class PurchaseOrderPage : ComponentBase
             //   저장 성공처럼 위장했다(헌법 #15 silent·#20 매입흐름·#33 가짜성공 3중 저촉). 탭을 닫으면
             //   입력이 영구 유실됐다. 실패는 정직하게 — dirty 유지(SetTabDirty 안 함)·_status 미변경·Error
             //   표시·return 으로 사용자가 재시도하게 한다. 가짜 채번 제거.
-            // 🔴 2026-11-29 CTO 전결 3 ⓒ (PR #1058 고침 2) — 서버 문장을 버리지 않는다(매입명세서와 짝 · 삭제 길 선례).
-            // ⬛ 낡음: Snackbar.Add($"발주서 저장 실패 (응답 {(int)resp.StatusCode}). 저장되지 않았습니다. 다시 시도해주세요.", Severity.Error);
-            var failBody = await resp.Content.ReadAsStringAsync();
-            Snackbar.Add($"발주서를 저장하지 못했습니다. {ApiErrorText.Extract(failBody, (int)resp.StatusCode)}", Severity.Error);
+            Snackbar.Add($"발주서 저장 실패 (응답 {(int)resp.StatusCode}). 저장되지 않았습니다. 다시 시도해주세요.", Severity.Error);
             return;
         }
         catch (Exception ex)
