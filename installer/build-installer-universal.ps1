@@ -207,51 +207,12 @@ $sql = Get-Content $dbDumpSrc -Raw -Encoding UTF8
 $backdoorHits = ([regex]::Matches($sql, 'admin@hitpan\.kr|reseller@hitpan\.kr|tenant@hitpan\.kr|Admin1234')).Count
 if ($backdoorHits -gt 0) { throw "  ❌ 게이트1 실패: 백도어 테스트계정 $backdoorHits 건. 출시 차단." }
 
-# ── 게이트 2: 금지 구문(USE/CREATE DATABASE/DEFINER) 0건 (회사별 DB import 깨짐 방지, 로그인 500 진범) ──
-$sqlNoComments = ($sql -split "`n" | Where-Object { $_ -notmatch '^\s*--' }) -join "`n"
-$banHits = ([regex]::Matches($sqlNoComments, '(?im)^\s*USE\s|CREATE\s+DATABASE|DROP\s+DATABASE|ALTER\s+DATABASE|DEFINER\s*=')).Count
-if ($banHits -gt 0) { throw "  ❌ 게이트2 실패: 금지 구문(USE/CREATE DATABASE/DEFINER) $banHits 건. 출시 차단." }
-
-# ── 게이트 3: 구조 보존 — 테이블 수 하한(154 이상) + 트리거(3) ──
-# ⬛ [낡은 줄 · 2026-11-29 고침 전] # ── 게이트 3: 구조 보존 — 테이블 수(125) + 트리거(3) ── (2026-06-29 schema_migrations 편입 123→124 고리4 ① / 2026-07-20 local_update_apply_status 편입 124→125 고리4 §W4-6)
-# ⬛ [낡은 줄 · 2026-11-29 고침 전] if ($tableCount -ne 125) { throw "  ❌ 게이트3 실패: 구조 불일치 — 기대 125 테이블 ≠ $tableCount. 출시 차단." }
-#   까닭(설계 `docs/설계/erp/머지전판_시험PC올리기_설계_20261129.md` §2-2) — 기대값 125 는 2026-07-20 이 마지막 손질이고 그 뒤 출하 DDL 은 154 까지 자랐다.
-#   그래서 이 줄은 넉 달째 손 실행을 **전부** 세워(죽은 문) 아무것도 막지 못했고, 실출하는 이 문을 안 지나는 경로로 나갔다.
-# 🔴 2026-11-29 대표 결재(결재 기록 §334 · 「154 이상으로」) — **하한 한 줄**. 줄면 차단 · 늘면 통과(테이블 1개 늘 때마다 다시 서지 않는다 · PR #1021 가지 155 도 그대로 지나간다).
-#   하한을 올리는 일은 **별건 결재로만** 한다 — [4] 는 PR diff 에서 이 숫자를 눈으로 센다.
-# ⬛ [낡은 글 · 고침 1 전 · [3-V] V-5 — 실측과 어긋났다] 「줄면 **무조건** 차단」 · 「느슨해지는 길 0」
-#   바로잡음: 고침 1 뒤에도 **무조건은 아니다.** 사고로 줄면 잡고(실측 M2 · M4 · 중복 표 차단), 여러 줄 문자열을 일부러 꾸며
-#   줄머리에 distinct 이름을 심으면 아직 통과할 수 있다. 그 자리는 DDL diff 를 [4] 가 보는 길과 CI DDL Smoke 가 받는다.
-# 🔴 고침 1 (2026-11-29 · [3-V] 보안상무 V-1 · V-2 적발 · 실측 12변이) — **세는 법**을 고친다. 하한 값(154)은 그대로이므로 대표 결재 범위 안이다.
-#   적발: 종전은 주석을 안 거른 `$sql` 에서 `'CREATE TABLE'` **글자**를 세어, 표 2개를 통째로 지우고 ① 주석 2줄 또는
-#   ② 컬럼 `COMMENT 'CREATE TABLE …'` 2곳으로 154 를 채우면 통과했다(②는 문법 적법 = **사고로도 난다**). 같은 표를 두 번 적어도 통과했다.
-#   ⇒ ㉠ 주석 거른 몸(`$sqlNoComments`)에서 ㉡ **줄머리 문장**만 보고 ㉢ **표 이름 distinct** 로 센다.
-# 🔴 고침 2 (2026-11-29 · [4] 검증팀장 적-5 적발) — 줄 주석만 거른 몸으로는 `INSERT /*!40000*/ INTO users` 처럼
-#   **블록 주석을 끼워** 문장 꼴을 깨면 셈을 빠져나간다. ⇒ 게이트3·4 는 `/* … */` 까지 걷어낸 몸(`$sqlData`)으로 센다. ⬛ [고침 3 이 이 방식을 버렸다 — `/*! … */` 는 실행 구문이라 걷어내면 샌다]
-#   트리거는 `/*!50003 … */` 안에 있으므로 **트리거 셈만** 종전처럼 날 `$sql` 을 쓴다(실측: 트리거 몸에 INSERT 0건).
-# 🔴 고침 3 (2026-11-29 · [4] 재확인 P1 재-1·재-2 · P2 재-3·재-4 · [3-V] 재확인 재-A) — **문장 단위**로 센다.
-#   ㉠ `/*!NNNNN … */` 는 주석이 **아니다** — MariaDB 가 판 번호를 보고 **실행하는 구문**이다(이 DDL 의 트리거 3개가 그 안에서 돈다).
-#      고침 2 처럼 걷어내면 `/*!40000 INSERT INTO users … */;` · `/*!40000 LOAD DATA … */;` 가 셈에서 **사라져 통과**했다(실측) ⇒ 걷어내지 말고 **속을 꺼낸다**.
-#   ㉡ 그냥 블록 주석(`/* … */`)은 실행되지 않으니 지운다.
-#   ㉢ `;` 로 **문장**을 쪼개 **머리 낱말**만 본다 ⇒ 한 줄에 둘(적-3)도 세고, 설명·문자열 안 글자는 문장 머리가 아니라 **거짓 차단 0**.
-#      ([3-V] 재-A 가 걱정한 자리 — 정본에 `COMMENT='… INSERT ONLY …'` 가 **14곳** 있다. 글로 때우지 않고 **구조로** 없앴다.)
-#   ㉣ `INTO` 는 MySQL·MariaDB 에서 **선택**이다(재-3 `INSERT \`users\` …` · 재-4 `REPLACE \`users\` …`) ⇒ 없는 꼴도 센다.
-#      값 꼴(`(` · `VALUES` · `VALUE` · `SET` · `SELECT`)이 뒤따를 때만 **데이터 문장**으로 본다(설명 글 `INSERT ONLY 원장` 같은 꼴을 안 센다).
-# ⬛ [낡은 줄 · 고침 1 전] $tableCount = ([regex]::Matches($sql, 'CREATE TABLE')).Count
-# ⬛ [낡은 줄 · 고침 2 전 · 몸이 `$sqlNoComments` 였다] $tableNames = [regex]::Matches($sqlNoComments, …)
-# ⬛ [낡은 줄 · 고침 3 전 · `/*! … */` 를 걷어내 버렸다] $sqlData = [regex]::Replace($sqlNoComments, '(?s)/\*.*?\*/', ' ')
-# ⬛ [낡은 줄 · 고침 4 전 · 정규식으로 쪼갰다 — 문자열·주석·`BEGIN…END` 를 못 가려 새는 길 3개와 거짓 차단 2개가 남았다]
-# ⬛   $sqlExec = [regex]::Replace($sqlNoComments, '(?s)/\*!\d*\s?(.*?)\*/', ' $1 ') · $stmtList = $sqlExec -split ';' · $dataHead = '… \s+`?([A-Za-z0-9_$]+)`?\s*(?:\(|VALUES…)'
-# 🔴 고침 4 (2026-11-29 · [3-V] 3차 **반려** 3-A·3-B·3-C·3-D + [4] 3차 P1 3건·P2 2건) — **글자 가름을 버리고 훑는 장치(scanner)로 바꾼다.**
-#   고침 3 의 거래가 잘못됐다: 거짓 차단 1개를 없애려고 **데이터가 새는 길 3개**를 받았다([3-V] 실측 · `users` 에 실데이터 1건이 게이트 4단을 통과했다 · #18 · #22 직결).
-#   ─ 새던 길: 3-A `INSERT INTO \`db\`.\`users\` …`(수식 이름) · 3-B `INSERT INTO \`users\` PARTITION (p0) …` · 3-C `INSERT INTO\`users\`(\`id\`)VALUES(1)`(공백 0)
-#     3-D `LOAD XML … INTO TABLE users` · [4] 3-1 `# 주석` 다음 줄 · [4] 3-2 줄끝 `--` 다음 줄(정본에 줄머리 아닌 `--` 가 58곳)
-#   ─ 거짓 차단: [4] 3-8 **문장이 둘인 새 트리거 몸**(`BEGIN SET …; INSERT INTO stock_ledger …; END`) · [4] 3-10 `COMMENT 'rule; INSERT INTO …'`(문자열 안 `;`)
-#   ⇒ 훑는 장치가 ① 문자열(`'…'` `"…"`)은 **속을 비우고**(그래서 설명·주석 글자가 판정에 아예 닿지 않는다 = 거짓 차단의 뿌리를 없앤다)
-#      ② `#` · 줄끝 `--` · `/* … */` 를 걷고, `/*!NNNNN … */` 는 **속을 꺼내고**(실행 구문)
-#      ③ `;` 는 **문자열 밖 · `BEGIN…END` 밖에서만** 문장 가름으로 센다(트리거 몸이 쪼개지지 않는다)
-#      ④ 이름은 **수식 이름의 마지막 조각**으로 읽고, **못 읽으면 「허용 아님」으로 센다**(= 막는 쪽으로 틀린다 · 3-A · 3-C 의 뿌리)
-#      ⑤ 값 꼴(`(`·VALUES·VALUE·SET·SELECT)은 **문장 안 어디든** 있으면 된다(3-B PARTITION 절)
+# 🔴 고침 12 #1 (2026-11-30 · [4-X] HQA ② · 지시서 §2-1) — `Get-SqlStatementList` 정의를 **여기로 옮겼다**(옮김만 · 함수 글자 손 0).
+#   까닭: 게이트2 도 **문장 목록**(문자열 속 비움 · 주석 걷음)에서 금지 구문을 세야 하는데, 정의가 게이트3 자리(종전 255행)에 있어 게이트2 가 쓸 수 없었다.
+#   자리: 지시서는 「게이트1 앞」이었지만, 변이 묶음이 떼어내는 **시작 닻이 게이트1 첫 줄**(바로 아래 `$backdoorHits` 셈 줄)이다.
+#     🔴 이 글에 그 닻 글자를 **그대로 적으면** 묶음의 「닻이 하나가 아니다」 점검이 선다(고침 12 때 실제로 한 번 섰다) ⇒ 닻 글자는 안 적는다.
+#     그 앞에 두면 함수가 떼어낸 블록 **밖**으로 나가 표지 `Get-SqlStatementList` 가 빠져 묶음이 선다(지시서 §6 「닻·표지 깨뜨리기 금지」).
+#     ⇒ 닻을 지키는 **가장 앞자리 = 게이트1 바로 뒤**. 함수 안에서 고친 것은 아래 고침 12 #2(미종료 블록 주석 깃발 · 안전한 Substring) 두 자리뿐이다.
 function Get-SqlStatementList {
     param([string]$Body)
     $out = New-Object System.Collections.ArrayList
@@ -273,13 +234,25 @@ function Get-SqlStatementList {
             [void]$buf.Append(' '); continue
         }
         if ($ch -eq '/' -and $nx -eq '*') {
+            # 🔴 고침 12 #2 (2026-11-30 · [4] 독립실측 ⒜ A4·A5·A7·A8) — 닫는 표지(`*/`)를 **못 찾은 사실을 적는다.**
+            #   종전은 조용히 글 끝으로 닫아 버려(`$close = $txt.Length - 2`) **그 뒤 글이 통째로 사라졌다**:
+            #   미종료 민 `/*` 다음의 `INSERT INTO users`(A4) · `LOAD DATA`(A5) · `CREATE TABLE`(A8) 이 게이트 눈에서 없어져 **전부 PASS** 했다.
+            #   문자열 미종료(`$sqlUnterminated`)와 BEGIN 짝(`$sqlDepthLeft`)은 적어 막는데 **블록 주석 미종료만 깃발이 없었다**
+            #   = 이 게이트가 스스로 적은 「못 읽으면 막는 쪽」과 **반대 방향**. ⇒ 같은 대접으로 적고, 게이트2 가 막는다(위 고침 12 #3).
+            #   또 글이 `/*!` 로 **끝나면** `$close` 가 `$j` 보다 앞서 .NET Substring 날 예외가 났다(A7 = 묶음 「장치오류」)
+            #   ⇒ 길이를 거꾸로 잡지 않게 가두고, 꼬리가 글 밖이면 빈 글로 받는다(예외 0 · 게이트 문장으로 선다).
+            # ⬛ [낡은 줄 · 고침 12 전 · 못 찾은 사실을 적지 않았다] if ($close -lt 0) { $close = $txt.Length - 2 }
             $close = $txt.IndexOf('*/', $i + 2)
-            if ($close -lt 0) { $close = $txt.Length - 2 }
+            if ($close -lt 0) { $script:sqlUnterminatedComment = $true; $close = $txt.Length - 2 }
             if ($i + 2 -lt $txt.Length -and $txt[$i + 2] -eq '!') {
                 # 조건부 실행 구문 — 머리(`/*!NNNNN`)만 버리고 **속을 그대로 흘려보낸다**
                 $j = $i + 3
                 while ($j -lt $txt.Length -and [char]::IsDigit($txt[$j])) { $j++ }
-                $txt = $txt.Substring(0, $i) + ' ' + $txt.Substring($j, $close - $j) + ' ' + $txt.Substring($close + 2)
+                if ($close -lt $j) { $close = $j }   # 🔴 고침 12 #2 — 음수 길이 막기(A7 · 글 끝이 `/*!`)
+                $tailAfter = ''
+                if ($close + 2 -lt $txt.Length) { $tailAfter = $txt.Substring($close + 2) }
+                # ⬛ [낡은 줄 · 고침 12 전 · 꼬리를 늘 Substring 해 글 끝 꼴에서 터졌다] $txt = $txt.Substring(0, $i) + ' ' + $txt.Substring($j, $close - $j) + ' ' + $txt.Substring($close + 2)
+                $txt = $txt.Substring(0, $i) + ' ' + $txt.Substring($j, $close - $j) + ' ' + $tailAfter
                 continue
             }
             $i = $close + 2; [void]$buf.Append(' '); continue
@@ -340,14 +313,101 @@ function Get-SqlStatementList {
     $script:sqlDepthLeft = $depth
     return $out
 }
+
+# ── 게이트 2·3·4 의 공통 몸 — 줄 **전체**가 `--` 인 줄을 걷는다 (종전 게이트2 첫 줄 · 글자 손 0 · 자리만 위로 옮김)
+$sqlNoComments = ($sql -split "`n" | Where-Object { $_ -notmatch '^\s*--' }) -join "`n"
+$script:sqlDepthLeft = 0
+$script:sqlUnterminated = $false
+$script:sqlUnterminatedComment = $false
+$stmtList   = Get-SqlStatementList -Body $sqlNoComments
+# 🔴 고침 12 #3 (지시서 §2-3 · [4] 독립실측 2) — 문장을 **못 읽는 꼴**은 게이트2 에서 **막는 쪽**으로 끝낸다.
+#   게이트2 가 이제 문장 목록을 믿고 세므로, 목록을 믿을 수 없으면 **게이트2 부터** 서야 한다(종전엔 게이트3·4 자리에서만 섰다).
+#   [4] 실측: 미종료 민 `/*` 뒤의 `INSERT INTO users` · `LOAD DATA` · `CREATE TABLE` 이 **게이트 눈에서 사라져 통째로 PASS** 했다
+#   (닫는 표지를 못 찾으면 글 끝까지 주석으로 먹었고, 그 사실을 **아무 곳에도 적지 않았다**). 문자열 미종료와 BEGIN 짝은 적어 막는데
+#   **블록 주석 미종료만 깃발이 없었다** — 이 게이트가 스스로 적은 「못 읽으면 막는 쪽」과 반대 방향이었다.
+if ($script:sqlUnterminatedComment) { throw "  ❌ 게이트2 실패: 미종료 블록 주석 — 닫는 표지(*/)가 없는 블록·조건부 구문이 있다. 그 뒤 글이 통째로 주석으로 먹혀 금지 구문·데이터 문장이 숨는다. 출시 차단." }
+if ($script:sqlUnterminated) { throw "  ❌ 게이트2 실패: 미종료 문자열 — 닫히지 않은 문자열이 있다. 문장 가름을 믿을 수 없어 금지 구문·데이터 문장이 숨을 수 있다. 출시 차단." }
+if ($script:sqlDepthLeft -gt 0) { throw "  ❌ 게이트2 실패: 열린 덩이 $($script:sqlDepthLeft)개 — BEGIN…END 짝이 안 맞아 문장 가름을 믿을 수 없다. 출시 차단." }
+
+# ── 게이트 2: 금지 구문(USE/CREATE DATABASE/DEFINER) 0건 (회사별 DB import 깨짐 방지, 로그인 500 진범) ──
+# 🔴 고침 12 #4 (2026-11-30 · [4-X] HQA ② · PM 실측 + [4] 독립실측 1) — 금지 구문을 **문장마다** 센다.
+#   적발: 종전은 ㉠ 줄 **전체가** `--` 인 줄만 걷고 ㉡ 금지 글자를 **아무 자리에서나** 셌다.
+#   문자열 속을 비우는 장치(`Get-SqlStatementList`)는 **게이트4 만** 썼으므로 게이트2 는 **설명·문자열 글자에 그대로 닿았다** = 거짓 차단.
+#   이 게이트가 넉 달 죽어 있던 뿌리가 **거짓 차단**이었으니 같은 집안의 사고다.
+#   [4] 독립실측 — 적법 DDL **10꼴 중 9꼴**이 `게이트2 실패: 금지 구문 … 1 건` 으로 막혔다(통과한 것은 줄머리 `--` 하나뿐):
+#     ① 열 COMMENT 안 CREATE DATABASE ② 열 COMMENT 안 DEFINER= ③ 열 COMMENT 안 DROP DATABASE ④ 표 COMMENT 안 ALTER DATABASE
+#     ⑤ 민 블록 주석 안 금지 글자 ⑥ **줄끝 `--` 주석** 안 금지 글자(정본에 줄끝 `--` 가 58곳) ⑦ `#` 주석 안 금지 글자
+#     ⑧ 여러 줄 COMMENT 안 **줄머리 `USE `** ⑨ 트리거·손 SQL 의 적법 변수명 `SET @row_definer = 1`
+#   ⇒ ㉠ 문장 **머리 낱말**이 `USE` 인가 ㉡ 머리가 `CREATE|DROP|ALTER` 이고 **첫 `(` 앞에** `DATABASE` 가 있나
+#      (6-B 와 같은 원칙 — 칸 이름 `database` 에 안 부푼다) ㉢ 문장 안에 `DEFINER\s*=` 가 있나.
+#      문자열 속은 장치가 비웠으니 ①~⑧ 의 설명·주석 글자는 판정에 **아예 닿지 않는다**.
+#   ㉢ 의 낱말 경계 — `@row_definer =`(⑨)처럼 **이름의 끝 조각**으로 들어온 꼴은 금지 구문이 아니다.
+#      앞 글자가 글자·숫자·`_`·`@`·`$` 면 금지 구문으로 세지 않는다. 참 양성 `/*!50017 DEFINER=`u`@`h`*/` 는 앞이 공백이라 그대로 걸린다.
+#   느슨해짐 0: 위 고침 12 #3 이 「못 읽으면 막는다」 로 받는다. 정본 실측 = 금지 구문 **0건**(변함 없음 · 묶음 P01 PASS).
+# ⬛ [낡은 줄 · 고침 12 전 · 자리를 위로 옮겼다(글자 손 0)] $sqlNoComments = ($sql -split "`n" | Where-Object { $_ -notmatch '^\s*--' }) -join "`n"
+# ⬛ [낡은 줄 · 고침 12 전 · **글자 셈**이라 설명·문자열·주석에 닿아 적법 DDL 9꼴을 거짓 차단했다]
+# ⬛ $banHits = ([regex]::Matches($sqlNoComments, '(?im)^\s*USE\s|CREATE\s+DATABASE|DROP\s+DATABASE|ALTER\s+DATABASE|DEFINER\s*=')).Count
+# ⬛ [낡은 줄 · 고침 12 전] if ($banHits -gt 0) { throw "  ❌ 게이트2 실패: 금지 구문(USE/CREATE DATABASE/DEFINER) $banHits 건. 출시 차단." }
+$banHits = 0
+$banWhat = @()
+foreach ($stmtBan in $stmtList) {
+    if ([string]::IsNullOrWhiteSpace($stmtBan)) { continue }
+    if ($stmtBan -match '(?is)^\s*USE\b') { $banHits++; $banWhat += 'USE' }
+    if ($stmtBan -match '(?is)^\s*(?:CREATE|DROP|ALTER)\b[^(]{0,200}?\bDATABASE\b') { $banHits++; $banWhat += 'CREATE/DROP/ALTER DATABASE' }
+    if ($stmtBan -match '(?i)(?<![A-Za-z0-9_@$])DEFINER\s*=') { $banHits++; $banWhat += 'DEFINER=' }
+}
+if ($banHits -gt 0) {
+    throw ("  ❌ 게이트2 실패: 금지 구문(USE/CREATE DATABASE/DEFINER) {0} 건(꼴: {1}) — 회사별 DB import 가 깨진다. 출시 차단." -f $banHits, ((@($banWhat) | Sort-Object -Unique) -join ' · '))
+}
+
+# ── 게이트 3: 구조 보존 — 테이블 수 하한(154 이상) + 트리거(3) ──
+# ⬛ [낡은 줄 · 2026-11-29 고침 전] # ── 게이트 3: 구조 보존 — 테이블 수(125) + 트리거(3) ── (2026-06-29 schema_migrations 편입 123→124 고리4 ① / 2026-07-20 local_update_apply_status 편입 124→125 고리4 §W4-6)
+# ⬛ [낡은 줄 · 2026-11-29 고침 전] if ($tableCount -ne 125) { throw "  ❌ 게이트3 실패: 구조 불일치 — 기대 125 테이블 ≠ $tableCount. 출시 차단." }
+#   까닭(설계 `docs/설계/erp/머지전판_시험PC올리기_설계_20261129.md` §2-2) — 기대값 125 는 2026-07-20 이 마지막 손질이고 그 뒤 출하 DDL 은 154 까지 자랐다.
+#   그래서 이 줄은 넉 달째 손 실행을 **전부** 세워(죽은 문) 아무것도 막지 못했고, 실출하는 이 문을 안 지나는 경로로 나갔다.
+# 🔴 2026-11-29 대표 결재(결재 기록 §334 · 「154 이상으로」) — **하한 한 줄**. 줄면 차단 · 늘면 통과(테이블 1개 늘 때마다 다시 서지 않는다 · PR #1021 가지 155 도 그대로 지나간다).
+#   하한을 올리는 일은 **별건 결재로만** 한다 — [4] 는 PR diff 에서 이 숫자를 눈으로 센다.
+# ⬛ [낡은 글 · 고침 1 전 · [3-V] V-5 — 실측과 어긋났다] 「줄면 **무조건** 차단」 · 「느슨해지는 길 0」
+#   바로잡음: 고침 1 뒤에도 **무조건은 아니다.** 사고로 줄면 잡고(실측 M2 · M4 · 중복 표 차단), 여러 줄 문자열을 일부러 꾸며
+#   줄머리에 distinct 이름을 심으면 아직 통과할 수 있다. 그 자리는 DDL diff 를 [4] 가 보는 길과 CI DDL Smoke 가 받는다.
+# 🔴 고침 1 (2026-11-29 · [3-V] 보안상무 V-1 · V-2 적발 · 실측 12변이) — **세는 법**을 고친다. 하한 값(154)은 그대로이므로 대표 결재 범위 안이다.
+#   적발: 종전은 주석을 안 거른 `$sql` 에서 `'CREATE TABLE'` **글자**를 세어, 표 2개를 통째로 지우고 ① 주석 2줄 또는
+#   ② 컬럼 `COMMENT 'CREATE TABLE …'` 2곳으로 154 를 채우면 통과했다(②는 문법 적법 = **사고로도 난다**). 같은 표를 두 번 적어도 통과했다.
+#   ⇒ ㉠ 주석 거른 몸(`$sqlNoComments`)에서 ㉡ **줄머리 문장**만 보고 ㉢ **표 이름 distinct** 로 센다.
+# 🔴 고침 2 (2026-11-29 · [4] 검증팀장 적-5 적발) — 줄 주석만 거른 몸으로는 `INSERT /*!40000*/ INTO users` 처럼
+#   **블록 주석을 끼워** 문장 꼴을 깨면 셈을 빠져나간다. ⇒ 게이트3·4 는 `/* … */` 까지 걷어낸 몸(`$sqlData`)으로 센다. ⬛ [고침 3 이 이 방식을 버렸다 — `/*! … */` 는 실행 구문이라 걷어내면 샌다]
+#   트리거는 `/*!50003 … */` 안에 있으므로 **트리거 셈만** 종전처럼 날 `$sql` 을 쓴다(실측: 트리거 몸에 INSERT 0건).
+# 🔴 고침 3 (2026-11-29 · [4] 재확인 P1 재-1·재-2 · P2 재-3·재-4 · [3-V] 재확인 재-A) — **문장 단위**로 센다.
+#   ㉠ `/*!NNNNN … */` 는 주석이 **아니다** — MariaDB 가 판 번호를 보고 **실행하는 구문**이다(이 DDL 의 트리거 3개가 그 안에서 돈다).
+#      고침 2 처럼 걷어내면 `/*!40000 INSERT INTO users … */;` · `/*!40000 LOAD DATA … */;` 가 셈에서 **사라져 통과**했다(실측) ⇒ 걷어내지 말고 **속을 꺼낸다**.
+#   ㉡ 그냥 블록 주석(`/* … */`)은 실행되지 않으니 지운다.
+#   ㉢ `;` 로 **문장**을 쪼개 **머리 낱말**만 본다 ⇒ 한 줄에 둘(적-3)도 세고, 설명·문자열 안 글자는 문장 머리가 아니라 **거짓 차단 0**.
+#      ([3-V] 재-A 가 걱정한 자리 — 정본에 `COMMENT='… INSERT ONLY …'` 가 **14곳** 있다. 글로 때우지 않고 **구조로** 없앴다.)
+#   ㉣ `INTO` 는 MySQL·MariaDB 에서 **선택**이다(재-3 `INSERT \`users\` …` · 재-4 `REPLACE \`users\` …`) ⇒ 없는 꼴도 센다.
+#      값 꼴(`(` · `VALUES` · `VALUE` · `SET` · `SELECT`)이 뒤따를 때만 **데이터 문장**으로 본다(설명 글 `INSERT ONLY 원장` 같은 꼴을 안 센다).
+# ⬛ [낡은 줄 · 고침 1 전] $tableCount = ([regex]::Matches($sql, 'CREATE TABLE')).Count
+# ⬛ [낡은 줄 · 고침 2 전 · 몸이 `$sqlNoComments` 였다] $tableNames = [regex]::Matches($sqlNoComments, …)
+# ⬛ [낡은 줄 · 고침 3 전 · `/*! … */` 를 걷어내 버렸다] $sqlData = [regex]::Replace($sqlNoComments, '(?s)/\*.*?\*/', ' ')
+# ⬛ [낡은 줄 · 고침 4 전 · 정규식으로 쪼갰다 — 문자열·주석·`BEGIN…END` 를 못 가려 새는 길 3개와 거짓 차단 2개가 남았다]
+# ⬛   $sqlExec = [regex]::Replace($sqlNoComments, '(?s)/\*!\d*\s?(.*?)\*/', ' $1 ') · $stmtList = $sqlExec -split ';' · $dataHead = '… \s+`?([A-Za-z0-9_$]+)`?\s*(?:\(|VALUES…)'
+# 🔴 고침 4 (2026-11-29 · [3-V] 3차 **반려** 3-A·3-B·3-C·3-D + [4] 3차 P1 3건·P2 2건) — **글자 가름을 버리고 훑는 장치(scanner)로 바꾼다.**
+#   고침 3 의 거래가 잘못됐다: 거짓 차단 1개를 없애려고 **데이터가 새는 길 3개**를 받았다([3-V] 실측 · `users` 에 실데이터 1건이 게이트 4단을 통과했다 · #18 · #22 직결).
+#   ─ 새던 길: 3-A `INSERT INTO \`db\`.\`users\` …`(수식 이름) · 3-B `INSERT INTO \`users\` PARTITION (p0) …` · 3-C `INSERT INTO\`users\`(\`id\`)VALUES(1)`(공백 0)
+#     3-D `LOAD XML … INTO TABLE users` · [4] 3-1 `# 주석` 다음 줄 · [4] 3-2 줄끝 `--` 다음 줄(정본에 줄머리 아닌 `--` 가 58곳)
+#   ─ 거짓 차단: [4] 3-8 **문장이 둘인 새 트리거 몸**(`BEGIN SET …; INSERT INTO stock_ledger …; END`) · [4] 3-10 `COMMENT 'rule; INSERT INTO …'`(문자열 안 `;`)
+#   ⇒ 훑는 장치가 ① 문자열(`'…'` `"…"`)은 **속을 비우고**(그래서 설명·주석 글자가 판정에 아예 닿지 않는다 = 거짓 차단의 뿌리를 없앤다)
+#      ② `#` · 줄끝 `--` · `/* … */` 를 걷고, `/*!NNNNN … */` 는 **속을 꺼내고**(실행 구문)
+#      ③ `;` 는 **문자열 밖 · `BEGIN…END` 밖에서만** 문장 가름으로 센다(트리거 몸이 쪼개지지 않는다)
+#      ④ 이름은 **수식 이름의 마지막 조각**으로 읽고, **못 읽으면 「허용 아님」으로 센다**(= 막는 쪽으로 틀린다 · 3-A · 3-C 의 뿌리)
+#      ⑤ 값 꼴(`(`·VALUES·VALUE·SET·SELECT)은 **문장 안 어디든** 있으면 된다(3-B PARTITION 절)
+# ⬛ [낡은 자리 · 고침 12 전 · 여기에 `Get-SqlStatementList` 정의가 있었다 — 게이트2 가 쓰도록 **게이트1 바로 뒤로 옮겼다**(위 고침 12 #1 · 옮김만 · 글자 손 0)]
 function Get-SqlLastNameSegment {
     param([string]$Raw)
     $seg = ($Raw -split '\.')[-1]
     return $seg.Trim().Trim('`').Trim('"').ToLowerInvariant()
 }
-$script:sqlDepthLeft = 0
-$script:sqlUnterminated = $false
-$stmtList   = Get-SqlStatementList -Body $sqlNoComments
+# ⬛ [낡은 줄 · 고침 12 전 · 게이트2 가 문장 목록을 쓰므로 **위로 옮겼다**] $script:sqlDepthLeft = 0 · $script:sqlUnterminated = $false · $stmtList = Get-SqlStatementList -Body $sqlNoComments
+# 🔴 아래 두 줄은 고침 12 뒤로는 **게이트2 가 먼저** 세운다(같은 깃발을 본다). 2중 그물로 그대로 남긴다(원칙 #1 — 지우지 않는다).
 if ($script:sqlDepthLeft -gt 0) { throw "  ❌ 게이트3·4 실패: 문장 가름이 짝을 못 맞춤(열린 덩이 $($script:sqlDepthLeft)개) — 데이터 문장이 숨을 수 있다. 출시 차단." }
 if ($script:sqlUnterminated) { throw "  ❌ 게이트3·4 실패: 닫히지 않은 문자열이 있다 — 문장 가름을 믿을 수 없다(데이터 문장이 숨을 수 있다). 출시 차단." }
 # 🔴 고침 5([4] 4차 P2 4-5) — `SQL_MODE` 에 `NO_BACKSLASH_ESCAPES` 가 있으면 **문자열 가름이 달라진다**(`'x\'` 가 닫힌 문자열이 된다).
@@ -459,8 +519,13 @@ foreach ($stmtOne in $stmtList) {
 }
 if ($crossNet -gt $insertCount) { throw "  ❌ 게이트4 실패: 대조 셈 어긋남(값 꼴 품은 문장 $crossNet > 데이터 문장 $insertCount) — 문장 가름이 무엇을 삼켰다. 출시 차단." }
 if (($insertCount - $allowInsert) -gt 0) {
-    $badTables = (@($dataTables | Where-Object { $allowInsertTables -notcontains $_ }) | Sort-Object -Unique) -join ' · '
-    throw "  ❌ 게이트4 실패: 허용 표($($allowInsertTables -join ' · ')) 외 데이터 문장 $($insertCount - $allowInsert) 건 혼입(표: $badTables · 실데이터 의심). 출시 차단."
+    # 🔴 고침 12 #5 ([4] 독립실측 ⒞ B56 · P3) — 사유 글이 `표: common_codes` 로 나와 **허용 표와 구별이 안 됐다**
+    #   (백틱 이름 **끝 공백**은 로그에서 안 보인다 ⇒ 사람이 「허용 표인데 왜 막혔지」로 읽는다).
+    #   ⇒ 이름을 대괄호로 싸 공백이 **눈에 보이게** 하고, 「허용 밖」임을 글에 적는다. **판정 로직 손 0 · 글만 조인다.**
+    # ⬛ [낡은 줄 · 고침 12 전] $badTables = (@($dataTables | Where-Object { $allowInsertTables -notcontains $_ }) | Sort-Object -Unique) -join ' · '
+    # ⬛ [낡은 줄 · 고침 12 전] throw "  ❌ 게이트4 실패: 허용 표($($allowInsertTables -join ' · ')) 외 데이터 문장 $($insertCount - $allowInsert) 건 혼입(표: $badTables · 실데이터 의심). 출시 차단."
+    $badTables = (@($dataTables | Where-Object { $allowInsertTables -notcontains $_ } | ForEach-Object { '[' + $_ + ']' }) | Sort-Object -Unique) -join ' · '
+    throw "  ❌ 게이트4 실패: 허용 표($($allowInsertTables -join ' · ')) 외 데이터 문장 $($insertCount - $allowInsert) 건 혼입(허용 밖 표: $badTables · 실데이터 의심). 출시 차단."
 }
 # ⬛ [낡은 줄 · 고침 3 전 · `$sqlData` 가 `/*! … */` 를 걷어내 `/*!40000 LOAD DATA … */` 가 샜다] $loadDataCount = ([regex]::Matches($sqlData, '(?i)LOAD\s+DATA')).Count
 # 🔴 고침 3 — `$loadDataCount` 는 위 문장 가르기에서 **문장 머리**로 센다(조건부 실행 구문 속까지 본다).
