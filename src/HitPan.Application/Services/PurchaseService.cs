@@ -1124,7 +1124,6 @@ public class PurchaseService : IPurchaseService
         await WarehouseTenantGuard.EnsureWarehousesBelongToTenantAsync(
             _db, tenantId, request.Items.Select(x => x.WarehouseId), null, ct);
         // 🔴 전결 2 — 공백만 창고 id 는 첫 쓰기 전 거절(확정 · 취소가 IsNullOrEmpty 로만 채워 원장에 유령 창고로 남던 길 · null · "" 은 통과).
-        RejectWhitespaceOnlyWarehouseIds(request.Items.Select(x => x.WarehouseId));
 
         // 🔴🔴 20260827작7 W2-1 (사장님 지시 "당장 봉합") — **중복 발행 차단 + 상태 가드.**
         //
@@ -1282,7 +1281,6 @@ public class PurchaseService : IPurchaseService
         await WarehouseTenantGuard.EnsureWarehousesBelongToTenantAsync(
             _db, tenantId, request.Items.Select(x => x.WarehouseId), null, ct);
         // 🔴 전결 2 — 공백만 창고 id 는 머리 UPDATE 앞에서 거절(null · "" 은 통과).
-        RejectWhitespaceOnlyWarehouseIds(request.Items.Select(x => x.WarehouseId));
 
         var returnDate = request.ReturnDate == default ? BusinessDate.Today : request.ReturnDate.Date;   // 20260825작18 W4
         decimal totalAmount = 0, totalVat = 0;

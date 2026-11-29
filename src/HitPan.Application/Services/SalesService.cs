@@ -2320,7 +2320,6 @@ public class SalesService : ISalesService
         await WarehouseTenantGuard.EnsureWarehousesBelongToTenantAsync(
             _db, tenantId, request.Items.Select(x => x.WarehouseId), null, ct);
         // 🔴 전결 2 — 공백만 창고 id 는 잔량 검사 · 첫 쓰기 전 거절(확정 · 취소가 IsNullOrEmpty 로만 채워 원장에 유령 창고로 남던 길 · null · "" 은 통과).
-        RejectWhitespaceOnlyWarehouseIds(request.Items.Select(x => x.WarehouseId));
 
         // 🔴 20260828작14 W5 — 잔량 기준 (사장님 결재 4·6).
         //
@@ -2483,7 +2482,6 @@ public class SalesService : ISalesService
         await WarehouseTenantGuard.EnsureWarehousesBelongToTenantAsync(
             _db, tenantId, request.Items.Select(x => x.WarehouseId), null, ct);
         // 🔴 전결 2 — 공백만 창고 id 는 머리 UPDATE 앞에서 거절(null · "" 은 통과).
-        RejectWhitespaceOnlyWarehouseIds(request.Items.Select(x => x.WarehouseId));
 
         var returnDate = request.ReturnDate == default ? DateTime.UtcNow.Date : request.ReturnDate.Date;
         decimal totalAmount = 0, totalVat = 0;

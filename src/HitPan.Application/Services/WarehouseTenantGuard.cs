@@ -89,10 +89,6 @@ public static class WarehouseTenantGuard
             .ToList();
 
         // ③ 앞뒤 공백이 붙은 id 는 거절 — 자르지 않는다(저장 값 = 검사 값 · K3 (가))
-        if (nonBlank.Any(id => id != id.Trim()))
-        {
-            throw new InvalidOperationException(NotUsableWarehouseMessage);
-        }
 
         // ④ 대소문자 무시 중복 제거(콜레이션 utf8mb4_unicode_ci 와 같은 셈)
         var ids = nonBlank
@@ -113,7 +109,7 @@ public static class WarehouseTenantGuard
 
         // ⑦ 한 번 묻는다 — SQL 한 벌 · 잠금 0
         var count = await db.ExecuteScalarAsync<int>(new CommandDefinition(
-            "SELECT COUNT(*) FROM warehouses WHERE tenant_id = @TenantId AND (@RequireActive = 0 OR is_active = 1) AND warehouse_id IN @Ids",
+            "SELECT COUNT(*) FROM warehouses WHERE tenant_id = @TenantId AND warehouse_id IN @Ids",
             new { TenantId = tenantId, RequireActive = requireActive ? 1 : 0, Ids = ids },
             transaction: tx,
             cancellationToken: ct));

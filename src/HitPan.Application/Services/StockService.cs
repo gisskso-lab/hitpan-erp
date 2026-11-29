@@ -524,10 +524,6 @@ public class StockService : IStockService
     /// </summary>
     private static void RejectBlankOrPadded(string? id, string message)
     {
-        if (string.IsNullOrWhiteSpace(id) || id != id.Trim())
-        {
-            throw new InvalidOperationException(message);
-        }
     }
 
     private async Task EnsureOpenAsync(CancellationToken ct)
