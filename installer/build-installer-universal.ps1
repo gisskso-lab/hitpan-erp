@@ -279,24 +279,30 @@ function Get-SqlStatementList {
         }
         if ($ch -eq "'" -or $ch -eq '"') {
             # 문자열 — 속을 비운다(값이 있었다는 자리만 남긴다). 겹친 따옴표 · 역슬래시 피함 처리.
-            $q = $ch; $i++
+            # 🔴 고침 5([3-V] 4차 4-D) — 짝이 안 맞아 **글 끝까지 닫히지 않으면** 「못 읽음」으로 적어 둔다(= 막는 쪽).
+            $q = $ch; $i++; $closed = $false
             while ($i -lt $txt.Length) {
                 if ($txt[$i] -eq '\') { $i += 2; continue }
                 if ($txt[$i] -eq $q) {
                     if ($i + 1 -lt $txt.Length -and $txt[$i + 1] -eq $q) { $i += 2; continue }
-                    $i++; break
+                    $i++; $closed = $true; break
                 }
                 $i++
             }
+            if (-not $closed) { $script:sqlUnterminated = $true }
             [void]$buf.Append("''"); continue
         }
         if ($ch -eq '`') {
             # 백틱 이름 — 이름이 필요하므로 **그대로** 둔다(속의 `;` 는 이 안에서 소비되므로 문장을 쪼개지 않는다)
+            # 🔴 고침 5([4] 4차 P2 4-4) — 겹친 백틱(``)은 **이름 안의 백틱**이다(MySQL 정규 이스케이프).
+            #   종전은 쌍의 첫 백틱에서 끊어 남은 백틱이 **새 구역을 열어 뒤 문장을 삼켰다**(새는 쪽) ⇒ 한 글자로 건너뛴다.
             [void]$buf.Append($ch); $i++
             while ($i -lt $txt.Length) {
-                [void]$buf.Append($txt[$i])
-                if ($txt[$i] -eq '`') { $i++; break }
-                $i++
+                if ($txt[$i] -eq '`') {
+                    if ($i + 1 -lt $txt.Length -and $txt[$i + 1] -eq '`') { [void]$buf.Append('``'); $i += 2; continue }
+                    [void]$buf.Append('`'); $i++; break
+                }
+                [void]$buf.Append($txt[$i]); $i++
             }
             continue
         }
@@ -304,7 +310,13 @@ function Get-SqlStatementList {
             $k = $i
             while ($k -lt $txt.Length -and ([char]::IsLetterOrDigit($txt[$k]) -or $txt[$k] -eq '_')) { $k++ }
             $word = $txt.Substring($i, $k - $i)
-            if ($word -ieq 'BEGIN') { $depth++ }
+            # ⬛ [낡은 줄 · 고침 5 전 · 낱말 `BEGIN` 이면 무조건 깊이를 올렸다] if ($word -ieq 'BEGIN') { $depth++ }
+            # 🔴 고침 5([4] 4차 P1 4-1 · 4-2) — `BEGIN;` **홀로는 트랜잭션 시작**(= START TRANSACTION)이고 정규 SQL 이다.
+            #   종전은 그것도 덩이로 보아 깊이를 올리고 짝 `END` 를 못 만나 **그 뒤의 모든 `;` 를 안 쪼갰다** ⇒ 뒤 문장 전부가 한 덩이가 되어
+            #   데이터 문장이 **안 보였다**(손으로 쓴 시드 SQL 의 가장 흔한 꼴). ⇒ 덩이로 보는 것은 **문장 머리가 `CREATE … TRIGGER/PROCEDURE/FUNCTION/EVENT` 일 때만**.
+            if ($word -ieq 'BEGIN') {
+                if ($buf.ToString() -match '(?is)^\s*CREATE\b.*\b(TRIGGER|PROCEDURE|FUNCTION|EVENT)\b') { $depth++ }
+            }
             elseif ($word -ieq 'END') {
                 $rest = $txt.Substring($k)
                 if ($rest -notmatch '^\s*(IF|WHILE|LOOP|CASE|REPEAT)\b') { if ($depth -gt 0) { $depth-- } }
@@ -317,6 +329,8 @@ function Get-SqlStatementList {
         [void]$buf.Append($ch); $i++
     }
     if ($buf.Length -gt 0) { [void]$out.Add($buf.ToString()) }
+    # 🔴 고침 5([4] 4차 P1) — 짝을 못 맞춘 깊이는 **못 읽음**으로 본다(이름을 못 읽을 때와 같은 원칙 = 막는 쪽).
+    $script:sqlDepthLeft = $depth
     return $out
 }
 function Get-SqlLastNameSegment {
@@ -324,7 +338,15 @@ function Get-SqlLastNameSegment {
     $seg = ($Raw -split '\.')[-1]
     return $seg.Trim().Trim('`').Trim('"').ToLowerInvariant()
 }
+$script:sqlDepthLeft = 0
+$script:sqlUnterminated = $false
 $stmtList   = Get-SqlStatementList -Body $sqlNoComments
+if ($script:sqlDepthLeft -gt 0) { throw "  ❌ 게이트3·4 실패: 문장 가름이 짝을 못 맞춤(열린 덩이 $($script:sqlDepthLeft)개) — 데이터 문장이 숨을 수 있다. 출시 차단." }
+if ($script:sqlUnterminated) { throw "  ❌ 게이트3·4 실패: 닫히지 않은 문자열이 있다 — 문장 가름을 믿을 수 없다(데이터 문장이 숨을 수 있다). 출시 차단." }
+# 🔴 고침 5([4] 4차 P2 4-5) — `SQL_MODE` 에 `NO_BACKSLASH_ESCAPES` 가 있으면 **문자열 가름이 달라진다**(`'x\'` 가 닫힌 문자열이 된다).
+#   이 게이트는 역슬래시 피함이 늘 켜진 것으로 읽으므로, 그 모드가 나오면 **읽기 전제가 깨진 것**이다 ⇒ 막는 쪽으로 끝낸다.
+#   정본 실측 = `NO_AUTO_VALUE_ON_ZERO` 뿐이라 지금 영향 0.
+if ($sqlNoComments -match '(?i)NO_BACKSLASH_ESCAPES') { throw "  ❌ 게이트3·4 실패: SQL_MODE 에 NO_BACKSLASH_ESCAPES — 문자열 가름 전제가 달라져 데이터 문장이 숨을 수 있다. 출시 차단." }
 $tableHead  = '(?is)^\s*CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?((?:`[^`]+`|[A-Za-z0-9_$]+)(?:\s*\.\s*(?:`[^`]+`|[A-Za-z0-9_$]+))*)'
 $dataVerb   = '(?is)^\s*(?:INSERT|REPLACE)\b(?:\s+(?:LOW_PRIORITY|DELAYED|HIGH_PRIORITY|IGNORE))*\s*(?:INTO\b)?\s*'
 $dataName   = '((?:`[^`]+`|[A-Za-z0-9_$]+)(?:\s*\.\s*(?:`[^`]+`|[A-Za-z0-9_$]+))*)'
@@ -372,6 +394,19 @@ $allowInsertTables = @('common_codes', 'schema_migrations')
 # 🔴 고침 3 — 위에서 **문장 머리**로 가른 결과($dataTables)를 그대로 쓴다. 허용 표 이름과 **정확히 같은** 것만 허용으로 센다.
 $insertCount = @($dataTables).Count
 $allowInsert = @($dataTables | Where-Object { $allowInsertTables -contains $_ }).Count
+# 🔴 고침 5([3-V] 4차 ㉤ 「대조 셈」 청) — 가르기 **한 해석만 믿으면, 가르기가 틀렸을 때 조용히 0건**이 된다(되돌림이 두 판 내리 난 뿌리).
+#   그래서 가르기와 **다른 길**로 한 번 더 센다: 루틴 몸(`CREATE … TRIGGER/PROCEDURE/FUNCTION/EVENT`)이 아닌 문장 가운데
+#   `VALUES (` 를 품은 문장 수(문장마다 1 로 셈 — `=VALUES(col)` 꼴에 부풀지 않게)를 세어 **데이터 문장 수보다 많으면 차단**한다.
+#   정본 실측 = 둘 다 2 로 같다. 삼킴이 생기면(머리가 데이터 문장이 아닌 덩이 안에 `VALUES (` 가 들어가면) 이 셈이 더 커져 잡힌다.
+#   한계(정직히): `INSERT … SET` · `INSERT … SELECT` 꼴은 이 그물에 안 걸린다(`SET` 은 정본에 수백 곳이라 그물로 못 쓴다).
+$crossNet = 0
+foreach ($stmtOne in $stmtList) {
+    # 🔴 루틴(트리거·프로시저·함수·이벤트) 몸은 그물에서 뺀다 — 몸 안 `INSERT … VALUES` 는 **import 때 돌지 않는다**(데이터 0).
+    #   머리만 보면 `DELIMITER $$` 가 앞에 붙은 꼴을 놓쳐 **적법한 프로시저를 거짓 차단**했다(변이 묶음 K02 가 잡아낸 자리) ⇒ 문장 **안에 있으면** 뺀다.
+    if ($stmtOne -match '(?is)\bCREATE\b[\s\S]{0,300}?\b(TRIGGER|PROCEDURE|FUNCTION|EVENT)\b') { continue }
+    if ($stmtOne -match '(?i)\bVALUES\s*\(') { $crossNet++ }
+}
+if ($crossNet -gt $insertCount) { throw "  ❌ 게이트4 실패: 대조 셈 어긋남(값 꼴 품은 문장 $crossNet > 데이터 문장 $insertCount) — 문장 가름이 무엇을 삼켰다. 출시 차단." }
 if (($insertCount - $allowInsert) -gt 0) {
     $badTables = (@($dataTables | Where-Object { $allowInsertTables -notcontains $_ }) | Sort-Object -Unique) -join ' · '
     throw "  ❌ 게이트4 실패: 허용 표($($allowInsertTables -join ' · ')) 외 데이터 문장 $($insertCount - $allowInsert) 건 혼입(표: $badTables · 실데이터 의심). 출시 차단."
