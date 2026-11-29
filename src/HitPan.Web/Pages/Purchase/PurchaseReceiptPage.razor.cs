@@ -683,19 +683,27 @@ public partial class PurchaseReceiptPage : ComponentBase
             return;
         }
         _isConfirming = true;
-
-        var itemCount = _draft.Lines.Count(x => !x.IsPlaceholder);
-        var totalQty = _draft.Lines.Where(x => !x.IsPlaceholder).Sum(x => x.Qty);
-        var totalAmount = _summary.TotalAmount;
-
-        var confirm = await DialogService.ShowMessageBoxAsync(
-            "매입 확정",
-            $"공급처: {_draft.SalesCompany}\n문서번호: {_draft.DocumentNumber}\n품목: {itemCount}건 · 수량 {totalQty:N1}\n금액: {totalAmount:N0}원\n\n→ 재고 원장(IN) 기록 + 재고 증가\n→ 거래처 미지급금 증가\n→ 월요약 반영\n\n확정하시겠습니까?",
-            yesText: "확정", cancelText: "취소");
-        if (confirm != true) return;
-
+        // 🔴 2026-11-29 §16 고침 3 덧 (PM 결재 — 이 범위만 「다른 단추 손 0」 을 풀었다) —
+        //   ⬛ 낡음: try 가 아래 POST 자리에서 열려 `if (confirm != true) return;`(확인창 「취소」)이 try 밖이었다.
+        //   ⇒ 취소하면 _isConfirming 이 참으로 굳어 그 화면에서는 확정을 다시 누를 수 없었다(F5 · 다른 전표 전까지).
+        //   확정이 막히면 재고 반영이 안 된다 = 워크플로우가 끊기는 자리(헌법 #20).
+        //   저장 단추(SaveAsync) 와 같은 모양 — 표시를 켠 뒤의 모든 길을 try 안에 넣고 finally 한 자리에서 푼다.
+        //   표시를 켜기 전 길(「먼저 매입명세서를 저장해주세요」)은 그대로 둔다 — 켜지 않았으니 풀 것도 없다.
         try
         {
+            // 단추가 바로 회색으로 보이게 한 번 그린다 — 확인창 await 전에 막혀야 다시 눌리지 않는다.
+            await InvokeAsync(StateHasChanged);
+
+            var itemCount = _draft.Lines.Count(x => !x.IsPlaceholder);
+            var totalQty = _draft.Lines.Where(x => !x.IsPlaceholder).Sum(x => x.Qty);
+            var totalAmount = _summary.TotalAmount;
+
+            var confirm = await DialogService.ShowMessageBoxAsync(
+                "매입 확정",
+                $"공급처: {_draft.SalesCompany}\n문서번호: {_draft.DocumentNumber}\n품목: {itemCount}건 · 수량 {totalQty:N1}\n금액: {totalAmount:N0}원\n\n→ 재고 원장(IN) 기록 + 재고 증가\n→ 거래처 미지급금 증가\n→ 월요약 반영\n\n확정하시겠습니까?",
+                yesText: "확정", cancelText: "취소");
+            if (confirm != true) return;
+
             using var content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json");
             content.Headers.TryAddWithoutValidation("Idempotency-Key", _draft.Id);
             using var req = new HttpRequestMessage(HttpMethod.Post,
@@ -720,6 +728,7 @@ public partial class PurchaseReceiptPage : ComponentBase
         finally
         {
             _isConfirming = false;
+            await InvokeAsync(StateHasChanged);
         }
     }
 
