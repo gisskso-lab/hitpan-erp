@@ -168,7 +168,15 @@ $cases = @(
   @{ N = 'P15 블록 주석 안에 sql_mode=CONCAT( (CTO L3)';   E = 'PASS';  T = { param($s) Add-Tail $s '/* 규칙: sql_mode=CONCAT(@@sql_mode, ...) 금지 */' } }
   @{ N = 'B54 수식 이름으로 허용 표 흉내 (CTO ⒠)';          E = 'BLOCK'; T = { param($s) Add-Tail $s ('INSERT INTO ' + (Tbl 'otherdb') + '.' + (Tbl 'common_codes') + ' (id) VALUES (9003);') } }
 
-  # ⑨ 아직 못 막는 자리 — 결재에 올린 것 · 기대를 PASS 로 적어 숨기지 않는다
+  # ⑨ 🔴 **모드 가드 우회 3꼴** — 고침 9 가 다시 연 자리([4] 고침 9 짧은 재확인 ㉡ · 변이 M6·M7·M8)
+  #   기대를 **PASS 로 적어 숨기지 않는다**(K01·K02 와 같은 관습). 값싼 한 줄로는 안 닫힌다는 것을 [4] 가 실측했다:
+  #   ① 「훑는 장치 결과로 검사」 → 장치가 문자열 속을 비워 **모드 값이 사라진다** ② 「머리 반복 허용 + 상한 제거」 정규식 → 정본 235KB 에서 **되돌이 폭발**(2분 안에 안 끝남).
+  #   ⇒ 닫는 길은 **설계가 필요**하다(대장 W-X-25). 악의 꼴이고 `mariadb-dump` 출력에는 없다(정본 trip=0).
+  @{ N = 'K03 모드 가드 우회 — 400자 덧칠 (M6 · 대장 W-X-25)';      E = 'PASS'; T = { param($s) Add-Tail $s ("SET @pad='" + ('x' * 460) + "', SQL_MODE='NO_BACKSLASH_ESCAPES';") } }
+  @{ N = 'K04 모드 가드 우회 — 조건부 머리 2개 (M7 · 대장 W-X-25)';  E = 'PASS'; T = { param($s) Add-Tail $s "/*!40000*/ /*!40101 SET SQL_MODE='NO_BACKSLASH_ESCAPES' */;" } }
+  @{ N = 'K05 모드 가드 우회 — 민 블록주석 머리 (M8 · 대장 W-X-25)'; E = 'PASS'; T = { param($s) Add-Tail $s "/* note */ SET SQL_MODE='NO_BACKSLASH_ESCAPES';" } }
+
+  # ⑩ 아직 못 막는 자리 — 결재에 올린 것 · 기대를 PASS 로 적어 숨기지 않는다
   @{ N = 'K01 허용 문장 안에 고객 행 끼움 (대장 W-X-18)'; E = 'PASS'; T = { param($s) Add-Tail $s ('INSERT INTO ' + (Tbl 'common_codes') + ' (id, tenant_id, code) VALUES (9001, 7, ' + $Q + 'LEAK' + $Q + ');') } }
   @{ N = 'K02 프로시저 몸 안 INSERT (import 때 안 돎)';   E = 'PASS'; T = { param($s) Add-Tail $s ('DELIMITER $$' + "`nCREATE PROCEDURE " + (Tbl 'zz_p1') + '() BEGIN INSERT INTO ' + (Tbl 'users') + ' (' + (Tbl 'id') + ') VALUES (1); END$$' + "`nDELIMITER ;") } }
 )
