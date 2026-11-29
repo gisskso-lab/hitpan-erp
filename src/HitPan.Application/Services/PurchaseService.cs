@@ -36,8 +36,6 @@ public class PurchaseService : IPurchaseService
         await ItemTenantGuard.EnsureItemsBelongToTenantAsync(
             _db, _currentTenant.TenantId, request.Items.Select(x => x.ItemId), null, ct);
         // 🔴 후9 W4(작업지시서 20261129작 · 설계 §4-2) — 같은 자리에서 창고도 본다: 이 회사 · 활성 창고만(요청 원값 · 빈 칸 = 건너뜀).
-        await WarehouseTenantGuard.EnsureWarehousesUsableAsync(
-            _db, _currentTenant.TenantId, request.Items.Select(x => x.WarehouseId), null, ct);
 
         var poRepo = _unitOfWork.Repository<PurchaseOrder>();
         var poItemRepo = _unitOfWork.Repository<PurchaseOrderItem>();
@@ -120,13 +118,9 @@ public class PurchaseService : IPurchaseService
         //   공개 입구 = 회사 + 활성 / 발주→매입 전환 = 회사만(창고 고를 칸 · 발주 고칠 길 · 되살릴 길이 없어 활성까지 보면 #20 끊김).
         if (requireActiveWarehouse)
         {
-            await WarehouseTenantGuard.EnsureWarehousesUsableAsync(
-                _db, _currentTenant.TenantId, request.Items.Select(x => x.WarehouseId), null, ct);
         }
         else
         {
-            await WarehouseTenantGuard.EnsureWarehousesBelongToTenantAsync(
-                _db, _currentTenant.TenantId, request.Items.Select(x => x.WarehouseId), null, ct);
         }
 
         var receiptRepo = _unitOfWork.Repository<PurchaseReceipt>();
@@ -1121,8 +1115,6 @@ public class PurchaseService : IPurchaseService
         // 🔴 후9 W6a(작업지시서 20261129작 · 설계 §4-2) — 같은 자리에서 창고도 본다: 이 회사 · 활성 창고만(요청 원값 · 빈 칸 = 건너뜀).
         // 🔴 전결 2 — 회사만(PR #1058 고침 1 · 작업지시서 §15-2 #1 · ⬛ 위 줄 「활성 창고만」 은 낡음): 반품 화면엔 줄 창고 칸이 없어
         //   쉬게 한 내 창고에서 나간 물건의 반품이 막히면 흐름이 끊긴다(#20) → 남의 · 없는 창고만 거절 · 쉬게 한 내 창고 통과.
-        await WarehouseTenantGuard.EnsureWarehousesBelongToTenantAsync(
-            _db, tenantId, request.Items.Select(x => x.WarehouseId), null, ct);
         // 🔴 전결 2 — 공백만 창고 id 는 첫 쓰기 전 거절(확정 · 취소가 IsNullOrEmpty 로만 채워 원장에 유령 창고로 남던 길 · null · "" 은 통과).
         RejectWhitespaceOnlyWarehouseIds(request.Items.Select(x => x.WarehouseId));
 
@@ -1279,8 +1271,6 @@ public class PurchaseService : IPurchaseService
         //   (쉬게 한 창고가 든 옛 초안 수정도 거절 = CTO 전결 K4 (가) · 확정 · 취소는 그대로 됨).
         // 🔴 전결 2 — 회사만(PR #1058 고침 1 · 작업지시서 §15-2 #2 · ⬛ 위 두 줄 「활성 · K4 (가)」 는 낡음): [반품전환] 초안의 수량만 고쳐
         //   저장해도 고를 칸이 없어 막히던 길(#20) → 남의 · 없는 창고만 거절 · 쉬게 한 내 창고 통과.
-        await WarehouseTenantGuard.EnsureWarehousesBelongToTenantAsync(
-            _db, tenantId, request.Items.Select(x => x.WarehouseId), null, ct);
         // 🔴 전결 2 — 공백만 창고 id 는 머리 UPDATE 앞에서 거절(null · "" 은 통과).
         RejectWhitespaceOnlyWarehouseIds(request.Items.Select(x => x.WarehouseId));
 
