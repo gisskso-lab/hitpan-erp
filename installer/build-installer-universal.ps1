@@ -217,12 +217,22 @@ if ($banHits -gt 0) { throw "  ❌ 게이트2 실패: 금지 구문(USE/CREATE D
 # ⬛ [낡은 줄 · 2026-11-29 고침 전] if ($tableCount -ne 125) { throw "  ❌ 게이트3 실패: 구조 불일치 — 기대 125 테이블 ≠ $tableCount. 출시 차단." }
 #   까닭(설계 `docs/설계/erp/머지전판_시험PC올리기_설계_20261129.md` §2-2) — 기대값 125 는 2026-07-20 이 마지막 손질이고 그 뒤 출하 DDL 은 154 까지 자랐다.
 #   그래서 이 줄은 넉 달째 손 실행을 **전부** 세워(죽은 문) 아무것도 막지 못했고, 실출하는 이 문을 안 지나는 경로로 나갔다.
-# 🔴 2026-11-29 대표 결재(결재 기록 §334 · 「154 이상으로」) — **하한 한 줄**. 줄면 무조건 차단(테이블 몰래 지움 · DDL 일부 실종),
-#   늘면 통과(테이블 1개 늘 때마다 다시 서지 않는다 · PR #1021 가지 155 도 그대로 지나간다).
-#   하한을 올리는 일은 **별건 결재로만** 한다 — 느슨해지는 길 0 이고, [4] 는 PR diff 에서 이 숫자를 눈으로 센다.
-$tableCount   = ([regex]::Matches($sql, 'CREATE TABLE')).Count
+# 🔴 2026-11-29 대표 결재(결재 기록 §334 · 「154 이상으로」) — **하한 한 줄**. 줄면 차단 · 늘면 통과(테이블 1개 늘 때마다 다시 서지 않는다 · PR #1021 가지 155 도 그대로 지나간다).
+#   하한을 올리는 일은 **별건 결재로만** 한다 — [4] 는 PR diff 에서 이 숫자를 눈으로 센다.
+# ⬛ [낡은 글 · 고침 1 전 · [3-V] V-5 — 실측과 어긋났다] 「줄면 **무조건** 차단」 · 「느슨해지는 길 0」
+#   바로잡음: 고침 1 뒤에도 **무조건은 아니다.** 사고로 줄면 잡고(실측 M2 · M4 · 중복 표 차단), 여러 줄 문자열을 일부러 꾸며
+#   줄머리에 distinct 이름을 심으면 아직 통과할 수 있다. 그 자리는 DDL diff 를 [4] 가 보는 길과 CI DDL Smoke 가 받는다.
+# 🔴 고침 1 (2026-11-29 · [3-V] 보안상무 V-1 · V-2 적발 · 실측 12변이) — **세는 법**을 고친다. 하한 값(154)은 그대로이므로 대표 결재 범위 안이다.
+#   적발: 종전은 주석을 안 거른 `$sql` 에서 `'CREATE TABLE'` **글자**를 세어, 표 2개를 통째로 지우고 ① 주석 2줄 또는
+#   ② 컬럼 `COMMENT 'CREATE TABLE …'` 2곳으로 154 를 채우면 통과했다(②는 문법 적법 = **사고로도 난다**). 같은 표를 두 번 적어도 통과했다.
+#   ⇒ ㉠ 주석 거른 몸(`$sqlNoComments`)에서 ㉡ **줄머리 문장**만 보고 ㉢ **표 이름 distinct** 로 센다.
+# ⬛ [낡은 줄 · 고침 1 전] $tableCount = ([regex]::Matches($sql, 'CREATE TABLE')).Count
+$tableNames   = [regex]::Matches($sqlNoComments, '(?im)^\s*CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?([A-Za-z0-9_$]+)`?') |
+                ForEach-Object { $_.Groups[1].Value.ToLowerInvariant() }
+$tableCount   = (@($tableNames) | Sort-Object -Unique).Count
+# 트리거는 `/*!50003 … */` 지시 블록 안에 있어 주석 거른 몸에서는 사라진다 ⇒ 종전처럼 `$sql` 에서 센다(손 0).
 $triggerCount = ([regex]::Matches($sql, '(?im)CREATE.*TRIGGER|50003 .*TRIGGER')).Count
-$minTables    = 154   # main 실측 2026-11-29 (`CREATE TABLE` 154 · 트리거 3)
+$minTables    = 154   # main 실측 2026-11-29 (줄머리 `CREATE TABLE` 154 · distinct 이름 154 · 트리거 3)
 if ($tableCount -lt $minTables) { throw "  ❌ 게이트3 실패: 테이블 수 부족($tableCount < $minTables 하한) — DDL 일부 실종 의심. 출시 차단." }
 if ($triggerCount -lt 3) { throw "  ❌ 게이트3 실패: 트리거 누락 — 기대 3 ≠ $triggerCount. 출시 차단." }
 
@@ -232,13 +242,22 @@ if ($triggerCount -lt 3) { throw "  ❌ 게이트3 실패: 트리거 누락 — 
 # ⬛ [낡은 줄 · 2026-11-29 고침 전] if (($insertCount - $ccInsert) -gt 0) { throw "  ❌ 게이트4 실패: common_codes 외 데이터 INSERT … " }
 # 🔴 2026-11-29(지시서 `docs/운영기록/20261129작_머지전판_시험PC올리기_작업지시서.md` §4 A) — 허용 표 **목록**으로 바꾼다.
 #   목록 밖 INSERT 는 1건이라도 종전처럼 차단(느슨해진 칸 = schema_migrations 1건뿐 · 코드성 시드이고 고객 데이터가 아니다).
+# 🔴 고침 1 (2026-11-29 · [3-V] V-3 적발 · 헌법 #18 · #22 직결) — `INSERT INTO` 글자만 보던 탓에
+#   `REPLACE INTO employees` · `INSERT IGNORE INTO employees` 로 **실데이터를 실어도 그대로 통과**했다(실측 M5 · M6).
+#   ⇒ 데이터를 넣는 문장 꼴(`INSERT`/`REPLACE` + `LOW_PRIORITY`/`DELAYED`/`HIGH_PRIORITY`/`IGNORE` 수식어)을 모두 센다.
 $allowInsertTables = @('common_codes', 'schema_migrations')
-$insertCount = ([regex]::Matches($sql, '(?im)^\s*INSERT\s+INTO')).Count
+$insertVerb  = '(?:INSERT|REPLACE)(?:\s+(?:LOW_PRIORITY|DELAYED|HIGH_PRIORITY|IGNORE))*\s+INTO'
+# ⬛ [낡은 줄 · 고침 1 전] $insertCount = ([regex]::Matches($sql, '(?im)^\s*INSERT\s+INTO')).Count
+$insertCount = ([regex]::Matches($sqlNoComments, '(?im)^\s*' + $insertVerb)).Count
 $allowInsert = 0
 foreach ($allowTable in $allowInsertTables) {
-    $allowInsert += ([regex]::Matches($sql, '(?im)^\s*INSERT\s+INTO\s+`?' + [regex]::Escape($allowTable) + '`?[\s(]')).Count
+    $allowInsert += ([regex]::Matches($sqlNoComments, '(?im)^\s*' + $insertVerb + '\s+`?' + [regex]::Escape($allowTable) + '`?[\s(]')).Count
 }
-if (($insertCount - $allowInsert) -gt 0) { throw "  ❌ 게이트4 실패: 허용 표($($allowInsertTables -join ' · ')) 외 데이터 INSERT $($insertCount - $allowInsert) 건 혼입(실데이터 의심). 출시 차단." }
+if (($insertCount - $allowInsert) -gt 0) { throw "  ❌ 게이트4 실패: 허용 표($($allowInsertTables -join ' · ')) 외 데이터 INSERT · REPLACE $($insertCount - $allowInsert) 건 혼입(실데이터 의심). 출시 차단." }
+# 🔴 남는 구멍 (고침 1 로도 안 막힌다 · [3-V] V-4 · 베타 전 자리로 올림)
+#   허용 표(`common_codes`)의 INSERT **문장 안에** 고객 행을 이어 붙이면 이 게이트는 통과한다 — 문장 수만 세고 **행 내용은 안 본다**.
+#   `common_codes` 에는 `tenant_id` 컬럼이 있어 `schema_migrations`(그 컬럼 자체가 없음)보다 위험한 바구니다.
+#   막는 길 = 행 수 상한 + `tenant_id` 가 전부 NULL 인지 검사. 범위 밖(별건)으로 두고 대장에 올린다.
 
 Copy-Item $dbDumpSrc $dbDumpDst -Force
 $size = (Get-Item $dbDumpDst).Length
