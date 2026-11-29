@@ -259,7 +259,10 @@ function Get-SqlStatementList {
     # 🔴 고침 7([4] 5차 P3 5-2) — `DELIMITER xx` 는 **SQL 이 아니라 클라이언트 지시**다. 줄째 남겨 두면
     #   손으로 쓴 `DELIMITER $$ CREATE PROCEDURE … BEGIN …` 에서 `$$` 가 덩이 머리에 남아 `BEGIN` 의 「머리가 CREATE…PROCEDURE」 조건이 깨져
     #   적법한 루틴이 **거짓 차단**됐다(정본은 `;;` 라 지금 영향 0 · 그래도 사고 꼴이라 받는다). ⇒ 가름 전에 그 줄만 지운다.
-    $Body = [regex]::Replace($Body, '(?im)^[ \t]*DELIMITER\b.*$', ' ')
+    # 🔴 고침 8([3-V] 6차 6-C) — 지우는 조건을 **홀로 있는 줄**로 좁힌다. 종전은 줄 끝까지 지워
+    #   `DELIMITER ; INSERT INTO users …;` 한 줄이면 **데이터 문장까지 함께 사라졌다**(그 꼴은 실제로 돌지 않지만 의심은 남긴다).
+    # ⬛ [낡은 줄 · 고침 8 전] $Body = [regex]::Replace($Body, '(?im)^[ \t]*DELIMITER\b.*$', ' ')
+    $Body = [regex]::Replace($Body, '(?im)^[ \t]*DELIMITER[ \t]+\S+[ \t]*$', ' ')
     $txt = $Body; $i = 0; $depth = 0
     while ($i -lt $txt.Length) {
         $ch = $txt[$i]
@@ -355,9 +358,16 @@ if ($script:sqlUnterminated) { throw "  ❌ 게이트3·4 실패: 닫히지 않�
 # ⬛ if ($sqlNoComments -match '(?i)NO_BACKSLASH_ESCAPES') { throw … }
 # 🔴 고침 7([4] 5차 P3 5-1) — **모드를 세우는 자리**(`SQL_MODE = <값>`)의 **값**만 본다. 글로 언급한 주석은 `=` 가 없어 걸리지 않는다.
 #   한계(정직히): 주석 안에 `sql_mode='NO_BACKSLASH_ESCAPES'` 를 **그대로** 적으면 아직 걸린다 — 드물고 **막는 쪽**이라 그대로 둔다.
-$modeHits = [regex]::Matches($sqlNoComments, "(?i)\bSQL_MODE\b\s*=\s*('(?:[^']|'')*'|[A-Za-z0-9_,@.]+)")
+# 🔴 고침 8([3-V] 6차 6-D) — 모드를 **함수로** 세우면 비켜 갔다(`SET @@sql_mode = CONCAT(@@sql_mode, ',NO_BACKSLASH_ESCAPES')`).
+#   ⇒ 이 게이트가 이미 고른 원칙 그대로 **값을 못 읽으면 차단**한다: 값이 홑따옴표 글귀도, 쉼표로 이은 이름도 아니면(= `(` 가 끼면) 막는다.
+#   정본 실측: `SQL_MODE=` 자리의 값은 `'NO_AUTO_VALUE_ON_ZERO'` 꼴 글귀와 `@saved_sql_mode` 꼴 이름뿐이라 거짓 차단 0.
+$modeHits = [regex]::Matches($sqlNoComments, "(?is)\bSQL_MODE\b\s*=\s*(.{0,200}?)(?:;|\*/|`r|`n|$)")
 foreach ($modeHit in $modeHits) {
-    if ($modeHit.Groups[1].Value -match '(?i)NO_BACKSLASH_ESCAPES') {
+    $modeVal = $modeHit.Groups[1].Value
+    if ($modeVal -match '\(') {
+        throw "  ❌ 게이트3·4 실패: SQL_MODE 를 식·함수로 세운다($($modeVal.Trim())) — 값을 읽을 수 없어 문자열 가름 전제를 믿을 수 없다. 출시 차단."
+    }
+    if ($modeVal -match '(?i)NO_BACKSLASH_ESCAPES') {
         throw "  ❌ 게이트3·4 실패: SQL_MODE 에 NO_BACKSLASH_ESCAPES 를 세운다 — 문자열 가름 전제가 달라져 데이터 문장이 숨을 수 있다. 출시 차단."
     }
 }
@@ -387,7 +397,10 @@ $tableCount   = (@($tableNames) | Sort-Object -Unique).Count
 #   이 저장소의 공식 관습(⬛ 낡은 줄 보존 · 이 PR 자신이 20줄 넘게 더했다)이 곧 우회로였다 — 표 쪽은 이미 닫혔는데 트리거 쪽만 열려 있었다.
 #   무게: 트리거가 조용히 빠진 DDL = 원장 자동계산(`trg_psp_ratio_*`) · 세금계산서 잠금(`trg_tax_invoices_issued_lock`)이 **없는 채로 고객 PC 에 깔린다.**
 #   ⇒ 트리거도 **이미 가른 `$stmtList` 의 문장 머리**로 센다(고침 4·5 가 `/*! … */` 속을 꺼내므로 트리거 문장이 목록 안에 있다 · 정본 실측 글자셈 3 = 문장머리셈 3).
-$triggerCount = @($stmtList | Where-Object { $_ -match '(?is)^\s*CREATE\b[\s\S]{0,200}?\bTRIGGER\b' }).Count
+# 🔴 고침 8([3-V] 6차 6-B) — `[\s\S]{0,200}?` 는 `CREATE TABLE … (… `trigger` …)` 처럼 **칸 이름이 `trigger` 인 표**까지 세어
+#   트리거 수를 부풀렸다(5-A 와 같은 집안 · 훨씬 좁다). ⇒ **첫 `(` 앞까지만** 본다. 정본은 `CREATE` ~ `TRIGGER` 사이 `(` 가 0건이라 값이 안 바뀐다(실측 3).
+# ⬛ [낡은 줄 · 고침 8 전] $triggerCount = @($stmtList | Where-Object { $_ -match '(?is)^\s*CREATE\b[\s\S]{0,200}?\bTRIGGER\b' }).Count
+$triggerCount = @($stmtList | Where-Object { $_ -match '(?is)^\s*CREATE\b[^(]{0,200}?\bTRIGGER\b' }).Count
 $minTables    = 154   # main 실측 2026-11-29 (줄머리 `CREATE TABLE` 154 · distinct 이름 154 · 트리거 3)
 if ($tableCount -lt $minTables) { throw "  ❌ 게이트3 실패: 테이블 수 부족($tableCount < $minTables 하한) — DDL 일부 실종 의심. 출시 차단." }
 if ($triggerCount -lt 3) { throw "  ❌ 게이트3 실패: 트리거 누락 — 기대 3 ≠ $triggerCount. 출시 차단." }

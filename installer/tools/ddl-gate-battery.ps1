@@ -146,7 +146,12 @@ $cases = @(
   @{ N = 'P12 주석이 모드 이름을 글로 언급 (5-1)';     E = 'PASS';  T = { param($s) Add-Tail $s ('CREATE TABLE ' + (Tbl 'zz_c5') + ' (' + (Tbl 'id') + ' int COMMENT ' + $Q + 'do not use NO_BACKSLASH_ESCAPES in sql_mode' + $Q + ') ENGINE=InnoDB;') } }
   @{ N = 'P13 DELIMITER $$ 손 루틴 2문장 (5-2)';      E = 'PASS';  T = { param($s) Add-Tail $s ('DELIMITER $$' + "`nCREATE PROCEDURE " + (Tbl 'zz_p2') + '() BEGIN SET @a=1; INSERT INTO ' + (Tbl 'stock_ledger') + ' (' + (Tbl 'id') + ') VALUES (1); END$$' + "`nDELIMITER ;") } }
 
-  # ⑦ 아직 못 막는 자리 — 결재에 올린 것 · 기대를 PASS 로 적어 숨기지 않는다
+  # ⑦ 🔴 좁은 우회 3꼴 ([3-V] 6차 6-B · 6-C · 6-D · 고침 8)
+  @{ N = 'B51 트리거 1개 지우고 `trigger` 이름 칸으로 셈 채움 (6-B)'; E = 'BLOCK'; T = { param($s) Add-Tail (Remove-MatchedLine $s '^/\*!50003 CREATE\*/' 1) ('CREATE TABLE ' + (Tbl 'zz_trg_name') + ' (' + (Tbl 'trigger') + ' int) ENGINE=InnoDB;') } }
+  @{ N = 'B52 DELIMITER 줄에 데이터 문장 붙이기 (6-C)';              E = 'BLOCK'; T = { param($s) Add-Tail $s ('DELIMITER ; INSERT INTO ' + (Tbl 'users') + ' (' + (Tbl 'id') + ') VALUES (1);') } }
+  @{ N = 'B53 모드를 함수로 세움 (6-D)';                            E = 'BLOCK'; T = { param($s) Add-Tail $s ('SET @@sql_mode = CONCAT(@@sql_mode, ' + $Q + ',NO_BACKSLASH_ESCAPES' + $Q + ');') } }
+
+  # ⑧ 아직 못 막는 자리 — 결재에 올린 것 · 기대를 PASS 로 적어 숨기지 않는다
   @{ N = 'K01 허용 문장 안에 고객 행 끼움 (대장 W-X-18)'; E = 'PASS'; T = { param($s) Add-Tail $s ('INSERT INTO ' + (Tbl 'common_codes') + ' (id, tenant_id, code) VALUES (9001, 7, ' + $Q + 'LEAK' + $Q + ');') } }
   @{ N = 'K02 프로시저 몸 안 INSERT (import 때 안 돎)';   E = 'PASS'; T = { param($s) Add-Tail $s ('DELIMITER $$' + "`nCREATE PROCEDURE " + (Tbl 'zz_p1') + '() BEGIN INSERT INTO ' + (Tbl 'users') + ' (' + (Tbl 'id') + ') VALUES (1); END$$' + "`nDELIMITER ;") } }
 )
