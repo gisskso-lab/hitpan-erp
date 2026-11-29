@@ -167,6 +167,8 @@ const FALL_MAX_MS = 35000; // 중지 · 뒤로 가기 → 물러남 상한(두 �
 //   `fallClickMs` = 착지(landMs) + BACK_LAND_MS(4 000) + 복원 · 표지(약 505) + 제품 30 000 이라 **착지 5.5초만 넘어도** 40 000 을 넘는데
 //   불성립 칸(BACK_LAND_MAX_MS 20 000)에도 안 걸려 거짓 빨강이 됐다(착지 5.5 ~ 20초 구멍 · 실측 착지 2 750 → 누름 37 255 로 운 좋게 통과).
 //   「물러남이 터무니없이 늦음」 은 관찰 창 45초 + 여유 15초로 잰다 — 넘으면 합격 0 · 빨강 0(장치 불성립).
+// ⬛ [낡은 글 · 고침 6 전 · [4] P2-1 — 실측과 어긋남] 「… 넘으면 합격 0 · 빨강 0(장치 불성립).」
+//   🔴 고침 6 바로잡음: 불성립은 합격 0 · **빨강 1 · 재실행 1회까지**다(⚫ FAIL [장치]). 그리고 제품이 기준 상한 안에서 움직였을 때만 불성립으로 본다(P2-2).
 const FALL_CLICK_DEV_MS = 60000;
 const STOP_MIN_PROG = 20; // 중지 뒤 20초 동안의 진행 그림 표본 하한(0.5초 × 40 의 절반)
 const STOP_EARLY_MS = 20000; // 🔴 고침 4(§8-15 ④) — 「중지 뒤 20초」 창. 화면 안 눈금(t) 으로 센다
@@ -284,9 +286,17 @@ const fellLateStop = (o) => fellLateCore(o) && Number.isFinite(o.fallRefMs) && o
 // 🔴 고침 5(§8-16 ① ②) back — 위에 더해 **뒤로 가기 기준 상한**(FALL_MAX_MS · 실측 fallRefMs 30 500 = 제품 30초를 곧바로 잰 값 · 여유 4.5초).
 //   이 칸은 착지 · 기다림 빠르기를 타지 않으므로(복원 뒤부터 센다) 고침 4 의 거짓 빨강 구멍이 닫힌다.
 const fellLateBack = (o) => fellLateCore(o) && Number.isFinite(o.fallRefMs) && o.fallRefMs <= FALL_MAX_MS;
-// 🔴 고침 5(§8-16 ③) — 누름부터 물러남까지가 터무니없이 늦음(관찰 창 45초 + 여유) = 판정 성립 안 됨(불성립 = 장치 · 합격 0 · 빨강 0 · 두 장면).
-//   물러남을 못 본 것(null)은 여기서 거르지 않는다 — 그건 판정이 거짓으로 잡는다(합격 0 이 아니라 빨강이어야 할 자리).
-const fallClickTooLate = (o) => Number.isFinite(o.fallClickMs) && o.fallClickMs > FALL_CLICK_DEV_MS;
+// ⬛ [낡은 줄 · 고침 6 전 · [4] P2-1 — 「빨강 0」 이 동작과 어긋났다] 🔴 고침 5(§8-16 ③) — … 불성립 = 장치 · 합격 0 · 빨강 0 · 두 장면.
+// ⬛ [낡은 줄 · 고침 6 전] const fallClickTooLate = (o) => Number.isFinite(o.fallClickMs) && o.fallClickMs > FALL_CLICK_DEV_MS;
+// 🔴 고침 6(2026-11-29 · [4] 짧은 재확인 P2-1 · P2-2) — 두 군데를 바로잡는다.
+//   ㉠ [P2-1 글] 불성립은 **합격 0 · 빨강 1 · 재실행 1회까지**다(실측: `recDevice` → `kind:'DEVICE'` → `knownDefectFail` 은 `kind==='TEST'` 만 면제 ⇒
+//      `endCode` = 1 · `judge.js` `failD>0` → `⚫ FAIL [장치] · 재실행 1회까지`). 결함을 삼키지는 않지만 「빨강 0」 은 틀린 글이었다.
+//   ㉡ [P2-2 동작] 이 갈림이 `JUDGE` **앞**에 있어, `fallRefMs` 가 기준 상한 밖(= 제품이 늦게 물러난 **진짜 결함** 후보)인데
+//      누름이 60초 밖이면 🔴시험 빨강(재실행 금지)이어야 할 자리가 ⚫장치 불성립(재실행 1회 허용)으로 **내려갔다**.
+//      [4] 가 다섯 꼴로 재현(예: 착지 18 100 · 뒤로 가기 38 000 · 누름 60 100 · `fallRefMs` 36 100 부터 구역이 빔 없음).
+//   ⇒ 불성립은 **제품이 기준 상한 안에서 움직였을 때만** 인정한다(느린 CI 탓이라는 주장이 성립하는 경우). 상한 밖이거나 물러남을 못 본 것(null)은 판정으로 보낸다 = 빨강.
+const fallClickTooLate = (o) => Number.isFinite(o.fallClickMs) && o.fallClickMs > FALL_CLICK_DEV_MS
+  && Number.isFinite(o.fallRefMs) && o.fallRefMs <= FALL_MAX_MS;
 // 🔴 고침 4(§8-15 ②) — 착지가 너무 늦으면 판정 성립 자체가 안 된다(불성립 = 장치)
 const backLandOk = (landMs) => Number.isFinite(landMs) && landMs <= BACK_LAND_MAX_MS;
 const stallShow = (x) => (x ? (x.err ? `t=${x.t} 실패 ${x.err}` : `t=${x.t} 경로=${x.path} 막대=${x.bar} 아이디칸=${x.id} 단추꺼짐=${x.btn}`) : '없음');
@@ -1461,6 +1471,7 @@ async function sceneStopAfterLogin(st) {
       recDevice(st, 'stopAfterLogin', { noT: fall.noT, samples: o.samples });
     } else if (fallClickTooLate(o)) {
       // 🔴 고침 5(§8-16 ③) — 누름부터 물러남까지가 FALL_CLICK_DEV_MS 를 넘음 = 느린 CI 탓이라 판정 성립 안 됨(불성립 = 장치 · 합격 0 · 빨강 0)
+      //   🔴 고침 6([4] P2-1 · P2-2) — 불성립 = 합격 0 · **빨강 1 · 재실행 1회까지**(빨강 0 아님) · `fallRefMs` 가 기준 상한 안일 때만 불성립(밖이면 판정으로 보내 빨강).
       recDevice(st, 'stopAfterLogin', { fallClickMs: o.fallClickMs, 상한: FALL_CLICK_DEV_MS, 까닭: '누름부터 물러남까지가 관찰 창을 넘게 늦음 — 판정 성립 안 됨' });
     } else {
       const pass = JUDGE.stopAfterLogin(o);
@@ -1609,6 +1620,7 @@ async function sceneBackRestore(st) {
     } else if (fallClickTooLate(o)) {
       // 🔴 고침 5(§8-16 ③) — 누름 기준 상한을 판정에서 뺀 자리. 누름부터 물러남까지가 FALL_CLICK_DEV_MS 를 넘으면 불성립(장치 · 합격 0 · 빨강 0).
       //   착지 5.5 ~ 20초(= 누름 40 000 ~ 54 500)는 이제 거짓 빨강이 아니라 **정상 참**이고, 60 000 밖만 불성립이다.
+      //   🔴 고침 6([4] P2-1 · P2-2) — 불성립 = 합격 0 · **빨강 1 · 재실행 1회까지**(빨강 0 아님) · `fallRefMs` 가 기준 상한 안일 때만 불성립(밖이면 판정으로 보내 빨강).
       recDevice(st, 'backRestore', { fallClickMs: o.fallClickMs, 상한: FALL_CLICK_DEV_MS, landMs, 까닭: '누름부터 물러남까지가 관찰 창을 넘게 늦음 — 판정 성립 안 됨', browser: st.brBNote });
     } else {
       const pass = JUDGE.backRestore(o);

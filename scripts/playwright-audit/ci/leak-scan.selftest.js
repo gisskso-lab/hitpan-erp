@@ -3214,10 +3214,21 @@ const c16Timers = () => (typeof process.getActiveResourcesInfo === 'function' ? 
           //   고침 4 판에서는 누름 기준 상한 40 000 에 걸려 **거짓 빨강**이던 꼴이고, 착지 상한 20 000 에도 안 걸려 빠져나갈 길이 없었다. 새 판은 **참**이다.
           //   함께 보는 둘 — **착지 25초** = 불성립(backLandOk 거짓) · **뒤로 가기 +40초** = 거짓(위 반례 목록).
           const land12 = J.backRestore({ ...pos.backRestore, fallClickMs: 46500, fallRefMs: 30500 }) === true;
-          // 🔴 고침 5(§8-16 ③) — 누름 기준은 불성립 칸(60 000). 넘으면 참(= 장치) · 경계 60 000 과 착지 12초 꼴 46 500 은 거짓 · 물러남 못 봄(null)도 거짓(판정이 빨강으로 잡는 자리).
-          const clickDev = typeof W.fallClickTooLate === 'function' && W.fallClickTooLate({ fallClickMs: 60001 }) === true
-            && W.fallClickTooLate({ fallClickMs: 60000 }) === false && W.fallClickTooLate({ fallClickMs: 46500 }) === false
-            && W.fallClickTooLate({ fallClickMs: null }) === false && W.fallClickTooLate({}) === false;
+          // ⬛ [낡은 줄 · 고침 6 전 · `fallRefMs` 를 안 봤다] 🔴 고침 5(§8-16 ③) — 누름 기준은 불성립 칸(60 000). 넘으면 참(= 장치) …
+          // ⬛ [낡은 줄 · 고침 6 전] const clickDev = … W.fallClickTooLate({ fallClickMs: 60001 }) === true && … ({ fallClickMs: 60000 }) === false …
+          // 🔴 고침 6([4] 짧은 재확인 P2-2) — 불성립은 **제품이 기준 상한 안에서 움직였을 때만** 인정한다.
+          //   ① 누름 60 001 + 뒤로 가기 기준 30 500(제품 정상) = **참**(느린 CI 탓 · 장치)
+          //   ② 누름 60 100 + 기준 36 100(상한 35 000 **밖** = 늦게 물러난 제품 결함 후보) = **거짓** ⇒ 판정으로 가서 🔴시험 빨강이 된다([4] 가 재현한 다섯 꼴의 가장자리)
+          //   ③ 경계 60 000 · 착지 12초 꼴 46 500 = 거짓 · ④ 물러남 못 봄(`fallRefMs` null) = 거짓(빨강이어야 할 자리) · ⑤ `fallClickMs` null · 빈 것 = 거짓
+          const clickDev = typeof W.fallClickTooLate === 'function'
+            && W.fallClickTooLate({ fallClickMs: 60001, fallRefMs: 30500 }) === true
+            && W.fallClickTooLate({ fallClickMs: 60100, fallRefMs: 36100 }) === false
+            && W.fallClickTooLate({ fallClickMs: 60100, fallRefMs: 35000 }) === true
+            && W.fallClickTooLate({ fallClickMs: 60000, fallRefMs: 30500 }) === false
+            && W.fallClickTooLate({ fallClickMs: 46500, fallRefMs: 30500 }) === false
+            && W.fallClickTooLate({ fallClickMs: 60001, fallRefMs: null }) === false
+            && W.fallClickTooLate({ fallClickMs: 60001 }) === false
+            && W.fallClickTooLate({ fallClickMs: null, fallRefMs: 30500 }) === false && W.fallClickTooLate({}) === false;
           // 🔴 고침 4(§8-15 ② · [4] P2-3) — 착지 상한 성립(20 000): 실측 2 500 참 · 26 000 거짓(불성립) · 못 잼 거짓
           //   🔴 고침 5(§8-16 ④ · 반례 의무 · 둘째 꼴) — **착지 25초** 도 거짓(불성립)
           const landOk = typeof W.backLandOk === 'function' && W.backLandOk(2500) === true && W.backLandOk(20000) === true
