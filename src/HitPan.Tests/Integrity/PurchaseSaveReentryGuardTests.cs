@@ -416,6 +416,12 @@ public sealed class PurchaseSaveReentryGuardTests
         //   `http://demo.hitpan.kr./api` 는 같은 서버로 가는데 `endsWith('.hitpan.kr')` 가 거짓이 되어 지났다.
         Assert.Contains("stripTrailingDot", gate, StringComparison.Ordinal);
         Assert.Matches(@"replace\(/\\\.\+\$/", gate);
+        // 🔴 §21 고침 8 덧 — 내 변이 Y-2 실측에서 **이 닻이 초록이었다**: 정의만 남기고 `hostOf` 안에서 쓰지 않는
+        //   되돌림을 못 잡았다(글자가 있다 ≠ 불린다 · 「게이트는 글자가 아니라 동작」). ⇒ 호스트를 뽑는 **두 갈래**
+        //   (주소 꼴 · 주소 꼴이 아닐 때) 모두에서 실제로 불리는지 센다.
+        var hostOfBody = Regex.Match(gate, @"function hostOf\(target\) \{(.*?)\n\}", RegexOptions.Singleline);
+        Assert.True(hostOfBody.Success, "관문에 hostOf 가 없다 — 호스트를 뽑는 자리가 사라졌다");
+        Assert.Equal(2, Regex.Matches(hostOfBody.Groups[1].Value, @"stripTrailingDot\(").Count);
         // 🔴 §21 고침 8 ② (N-2) — 호스트를 **못 읽으면 멈춘다**(「못 읽으면 막는 쪽」).
         Assert.Matches(@"test:\s*\(h\)\s*=>\s*h\s*===\s*''", gate);
         // 고침 7 ① — 쓰는 호출 앞에서 부르는 들목이 관문 쪽에 실재한다.
