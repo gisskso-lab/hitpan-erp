@@ -45,7 +45,17 @@ public partial class PurchaseReceiptPage : ComponentBase
 
     private async Task EnsureDefaultWarehouseAsync()
     {
-        if (_warehouses.Count > 0 && !string.IsNullOrWhiteSpace(_headerWarehouseId)) return;
+        // 🔴 2026-11-29 §18 고침 5 ⑥ (PR #1058 · [4] 재확인 P2-A 꼴②) — 머리값이 「아직 쓸 수 있나」 까지 본다.
+        //   ⬛ 낡음: if (_warehouses.Count > 0 && !string.IsNullOrWhiteSpace(_headerWarehouseId)) return;
+        //   까닭 — 머리값이 비어 있지 않으면 그대로 돌아갔다. 그래서 목록이 새로 와도 그 머리 창고가 쉬게 된 것을
+        //   다시 재지 않고, 쉬는 Id 가 그대로 나가 서버 400 이 됐다(후9 검사 = 회사 + 활성).
+        if (_warehouses.Count > 0
+            && !string.IsNullOrWhiteSpace(_headerWarehouseId)
+            && _warehouses.Any(x => x.IsActive
+                && string.Equals(x.WarehouseId, _headerWarehouseId, StringComparison.OrdinalIgnoreCase)))
+        {
+            return;
+        }
 
         // 목록을 못 읽었는지를 기억한다 — 못 읽은 것과 「쉬는 창고뿐」 은 사용자가 할 일이 다르다.
         var listUnread = false;
@@ -84,6 +94,32 @@ public partial class PurchaseReceiptPage : ComponentBase
                     ? "입고할 창고가 아직 없습니다. 재고관리 → 창고 관리에서 창고를 먼저 등록해 주세요."
                     : "지금 쓸 수 있는 입고창고가 없습니다. 재고관리 → 창고 관리에서 창고 하나를 사용으로 바꾼 뒤 다시 저장해 주세요.",
                 Severity.Warning);
+        }
+    }
+
+    /// <summary>
+    /// 🔴 2026-11-29 §18 고침 5 ⑥ — 창고 목록을 서버에서 <b>다시</b> 읽는다([4] 재확인 P2-A 꼴②).
+    /// </summary>
+    /// <remarks>
+    /// 꼴② — 전표를 열어 둔 사이 머리 입고창고가 「쉬는 창고」 가 되면, 캐시에는 아직 활성으로 남아 있어 화면은
+    /// 그 Id 를 계속 내보내고 서버는 후9 검사(회사 + 활성)로 400 을 돌려준다. 콤보에도 낡은 목록이 담겨
+    /// <b>다시 골라도 또 400</b> = F5 로만 풀리는 막다른 길이었다. 그래서 저장이 거절되면 목록을 새로 읽는다.
+    /// 사람이 고른 창고가 아직 살아 있으면 그 선택을 돌려준다 — 반자동(제안은 하되 사람 선택을 덮지 않는다).
+    /// </remarks>
+    private async Task ReloadWarehousesAsync()
+    {
+        var chosen = _headerWarehouseId;
+
+        // 이른 반환을 비켜 가 목록을 반드시 다시 읽게 한다.
+        _warehouses = new();
+        _headerWarehouseId = string.Empty;
+        await EnsureDefaultWarehouseAsync();
+
+        if (!string.IsNullOrWhiteSpace(chosen)
+            && _warehouses.Any(x => x.IsActive
+                && string.Equals(x.WarehouseId, chosen, StringComparison.OrdinalIgnoreCase)))
+        {
+            _headerWarehouseId = chosen;
         }
     }
 
@@ -449,7 +485,18 @@ public partial class PurchaseReceiptPage : ComponentBase
                 //   취소초기화마다 새 Guid 라 다른 전표끼리 키가 겹치지 않는다.
                 using var content = JsonContent.Create(request);
                 using var req = new HttpRequestMessage(HttpMethod.Post, "api/purchase/receipts") { Content = content };
-                req.Headers.TryAddWithoutValidation("Idempotency-Key", "rc-save-" + _draft.Id);
+                // 🔴 2026-11-29 §18 고침 5 ⑤ (PR #1058 · [3-V] V-4 · 헌법 #23) — 헤더가 실렸는지 **확인한다**.
+                //   ⬛ 낡음: req.Headers.TryAddWithoutValidation("Idempotency-Key", "rc-save-" + _draft.Id);  ← 반환값 버림
+                //   까닭 — 못 실으면 서버는 키 없는 요청으로 보고 400 을 돌려주는데 그 문장이 「'Idempotency-Key'
+                //   헤더가 필요합니다」 다. ApiErrorText 가 message 를 맨 먼저 꺼내므로 그 개발 용어가 고객 화면에
+                //   그대로 뜬다. ⇒ 못 실었으면 보내지 않고 사람 말로 안내하고 끝낸다.
+                if (!req.Headers.TryAddWithoutValidation("Idempotency-Key", "rc-save-" + _draft.Id))
+                {
+                    _logger.LogWarning("매입명세서: 멱등키 헤더를 싣지 못했다 — 저장을 보내지 않았다");
+                    Snackbar.Add("지금은 저장을 보낼 수 없습니다. 화면을 새로 열고 다시 저장해 주세요.", Severity.Error);
+                    return;
+                }
+
                 using var resp = await Http.SendAsync(req);
                 // 성공 시 Created 이며 본문에 id 가 온다.
                 if (resp.IsSuccessStatusCode)
@@ -482,7 +529,27 @@ public partial class PurchaseReceiptPage : ComponentBase
                 //   후9 가 새로 만든 창고 거절은 「사용할 수 없는 창고가 들어 있어 … 창고를 다시 골라 주세요」 인데
                 //   화면이 「응답 400」 으로 덮어써 사용자는 까닭을 몰랐다.
                 // ⬛ 낡음: Snackbar.Add($"매입명세서 저장 실패 (응답 {(int)resp.StatusCode}). 저장되지 않았습니다. 다시 시도해주세요.", Severity.Error);
+                // 🔴 2026-11-29 §18 고침 5 ③ (PR #1058 · [4] 재확인 P2-NEW · [3-V] V-1) — 409 는 「이미 저장되었습니다」 다.
+                //   장면 — 저장이 서버에는 들어갔는데 응답만 잃었다 → 화면은 「저장하지 못했습니다」 → 사용자가
+                //   줄을 고쳐 다시 저장 → 같은 키 + 다른 본문 → 409. 미들웨어 문안은 「동일한 요청 키로 다른 내용이
+                //   재시도되었습니다. 새 요청으로 다시 시도해주세요」 인데, 이 화면에서 「새 요청」 을 만드는 손은
+                //   [복사](새 Guid = 새 키) 뿐이고 그러면 **둘째 전표가 실제로 생긴다** = 고침 4 ①이 막으려던 바로
+                //   그 사고다. [저장] 은 24시간 동안 계속 409 = 막다른 길이었다.
+                //   ⇒ 미들웨어 문안은 다른 입구도 쓰므로 손대지 않고 **화면에서 받아** 뜻과 할 일을 갈라 준다.
+                //   복사를 권하지 않는다(#23 개발 용어 0 · 막다른 길 금지).
+                if (resp.StatusCode == System.Net.HttpStatusCode.Conflict)
+                {
+                    Snackbar.Add(
+                        "이 매입명세서는 이미 저장되었습니다. 매입명세서 목록에서 저장된 내용을 확인한 뒤 고쳐 주세요.",
+                        Severity.Info);
+                    return;
+                }
+
                 var failBody = await resp.Content.ReadAsStringAsync();
+
+                // 🔴 2026-11-29 §18 고침 5 ⑥ — 거절되면 창고 목록을 서버에서 새로 읽는다(꼴② 막다른 길 제거).
+                await ReloadWarehousesAsync();
+
                 Snackbar.Add($"매입명세서를 저장하지 못했습니다. {ApiErrorText.Extract(failBody, (int)resp.StatusCode)}", Severity.Error);
                 return;
             }

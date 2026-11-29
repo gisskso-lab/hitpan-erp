@@ -53,11 +53,14 @@ async function scenario1_매입처리(token, sample) {
       vatAmount: 100
     }]
   };
+  // 🔴 고침 5 ① — 저장 입구도 멱등키가 필요하다(고침 4 ①). 키 0 이면 400 이라 아래 시나리오가 다 끊겼다.
+  //   계산서 쪽(scenario3)과 같은 꼴로 호출마다 새 키를 만든다.
   const r = await fetch(`${API}/api/purchase/receipts`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`
+      Authorization: `Bearer ${token}`,
+      'Idempotency-Key': crypto.randomUUID().replaceAll('-', '')
     },
     body: JSON.stringify(body)
   });
@@ -89,9 +92,14 @@ async function scenario2_거래명세서(token, sample) {
       vatAmount: 200
     }]
   };
+  // 🔴 고침 5 ① — POST /api/sales/deliveries 에도 [IdempotencyKey] 가 있다(이 PR 전부터 · 회귀 아님).
   const create = await fetch(`${API}/api/sales/deliveries`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+      'Idempotency-Key': crypto.randomUUID().replaceAll('-', '')
+    },
     body: JSON.stringify(createBody)
   });
   if (!create.ok) {
@@ -104,9 +112,14 @@ async function scenario2_거래명세서(token, sample) {
   log('거래명세서 생성', true, `id=${id}`);
 
   // 2) 단건 confirm
+  // 🔴 고침 5 ① — 확정 입구도 [IdempotencyKey](이 PR 전부터 · 회귀 아님).
   const conf = await fetch(`${API}/api/sales/deliveries/${id}/confirm`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+      'Idempotency-Key': crypto.randomUUID().replaceAll('-', '')
+    },
     body: '{}'
   });
   if (!conf.ok) {

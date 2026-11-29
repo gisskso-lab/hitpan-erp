@@ -97,7 +97,9 @@ async function createPurchases() {
       memo: `E2E 테스트 매입 #${i + 1}`,
       items: [{ poItemId: null, itemId: it.id, warehouseId: defaultWarehouseId, qty, unitPrice: it.purchasePrice, supplyAmount: supply, vatAmount: vat }]
     };
-    const create = await api('POST', '/api/purchase/receipts', createBody);
+    // 🔴 고침 5 ① — 저장 입구도 멱등키가 필요하다(고침 4 ①). 키 0 이면 400 이라 이 아래 확정·판매·계산서가
+    //   전부 끊겼다. 호출마다 다른 키 = 잴 때마다 새 전표(캐시 적중으로 둘째 건이 가려지지 않는다).
+    const create = await api('POST', '/api/purchase/receipts', createBody, { 'Idempotency-Key': idem() });
     if (!create.ok) { log(`매입 #${i + 1} 생성`, false, `${create.status} ${create.raw.slice(0, 200)}`); continue; }
     const rid = create.body.receiptId ?? create.body.id;
     const conf = await api('POST', `/api/purchase/receipts/${rid}/confirm`, {}, { 'Idempotency-Key': idem() });
@@ -125,7 +127,9 @@ async function createSales() {
       memo: `E2E 테스트 명세서 #${i + 1}`,
       items: [{ orderItemId: null, itemId: it.id, warehouseId: defaultWarehouseId, qty, unitPrice, supplyAmount: supply, vatAmount: vat }]
     };
-    const create = await api('POST', '/api/sales/deliveries', createBody);
+    // 🔴 고침 5 ① — POST /api/sales/deliveries 에도 [IdempotencyKey] 가 있다(20260827작9 · 이 PR 전부터).
+    //   고침 4 의 회귀는 아니지만 같은 꼴로 끊기는 자리라 전수에서 함께 닫았다.
+    const create = await api('POST', '/api/sales/deliveries', createBody, { 'Idempotency-Key': idem() });
     if (!create.ok) { log(`거래명세서 #${i + 1} 생성`, false, `${create.status} ${create.raw.slice(0, 200)}`); continue; }
     const did = create.body.id ?? create.body.deliveryId;
     const conf = await api('POST', `/api/sales/deliveries/${did}/confirm`, {}, { 'Idempotency-Key': idem() });

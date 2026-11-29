@@ -7,9 +7,18 @@
 // 영역6: 노후 (대용량 조회)
 
 import autocannon from 'autocannon';
+import { randomUUID } from 'crypto';
 
 const API = 'http://localhost:5257';
 const TOKEN = process.env.TOKEN;
+
+// 🔴 2026-11-29 §18 고침 5 ① (PR #1058 · [4] 재확인 P1-NEW) — 저장·확정 입구는 서버에서 멱등키를 요구한다.
+//   키가 없으면 미들웨어가 본문을 보기도 전에 400 {error:"idempotency_key_required"} 를 돌려주므로,
+//   아래 혼돈·무지 칸(서버 본문 검증을 겨누는 칸)이 **서버 검증이 전부 사라져도 초록**이 된다.
+//   EVF 6대 영역은 베타 출시 절대 게이트다(사장님 품질 헌법) ⇒ 거짓 초록을 그대로 둘 수 없다.
+//   ⓐ 호출마다 다른 키(같은 키면 캐시 적중이 둘째 칸을 가린다) ⓑ 멱등 거절로 온 400 은 합격이 아니다.
+const idem = () => randomUUID().replaceAll('-', '');
+const notIdemReject = (r) => !/idempotency/i.test(String(r.raw ?? ''));
 
 const results = [];
 function log(area, name, ok, detail) {
@@ -135,14 +144,16 @@ async function testChaos() {
 
   // 없는 receiptId 확정 시도
   const fakeId = '00000000-0000-0000-0000-000000000000';
-  const r = await apiCall('POST', `/api/purchase/receipts/${fakeId}/confirm`, {});
-  log('혼돈', '없는 ID 확정 시도', r.status === 404 || r.status === 400,
-    `HTTP ${r.status} — ${r.status === 404 ? '404 정상' : r.status === 400 ? '400 정상' : '예상 외 응답'}`);
+  // ⬛ 낡음 (고침 5 ①): apiCall('POST', …/confirm, {}) — 키 0. 확정 입구의 [IdempotencyKey] 는 이 PR 전부터
+  //   있었으므로 이 두 칸은 고침 4 의 회귀가 아니라 **이전부터 거짓 초록**이었다.
+  const r = await apiCall('POST', `/api/purchase/receipts/${fakeId}/confirm`, {}, { 'Idempotency-Key': idem() });
+  log('혼돈', '없는 ID 확정 시도', (r.status === 404 || r.status === 400) && notIdemReject(r),
+    `HTTP ${r.status} — ${r.raw.slice(0, 100)}`);
 
   // 없는 delivery 확정
-  const r2 = await apiCall('POST', `/api/sales/deliveries/${fakeId}/confirm`, {});
-  log('혼돈', '없는 delivery 확정 시도', r2.status === 404 || r2.status === 400,
-    `HTTP ${r2.status}`);
+  const r2 = await apiCall('POST', `/api/sales/deliveries/${fakeId}/confirm`, {}, { 'Idempotency-Key': idem() });
+  log('혼돈', '없는 delivery 확정 시도', (r2.status === 404 || r2.status === 400) && notIdemReject(r2),
+    `HTTP ${r2.status} — ${r2.raw.slice(0, 100)}`);
 
   // 음수 수량 매입 시도
   const r3 = await apiCall('POST', '/api/purchase/receipts', {
@@ -150,8 +161,8 @@ async function testChaos() {
     receiptDate: new Date().toISOString().slice(0, 10),
     memo: '혼돈테스트',
     items: [{ poItemId: null, itemId: fakeId, warehouseId: fakeId, qty: -5, unitPrice: 1000, supplyAmount: -5000, vatAmount: -500 }]
-  });
-  log('혼돈', '음수 수량 매입 차단', r3.status === 400 || r3.status === 422,
+  }, { 'Idempotency-Key': idem() });
+  log('혼돈', '음수 수량 매입 차단', (r3.status === 400 || r3.status === 422) && notIdemReject(r3),
     `HTTP ${r3.status} — ${r3.raw.slice(0, 100)}`);
 
   // 단가 0원 매입 시도
@@ -160,8 +171,8 @@ async function testChaos() {
     receiptDate: new Date().toISOString().slice(0, 10),
     memo: '단가0테스트',
     items: [{ poItemId: null, itemId: fakeId, warehouseId: fakeId, qty: 10, unitPrice: 0, supplyAmount: 0, vatAmount: 0 }]
-  });
-  log('혼돈', '단가 0원 매입 차단', r4.status === 400 || r4.status === 422,
+  }, { 'Idempotency-Key': idem() });
+  log('혼돈', '단가 0원 매입 차단', (r4.status === 400 || r4.status === 422) && notIdemReject(r4),
     `HTTP ${r4.status} — ${r4.raw.slice(0, 100)}`);
 }
 
@@ -172,18 +183,18 @@ async function testIgnorance() {
   console.log('\n[영역5: 무지] 경계값 / 잘못된 입력');
 
   // 빈 body POST
-  const r1 = await apiCall('POST', '/api/purchase/receipts', {});
-  log('무지', '빈 body POST 차단', r1.status === 400,
-    `HTTP ${r1.status}`);
+  const r1 = await apiCall('POST', '/api/purchase/receipts', {}, { 'Idempotency-Key': idem() });
+  log('무지', '빈 body POST 차단', r1.status === 400 && notIdemReject(r1),
+    `HTTP ${r1.status} — ${r1.raw.slice(0, 100)}`);
 
   // 잘못된 날짜 형식
   const r2 = await apiCall('POST', '/api/purchase/receipts', {
     partnerId: '00000000-0000-0000-0000-000000000000',
     receiptDate: 'not-a-date',
     items: []
-  });
-  log('무지', '잘못된 날짜형식 차단', r2.status === 400,
-    `HTTP ${r2.status}`);
+  }, { 'Idempotency-Key': idem() });
+  log('무지', '잘못된 날짜형식 차단', r2.status === 400 && notIdemReject(r2),
+    `HTTP ${r2.status} — ${r2.raw.slice(0, 100)}`);
 
   // 매우 긴 문자열
   const longStr = 'A'.repeat(10000);

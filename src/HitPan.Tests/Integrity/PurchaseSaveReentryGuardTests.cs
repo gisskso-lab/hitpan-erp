@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using Xunit;
@@ -146,14 +147,269 @@ public sealed class PurchaseSaveReentryGuardTests
         AssertSendsSaveKey("PurchaseOrderPage", "po-save-");
     }
 
+    /// <summary>
+    /// 🔴 S4 — <b>저장 두 입구를 POST 하는 자리 가운데 멱등키를 안 보내는 곳이 레포 전체에 0</b>(고침 5 ②).
+    /// </summary>
+    /// <remarks>
+    /// 🔴 <b>왜 레포 전수인가</b> — 고침 4 는 데코레이터 2 + 화면 2 만 재면서 「두 입구를 POST 하는 <b>모든</b>
+    /// 호출자를 먼저 세고 함께 고쳤다」 고 적었는데, 조사 그물에 <c>.mjs</c> 가 없어 <c>tools/smoke-test/</c>
+    /// 5파일이 통째로 빠졌다. 거기 <b>키 없이 POST 하는 자리 11곳</b>이 남았고 그중 8곳은 <c>400</c> 을
+    /// <b>합격으로 읽어</b>, 서버 본문 검증이 전부 사라져도 초록이 되는 <b>거짓 초록</b>이 됐다
+    /// ([4] 재확인 P1-NEW). EVF 6대 영역은 <b>베타 출시 절대 게이트</b>다(사장님 품질 헌법).
+    /// <para>
+    /// S3 는 데코레이터와 두 화면만 보므로 <b>세 번째 호출자가 새로 들어오면 또 아무도 안 잡는다</b>.
+    /// ⇒ 폴더·확장자를 사람이 고르지 않고 레포를 훑어 <b>0</b> 을 센다. 이 게이트 자신이 헛돌지 않는다는 것은
+    /// 대조군 <see cref="S5_전수게이트_대조군_키없는_호출자를_실제로_잡는다"/> 가 잰다(「게이트는 글자가 아니라 동작」).
+    /// </para>
+    /// </remarks>
+    [Fact]
+    public void S4_저장두입구를_POST하는_모든자리가_키를_보낸다()
+    {
+        var root = RepoRoot();
+        var offenders = new List<string>();
+
+        foreach (var file in RepoCodeFiles(root))
+        {
+            string[] lines;
+            try { lines = File.ReadAllLines(file); }
+            catch (IOException) { continue; }
+
+            foreach (var at in FindKeylessSavePosts(lines))
+            {
+                offenders.Add($"{Path.GetRelativePath(root, file).Replace('\\', '/')}:{at + 1}  {lines[at].Trim()}");
+            }
+        }
+
+        Assert.True(offenders.Count == 0,
+            $"저장 두 입구를 POST 하면서 Idempotency-Key 를 안 보내는 자리 {offenders.Count}곳 — 서버가 키 없으면 " +
+            $"400 이므로 ① 실동작 흐름은 여기서 끊기고 ② 400 을 합격으로 읽는 시험이면 거짓 초록이 된다:\n  " +
+            string.Join("\n  ", offenders));
+    }
+
+    /// <summary>
+    /// 🔴 S5 — <b>대조군</b>. 위 전수 게이트가 <b>실제로</b> 키 없는 호출자를 잡고, 키를 보내는 자리·다른 길·
+    /// 조회는 <b>잡지 않는다</b>.
+    /// </summary>
+    /// <remarks>
+    /// 이 시험이 없으면 <c>FindKeylessSavePosts</c> 가 늘 빈 목록을 돌려주는 엉터리여도 S4 는 초록이다
+    /// (가짜 게이트 누적 31회+의 바로 그 자리). 그래서 <b>잡아야 하는 꼴</b>과 <b>잡으면 안 되는 꼴</b>을 둘 다 먹인다.
+    /// <para>
+    /// 🔴 길 글자를 <c>RcRoute</c>·<c>PoRoute</c> 로 쪼개 두는 까닭 — 이 파일에 길을 통째로 적으면 S4 가
+    /// <b>이 대조군 글자를</b> 키 없는 호출자로 잡는다. 이 파일을 전수에서 빼면 게이트에 구멍이 생기므로
+    /// <b>빼지 않고 글자를 쪼갰다</b>.
+    /// </para>
+    /// </remarks>
+    [Fact]
+    public void S5_전수게이트_대조군_키없는_호출자를_실제로_잡는다()
+    {
+        // ⓐ 키 없는 꼴 — 반드시 잡아야 한다(이번에 적발된 tools/smoke-test 꼴 그대로)
+        Assert.Single(FindKeylessSavePosts(new[] { $"const create = await api('POST', '{RcRoute}', createBody);" }));
+        Assert.Single(FindKeylessSavePosts(new[] { $"const po = await POST('{PoRoute}', {{ partnerId: p.id }});" }));
+
+        // ⓑ 키를 보내는 꼴 — 잡으면 거짓 빨강이다
+        Assert.Empty(FindKeylessSavePosts(
+            new[] { $"const create = await api('POST', '{RcRoute}', body, {{ 'Idempotency-Key': idem() }});" }));
+
+        // ⓒ C# 꼴 — 헤더를 **다음 문장**에서 싣는다. 그 줄까지 보고 판정해야 한다
+        Assert.Empty(FindKeylessSavePosts(new[]
+        {
+            $"using var req = new HttpRequestMessage(HttpMethod.Post, \"{PoRoute}\") {{ Content = content }};",
+            "if (!req.Headers.TryAddWithoutValidation(\"Idempotency-Key\", \"po-save-\" + _draft.Id))"
+        }));
+
+        // ⓓ 하위 길(확정·전환·상세)은 저장 입구가 아니다 — 세면 거짓 빨강
+        Assert.Empty(FindKeylessSavePosts(new[] { $"await api('POST', `{RcRoute}/${{rid}}/confirm`, {{}});" }));
+
+        // ⓔ 조회(GET)는 세지 않는다
+        Assert.Empty(FindKeylessSavePosts(new[] { $"const rec = await api('GET', '{RcRoute}');" }));
+
+        // ⓕ 주석에 적힌 ⬛ 낡음 호출은 세지 않는다 — 세면 고친 자리마다 거짓 빨강이 된다
+        Assert.Empty(FindKeylessSavePosts(
+            new[] { $"//   ⬛ 낡음: using var resp = await Http.PostAsJsonAsync(\"{RcRoute}\", request);" }));
+
+        // ⓖ 옆 호출의 키가 이 자리를 가려서는 안 된다 — 뒤 줄은 헤더 짓는 줄만 받아들인다
+        Assert.Single(FindKeylessSavePosts(new[]
+        {
+            $"const create = await api('POST', '{RcRoute}', createBody);",
+            "if (!create.ok) { continue; }",
+            $"const conf = await api('POST', `{RcRoute}/${{rid}}/confirm`, {{}}, {{ 'Idempotency-Key': idem() }});"
+        }));
+    }
+
+    // ──────────── 전수 게이트(S4 · S5)가 쓰는 자리 — 고침 5 ② ────────────
+
+    // 🔴 길 글자를 쪼개 둔다 — 통째로 적으면 S4 가 이 파일의 대조군 글자를 호출자로 잡는다(S5 주석 참조).
+    private const string RcRoute = "/api/purchase/" + "receipts";
+    private const string PoRoute = "/api/purchase/" + "orders";
+
+    /// <summary>레포 뿌리 — 시험 산출물 폴더를 잘못 집지 않게 <c>src</c> + <c>scripts</c> 둘로 가린다.</summary>
+    /// <remarks>선례: <c>P0DeliveryPathGateTests.RepoRoot</c> · <c>AbsenceGuardTests.RepoRoot</c> 와 같은 꼴.</remarks>
+    private static string RepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !(Directory.Exists(Path.Combine(dir.FullName, "src"))
+                                 && Directory.Exists(Path.Combine(dir.FullName, "scripts"))))
+            dir = dir.Parent;
+        Assert.True(dir is not null, "레포 뿌리를 못 찾았다(src + scripts 폴더 기준).");
+        return dir!.FullName;
+    }
+
+    /// <summary>레포의 <b>코드</b> 파일 전부 — 폴더·확장자를 사람이 골라 빠뜨리지 않게 훑는다(고침 5 ②).</summary>
+    /// <remarks>
+    /// 🔴 고침 4 의 전수가 틀린 까닭이 바로 <b>확장자 그물</b>이었다(<c>.mjs</c> 가 없었다) ⇒ 호출자가 살 수 있는
+    /// 확장자를 넓게 받는다. 문서(<c>.md</c>)는 호출자가 아니라 설명이므로 세지 않는다(표 안의
+    /// 「POST /api/purchase/orders」 가 거짓 빨강이 된다). 산출물·외부 묶음 폴더는 레포 코드가 아니다.
+    /// </remarks>
+    private static IEnumerable<string> RepoCodeFiles(string root)
+    {
+        var exts = new[] { ".cs", ".js", ".mjs", ".cjs", ".ts", ".jsx", ".tsx", ".razor", ".sh", ".ps1", ".psm1", ".py", ".http" };
+        var skipDirs = new[] { ".git", "node_modules", "bin", "obj", ".vs", "packages", "dist", "TestResults", "artifacts" };
+
+        foreach (var file in Directory.EnumerateFiles(root, "*.*", SearchOption.AllDirectories))
+        {
+            if (!exts.Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase)) continue;
+
+            var rel = Path.GetRelativePath(root, file).Replace('\\', '/');
+            if (rel.Split('/').Any(seg => skipDirs.Contains(seg, StringComparer.OrdinalIgnoreCase))) continue;
+
+            yield return file;
+        }
+    }
+
+    /// <summary>
+    /// 저장 두 입구를 POST 하면서 멱등키를 싣지 않는 줄의 <b>번호(0 기준)</b>를 돌려준다(고침 5 ②).
+    /// </summary>
+    /// <remarks>
+    /// ① 길이 <b>그 입구에서 끝나야</b> 센다 — <c>/confirm</c> · <c>/{id}</c> · <c>?from=</c> 는 다른 길이다.<br/>
+    /// ② 주석 줄은 세지 않는다 — ⬛ 낡음 주석에 옛 호출이 살아 있어 고친 자리마다 거짓 빨강이 된다.<br/>
+    /// ③ POST 표시는 <b>호출 덩이</b> 안에서 찾는다 — 생 <c>fetch</c> 는 <c>method: 'POST'</c> 가 다음 줄에 있다.<br/>
+    /// ④ 키는 그 덩이 + <b>뒤쪽의 헤더 짓는 줄</b>에서 찾는다. 뒤 줄을 무조건 보면 <b>옆 호출의 키가 이 자리를
+    ///    가려</b> 거짓 초록이 되므로(e2e 꼴: 키 없는 생성 다음 줄에 키 있는 확정), <c>Headers.Add</c>·
+    ///    <c>Headers.TryAddWithoutValidation</c> 줄만 받아들인다.
+    /// </remarks>
+    private static List<int> FindKeylessSavePosts(IReadOnlyList<string> lines)
+    {
+        var hits = new List<int>();
+        for (var i = 0; i < lines.Count; i++)
+        {
+            if (IsCommentLine(lines[i])) continue;
+            if (!MentionsSaveEntrance(lines[i])) continue;
+
+            var chunk = CallChunk(lines, i);
+            if (!LooksLikePost(chunk)) continue;
+            if (chunk.Contains("Idempotency-Key", StringComparison.OrdinalIgnoreCase)) continue;
+
+            hits.Add(i);
+        }
+
+        return hits;
+    }
+
+    private static bool IsCommentLine(string line)
+    {
+        var l = line.TrimStart();
+        return l.StartsWith("//", StringComparison.Ordinal)
+            || l.StartsWith("*", StringComparison.Ordinal)
+            || l.StartsWith("#", StringComparison.Ordinal)
+            || l.StartsWith("--", StringComparison.Ordinal)
+            || l.StartsWith("@*", StringComparison.Ordinal)
+            || l.StartsWith("<!--", StringComparison.Ordinal);
+    }
+
+    /// <summary>그 줄이 <b>저장 입구 자체</b>를 가리키는가 — 하위 길·질의문자열은 다른 길이라 세지 않는다.</summary>
+    private static bool MentionsSaveEntrance(string line)
+    {
+        foreach (var route in new[] { "api/purchase/orders", "api/purchase/receipts" })
+        {
+            var from = 0;
+            while (from <= line.Length - route.Length)
+            {
+                var at = line.IndexOf(route, from, StringComparison.Ordinal);
+                if (at < 0) break;
+
+                var after = at + route.Length;
+                var c = after < line.Length ? line[after] : '\0';
+
+                // 길이 여기서 끝나야 저장 입구다. 뒤에 '/'·'?'·글자가 붙으면 확정·상세·조회 등 다른 길이다.
+                if (c is '\0' or '\'' or '"' or '`' or ')' or ',' or ' ' or ';') return true;
+                from = after;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool LooksLikePost(string chunk)
+        => chunk.Contains("'POST'", StringComparison.Ordinal)
+        || chunk.Contains("\"POST\"", StringComparison.Ordinal)
+        || chunk.Contains("POST(", StringComparison.Ordinal)
+        || chunk.Contains("HttpMethod.Post", StringComparison.Ordinal)
+        || chunk.Contains("PostAsJsonAsync", StringComparison.Ordinal)
+        || chunk.Contains("PostAsync", StringComparison.Ordinal);
+
+    /// <summary>그 줄에서 시작하는 <b>호출 한 덩이</b>(괄호가 닫힐 때까지 · 최대 20줄) + 뒤쪽 헤더 짓는 줄.</summary>
+    private static string CallChunk(IReadOnlyList<string> lines, int at)
+    {
+        var depth = 0;
+        var opened = false;
+        var end = Math.Min(lines.Count - 1, at + 20);
+
+        for (var i = at; i <= end; i++)
+        {
+            foreach (var c in lines[i])
+            {
+                if (c is '(' or '{' or '[') { depth++; opened = true; }
+                else if (c is ')' or '}' or ']') depth--;
+            }
+
+            if (opened && depth <= 0) { end = i; break; }
+        }
+
+        var body = lines.Skip(at).Take(end - at + 1).Where(l => !IsCommentLine(l));
+        var chunk = string.Join("\n", body);
+
+        // C# 은 헤더를 다음 문장에서 싣는다 — 그 꼴의 줄만 덧붙인다(옆 호출의 키에 가려지지 않게).
+        for (var j = end + 1; j < Math.Min(lines.Count, end + 5); j++)
+        {
+            if (lines[j].Contains("Headers.TryAddWithoutValidation", StringComparison.Ordinal)
+                || lines[j].Contains("Headers.Add", StringComparison.Ordinal))
+            {
+                chunk += "\n" + lines[j];
+            }
+        }
+
+        return chunk;
+    }
+
     // ──────────────────────────── 재는 자리 ────────────────────────────
 
-    /// <summary>저장 입구 바로 위에 <c>[IdempotencyKey]</c> 가 붙어 있는가(고침 4 ①).</summary>
+    /// <summary>저장 입구와 <b>같은 메서드</b>에 <c>[IdempotencyKey]</c> 가 붙어 있는가(고침 4 ① · 고침 5 ④㉠).</summary>
+    /// <remarks>
+    /// 🔴 2026-11-29 §18 고침 5 ④㉠ ([3-V] V-2 ⒜) — <b>줄 인접</b>으로 재면 거짓 빨강이 난다.
+    /// 변이: <c>[IdempotencyKey]</c> 를 <c>[HttpPost("orders")]</c> <b>위로</b> 올리면 C# 의미는 똑같은데
+    /// (속성 순서는 의미에 영향이 없고 둘 다 <c>endpoint.Metadata</c> 로 들어가 미들웨어가 똑같이 찾는다)
+    /// 시험만 빨개졌다. <b>거짓 빨강은 시험을 끄게 만든다.</b>
+    /// <para>⬛ 낡음: <c>Assert.Equal("[IdempotencyKey]", controllerLines[at + 1]);</c></para>
+    /// ⇒ 그 입구가 속한 <b>속성 묶음 전체</b>에서 찾는다(빈 줄은 건너뛰고, 속성이 아닌 줄 = 메서드 머리에서 멈춘다).
+    /// 순서·줄 인접과 무관하게 같은 메서드에 붙어 있으면 합격이고, 다른 메서드로 새면 묶음이 끊겨 빨강이다.
+    /// </remarks>
     private static void AssertIdempotentPost(List<string> controllerLines, string route)
     {
         var at = controllerLines.FindIndex(l => l == $"[HttpPost(\"{route}\")]");
         Assert.True(at >= 0, $"PurchaseController: [HttpPost(\"{route}\")] 를 찾지 못했다.");
-        Assert.Equal("[IdempotencyKey]", controllerLines[at + 1]);
+
+        static bool IsAttr(string l) => l.StartsWith("[", StringComparison.Ordinal);
+        static bool InCluster(string l) => IsAttr(l) || string.IsNullOrWhiteSpace(l);
+
+        var from = at;
+        while (from - 1 >= 0 && InCluster(controllerLines[from - 1])) from--;
+        var to = at;
+        while (to + 1 < controllerLines.Count && InCluster(controllerLines[to + 1])) to++;
+
+        var cluster = controllerLines.GetRange(from, to - from + 1).Where(IsAttr).ToList();
+        Assert.True(cluster.Contains("[IdempotencyKey]"),
+            $"PurchaseController: [HttpPost(\"{route}\")] 메서드에 [IdempotencyKey] 가 없다 — 응답만 잃은 뒤의 " +
+            $"재시도가 전표를 2장 만든다. 그 메서드의 속성 묶음 = 「{string.Join(" ", cluster)}」");
     }
 
     /// <summary>화면이 저장 호출에 멱등키 헤더를 실어 보내는가(고침 4 ①).</summary>
@@ -192,9 +448,15 @@ public sealed class PurchaseSaveReentryGuardTests
         //   ⬛ 낡음: Assert.Contains(flag, button[0][at..], StringComparison.Ordinal);
         var expr = DisabledExpression(page, onClick, button[0][at..]);
         var terms = SplitTopLevelOr(expr);
+
+        // 🔴 2026-11-29 §18 고침 5 ④㉢ ([3-V] V-2 · [4] V-C) — 문구가 원인을 틀리게 알려 주면 고치는 사람이
+        //   엉뚱한 자리를 본다. 종전 문구는 「&& 로 묶이면…」 뿐이라, 겉괄호(((x)))로 빨개졌을 때 거짓 안내였다.
+        //   겉괄호는 이제 비교 전에 벗기므로(④㉡) 괄호 때문에 빨개지는 길은 없다 — 그 사실도 함께 알린다.
         Assert.True(terms.Any(t => string.Equals(t, flag, StringComparison.Ordinal)),
             $"{page}: {onClick} 단추의 Disabled 식에 「{flag}」 가 단독 항(또는 || 로만 이어진 항)으로 없다 — " +
-            $"&& 로 묶이면 그 표시만으로는 단추가 회색이 되지 않는다. 지금 식 = 「{expr}」");
+            $"&& · ! · 비교식 안에 묶이면 그 표시 혼자서는 단추가 회색이 되지 않는다. " +
+            $"(군더더기 겉괄호는 비교 전에 벗기므로 괄호 탓은 아니다.) " +
+            $"지금 식 = 「{expr}」 · 가른 항 = 「{string.Join(" | ", terms)}」");
     }
 
     /// <summary><c>Disabled=</c> 뒤의 식 글자만 떼어 낸다. <c>@(…)</c> 는 식 안에 따옴표가 있어 괄호 짝으로 자른다.</summary>
@@ -223,9 +485,51 @@ public sealed class PurchaseSaveReentryGuardTests
         return string.Empty;
     }
 
+    /// <summary>
+    /// 군더더기 <b>겉괄호</b>를 벗긴다 — <c>((x))</c> → <c>x</c>(고침 5 ④㉡).
+    /// </summary>
+    /// <remarks>
+    /// 🔴 2026-11-29 §18 고침 5 ④㉡ ([3-V] V-2 ⒝ · [4] V-C) — 항을 <b>글자로</b> 견주므로 무해한 괄호 하나에
+    /// 거짓 빨강이 났다. 변이 <c>Disabled="@((_isSaving))"</c> 는 Razor 동작이 똑같은데 S1 이 빨개졌다.
+    /// <para>
+    /// 🔴 <c>(a) || (b)</c> 처럼 맨 앞 <c>(</c> 와 맨 끝 <c>)</c> 가 <b>짝이 아닌</b> 경우는 벗기지 않는다 —
+    /// 괄호 깊이가 가운데서 0 이 되는지로 가린다. 따옴표 안의 괄호는 세지 않는다(<c>_status == "f(x)"</c>).
+    /// </para>
+    /// </remarks>
+    private static string Unwrap(string expr)
+    {
+        var s = expr.Trim().TrimStart('@').Trim();
+        while (s.Length >= 2 && s[0] == '(' && s[^1] == ')')
+        {
+            var depth = 0;
+            var inString = false;
+            var wraps = true;
+            for (var i = 0; i < s.Length; i++)
+            {
+                var c = s[i];
+                if (c == '"') { inString = !inString; continue; }
+                if (inString) continue;
+
+                if (c == '(') depth++;
+                else if (c == ')') depth--;
+
+                // 맨 끝보다 앞에서 깊이가 0 이 되면 맨 앞 괄호는 맨 끝 괄호의 짝이 아니다.
+                if (depth == 0 && i < s.Length - 1) { wraps = false; break; }
+            }
+
+            if (!wraps) break;
+            s = s[1..^1].Trim();
+        }
+
+        return s;
+    }
+
     /// <summary>식을 <b>맨 바깥</b> <c>||</c> 로만 가른다 — 괄호 안 · 따옴표 안의 <c>||</c> 는 가르지 않는다.</summary>
     private static List<string> SplitTopLevelOr(string expr)
     {
+        // 🔴 고침 5 ④㉡ — 가르기 전에 겉괄호를 벗긴다. @((a || b)) 같은 꼴도 두 항으로 제대로 갈라진다.
+        expr = Unwrap(expr);
+
         var terms = new List<string>();
         var depth = 0;
         var inString = false;
@@ -252,7 +556,9 @@ public sealed class PurchaseSaveReentryGuardTests
         }
 
         terms.Add(expr[start..]);
-        return terms.Select(t => t.Trim().TrimStart('@').Trim()).ToList();
+
+        // 🔴 고침 5 ④㉡ — 항마다 겉괄호를 벗겨 견준다: 「(_isSaving)」 과 「_isSaving」 은 같은 항이다.
+        return terms.Select(Unwrap).ToList();
     }
 
     /// <summary>② 짜임 — 막고 · 켜고 · <c>try</c> 안에서 모든 길을 돌고 · <c>finally</c> 한 자리에서 푼다.</summary>

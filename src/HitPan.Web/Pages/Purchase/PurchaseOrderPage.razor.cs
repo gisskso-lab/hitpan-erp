@@ -350,7 +350,16 @@ public partial class PurchaseOrderPage : ComponentBase
                 //   (uk_tenant_key) 다른 길이 같은 Id 를 생 키로 쓰면 겹치기 때문이다. 머리말 8자 = 최소 길이 충족.
                 using var content = JsonContent.Create(request);
                 using var req = new HttpRequestMessage(HttpMethod.Post, "api/purchase/orders") { Content = content };
-                req.Headers.TryAddWithoutValidation("Idempotency-Key", "po-save-" + _draft.Id);
+                // 🔴 2026-11-29 §18 고침 5 ⑤ (PR #1058 · [3-V] V-4 · 헌법 #23) — 헤더가 실렸는지 **확인한다**(매입명세서와 짝).
+                //   ⬛ 낡음: req.Headers.TryAddWithoutValidation("Idempotency-Key", "po-save-" + _draft.Id);  ← 반환값 버림
+                //   까닭 — 못 실으면 서버가 키 없는 요청으로 보고 400 「'Idempotency-Key' 헤더가 필요합니다」 를
+                //   돌려주고, ApiErrorText 가 그 문장을 맨 먼저 꺼내 고객 화면에 개발 용어가 그대로 뜬다.
+                if (!req.Headers.TryAddWithoutValidation("Idempotency-Key", "po-save-" + _draft.Id))
+                {
+                    Snackbar.Add("지금은 저장을 보낼 수 없습니다. 화면을 새로 열고 다시 저장해 주세요.", Severity.Error);
+                    return;
+                }
+
                 using var resp = await Http.SendAsync(req);
                 // 성공 시 Created 이며 본문에 id 가 온다.
                 if (resp.IsSuccessStatusCode)
@@ -382,6 +391,19 @@ public partial class PurchaseOrderPage : ComponentBase
                 //   표시·return 으로 사용자가 재시도하게 한다. 가짜 채번 제거.
                 // 🔴 2026-11-29 CTO 전결 3 ⓒ (PR #1058 고침 2) — 서버 문장을 버리지 않는다(매입명세서와 짝 · 삭제 길 선례).
                 // ⬛ 낡음: Snackbar.Add($"발주서 저장 실패 (응답 {(int)resp.StatusCode}). 저장되지 않았습니다. 다시 시도해주세요.", Severity.Error);
+                // 🔴 2026-11-29 §18 고침 5 ③ (PR #1058 · [4] 재확인 P2-NEW · [3-V] V-1) — 409 는 「이미 저장되었습니다」 다.
+                //   장면 — 저장이 서버에는 들어갔는데 응답만 잃었다 → 화면은 「저장하지 못했습니다」 → 사용자가 줄을
+                //   고쳐 다시 저장 → 같은 키 + 다른 본문 → 409. 미들웨어 문안의 「새 요청으로 다시 시도해주세요」 를
+                //   따르는 손은 [복사](새 Guid = 새 키) 뿐이고, 그러면 **둘째 전표가 생긴다** = 고침 4 ①이 막으려던
+                //   바로 그 사고다. 미들웨어 문안은 다른 입구도 쓰므로 손대지 않고 화면에서 받아 갈라 준다.
+                if (resp.StatusCode == System.Net.HttpStatusCode.Conflict)
+                {
+                    Snackbar.Add(
+                        "이 발주서는 이미 저장되었습니다. 발주서 목록에서 저장된 내용을 확인한 뒤 고쳐 주세요.",
+                        Severity.Info);
+                    return;
+                }
+
                 var failBody = await resp.Content.ReadAsStringAsync();
                 Snackbar.Add($"발주서를 저장하지 못했습니다. {ApiErrorText.Extract(failBody, (int)resp.StatusCode)}", Severity.Error);
                 return;

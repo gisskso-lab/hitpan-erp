@@ -136,7 +136,9 @@ async function createPurchases() {
         vatAmount: vat,
       }],
     };
-    const create = await api('POST', '/api/purchase/receipts', createBody);
+    // 🔴 고침 5 ① — 저장 입구도 멱등키가 필요하다(고침 4 ①). 키 0 이면 400 이라 아래 확정·판매·계산서가
+    //   전부 끊겼다. 호출마다 다른 키 = 잴 때마다 새 전표.
+    const create = await api('POST', '/api/purchase/receipts', createBody, { 'Idempotency-Key': idem() });
     if (!create.ok) {
       log(`매입 #${i + 1} 생성`, false, `HTTP ${create.status} — ${create.raw.slice(0, 200)}`);
       continue;
@@ -189,7 +191,8 @@ async function createSales() {
         vatAmount: vat,
       }],
     };
-    const create = await api('POST', '/api/sales/deliveries', createBody);
+    // 🔴 고침 5 ① — POST /api/sales/deliveries 에도 [IdempotencyKey] 가 있다(이 PR 전부터 · 회귀 아님).
+    const create = await api('POST', '/api/sales/deliveries', createBody, { 'Idempotency-Key': idem() });
     if (!create.ok) {
       log(`거래명세서 #${i + 1} 생성`, false, `HTTP ${create.status} — ${create.raw.slice(0, 200)}`);
       continue;
