@@ -227,13 +227,32 @@ if ($banHits -gt 0) { throw "  ❌ 게이트2 실패: 금지 구문(USE/CREATE D
 #   ② 컬럼 `COMMENT 'CREATE TABLE …'` 2곳으로 154 를 채우면 통과했다(②는 문법 적법 = **사고로도 난다**). 같은 표를 두 번 적어도 통과했다.
 #   ⇒ ㉠ 주석 거른 몸(`$sqlNoComments`)에서 ㉡ **줄머리 문장**만 보고 ㉢ **표 이름 distinct** 로 센다.
 # 🔴 고침 2 (2026-11-29 · [4] 검증팀장 적-5 적발) — 줄 주석만 거른 몸으로는 `INSERT /*!40000*/ INTO users` 처럼
-#   **블록 주석을 끼워** 문장 꼴을 깨면 셈을 빠져나간다. ⇒ 게이트3·4 는 `/* … */` 까지 걷어낸 몸(`$sqlData`)으로 센다.
+#   **블록 주석을 끼워** 문장 꼴을 깨면 셈을 빠져나간다. ⇒ 게이트3·4 는 `/* … */` 까지 걷어낸 몸(`$sqlData`)으로 센다. ⬛ [고침 3 이 이 방식을 버렸다 — `/*! … */` 는 실행 구문이라 걷어내면 샌다]
 #   트리거는 `/*!50003 … */` 안에 있으므로 **트리거 셈만** 종전처럼 날 `$sql` 을 쓴다(실측: 트리거 몸에 INSERT 0건).
-$sqlData = [regex]::Replace($sqlNoComments, '(?s)/\*.*?\*/', ' ')
+# 🔴 고침 3 (2026-11-29 · [4] 재확인 P1 재-1·재-2 · P2 재-3·재-4 · [3-V] 재확인 재-A) — **문장 단위**로 센다.
+#   ㉠ `/*!NNNNN … */` 는 주석이 **아니다** — MariaDB 가 판 번호를 보고 **실행하는 구문**이다(이 DDL 의 트리거 3개가 그 안에서 돈다).
+#      고침 2 처럼 걷어내면 `/*!40000 INSERT INTO users … */;` · `/*!40000 LOAD DATA … */;` 가 셈에서 **사라져 통과**했다(실측) ⇒ 걷어내지 말고 **속을 꺼낸다**.
+#   ㉡ 그냥 블록 주석(`/* … */`)은 실행되지 않으니 지운다.
+#   ㉢ `;` 로 **문장**을 쪼개 **머리 낱말**만 본다 ⇒ 한 줄에 둘(적-3)도 세고, 설명·문자열 안 글자는 문장 머리가 아니라 **거짓 차단 0**.
+#      ([3-V] 재-A 가 걱정한 자리 — 정본에 `COMMENT='… INSERT ONLY …'` 가 **14곳** 있다. 글로 때우지 않고 **구조로** 없앴다.)
+#   ㉣ `INTO` 는 MySQL·MariaDB 에서 **선택**이다(재-3 `INSERT \`users\` …` · 재-4 `REPLACE \`users\` …`) ⇒ 없는 꼴도 센다.
+#      값 꼴(`(` · `VALUES` · `VALUE` · `SET` · `SELECT`)이 뒤따를 때만 **데이터 문장**으로 본다(설명 글 `INSERT ONLY 원장` 같은 꼴을 안 센다).
 # ⬛ [낡은 줄 · 고침 1 전] $tableCount = ([regex]::Matches($sql, 'CREATE TABLE')).Count
 # ⬛ [낡은 줄 · 고침 2 전 · 몸이 `$sqlNoComments` 였다] $tableNames = [regex]::Matches($sqlNoComments, …)
-$tableNames   = [regex]::Matches($sqlData, '(?im)^\s*CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?([A-Za-z0-9_$]+)`?') |
-                ForEach-Object { $_.Groups[1].Value.ToLowerInvariant() }
+# ⬛ [낡은 줄 · 고침 3 전 · `/*! … */` 를 걷어내 버렸다] $sqlData = [regex]::Replace($sqlNoComments, '(?s)/\*.*?\*/', ' ')
+$sqlExec   = [regex]::Replace($sqlNoComments, '(?s)/\*!\d*\s?(.*?)\*/', ' $1 ')   # 조건부 실행 구문 → 속만 남긴다
+$sqlExec   = [regex]::Replace($sqlExec, '(?s)/\*.*?\*/', ' ')                      # 그냥 블록 주석 → 지운다
+$stmtList  = $sqlExec -split ';'
+$tableHead = '(?is)^\s*CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?([A-Za-z0-9_$]+)`?'
+$dataHead  = '(?is)^\s*(?:INSERT|REPLACE)(?:\s+(?:LOW_PRIORITY|DELAYED|HIGH_PRIORITY|IGNORE))*(?:\s+INTO)?\s+`?([A-Za-z0-9_$]+)`?\s*(?:\(|VALUES\b|VALUE\b|SET\b|SELECT\b)'
+$tableNames = @(); $dataTables = @(); $loadDataCount = 0
+foreach ($stmtOne in $stmtList) {
+    $mTable = [regex]::Match($stmtOne, $tableHead)
+    if ($mTable.Success) { $tableNames += $mTable.Groups[1].Value.ToLowerInvariant(); continue }
+    $mData = [regex]::Match($stmtOne, $dataHead)
+    if ($mData.Success) { $dataTables += $mData.Groups[1].Value.ToLowerInvariant(); continue }
+    if ($stmtOne -match '(?is)^\s*LOAD\s+DATA') { $loadDataCount++ }
+}
 $tableCount   = (@($tableNames) | Sort-Object -Unique).Count
 # 트리거는 `/*!50003 … */` 지시 블록 안에 있어 주석 거른 몸에서는 사라진다 ⇒ 종전처럼 `$sql` 에서 센다(손 0).
 $triggerCount = ([regex]::Matches($sql, '(?im)CREATE.*TRIGGER|50003 .*TRIGGER')).Count
@@ -251,22 +270,25 @@ if ($triggerCount -lt 3) { throw "  ❌ 게이트3 실패: 트리거 누락 — 
 #   `REPLACE INTO employees` · `INSERT IGNORE INTO employees` 로 **실데이터를 실어도 그대로 통과**했다(실측 M5 · M6).
 #   ⇒ 데이터를 넣는 문장 꼴(`INSERT`/`REPLACE` + `LOW_PRIORITY`/`DELAYED`/`HIGH_PRIORITY`/`IGNORE` 수식어)을 모두 센다.
 $allowInsertTables = @('common_codes', 'schema_migrations')
-$insertVerb  = '(?:INSERT|REPLACE)(?:\s+(?:LOW_PRIORITY|DELAYED|HIGH_PRIORITY|IGNORE))*\s+INTO'
+# ⬛ [낡은 줄 · 고침 3 전] $insertVerb = '(?:INSERT|REPLACE)(?:\s+(?:…))*\s+INTO'  ← `INTO` 를 필수로 요구해 `INSERT \`users\` …` 꼴이 샜다(재-3 · 재-4)
 # 🔴 고침 2 (2026-11-29 · [4] 적-3 · 적-5 · 적-6 적발) — 세 자리를 더 막는다.
 #   ㉠ **줄머리만 세던 탓에** 한 줄에 둘(`… common_codes …; INSERT INTO users …`)이면 뒤 문장이 안 세어졌다 ⇒ **줄머리 닻을 뺀다**(어디에 있든 센다).
 #     이 방향은 **막는 쪽으로 틀린다**(문자열 안 글자까지 세면 차단) — 정본 실측은 그대로 2건이라 거짓 차단 0.
-#   ㉡ 블록 주석 끼우기는 `$sqlData`(위 고침 2)로 막힌다.
+#   ㉡ 블록 주석 끼우기는 `$sqlData`(위 고침 2)로 막힌다. ⬛ [고침 3 에서 `$sqlExec` 문장 가르기로 바뀜]
 #   ㉢ `LOAD DATA … INTO TABLE users` 는 INSERT 가 아니라 아예 안 걸렸다 ⇒ 1건이라도 있으면 차단(게이트2 는 손 0 · 이 게이트 안에서 받는다).
 # ⬛ [낡은 줄 · 고침 1 전] $insertCount = ([regex]::Matches($sql, '(?im)^\s*INSERT\s+INTO')).Count
 # ⬛ [낡은 줄 · 고침 2 전 · 줄머리 닻 `^\s*` 이 있었다] $insertCount = ([regex]::Matches($sqlNoComments, '(?im)^\s*' + $insertVerb)).Count
-$insertCount = ([regex]::Matches($sqlData, '(?i)' + $insertVerb)).Count
-$allowInsert = 0
-foreach ($allowTable in $allowInsertTables) {
-    $allowInsert += ([regex]::Matches($sqlData, '(?i)' + $insertVerb + '\s+`?' + [regex]::Escape($allowTable) + '`?[\s(]')).Count
+# ⬛ [낡은 줄 · 고침 3 전 · 글자 셈이었다] $insertCount = ([regex]::Matches($sqlData, '(?i)' + $insertVerb)).Count · $allowInsert = foreach(…)
+# 🔴 고침 3 — 위에서 **문장 머리**로 가른 결과($dataTables)를 그대로 쓴다. 허용 표 이름과 **정확히 같은** 것만 허용으로 센다.
+$insertCount = @($dataTables).Count
+$allowInsert = @($dataTables | Where-Object { $allowInsertTables -contains $_ }).Count
+if (($insertCount - $allowInsert) -gt 0) {
+    $badTables = (@($dataTables | Where-Object { $allowInsertTables -notcontains $_ }) | Sort-Object -Unique) -join ' · '
+    throw "  ❌ 게이트4 실패: 허용 표($($allowInsertTables -join ' · ')) 외 데이터 문장 $($insertCount - $allowInsert) 건 혼입(표: $badTables · 실데이터 의심). 출시 차단."
 }
-if (($insertCount - $allowInsert) -gt 0) { throw "  ❌ 게이트4 실패: 허용 표($($allowInsertTables -join ' · ')) 외 데이터 INSERT · REPLACE $($insertCount - $allowInsert) 건 혼입(실데이터 의심). 출시 차단." }
-$loadDataCount = ([regex]::Matches($sqlData, '(?i)LOAD\s+DATA')).Count
-if ($loadDataCount -gt 0) { throw "  ❌ 게이트4 실패: LOAD DATA 구문 $loadDataCount 건 — 파일에서 데이터를 싣는 길(실데이터 의심). 출시 차단." }
+# ⬛ [낡은 줄 · 고침 3 전 · `$sqlData` 가 `/*! … */` 를 걷어내 `/*!40000 LOAD DATA … */` 가 샜다] $loadDataCount = ([regex]::Matches($sqlData, '(?i)LOAD\s+DATA')).Count
+# 🔴 고침 3 — `$loadDataCount` 는 위 문장 가르기에서 **문장 머리**로 센다(조건부 실행 구문 속까지 본다).
+if ($loadDataCount -gt 0) { throw "  ❌ 게이트4 실패: LOAD DATA 문장 $loadDataCount 건 — 파일에서 데이터를 싣는 길(실데이터 의심). 출시 차단." }
 # 🔴 남는 구멍 (고침 1 로도 안 막힌다 · [3-V] V-4 · 베타 전 자리로 올림)
 #   허용 표(`common_codes`)의 INSERT **문장 안에** 고객 행을 이어 붙이면 이 게이트는 통과한다 — 문장 수만 세고 **행 내용은 안 본다**.
 #   `common_codes` 에는 `tenant_id` 컬럼이 있어 `schema_migrations`(그 컬럼 자체가 없음)보다 위험한 바구니다.
