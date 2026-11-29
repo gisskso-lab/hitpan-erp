@@ -123,7 +123,51 @@ public sealed class PurchaseSaveReentryGuardTests
         Assert.DoesNotContain("_isConfirming", code, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// 🔴 S3 — <b>저장 입구도 서버에서 막혀 있고, 두 화면이 키를 보낸다</b>(고침 4 ① · [4] 재확인 P1-A).
+    /// </summary>
+    /// <remarks>
+    /// 화면 표시(<c>_isSaving</c>)는 <b>한 호출 안의 둘째 클릭</b>만 막는다. 서버가 전표를 만들고 <b>응답만 잃으면</b>
+    /// 화면엔 「저장하지 못했습니다」 가 뜨고 표시는 이미 풀려 있어, 사용자가 다시 누르면 전표 2장이 된다.
+    /// 그래서 확정 입구와 같이 서버에서 막는다. 🔴 <b>한쪽만 있으면 저장이 전부 400 이 된다</b>(키 없으면 400) —
+    /// 그래서 서버 데코레이터와 화면의 키 전송을 <b>한 시험에서 함께</b> 잰다.
+    /// </remarks>
+    [Fact]
+    public void S3_저장입구는_서버멱등으로_막히고_두화면이_키를_보낸다()
+    {
+        var controller = CodeOnly(
+            TestSource.Read("src", "HitPan.API", "Controllers", "PurchaseController.cs"));
+        AssertIdempotentPost(controller, "orders");
+        AssertIdempotentPost(controller, "receipts");
+
+        // 확정이 쓰는 생 _draft.Id 와 겹치면 안 된다 — 멱등 캐시 열쇠는 (회사, 키) 뿐이고 길은 들어가지 않는다
+        //   (uk_tenant_key). 그래서 저장은 머리말을 붙인 키를 쓴다. 머리말 8자 = 서버 최소 길이(8) 충족.
+        AssertSendsSaveKey("PurchaseReceiptPage", "rc-save-");
+        AssertSendsSaveKey("PurchaseOrderPage", "po-save-");
+    }
+
     // ──────────────────────────── 재는 자리 ────────────────────────────
+
+    /// <summary>저장 입구 바로 위에 <c>[IdempotencyKey]</c> 가 붙어 있는가(고침 4 ①).</summary>
+    private static void AssertIdempotentPost(List<string> controllerLines, string route)
+    {
+        var at = controllerLines.FindIndex(l => l == $"[HttpPost(\"{route}\")]");
+        Assert.True(at >= 0, $"PurchaseController: [HttpPost(\"{route}\")] 를 찾지 못했다.");
+        Assert.Equal("[IdempotencyKey]", controllerLines[at + 1]);
+    }
+
+    /// <summary>화면이 저장 호출에 멱등키 헤더를 실어 보내는가(고침 4 ①).</summary>
+    private static void AssertSendsSaveKey(string page, string keyPrefix)
+    {
+        var code = CodeOnly(Section(
+            TestSource.Read("src", "HitPan.Web", "Pages", "Purchase", page + ".razor.cs"),
+            "Task SaveAsync"));
+        var line = code.Find(l => l.Contains("\"Idempotency-Key\"", StringComparison.Ordinal));
+        Assert.False(string.IsNullOrEmpty(line),
+            $"{page}.SaveAsync: 멱등키 헤더를 보내지 않는다 — 서버가 400 으로 저장을 전부 막는다.");
+        Assert.Contains($"\"{keyPrefix}\"", line, StringComparison.Ordinal);
+        Assert.Contains("_draft.Id", line, StringComparison.Ordinal);
+    }
 
     /// <summary>① 단추 배선 — 그 단추의 <c>Disabled</c> 식이 재진입 표시를 보는가.</summary>
     private static void AssertButtonDisabledBy(string page, string onClick, string flag)
@@ -140,7 +184,75 @@ public sealed class PurchaseSaveReentryGuardTests
         //   그래서 따옴표로 자르지 않고 Disabled= 뒤쪽 전체에서 표시를 찾는다.
         var at = button[0].IndexOf("Disabled=", StringComparison.Ordinal);
         Assert.True(at > 0, $"{page}: {onClick} 단추에 Disabled 가 없다 — 2클릭 = 요청 2건.");
-        Assert.Contains(flag, button[0][at..], StringComparison.Ordinal);
+
+        // 🔴 2026-11-29 §17 고침 4 ② ([4] 재확인 P1-B) — 표시 이름이 「들어 있는지」 만 보면 거짓 초록이 된다.
+        //   변이 V-B: Disabled="@(_isNew && _isSaving)" — 저장된 전표(_isNew == false)에서는 저장 중에도
+        //   단추가 절대 회색이 되지 않는데 종전 글자 검사는 통과했다.
+        //   그래서 식을 떼어 내 맨 바깥 || 항으로 가르고, 그 표시가 「단독 항」 인지를 잰다.
+        //   ⬛ 낡음: Assert.Contains(flag, button[0][at..], StringComparison.Ordinal);
+        var expr = DisabledExpression(page, onClick, button[0][at..]);
+        var terms = SplitTopLevelOr(expr);
+        Assert.True(terms.Any(t => string.Equals(t, flag, StringComparison.Ordinal)),
+            $"{page}: {onClick} 단추의 Disabled 식에 「{flag}」 가 단독 항(또는 || 로만 이어진 항)으로 없다 — " +
+            $"&& 로 묶이면 그 표시만으로는 단추가 회색이 되지 않는다. 지금 식 = 「{expr}」");
+    }
+
+    /// <summary><c>Disabled=</c> 뒤의 식 글자만 떼어 낸다. <c>@(…)</c> 는 식 안에 따옴표가 있어 괄호 짝으로 자른다.</summary>
+    private static string DisabledExpression(string page, string onClick, string tailFromDisabled)
+    {
+        var q = tailFromDisabled.IndexOf('"');
+        Assert.True(q >= 0, $"{page}: {onClick} 단추 Disabled 값의 따옴표를 찾지 못했다.");
+        var body = tailFromDisabled[(q + 1)..].TrimStart();
+
+        // Disabled="@_isSaving" 꼴 — 괄호가 없으면 닫는 따옴표까지가 식이다.
+        if (!body.StartsWith("@(", StringComparison.Ordinal))
+        {
+            var end = body.IndexOf('"');
+            Assert.True(end > 0, $"{page}: {onClick} 단추 Disabled 값이 닫히지 않았다.");
+            return body[..end].Trim().TrimStart('@').Trim();
+        }
+
+        var depth = 0;
+        for (var i = 1; i < body.Length; i++)
+        {
+            if (body[i] == '(') depth++;
+            else if (body[i] == ')' && --depth == 0) return body[2..i].Trim();
+        }
+
+        Assert.Fail($"{page}: {onClick} 단추 Disabled=\"@(…)\" 의 괄호가 닫히지 않았다.");
+        return string.Empty;
+    }
+
+    /// <summary>식을 <b>맨 바깥</b> <c>||</c> 로만 가른다 — 괄호 안 · 따옴표 안의 <c>||</c> 는 가르지 않는다.</summary>
+    private static List<string> SplitTopLevelOr(string expr)
+    {
+        var terms = new List<string>();
+        var depth = 0;
+        var inString = false;
+        var start = 0;
+        for (var i = 0; i < expr.Length; i++)
+        {
+            var c = expr[i];
+            if (c == '"')
+            {
+                inString = !inString;
+                continue;
+            }
+
+            if (inString) continue;
+
+            if (c == '(') depth++;
+            else if (c == ')') depth--;
+            else if (c == '|' && depth == 0 && i + 1 < expr.Length && expr[i + 1] == '|')
+            {
+                terms.Add(expr[start..i]);
+                i++;
+                start = i + 1;
+            }
+        }
+
+        terms.Add(expr[start..]);
+        return terms.Select(t => t.Trim().TrimStart('@').Trim()).ToList();
     }
 
     /// <summary>② 짜임 — 막고 · 켜고 · <c>try</c> 안에서 모든 길을 돌고 · <c>finally</c> 한 자리에서 푼다.</summary>
@@ -164,6 +276,17 @@ public sealed class PurchaseSaveReentryGuardTests
 
         Assert.True(guard < setTrue && setTrue < tryAt,
             $"{page}.{method}: 막음 검사 → {flag} = true → try 순서가 아니다.");
+
+        // 🔴 2026-11-29 §17 고침 4 ② ([4] 재확인 P1-B) — 순서만 보면 거짓 초록이 된다.
+        //   변이 V-A: _isConfirming = true; 바로 아래 if (_draft.Lines.Count == 0) return; 한 줄.
+        //   순서(켬 < try)는 그대로라 종전 검사는 통과했지만, 그 줄로 나가면 finally 를 못 지나
+        //   확정이 영구히 굳는다 = 이번에 고친 결함 3 과 똑같은 증상이다.
+        //   그래서 켠 자리와 try 사이에 실행되는 줄이 0 인지를 함께 잰다(빈 줄은 센 것이 아니다).
+        var between = lines.Skip(setTrue + 1).Take(tryAt - setTrue - 1)
+            .Where(l => !string.IsNullOrWhiteSpace(l)).ToList();
+        Assert.True(between.Count == 0,
+            $"{page}.{method}: {flag} = true 와 try 사이에 실행되는 줄이 {between.Count}개 있다 — " +
+            $"그 줄로 나가면 막음이 굳는다: {string.Join(" / ", between)}");
 
         // 🔴 표시를 켠 뒤의 모든 길이 try 와 finally 사이에 있어야 finally 를 지난다(확인창 취소 길 포함).
         foreach (var marker in insideTry)

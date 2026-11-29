@@ -342,7 +342,16 @@ public partial class PurchaseOrderPage : ComponentBase
 
             try
             {
-                using var resp = await Http.PostAsJsonAsync("api/purchase/orders", request);
+                // 🔴 2026-11-29 §17 고침 4 ① (PR #1058 · [4] 재확인 P1-A) — 저장도 멱등키를 보낸다(매입명세서와 짝).
+                //   ⬛ 낡음: using var resp = await Http.PostAsJsonAsync("api/purchase/orders", request);
+                //   까닭 — 응답만 잃으면 화면엔 「저장하지 못했습니다」 가 뜨고 _isSaving 은 이미 풀려 있어
+                //   다시 누르면 발주 2장 = 중복 매입·중복 재고로 이어진다(헌법 #20).
+                //   키 = "po-save-" + 초안 Id. 머리말을 붙이는 까닭은 멱등 캐시 열쇠가 (회사, 키) 뿐이어서
+                //   (uk_tenant_key) 다른 길이 같은 Id 를 생 키로 쓰면 겹치기 때문이다. 머리말 8자 = 최소 길이 충족.
+                using var content = JsonContent.Create(request);
+                using var req = new HttpRequestMessage(HttpMethod.Post, "api/purchase/orders") { Content = content };
+                req.Headers.TryAddWithoutValidation("Idempotency-Key", "po-save-" + _draft.Id);
+                using var resp = await Http.SendAsync(req);
                 // 성공 시 Created 이며 본문에 id 가 온다.
                 if (resp.IsSuccessStatusCode)
                 {

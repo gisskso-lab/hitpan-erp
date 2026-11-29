@@ -17,6 +17,8 @@
 @inject ItemMasterService ItemsApi
 @inject DeliveryService DeliveryService
 @inject NavigationManager Nav
+@* 🔴 2026-11-29 §17 고침 4 ④ (PR #1058 · [4] 재확인 P2-B · 헌법 #15) — 창고 목록 읽기 실패를 조용히 삼키지 않는다. *@
+@inject Microsoft.Extensions.Logging.ILogger<PurchaseReceiptPage> _logger
 
 <PageTitle>매입명세서</PageTitle>
 

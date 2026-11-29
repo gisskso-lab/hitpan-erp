@@ -32,7 +32,13 @@ public class PurchaseController : ControllerBase
         return Ok(result);
     }
 
+    // 🔴 2026-11-29 §17 고침 4 ① (PR #1058 · [4] 재확인 P1-A) — 저장 입구 멱등.
+    //   화면의 _isSaving 막음은 한 호출 안의 둘째 클릭만 막는다. 서버가 전표를 만들고 응답만 잃으면 화면에는
+    //   「저장하지 못했습니다」 가 뜨고 사용자는 실패로 믿어 반드시 다시 누른다 → 전표 2장. 발주는 매입전환의
+    //   머리라 중복 발주가 중복 매입·중복 재고로 이어진다(헌법 #20). 아래 확정 입구와 같은 꼴로 서버에서 막는다.
+    //   키는 화면이 보낸다 — PurchaseOrderPage.SaveAsync 가 "po-save-" + 초안 Id 로 만든다.
     [HttpPost("orders")]
+    [IdempotencyKey]
     public async Task<IActionResult> CreateOrder([FromBody] CreatePurchaseOrderRequest request, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -244,7 +250,12 @@ public class PurchaseController : ControllerBase
         }
     }
 
+    // 🔴 2026-11-29 §17 고침 4 ① (PR #1058 · [4] 재확인 P1-A) — 저장 입구 멱등. 아래 확정 입구와 같은 꼴.
+    //   매입은 확정 때 재고에 반영되고(헌법 #20) 수정 API 가 없어 중복 전표를 되돌리기 어렵다. 응답만 잃은 재클릭을
+    //   화면 표시로는 막을 수 없다 — 그때 _isSaving 은 이미 풀려 있다. 키는 화면이 보낸다 —
+    //   PurchaseReceiptPage.SaveAsync 가 "rc-save-" + 초안 Id 로 만든다.
     [HttpPost("receipts")]
+    [IdempotencyKey]
     public async Task<IActionResult> CreateReceipt([FromBody] CreateReceiptRequest request, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();

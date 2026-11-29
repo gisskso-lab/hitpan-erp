@@ -15,6 +15,9 @@ const BASE = 'https://test1234.hitpan.kr';
 const LOGIN = { email: 'act0226', password: '11111111' };
 const TAG = 'ZZTEST-0828-';
 
+// 2026-11-29 고침 4 ① — 저장 입구 멱등키용 일련번호. 헤더 값은 ASCII 만 쓴다(한글 라벨 금지).
+let ikSeq = 0;
+
 let TOK = '';
 let DEV = '';
 const created = [];   // 생성물 대장
@@ -105,11 +108,13 @@ async function main() {
     const before = await stockOf(A1_itemId);
 
     // 발주 (draft)
+    // 2026-11-29 고침 4 ① — 저장 입구(POST orders · receipts)가 멱등키를 요구한다(없으면 400).
+    //   잴 때마다 새 전표가 나와야 하므로 키는 호출마다 다르게 만든다.
     const po = await POST('/api/purchase/orders', {
       partnerId: SUP.partnerId, poDate: new Date().toISOString(),
       memo: TAG + '축1 발주',
       items: [{ itemId: A1_itemId, orderedQty: QTY, unitPrice: PRICE, supplyAmount: QTY * PRICE, vatAmount: QTY * PRICE * 0.1, warehouseId: MAIN.warehouseId }]
-    });
+    }, { 'Idempotency-Key': TAG + 'po-' + Date.now() });
     const poId = po.isJson ? (po.json.id || po.json.poId) : null;
     created.push({ kind: '발주서(purchase_orders)', name: TAG + '축1 발주', id: poId, status: po.status });
     console.log('발주 생성: ' + po.status + ' ' + poId + ' ' + po.text.slice(0, 120));
@@ -121,7 +126,7 @@ async function main() {
       poId: poId, partnerId: SUP.partnerId, receiptDate: new Date().toISOString(),
       memo: TAG + '축1 매입',
       items: [{ itemId: A1_itemId, warehouseId: MAIN.warehouseId, qty: QTY, unitPrice: PRICE, supplyAmount: QTY * PRICE, vatAmount: QTY * PRICE * 0.1 }]
-    });
+    }, { 'Idempotency-Key': TAG + 'rc-' + Date.now() });
     const rcId = rc.isJson ? (rc.json.id || rc.json.receiptId) : null;
     created.push({ kind: '매입(purchase_receipts)', name: TAG + '축1 매입', id: rcId, status: rc.status });
     console.log('매입 생성: ' + rc.status + ' ' + rcId + ' ' + rc.text.slice(0, 120));
@@ -252,7 +257,7 @@ async function main() {
       const rc = await POST('/api/purchase/receipts', {
         partnerId: SUP.partnerId, receiptDate: new Date().toISOString(), memo: TAG + label,
         items: [{ itemId, warehouseId: MAIN.warehouseId, qty, unitPrice: price, supplyAmount: qty * price, vatAmount: qty * price * 0.1 }]
-      });
+      }, { 'Idempotency-Key': TAG + 'rc-in-' + (++ikSeq) + '-' + Date.now() });
       const id = rc.isJson ? (rc.json.id || rc.json.receiptId) : null;
       created.push({ kind: '매입(purchase_receipts)', name: TAG + label, id, status: rc.status });
       const cf = await POST('/api/purchase/receipts/' + id + '/confirm', {}, { 'Idempotency-Key': TAG + 'cf-' + id });

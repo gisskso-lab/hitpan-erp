@@ -47,19 +47,44 @@ public partial class PurchaseReceiptPage : ComponentBase
     {
         if (_warehouses.Count > 0 && !string.IsNullOrWhiteSpace(_headerWarehouseId)) return;
 
+        // 목록을 못 읽었는지를 기억한다 — 못 읽은 것과 「쉬는 창고뿐」 은 사용자가 할 일이 다르다.
+        var listUnread = false;
         try
         {
             _warehouses = await Http.GetFromJsonAsync<List<WarehouseSimple>>("api/warehouses") ?? new();
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            // 🔴 2026-11-29 §17 고침 4 ④ (PR #1058 · [4] 재확인 P2-B · 헌법 #15) — 조용한 catch 를 닫는다.
+            //   ⬛ 낡음: catch (Exception) { _warehouses = new(); }  ← 로그 0 · 안내 0.
+            //   목록을 못 읽으면 머리 입고창고가 빈 칸이 되고 저장은 「모든 라인에 입고창고 Id 가 필요합니다」 로
+            //   막히는데, 사용자는 창고 목록이 안 왔다는 사실조차 몰랐다. 발주 쪽(고침 2 ⓓ)과 같은 결로 알린다.
+            _logger.LogWarning(ex, "매입명세서: 창고 목록 읽기 실패 — 머리 입고창고 기본값을 정하지 못했다");
             _warehouses = new();
+            listUnread = true;
+            Snackbar.Add("창고 목록을 읽지 못했습니다. 잠시 뒤 화면을 새로 열거나, 위쪽 입고창고를 직접 고른 뒤 저장해 주세요.", Severity.Warning);
         }
 
+        // 🔴 2026-11-29 §17 고침 4 ③ (PR #1058 · [4] 재확인 P2-A) — 머리 입고창고 대안을 활성 목록에서만 고른다.
+        //   ⬛ 낡음: ?? _warehouses.FirstOrDefault();
+        //   까닭 — 마지막 대안이 활성을 보지 않아 쉬는 창고가 머리값이 될 수 있었다. 후9 서버 검사는 「회사 + 활성」
+        //   이라 그 값은 400 이 되고, 화면 콤보에는 활성만 담겨 그 전표 안에서 바로잡을 길이 0 이었다 = 결함 1 의
+        //   막다른 길이 되돌아온다. 이 메서드는 머리값이 빌 때마다 다시 불려 목록을 새로 읽으므로(호출 4자리)
+        //   세션 중에 창고가 쉬게 된 경우도 다음 동작에서 다시 잰다.
         var mainWh = _warehouses.FirstOrDefault(x => x.IsActive && (x.WhCode == "MAIN" || x.WhCode == "WH-MAIN"))
-                     ?? _warehouses.FirstOrDefault(x => x.IsActive)
-                     ?? _warehouses.FirstOrDefault();
+                     ?? _warehouses.FirstOrDefault(x => x.IsActive);
         _headerWarehouseId = mainWh?.WarehouseId ?? string.Empty;
+
+        // 🔴 쓸 수 있는 창고가 0 이면 조용히 끝내지 않는다 — 무엇을 해야 하는지 알린다(막다른 길 금지).
+        //   목록을 못 읽은 경우는 위에서 이미 알렸으므로 두 번 알리지 않는다.
+        if (mainWh is null && !listUnread)
+        {
+            Snackbar.Add(
+                _warehouses.Count == 0
+                    ? "입고할 창고가 아직 없습니다. 재고관리 → 창고 관리에서 창고를 먼저 등록해 주세요."
+                    : "지금 쓸 수 있는 입고창고가 없습니다. 재고관리 → 창고 관리에서 창고 하나를 사용으로 바꾼 뒤 다시 저장해 주세요.",
+                Severity.Warning);
+        }
     }
 
     // 푸터 합계
@@ -414,7 +439,18 @@ public partial class PurchaseReceiptPage : ComponentBase
 
             try
             {
-                using var resp = await Http.PostAsJsonAsync("api/purchase/receipts", request);
+                // 🔴 2026-11-29 §17 고침 4 ① (PR #1058 · [4] 재확인 P1-A) — 저장도 멱등키를 보낸다.
+                //   ⬛ 낡음: using var resp = await Http.PostAsJsonAsync("api/purchase/receipts", request);
+                //   까닭 — 서버가 전표를 만들고 응답만 잃으면 화면엔 「저장하지 못했습니다」 가 뜨고 _isSaving 은
+                //   이미 풀려 있어 사용자가 다시 누르면 전표 2장이 된다. 확정 쪽은 이미 이렇게 막혀 있다.
+                //   키 = "rc-save-" + 초안 Id. ① 멱등 캐시의 열쇠는 (회사, 키) 뿐이고 길(endpoint)은 들어가지
+                //   않으므로(uk_tenant_key) 확정이 쓰는 생 _draft.Id 와 겹치지 않게 머리말을 붙인다.
+                //   ② 머리말 8자라 서버 최소 길이(8)를 Id 가 짧아도 넘긴다. ③ 초안 Id 는 신규·복사·[추가]·
+                //   취소초기화마다 새 Guid 라 다른 전표끼리 키가 겹치지 않는다.
+                using var content = JsonContent.Create(request);
+                using var req = new HttpRequestMessage(HttpMethod.Post, "api/purchase/receipts") { Content = content };
+                req.Headers.TryAddWithoutValidation("Idempotency-Key", "rc-save-" + _draft.Id);
+                using var resp = await Http.SendAsync(req);
                 // 성공 시 Created 이며 본문에 id 가 온다.
                 if (resp.IsSuccessStatusCode)
                 {
