@@ -290,155 +290,177 @@ public partial class PurchaseReceiptPage : ComponentBase
         await InvokeAsync(StateHasChanged);
     }
 
+    // 🔴 2026-11-29 §16 고침 3 (PR #1058) — 저장 단추 재진입 막음. 두 클릭 = POST 2건 = 중복 전표였다.
+    //   매입은 확정 때 재고에 반영되고(헌법 #20) 수정 API 가 없어 중복 전표를 되돌리기 어렵다.
+    //   고침 2 가 넣은 확인창의 await 로 두 클릭 사이 창이 더 커졌다(지시서 §16 ①).
+    //   확정 단추 _isConfirming(ConfirmAsync) 과 같은 꼴 — 필드 + 단추 Disabled + try/finally.
+    private bool _isSaving;
+
     /// <summary>
     /// 매입명세를 저장한다. PurchaseService 는 Web 프로젝트에 DI 되지 않으므로 HttpClient 로 동일 계약을 호출한다.
     /// </summary>
     /// <returns>HTTP 또는 스텁 처리</returns>
     private async Task SaveAsync()
     {
-        if (_draft is null || _receiptDate is null)
-        {
-            return;
-        }
-
-        var lines = _draft.Lines.Where(x => !x.IsPlaceholder).ToList();
-        // 저장 가능한 라인이 없으면 API 호출을 하지 않는다.
-        if (lines.Count == 0)
-        {
-            Snackbar.Add("저장할 라인이 없습니다.", Severity.Warning);
-            return;
-        }
-
-        // PartnerId 없이는 서버 검증에 걸릴 수 있으므로 먼저 차단한다.
-        if (string.IsNullOrWhiteSpace(_draft.PartnerId))
-        {
-            // 봉합 (2026-06-22, 13차 1단 교차검증 — 발주서와 대칭): 종전엔 가짜채번·dirty 해제로 저장 위장.
-            //   미저장이므로 dirty 유지·Error 표시. 공급처 채워 재저장하게 한다.
-            Snackbar.Add("공급처를 선택해야 저장할 수 있습니다. 저장되지 않았습니다.", Severity.Error);
-            return;
-        }
-
-        // unit_price=0 인 라인이 있으면 확정 시 "합계 0원" 오류가 발생하므로 저장 전에 차단한다.
-        var zeroPriceLines = lines.Where(x => x.UnitPrice <= 0).ToList();
-        if (zeroPriceLines.Count > 0)
-        {
-            var names = string.Join(", ", zeroPriceLines.Select(x => x.ItemName ?? x.ItemId));
-            Snackbar.Add($"단가가 0원인 품목이 있습니다: {names}\n상품 마스터의 매입단가를 먼저 입력해주세요.", Severity.Warning);
-            return;
-        }
-
-        // 🔴 2026-11-29 CTO 전결 3 ⓑ (PR #1058 고침 2) — [복사] · 불러온 전표 다시 저장 길을 여기서 닫는다.
-        //   후9 가 서버 W5 를 「회사 + 활성 창고만」 으로 좁혔는데, 복사는 줄 창고를 그대로 물고 와 쉬게 한 창고가
-        //   나가 400 이 됐고 화면에는 줄 창고 칸도 줄 지우는 손도 없어 그 문서 안에서 풀 길이 0 이었다(전결 3 §0).
-        //   창고 콤보박스는 활성만 받으므로(api/warehouses) 화면이 「쉬는 창고인지」 를 스스로 안다.
-        var activeWarehouseIds = _warehouses.Where(x => x.IsActive).Select(x => x.WarehouseId).ToList();
-
-        // 각 라인은 서버에서 WarehouseId 필수이므로 라인 또는 헤더 기본값이 있어야 한다.
-        foreach (var line in lines)
-        {
-            // ⬛ 낡음 (2026-11-29 전결 3 ⓑ) — 줄 창고가 쉬는 창고여도 그대로 통과시켜 서버에서 400 이 됐다.
-            //    var wh = string.IsNullOrWhiteSpace(line.Warehouse) ? _headerWarehouseId : line.Warehouse;
-            var wh = DocumentLineWarehouseRule.Resolve(line.Warehouse, _headerWarehouseId, activeWarehouseIds);
-            if (string.IsNullOrWhiteSpace(wh))
-            {
-                Snackbar.Add("모든 라인에 입고창고 Id 가 필요합니다. 헤더 입고창고 또는 라인 창고를 입력하세요.", Severity.Warning);
-                return;
-            }
-        }
-
-        // 🔴 반자동(사장님 원칙 — 제안 → 사람 확정 · 전결 3 §2 고른 길 (가′)): 쉬는 창고가 든 줄을 조용히 옮기지
-        //   않는다. 줄 창고는 화면에 안 보이므로(그리드에 창고 칸 0) 묻지 않고 바꾸면 멀쩡한 줄까지 옮긴 걸 모른다.
-        //   쉬는 줄이 0 이면 확인창이 안 뜨고 지금까지와 똑같다.
-        var inactiveLineCount = DocumentLineWarehouseRule.CountInactive(
-            lines.Select(x => x.Warehouse), activeWarehouseIds);
-        if (inactiveLineCount > 0)
-        {
-            var headerWarehouseName = _warehouses
-                .FirstOrDefault(x => string.Equals(x.WarehouseId, _headerWarehouseId, StringComparison.OrdinalIgnoreCase))
-                ?.WhName;
-            if (string.IsNullOrWhiteSpace(headerWarehouseName))
-            {
-                headerWarehouseName = _headerWarehouseId;
-            }
-
-            var go = await DialogService.ShowMessageBoxAsync(
-                "입고창고 확인",
-                $"지금 쓰지 않는 창고가 든 줄이 {inactiveLineCount}개 있습니다. 위에서 고른 입고창고 「{headerWarehouseName}」(으)로 저장할까요?",
-                yesText: "저장", cancelText: "취소");
-            if (go != true)
-            {
-                Snackbar.Add("저장하지 않았습니다. 입고창고를 고른 뒤 다시 저장해 주세요.", Severity.Warning);
-                return;
-            }
-        }
-
-        // 추후 PurchaseService 연동 필요: Blazor WebAssembly 가 Application 을 참조하지 않으므로 현재는 JSON DTO 로만 직렬화한다.
-        var request = new PurchaseReceiptCreateJsonRequest
-        {
-            PoId = null,
-            PartnerId = _draft.PartnerId!,
-            ReceiptDate = _receiptDate.Value,
-            Memo = _draft.Memo,
-            Items = lines.Select(x =>
-            {
-                // ⬛ 낡음 (2026-11-29 전결 3 ⓑ): var warehouseId = string.IsNullOrWhiteSpace(x.Warehouse) ? _headerWarehouseId : x.Warehouse;
-                //   위 빈 칸 검사와 같은 규칙을 써야 두 자리가 어긋나지 않는다. 빈 글자는 위에서 이미 막았다.
-                var warehouseId = DocumentLineWarehouseRule.Resolve(x.Warehouse, _headerWarehouseId, activeWarehouseIds)
-                                  ?? string.Empty;
-                return new PurchaseReceiptCreateItemJson
-                {
-                    PoItemId = null,
-                    ItemId = x.ItemId,
-                    WarehouseId = warehouseId,
-                    Qty = x.Qty,
-                    UnitPrice = x.UnitPrice,
-                    SupplyAmount = x.Amount,
-                    VatAmount = x.VatAmount
-                };
-            }).ToList()
-        };
-
+        // 🔴 §16 고침 3 ① — 두 번째 클릭은 여기서 돌아간다(확정 단추 if (_isConfirming) return; 과 같은 꼴).
+        if (_isSaving) return;
+        _isSaving = true;
         try
         {
-            using var resp = await Http.PostAsJsonAsync("api/purchase/receipts", request);
-            // 성공 시 Created 이며 본문에 id 가 온다.
-            if (resp.IsSuccessStatusCode)
+            // 단추가 바로 회색으로 보이게 한 번 그린다 — 확인창 await 전에 막혀야 확인창이 뜨는 사이 다시 눌리지 않는다.
+            await InvokeAsync(StateHasChanged);
+
+            if (_draft is null || _receiptDate is null)
             {
-                var body = await resp.Content.ReadFromJsonAsync<PurchaseReceiptCreateJsonResponse>();
-                if (!string.IsNullOrWhiteSpace(body?.Id))
-                {
-                    _draft.Id = body.Id;
-                }
-
-                _draft.DocumentNumber ??= $"매-{_receiptDate:yyyyMMdd}-API"; // WO-11 한글 prefix
-                _isNew = false;
-                _hasUnsavedChanges = false;
-                _status = "Draft";
-                if (TabService.ActiveTabId is { } tabId)
-                {
-                    TabService.SetTabDirty(tabId, false);
-                    TabService.UpdateSubTitle(tabId, _draft.SalesCompany);
-                }
-
-                Snackbar.Add("매입명세서가 서버에 저장되었습니다.", Severity.Success);
                 return;
             }
 
-            // 봉합 (2026-06-22, 13차 축5 P1 저장실패 위장): 발주서와 동일 — 비-2xx/예외에 fall-through 하여
-            //   가짜 채번('매-...-001')·dirty 해제로 미저장을 저장 성공처럼 위장했다. 매입은 확정 시 재고에
-            //   반영되는 흐름(헌법 #20)이라 가짜 채번이면 실제 Id 없어 이후 확정도 불가 → 발주보다 위험.
-            //   실패는 정직하게 dirty 유지·Error·return. 가짜 채번 제거.
-            // 🔴 2026-11-29 CTO 전결 3 ⓒ (PR #1058 고침 2) — 서버가 만든 문장을 버리지 않는다(삭제 길 선례와 같음).
-            //   후9 가 새로 만든 창고 거절은 「사용할 수 없는 창고가 들어 있어 … 창고를 다시 골라 주세요」 인데
-            //   화면이 「응답 400」 으로 덮어써 사용자는 까닭을 몰랐다.
-            // ⬛ 낡음: Snackbar.Add($"매입명세서 저장 실패 (응답 {(int)resp.StatusCode}). 저장되지 않았습니다. 다시 시도해주세요.", Severity.Error);
-            var failBody = await resp.Content.ReadAsStringAsync();
-            Snackbar.Add($"매입명세서를 저장하지 못했습니다. {ApiErrorText.Extract(failBody, (int)resp.StatusCode)}", Severity.Error);
-            return;
+            var lines = _draft.Lines.Where(x => !x.IsPlaceholder).ToList();
+            // 저장 가능한 라인이 없으면 API 호출을 하지 않는다.
+            if (lines.Count == 0)
+            {
+                Snackbar.Add("저장할 라인이 없습니다.", Severity.Warning);
+                return;
+            }
+
+            // PartnerId 없이는 서버 검증에 걸릴 수 있으므로 먼저 차단한다.
+            if (string.IsNullOrWhiteSpace(_draft.PartnerId))
+            {
+                // 봉합 (2026-06-22, 13차 1단 교차검증 — 발주서와 대칭): 종전엔 가짜채번·dirty 해제로 저장 위장.
+                //   미저장이므로 dirty 유지·Error 표시. 공급처 채워 재저장하게 한다.
+                Snackbar.Add("공급처를 선택해야 저장할 수 있습니다. 저장되지 않았습니다.", Severity.Error);
+                return;
+            }
+
+            // unit_price=0 인 라인이 있으면 확정 시 "합계 0원" 오류가 발생하므로 저장 전에 차단한다.
+            var zeroPriceLines = lines.Where(x => x.UnitPrice <= 0).ToList();
+            if (zeroPriceLines.Count > 0)
+            {
+                var names = string.Join(", ", zeroPriceLines.Select(x => x.ItemName ?? x.ItemId));
+                Snackbar.Add($"단가가 0원인 품목이 있습니다: {names}\n상품 마스터의 매입단가를 먼저 입력해주세요.", Severity.Warning);
+                return;
+            }
+
+            // 🔴 2026-11-29 CTO 전결 3 ⓑ (PR #1058 고침 2) — [복사] · 불러온 전표 다시 저장 길을 여기서 닫는다.
+            //   후9 가 서버 W5 를 「회사 + 활성 창고만」 으로 좁혔는데, 복사는 줄 창고를 그대로 물고 와 쉬게 한 창고가
+            //   나가 400 이 됐고 화면에는 줄 창고 칸도 줄 지우는 손도 없어 그 문서 안에서 풀 길이 0 이었다(전결 3 §0).
+            //   창고 콤보박스는 활성만 받으므로(api/warehouses) 화면이 「쉬는 창고인지」 를 스스로 안다.
+            var activeWarehouseIds = _warehouses.Where(x => x.IsActive).Select(x => x.WarehouseId).ToList();
+
+            // 각 라인은 서버에서 WarehouseId 필수이므로 라인 또는 헤더 기본값이 있어야 한다.
+            foreach (var line in lines)
+            {
+                // ⬛ 낡음 (2026-11-29 전결 3 ⓑ) — 줄 창고가 쉬는 창고여도 그대로 통과시켜 서버에서 400 이 됐다.
+                //    var wh = string.IsNullOrWhiteSpace(line.Warehouse) ? _headerWarehouseId : line.Warehouse;
+                var wh = DocumentLineWarehouseRule.Resolve(line.Warehouse, _headerWarehouseId, activeWarehouseIds);
+                if (string.IsNullOrWhiteSpace(wh))
+                {
+                    Snackbar.Add("모든 라인에 입고창고 Id 가 필요합니다. 헤더 입고창고 또는 라인 창고를 입력하세요.", Severity.Warning);
+                    return;
+                }
+            }
+
+            // 🔴 반자동(사장님 원칙 — 제안 → 사람 확정 · 전결 3 §2 고른 길 (가′)): 쉬는 창고가 든 줄을 조용히 옮기지
+            //   않는다. 줄 창고는 화면에 안 보이므로(그리드에 창고 칸 0) 묻지 않고 바꾸면 멀쩡한 줄까지 옮긴 걸 모른다.
+            //   쉬는 줄이 0 이면 확인창이 안 뜨고 지금까지와 똑같다.
+            var inactiveLineCount = DocumentLineWarehouseRule.CountInactive(
+                lines.Select(x => x.Warehouse), activeWarehouseIds);
+            if (inactiveLineCount > 0)
+            {
+                var headerWarehouseName = _warehouses
+                    .FirstOrDefault(x => string.Equals(x.WarehouseId, _headerWarehouseId, StringComparison.OrdinalIgnoreCase))
+                    ?.WhName;
+                if (string.IsNullOrWhiteSpace(headerWarehouseName))
+                {
+                    headerWarehouseName = _headerWarehouseId;
+                }
+
+                var go = await DialogService.ShowMessageBoxAsync(
+                    "입고창고 확인",
+                    $"지금 쓰지 않는 창고가 든 줄이 {inactiveLineCount}개 있습니다. 위에서 고른 입고창고 「{headerWarehouseName}」(으)로 저장할까요?",
+                    yesText: "저장", cancelText: "취소");
+                if (go != true)
+                {
+                    Snackbar.Add("저장하지 않았습니다. 입고창고를 고른 뒤 다시 저장해 주세요.", Severity.Warning);
+                    return;
+                }
+            }
+
+            // 추후 PurchaseService 연동 필요: Blazor WebAssembly 가 Application 을 참조하지 않으므로 현재는 JSON DTO 로만 직렬화한다.
+            var request = new PurchaseReceiptCreateJsonRequest
+            {
+                PoId = null,
+                PartnerId = _draft.PartnerId!,
+                ReceiptDate = _receiptDate.Value,
+                Memo = _draft.Memo,
+                Items = lines.Select(x =>
+                {
+                    // ⬛ 낡음 (2026-11-29 전결 3 ⓑ): var warehouseId = string.IsNullOrWhiteSpace(x.Warehouse) ? _headerWarehouseId : x.Warehouse;
+                    //   위 빈 칸 검사와 같은 규칙을 써야 두 자리가 어긋나지 않는다. 빈 글자는 위에서 이미 막았다.
+                    var warehouseId = DocumentLineWarehouseRule.Resolve(x.Warehouse, _headerWarehouseId, activeWarehouseIds)
+                                      ?? string.Empty;
+                    return new PurchaseReceiptCreateItemJson
+                    {
+                        PoItemId = null,
+                        ItemId = x.ItemId,
+                        WarehouseId = warehouseId,
+                        Qty = x.Qty,
+                        UnitPrice = x.UnitPrice,
+                        SupplyAmount = x.Amount,
+                        VatAmount = x.VatAmount
+                    };
+                }).ToList()
+            };
+
+            try
+            {
+                using var resp = await Http.PostAsJsonAsync("api/purchase/receipts", request);
+                // 성공 시 Created 이며 본문에 id 가 온다.
+                if (resp.IsSuccessStatusCode)
+                {
+                    var body = await resp.Content.ReadFromJsonAsync<PurchaseReceiptCreateJsonResponse>();
+                    if (!string.IsNullOrWhiteSpace(body?.Id))
+                    {
+                        _draft.Id = body.Id;
+                    }
+
+                    _draft.DocumentNumber ??= $"매-{_receiptDate:yyyyMMdd}-API"; // WO-11 한글 prefix
+                    _isNew = false;
+                    _hasUnsavedChanges = false;
+                    _status = "Draft";
+                    if (TabService.ActiveTabId is { } tabId)
+                    {
+                        TabService.SetTabDirty(tabId, false);
+                        TabService.UpdateSubTitle(tabId, _draft.SalesCompany);
+                    }
+
+                    Snackbar.Add("매입명세서가 서버에 저장되었습니다.", Severity.Success);
+                    return;
+                }
+
+                // 봉합 (2026-06-22, 13차 축5 P1 저장실패 위장): 발주서와 동일 — 비-2xx/예외에 fall-through 하여
+                //   가짜 채번('매-...-001')·dirty 해제로 미저장을 저장 성공처럼 위장했다. 매입은 확정 시 재고에
+                //   반영되는 흐름(헌법 #20)이라 가짜 채번이면 실제 Id 없어 이후 확정도 불가 → 발주보다 위험.
+                //   실패는 정직하게 dirty 유지·Error·return. 가짜 채번 제거.
+                // 🔴 2026-11-29 CTO 전결 3 ⓒ (PR #1058 고침 2) — 서버가 만든 문장을 버리지 않는다(삭제 길 선례와 같음).
+                //   후9 가 새로 만든 창고 거절은 「사용할 수 없는 창고가 들어 있어 … 창고를 다시 골라 주세요」 인데
+                //   화면이 「응답 400」 으로 덮어써 사용자는 까닭을 몰랐다.
+                // ⬛ 낡음: Snackbar.Add($"매입명세서 저장 실패 (응답 {(int)resp.StatusCode}). 저장되지 않았습니다. 다시 시도해주세요.", Severity.Error);
+                var failBody = await resp.Content.ReadAsStringAsync();
+                Snackbar.Add($"매입명세서를 저장하지 못했습니다. {ApiErrorText.Extract(failBody, (int)resp.StatusCode)}", Severity.Error);
+                return;
+            }
+            catch (Exception ex)
+            {
+                Snackbar.Add($"매입명세서 저장 실패: {ex.Message}. 저장되지 않았습니다. 다시 시도해주세요.", Severity.Error);
+            }
         }
-        catch (Exception ex)
+        finally
         {
-            Snackbar.Add($"매입명세서 저장 실패: {ex.Message}. 저장되지 않았습니다. 다시 시도해주세요.", Severity.Error);
+            // 🔴 §16 고침 3 ② — 성공 · 저장할 줄 0 · 공급처 없음 · 확인창 취소 · 문닫은 상황(400) · 예외,
+            //   어느 길로 나가도 여기를 지나므로 단추가 막힌 채 굳지 않는다(지시서 §16 ② · 헌법 #20).
+            _isSaving = false;
+            await InvokeAsync(StateHasChanged);
         }
     }
 
