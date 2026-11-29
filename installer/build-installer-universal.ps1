@@ -343,21 +343,63 @@ if ($script:sqlDepthLeft -gt 0) { throw "  ❌ 게이트2 실패: 열린 덩이 
 #      문자열 속은 장치가 비웠으니 ①~⑧ 의 설명·주석 글자는 판정에 **아예 닿지 않는다**.
 #   ㉢ 의 낱말 경계 — `@row_definer =`(⑨)처럼 **이름의 끝 조각**으로 들어온 꼴은 금지 구문이 아니다.
 #      앞 글자가 글자·숫자·`_`·`@`·`$` 면 금지 구문으로 세지 않는다. 참 양성 `/*!50017 DEFINER=`u`@`h`*/` 는 앞이 공백이라 그대로 걸린다.
-#   느슨해짐 0: 위 고침 12 #3 이 「못 읽으면 막는다」 로 받는다. 정본 실측 = 금지 구문 **0건**(변함 없음 · 묶음 P01 PASS).
+# ⬛ [낡은 글 · 고침 13 전 · **사실이 아니었다**([3-V] 조건 ⓐ · [4] §3-2 실측)]
+# ⬛   느슨해짐 0: 위 고침 12 #3 이 「못 읽으면 막는다」 로 받는다. 정본 실측 = 금지 구문 **0건**(변함 없음 · 묶음 P01 PASS).
+# 🔴 고침 13 (2026-11-30 · [4] 짧은 재확인 §3 · [3-V] §2 · §6 조건 ⓐ) — 위 ⬛ 글을 **실측으로 바로잡는다**(판정 로직은 아래 #6 에서 따로 고친다).
+#   바로잡은 사실: 고침 12 는 **느슨해졌다.** main 이 막던 꼴이 고침 12 에서 통과했다 — 두 검증이 각각 센 되돌림:
+#     ㉠ `CREATE` + **공백·줄바꿈 260개** + `DATABASE` ([4] 3꼴) — `[^(]{0,200}?` 의 **200자 상한**을 그냥 넘는다.
+#     ㉡ 프로시저·트리거 **몸 안**의 `CREATE DATABASE` · `DROP DATABASE` · `USE` — 머리의 `(` 와 「문장 머리만 보는 `USE`」 때문에 **몸을 아예 못 봤다**.
+#     ㉢ **동적 SQL** — `SET @x='DROP DATABASE hitpan'; PREPARE s FROM @x; EXECUTE s;` · `EXECUTE IMMEDIATE '…'` ([3-V] 새-1·2·5).
+#        이것은 「못 읽는 꼴」이 아니라 **「안 보이는 꼴」**이다 — 문자열 속을 비우는 것이 장치의 설계이므로 그 안의 금지 구문은 영원히 안 보인다.
+#   까닭 한 줄: 고침 12 는 「거짓 차단 9꼴」을 없애려고 「되돌림 5꼴」을 받았다 — 고침 3 → 고침 4 때와 **같은 모양의 거래**였다.
+#   그래서 고침 13 은 거래를 되돌리지 않고 **양쪽을 다 닫는다**(아래 #6).
 # ⬛ [낡은 줄 · 고침 12 전 · 자리를 위로 옮겼다(글자 손 0)] $sqlNoComments = ($sql -split "`n" | Where-Object { $_ -notmatch '^\s*--' }) -join "`n"
 # ⬛ [낡은 줄 · 고침 12 전 · **글자 셈**이라 설명·문자열·주석에 닿아 적법 DDL 9꼴을 거짓 차단했다]
 # ⬛ $banHits = ([regex]::Matches($sqlNoComments, '(?im)^\s*USE\s|CREATE\s+DATABASE|DROP\s+DATABASE|ALTER\s+DATABASE|DEFINER\s*=')).Count
 # ⬛ [낡은 줄 · 고침 12 전] if ($banHits -gt 0) { throw "  ❌ 게이트2 실패: 금지 구문(USE/CREATE DATABASE/DEFINER) $banHits 건. 출시 차단." }
+# 🔴 고침 13 #6 (2026-11-30 · [4] §3-3 ㉠~㉤ · [3-V] §2 · PM 지시 A·B) — 되돌림 5꼴 + 선재 3꼴을 막고, 새 거짓차단 2꼴 + 선재 1꼴을 푼다.
+#   ⒜ **200자 상한을 없앤다** — SQL 에서 공백·줄바꿈은 자유라 상한은 그냥 넘어간다(공백 260개면 통과했다).
+#      상한을 왜 썼나: 6-B(칸 이름 `` `trigger` `` 에 트리거 셈이 부푼 사고)를 막은 「첫 `(` 앞까지」 방식을 그대로 따온 것이고, **근거 기록은 없다**([4] §7-4 확인 청).
+#      왜 없애나: 상한은 **막는 쪽으로 틀리는 설계가 아니다**(길면 놓친다). `CREATE|DROP|ALTER` 와 `DATABASE|SCHEMA` 사이에는 **공백류만**(`\s+`) 오면 되므로 상한이 필요 없다.
+#   ⒝ **첫 `(` 앞까지만 보는 것을 버린다** — `CREATE PROCEDURE p()` 처럼 머리에 `(` 가 있으면 그 뒤 **몸을 아예 못 봤다**(되돌림 ㉡).
+#      넓혀도 거짓 차단이 안 나는 까닭: 게이트2 가 보는 몸은 **문자열 속이 비워지고 주석이 걷힌 문장**이다 — 거짓 차단의 뿌리였던 설명·주석 글자가 **구조로 이미 없다**.
+#      넓혀서 새로 걸리는 적법한 꼴은 **이름으로 뺀다**: ㉠ 백틱 식별자(아래 ⒞) ㉡ `NEW.definer` 꼴(아래 ⒠).
+#   ⒞ **백틱 식별자는 금지 낱말로 세지 않는다** — 고침 12 가 `\bDATABASE\b` 를 백틱 안까지 보아 **이름이 `database` 인 표**를 거짓 차단했다([4] 13·14꼴).
+#      판정 전에 백틱 식별자 속을 **비운다**(겹친 백틱 = 이름 안 백틱이므로 함께 먹는다). `$stmtList` 는 게이트4 가 이름을 읽으니 **건드리지 않고**, 판정용 사본만 만든다.
+#   ⒟ **`USE` 를 문장 머리뿐 아니라 `;`·`BEGIN` 뒤까지 본다** — 루틴 몸은 한 문장이라 그 안의 `USE` 는 문장 머리가 아니었다(main 은 **줄머리**를 봐서 잡혔다 = 되돌림).
+#   ⒠ **`SCHEMA` 를 `DATABASE` 의 동의어로 더한다** — MariaDB 에서 `CREATE SCHEMA` = `CREATE DATABASE`. main 도 못 막던 **선재 구멍**이고, 금지 구문 판정을 다시 쓰는 이 판에서 같이 닫는다.
+#      `DEFINER` 되보기에 **`.` 을 더한다** — 적법한 트리거 몸 `SET NEW.definer = 1` 이 막혔다(선재 거짓차단 · [4] 15꼴).
+#   ⒡ 🔴 **동적 SQL 은 낱말 자체를 금지한다** — 문자열 속을 비우는 탓에 그 안의 금지 구문은 **설계상 영원히 안 보인다**([3-V] 새-1·2·5·8).
+#      ⇒ 글을 읽어 막는 대신 **실행 장치를 막는다**. 출하 DDL 정본에 `PREPARE`·`EXECUTE`(`EXECUTE IMMEDIATE` 포함)는 **있을 이유가 없다**.
+#      정본 전수 실측(2026-11-30) = `PREPARE` **0건** · `EXECUTE` **0건** · `EXECUTE IMMEDIATE` **0건** · `DEALLOCATE` **0건** ⇒ 정본 영향 0.
+#   ⒢ `CREATE OR REPLACE DATABASE`·`SCHEMA` (MariaDB 정규 꼴)를 **같은 한 줄에 함께 더한다** — 같은 금지 문장의 다른 적음일 뿐이고 **막는 쪽으로만** 넓어진다.
+#      정본 실측 `OR REPLACE` **0건** ⇒ 영향 0. 묶음 칸 `B82` 로 눈에 보이게 세워 뒀다(선언 없는 넓힘 아님).
+#   정본 실측 영향 — 금지 구문 **0건 유지**: `CREATE|DROP|ALTER` + `SCHEMA` 0건 · `+ DATABASE` 0건 · 백틱 `` `database` `` 0건 · `NEW.definer` 0건 ·
+#      날 `SCHEMA` 낱말 1건(4811행 enum 글귀 `'schema'` = **문자열 속** → 장치가 비운다) · 날 `definer` 1건(7행 **줄머리 `--`**) · `DEFINER=` 0건.
+# ⬛ [낡은 줄 · 고침 13 전 · ㉠ 200자 상한을 넘겼고 ㉡ 첫 `(` 앞만 보아 루틴 몸을 못 봤고 ㉢ `USE` 를 문장 머리만 보았고 ㉣ `SCHEMA`·동적 SQL 을 안 셌고 ㉤ 백틱 이름을 셌다]
+# ⬛ $banHits = 0
+# ⬛ $banWhat = @()
+# ⬛ foreach ($stmtBan in $stmtList) {
+# ⬛     if ([string]::IsNullOrWhiteSpace($stmtBan)) { continue }
+# ⬛     if ($stmtBan -match '(?is)^\s*USE\b') { $banHits++; $banWhat += 'USE' }
+# ⬛     if ($stmtBan -match '(?is)^\s*(?:CREATE|DROP|ALTER)\b[^(]{0,200}?\bDATABASE\b') { $banHits++; $banWhat += 'CREATE/DROP/ALTER DATABASE' }
+# ⬛     if ($stmtBan -match '(?i)(?<![A-Za-z0-9_@$])DEFINER\s*=') { $banHits++; $banWhat += 'DEFINER=' }
+# ⬛ }
 $banHits = 0
 $banWhat = @()
 foreach ($stmtBan in $stmtList) {
     if ([string]::IsNullOrWhiteSpace($stmtBan)) { continue }
-    if ($stmtBan -match '(?is)^\s*USE\b') { $banHits++; $banWhat += 'USE' }
-    if ($stmtBan -match '(?is)^\s*(?:CREATE|DROP|ALTER)\b[^(]{0,200}?\bDATABASE\b') { $banHits++; $banWhat += 'CREATE/DROP/ALTER DATABASE' }
-    if ($stmtBan -match '(?i)(?<![A-Za-z0-9_@$])DEFINER\s*=') { $banHits++; $banWhat += 'DEFINER=' }
+    # ⒞ 판정용 사본 — 백틱 식별자 속을 비운다(`$stmtList` 원본은 손 0 · 게이트4 가 이름을 읽는다)
+    $stmtJudge = [regex]::Replace($stmtBan, '`(?:``|[^`])*`', '``')
+    if ($stmtJudge -match '(?is)(?:^|;|\bBEGIN\b)\s*USE\b') { $banHits++; $banWhat += 'USE' }
+    if ($stmtJudge -match '(?is)\b(?:CREATE|DROP|ALTER)\s+(?:OR\s+REPLACE\s+)?(?:DATABASE|SCHEMA)\b') { $banHits++; $banWhat += 'CREATE/DROP/ALTER DATABASE·SCHEMA' }
+    if ($stmtJudge -match '(?i)(?<![A-Za-z0-9_@$.])DEFINER\s*=') { $banHits++; $banWhat += 'DEFINER=' }
+    if ($stmtJudge -match '(?i)(?<![A-Za-z0-9_@$.])(?:PREPARE|EXECUTE)\b') { $banHits++; $banWhat += '동적 SQL(PREPARE/EXECUTE)' }
 }
 if ($banHits -gt 0) {
-    throw ("  ❌ 게이트2 실패: 금지 구문(USE/CREATE DATABASE/DEFINER) {0} 건(꼴: {1}) — 회사별 DB import 가 깨진다. 출시 차단." -f $banHits, ((@($banWhat) | Sort-Object -Unique) -join ' · '))
+    # ⬛ [낡은 줄 · 고침 13 전 · 머리글이 재는 것을 다 안 적었다(`SCHEMA`·동적 SQL 이 빠졌다)]
+    # ⬛ throw ("  ❌ 게이트2 실패: 금지 구문(USE/CREATE DATABASE/DEFINER) {0} 건(꼴: {1}) — 회사별 DB import 가 깨진다. 출시 차단." -f $banHits, ((@($banWhat) | Sort-Object -Unique) -join ' · '))
+    throw ("  ❌ 게이트2 실패: 금지 구문(USE / CREATE·DROP·ALTER DATABASE·SCHEMA / DEFINER= / 동적 SQL) {0} 건(꼴: {1}) — 회사별 DB import 가 깨진다. 출시 차단." -f $banHits, ((@($banWhat) | Sort-Object -Unique) -join ' · '))
 }
 
 # ── 게이트 3: 구조 보존 — 테이블 수 하한(154 이상) + 트리거(3) ──
@@ -407,7 +449,14 @@ function Get-SqlLastNameSegment {
     return $seg.Trim().Trim('`').Trim('"').ToLowerInvariant()
 }
 # ⬛ [낡은 줄 · 고침 12 전 · 게이트2 가 문장 목록을 쓰므로 **위로 옮겼다**] $script:sqlDepthLeft = 0 · $script:sqlUnterminated = $false · $stmtList = Get-SqlStatementList -Body $sqlNoComments
-# 🔴 아래 두 줄은 고침 12 뒤로는 **게이트2 가 먼저** 세운다(같은 깃발을 본다). 2중 그물로 그대로 남긴다(원칙 #1 — 지우지 않는다).
+# ⬛ [낡은 글 · 고침 13 전 · **사실이 아니었다** — 깃발 셋 중 둘만 두 겹이었다([3-V] §3 V11 실측)]
+# ⬛ 🔴 아래 두 줄은 고침 12 뒤로는 **게이트2 가 먼저** 세운다(같은 깃발을 본다). 2중 그물로 그대로 남긴다(원칙 #1 — 지우지 않는다).
+# 🔴 고침 13 #7 (2026-11-30 · [3-V] §3 조건 ⓒ) — 깃발 **셋을 같은 꼴로** 만든다(두 겹 그물).
+#   [3-V] 실측: 게이트2 자리의 `throw` 를 한 줄씩 지워 보니 `sqlUnterminated`·`sqlDepthLeft` 는 **아래 두 줄이 다시 막았는데**(두 겹),
+#   고침 12 가 새로 만든 `sqlUnterminatedComment` 는 **게이트2 만 보아 한 겹**이었다 ⇒ 그 한 줄을 지우면
+#   `/* zz` + `INSERT INTO users …` 가 **통째로 통과**한다(A4·A5·A8 이 그대로 되돌아온다). 되돌림을 막으려 만든 판에 되돌림 자리가 한 줄 남았다.
+#   ⇒ 아래에 같은 깃발의 뒤 그물을 **더한다**(더하기만 · 지우기 0 · 원칙 #1).
+if ($script:sqlUnterminatedComment) { throw "  ❌ 게이트3·4 실패: 미종료 블록 주석 — 닫는 표지(*/)가 없어 그 뒤 글이 통째로 주석으로 먹힌다(데이터 문장·금지 구문이 숨을 수 있다). 출시 차단." }
 if ($script:sqlDepthLeft -gt 0) { throw "  ❌ 게이트3·4 실패: 문장 가름이 짝을 못 맞춤(열린 덩이 $($script:sqlDepthLeft)개) — 데이터 문장이 숨을 수 있다. 출시 차단." }
 if ($script:sqlUnterminated) { throw "  ❌ 게이트3·4 실패: 닫히지 않은 문자열이 있다 — 문장 가름을 믿을 수 없다(데이터 문장이 숨을 수 있다). 출시 차단." }
 # 🔴 고침 5([4] 4차 P2 4-5) — `SQL_MODE` 에 `NO_BACKSLASH_ESCAPES` 가 있으면 **문자열 가름이 달라진다**(`'x\'` 가 닫힌 문자열이 된다).

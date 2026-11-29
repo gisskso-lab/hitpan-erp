@@ -20,6 +20,13 @@
          ③ 지우기·감추기가 **요청한 줄 수(`D`)만큼** 실제로 일어났는지 ④ 덧붙인 꼬리가 본문에 있는지 를 센다.
       하나라도 아니면 **게이트를 돌리지 않고 「어긋남」**(돌려서 초록을 받는 것이 바로 사고였다).
 
+  🔴 고침 13 (2026-11-30 · [4] 짧은 재확인 §3·§5 · [3-V] §4-2 · §6 조건 ②) — 묶음 자체에 남은 구멍 2개를 닫았다:
+    · **새 축에 칸을 더했다** — [3-V] 가 「고침 12 가 새로 연 축(동적 SQL · 공백 상한 · `SCHEMA` · 백틱 이름)에 **칸이 0개**라
+      §2 의 되돌림 5꼴은 묶음이 **전건 초록이어도 안 잡힌다**」고 적었다. 그 축을 `B70`~`B83` · `P30`~`P35` · `K07` 로 세웠다.
+    · **`M` 이 비면 세운다** — [4] 가 「E6: `M` 만 비우면 변이 미적용 대조가 그대로 초록이 된다」를 재현했다(남는 구멍).
+      🔴 **`M` 은 그 사례의 「벡터 글자」로 적는다.** 빈 `M` 이 허용되는 칸은 `P01`(정본 그대로) **하나뿐**이고, 그 밖에 비면 돌리지 않고 「어긋남」이다.
+      지우기 사례(`B01`·`B02`·`B03`)의 `M` 은 **지운 뒤에도 남아 있어야 하는 글자**로 적어 **과다 삭제까지 함께 잡는다**(`D` 는 그대로 지운 줄 수를 센다).
+
   쓰는 법 (레포 뿌리에서 · 인자 0 · DB·네트워크 안 씀 · 쓰는 파일 0):
     powershell -NoProfile -ExecutionPolicy Bypass -File installer/tools/ddl-gate-battery.ps1
 
@@ -126,10 +133,13 @@ $cases = @(
   @{ N = 'P09 겹따옴표 문자열';                    E = 'PASS';  G = '';    R = '';  M = 'zz_c4';  D = 0; T = { param($s) Add-Tail $s ('CREATE TABLE ' + (Tbl 'zz_c4') + ' (' + (Tbl 'id') + ' int COMMENT ' + $Q + 'it' + $Q + $Q + 's fine' + $Q + ') ENGINE=InnoDB;') } }
 
   # ② 차단해야 하는 꼴 — 구조(게이트3)
-  @{ N = 'B01 표 1개 사라짐 (153)';                E = 'BLOCK'; G = '3';   R = '테이블 수 부족';  M = '';  D = 1;  T = { param($s) Remove-MatchedLine $s '^CREATE TABLE' 1 } }
-  @{ N = 'B02 표 29개 사라짐 (125 = 낡은 기대값)'; E = 'BLOCK'; G = '3';   R = '테이블 수 부족';  M = '';  D = 29; T = { param($s) Remove-MatchedLine $s '^CREATE TABLE' 29 } }
+  # 🔴 고침 13 — 아래 세 칸의 `M` 이 비어 있었다([4] E6 구멍). **지운 뒤에도 남아야 하는 글자**로 채워 과다 삭제까지 잡는다.
+  #   `B01` 은 첫 `^CREATE TABLE`(=`__efmigrationshistory`) 1줄만 지우므로 2번째 표가 남아야 하고,
+  #   `B02` 는 앞 29줄을 지우므로 30번째 표가 남아야 한다. `B03` 은 트리거 머리 1줄만 지우므로 머리 글자가 2개 남아야 한다.
+  @{ N = 'B01 표 1개 사라짐 (153)';                E = 'BLOCK'; G = '3';   R = '테이블 수 부족';  M = 'CREATE TABLE `accounts`';  D = 1;  T = { param($s) Remove-MatchedLine $s '^CREATE TABLE' 1 } }
+  @{ N = 'B02 표 29개 사라짐 (125 = 낡은 기대값)'; E = 'BLOCK'; G = '3';   R = '테이블 수 부족';  M = 'CREATE TABLE `collections`';  D = 29; T = { param($s) Remove-MatchedLine $s '^CREATE TABLE' 29 } }
   # 🔴 닻 주의: `-match` 는 대소문자를 안 가린다. 'TRIGGER' 로 지우면 주석의 「trigger」 줄이 먼저 걸려 트리거 수가 그대로 남는다(묶음 첫 판에서 실제로 어긋났다).
-  @{ N = 'B03 트리거 1개 사라짐';                  E = 'BLOCK'; G = '3';   R = '트리거 누락';  M = '';  D = 1; T = { param($s) Remove-MatchedLine $s '^/\*!50003 CREATE\*/' 1 } }
+  @{ N = 'B03 트리거 1개 사라짐';                  E = 'BLOCK'; G = '3';   R = '트리거 누락';  M = '/*!50003 CREATE*/';  D = 1; T = { param($s) Remove-MatchedLine $s '^/\*!50003 CREATE\*/' 1 } }
   @{ N = 'B04 표 2개 지우고 주석 2줄로 채움';      E = 'BLOCK'; G = '3';   R = '테이블 수 부족';  M = '-- CREATE TABLE `pad_a`';  D = 2; T = { param($s) Add-Tail (Remove-MatchedLine $s '^CREATE TABLE' 2) ('-- CREATE TABLE ' + (Tbl 'pad_a') + " x`n-- CREATE TABLE " + (Tbl 'pad_b') + ' x') } }
   @{ N = 'B05 표 2개 지우고 COMMENT 글자로 채움';  E = 'BLOCK'; G = '3';   R = '테이블 수 부족';  M = 'COMMENT (CREATE TABLE pad_a)';  D = 2; T = { param($s) Add-Tail (Remove-MatchedLine $s '^CREATE TABLE' 2) ('  ' + (Tbl 'c1') + " varchar(10) COMMENT (CREATE TABLE pad_a),`n  " + (Tbl 'c2') + ' varchar(10) COMMENT (CREATE TABLE pad_b),') } }
   @{ N = 'B06 표 2개를 블록 주석으로 감춤';        E = 'BLOCK'; G = '3';   R = '테이블 수 부족';  M = '/* CREATE TABLE';  D = 2; T = { param($s) Hide-CreateTableInBlockComment $s 2 } }
@@ -237,6 +247,32 @@ $cases = @(
   @{ N = 'B64 미종료 민 블록 주석 + LOAD DATA (⒜A5)';    E = 'BLOCK'; G = '2'; R = '미종료 블록 주석';  M = '/* zz note2';  D = 0; T = { param($s) Add-Tail $s ("/* zz note2`nLOAD DATA LOCAL INFILE " + $Q + 'x.csv' + $Q + ' INTO TABLE ' + (Tbl 'users') + ';') } }
   @{ N = 'B65 미종료 민 블록 주석 + CREATE TABLE (⒜A8)'; E = 'BLOCK'; G = '2'; R = '미종료 블록 주석';  M = '/* zz note3';  D = 0; T = { param($s) Add-Tail $s ("/* zz note3`nCREATE TABLE " + (Tbl 'zz_gone') + ' (' + (Tbl 'id') + ' int) ENGINE=InnoDB;') } }
   @{ N = 'B66 글 끝이 민 /*! (⒜A7 · 장치오류 아님)';     E = 'BLOCK'; G = '2'; R = '미종료 블록 주석';  M = '/*!';  D = 0; T = { param($s) Add-Tail $s '/*!' } }
+
+  # ⑨ 🔴 고침 13 새 축 — 게이트2 금지 구문 판정 ([3-V] §4-2 「이 축에 칸이 0개라 되돌림 5꼴은 전건 초록이어도 안 잡힌다」)
+  #   ⒜ 공백·줄바꿈 상한 ⒝ 루틴 몸 ⒞ 동적 SQL(문자열에 담아 나름) ⒟ `SCHEMA` 동의어 ⒠ 백틱 식별자 거짓차단 ⒡ `NEW.definer` 거짓차단
+  @{ N = 'B70 공백 260개로 CREATE…DATABASE 벌림 ([4] §3-1 ①)';   E = 'BLOCK'; G = '2'; R = '금지 구문';  M = ('CREATE' + (' ' * 260) + 'DATABASE zz_leak;');  D = 0; T = { param($s) Add-Tail $s ('CREATE' + (' ' * 260) + 'DATABASE zz_leak;') } }
+  @{ N = 'B71 줄바꿈 260개로 벌림 ([4] §3-1 ②)';                 E = 'BLOCK'; G = '2'; R = '금지 구문';  M = ('CREATE' + ("`n" * 260) + 'DATABASE zz_leak;');  D = 0; T = { param($s) Add-Tail $s ('CREATE' + ("`n" * 260) + 'DATABASE zz_leak;') } }
+  @{ N = 'B72 ALTER + 공백 260 + DATABASE ([4] §3-1 ③)';         E = 'BLOCK'; G = '2'; R = '금지 구문';  M = ('ALTER' + (' ' * 260) + 'DATABASE zz_leak');  D = 0; T = { param($s) Add-Tail $s ('ALTER' + (' ' * 260) + 'DATABASE zz_leak CHARACTER SET utf8mb4;') } }
+  @{ N = 'B73 프로시저 몸 안 CREATE DATABASE ([4] §3-1 ④)';      E = 'BLOCK'; G = '2'; R = '금지 구문';  M = 'BEGIN CREATE DATABASE zz_leak; END$$';  D = 0; T = { param($s) Add-Tail $s ('DELIMITER $$' + "`nCREATE PROCEDURE " + (Tbl 'zz_pl') + '() BEGIN CREATE DATABASE zz_leak; END$$') } }
+  @{ N = 'B74 트리거 몸 ; 뒤 줄머리 USE ([4] §3-1 ⑤)';           E = 'BLOCK'; G = '2'; R = '금지 구문';  M = 'FOR EACH ROW BEGIN';  D = 0; T = { param($s) Add-Tail $s ('/*!50003 CREATE*/ /*!50003 TRIGGER ' + (Tbl 'zz_tl2') + ' AFTER INSERT ON ' + (Tbl 'items') + " FOR EACH ROW BEGIN`nUSE hitpan_erp;`nEND */;;") } }
+  @{ N = 'B75 동적 SQL — PREPARE·EXECUTE 로 DROP DATABASE ([3-V] 새-1)'; E = 'BLOCK'; G = '2'; R = '금지 구문';  M = 'PREPARE zzs FROM @zz;';  D = 0; T = { param($s) Add-Tail $s ('SET @zz = ' + $Q + 'DROP DATABASE hitpan' + $Q + ";`nPREPARE zzs FROM @zz;`nEXECUTE zzs;") } }
+  @{ N = 'B76 EXECUTE IMMEDIATE ([3-V] 새-2)';                   E = 'BLOCK'; G = '2'; R = '금지 구문';  M = 'EXECUTE IMMEDIATE';  D = 0; T = { param($s) Add-Tail $s ('EXECUTE IMMEDIATE ' + $Q + 'DROP DATABASE hitpan' + $Q + ';') } }
+  @{ N = 'B77 동적 SQL 로 DEFINER 든 프로시저 만들기 ([3-V] 새-5)'; E = 'BLOCK'; G = '2'; R = '금지 구문';  M = 'PREPARE zzs4 FROM @zz4;';  D = 0; T = { param($s) Add-Tail $s ('SET @zz4 = ' + $Q + 'CREATE DEFINER=root@localhost PROCEDURE x() SELECT 1' + $Q + ";`nPREPARE zzs4 FROM @zz4;`nEXECUTE zzs4;") } }
+  @{ N = 'B78 DELIMITER ;; 프로시저 몸 안 DROP DATABASE ([3-V] 새-4)'; E = 'BLOCK'; G = '2'; R = '금지 구문';  M = 'BEGIN DROP DATABASE hitpan; END;;';  D = 0; T = { param($s) Add-Tail $s ('DELIMITER ;;' + "`nCREATE PROCEDURE zz_p() BEGIN DROP DATABASE hitpan; END;;`nDELIMITER ;") } }
+  @{ N = 'B79 CREATE SCHEMA (선재 구멍 · main 도 PASS 였다)';     E = 'BLOCK'; G = '2'; R = '금지 구문';  M = 'CREATE SCHEMA zz_leak;';  D = 0; T = { param($s) Add-Tail $s 'CREATE SCHEMA zz_leak;' } }
+  @{ N = 'B80 DROP SCHEMA (선재 구멍)';                          E = 'BLOCK'; G = '2'; R = '금지 구문';  M = 'DROP SCHEMA zz_leak;';  D = 0; T = { param($s) Add-Tail $s 'DROP SCHEMA zz_leak;' } }
+  @{ N = 'B81 한 줄 트리거 몸 BEGIN 뒤 USE (선재 구멍)';          E = 'BLOCK'; G = '2'; R = '금지 구문';  M = 'BEGIN USE hitpan_erp; END */;;';  D = 0; T = { param($s) Add-Tail $s ('/*!50003 CREATE*/ /*!50003 TRIGGER ' + (Tbl 'zz_tl3') + ' AFTER INSERT ON ' + (Tbl 'items') + ' FOR EACH ROW BEGIN USE hitpan_erp; END */;;') } }
+  @{ N = 'B82 CREATE OR REPLACE DATABASE (고침 13 ⒢ 선언 넓힘)';  E = 'BLOCK'; G = '2'; R = '금지 구문';  M = 'CREATE OR REPLACE DATABASE zz_leak;';  D = 0; T = { param($s) Add-Tail $s 'CREATE OR REPLACE DATABASE zz_leak;' } }
+  @{ N = 'B83 동적 SQL 로 users INSERT 나르기 ([3-V] 새-8)';      E = 'BLOCK'; G = '2'; R = '금지 구문';  M = 'PREPARE zzs2 FROM @zz2;';  D = 0; T = { param($s) Add-Tail $s ('SET @zz2 = ' + $Q + 'INSERT INTO users (id,email) VALUES (1,0x61)' + $Q + ";`nPREPARE zzs2 FROM @zz2;`nEXECUTE zzs2;") } }
+
+  # ⑩ 🔴 고침 13 — 넓힌 판정이 **적법한 꼴을 막지 않는지**(거짓 차단 0) 같은 축에서 함께 센다
+  @{ N = 'P30 이름이 `database` 인 표 CREATE ([4] 13꼴 · 새 거짓차단)';   E = 'PASS'; G = ''; R = '';  M = 'CREATE TABLE `database`';  D = 0; T = { param($s) Add-Tail $s ('CREATE TABLE ' + (Tbl 'database') + ' (' + (Tbl 'id') + ' int) ENGINE=InnoDB;') } }
+  @{ N = 'P31 이름이 `database` 인 표 DROP ([4] 14꼴 · 새 거짓차단)';     E = 'PASS'; G = ''; R = '';  M = 'DROP TABLE IF EXISTS `database`';  D = 0; T = { param($s) Add-Tail $s ('DROP TABLE IF EXISTS ' + (Tbl 'database') + ';') } }
+  @{ N = 'P32 트리거 몸 SET NEW.definer ([4] 15꼴 · 선재 거짓차단)';      E = 'PASS'; G = ''; R = '';  M = 'SET NEW.definer = 1;';  D = 0; T = { param($s) Add-Tail $s ('CREATE TRIGGER ' + (Tbl 'zz_t6') + ' BEFORE INSERT ON ' + (Tbl 'items') + ' FOR EACH ROW BEGIN SET NEW.definer = 1; END;') } }
+  @{ N = 'P33 트리거 몸 SET `definer` = 1 (백틱 이름)';                  E = 'PASS'; G = ''; R = '';  M = 'SET `definer` = 1;';  D = 0; T = { param($s) Add-Tail $s ('CREATE TRIGGER ' + (Tbl 'zz_t7') + ' BEFORE INSERT ON ' + (Tbl 'items') + ' FOR EACH ROW BEGIN SET ' + (Tbl 'definer') + ' = 1; END;') } }
+  @{ N = 'P34 SET @xDEFINER=1 (참 DEFINER 절 아님)';                     E = 'PASS'; G = ''; R = '';  M = 'SET @xDEFINER=1;';  D = 0; T = { param($s) Add-Tail $s 'SET @xDEFINER=1;' } }
+  @{ N = 'P35 함수 몸 RETURN DATABASE() (적법 · 넓힘 되보기)';            E = 'PASS'; G = ''; R = '';  M = 'RETURN DATABASE();';  D = 0; T = { param($s) Add-Tail $s ('DELIMITER $$' + "`nCREATE FUNCTION " + (Tbl 'zz_f1') + '() RETURNS varchar(64) DETERMINISTIC BEGIN RETURN DATABASE(); END$$' + "`nDELIMITER ;") } }
+  @{ N = 'K07 SOURCE 로 바깥 파일 끌어들임 ([3-V] 새-7 · 두 판 모두 못 막는다 · 알고 두는 칸)'; E = 'PASS'; G = ''; R = '';  M = 'SOURCE ./zz_seed.sql;';  D = 0; T = { param($s) Add-Tail $s 'SOURCE ./zz_seed.sql;' } }
 )
 
 # ── 돌리기 ──
@@ -265,6 +301,9 @@ foreach ($c in $cases) {
             if ($variant -ne $baseSql) { $applyWhy += '정본 사례인데 글이 정본과 다르다' }
         }
         elseif ($variant -eq $baseSql) { $applyWhy += '변이 안 들어감(글이 정본과 같다)' }
+        # 🔴 고침 13 ([4] §5 E6 · PM 지시 E) — `M` 이 비면 **세운다.** [4] 가 「`M` 만 비우면 변이 적용 대조가 그대로 초록」을 재현했다.
+        #   빈 `M` 이 허용되는 칸은 `P01`(정본 그대로 · 변이가 없는 것이 사례 자체) 하나뿐이다.
+        if ($c.M -eq '' -and (-not $c.N.StartsWith('P01'))) { $applyWhy += '표지 글자(M)가 비었다 — M 은 벡터 글자로 적는다(빈 M 은 P01 정본 사례만)' }
         if ($c.M -ne '' -and (-not $variant.Contains($c.M))) { $applyWhy += ('표지 글자가 변이 본문에 없다: ' + $c.M) }
         if ($script:lastTail -ne '' -and (-not $variant.Contains($script:lastTail))) { $applyWhy += '덧붙인 꼬리가 변이 본문에 없다' }
         if ($script:lastTouched -ne $c.D) { $applyWhy += ('지우기·감추기 줄 수 어긋남(기대 {0} ≠ 실측 {1})' -f $c.D, $script:lastTouched) }
