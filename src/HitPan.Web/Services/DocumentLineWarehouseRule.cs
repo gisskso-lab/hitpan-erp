@@ -47,7 +47,8 @@ public static class DocumentLineWarehouseRule
         }
 
         // 목록을 못 읽었다 → 아무것도 바꾸지 않는다.
-        if (activeIds is null || activeIds.Count == 0)
+        // MUT-C2: 「빈 목록이면 그대로」 를 뺀다 — 빈 목록도 판정 쪽으로 보낸다.
+        if (activeIds is null)
         {
             return lineId;
         }
