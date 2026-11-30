@@ -11,6 +11,7 @@ using HitPan.Application.DTOs.Sales;
 using HitPan.Application.Interfaces;
 using HitPan.Application.Services;
 using HitPan.Domain.Entities;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using MySqlConnector;
 using Xunit;
@@ -653,7 +654,9 @@ public sealed class VoucherSaveWarehouseTenantGateDbTests
     private static PurchaseService Purchase(MySqlConnection db, IUnitOfWork? uow = null) =>
         new(uow ?? Uow(db).Object, Tenant(), db, Mock.Of<IAuditService>());
 
-    private static DeliveryBatchService Batch(MySqlConnection db) => new(db, Tenant());
+    // 🔴 2026-11-30 고침 10 ④ — 묶음 서비스가 예외 원문을 로그로만 남기게 되어 로거 인자가 늘었다(단언은 그대로).
+    private static DeliveryBatchService Batch(MySqlConnection db) =>
+        new(db, Tenant(), NullLogger<DeliveryBatchService>.Instance);
 
     private sealed class ConnTx : ISharedTransaction
     {

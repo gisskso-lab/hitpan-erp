@@ -12,11 +12,21 @@ namespace HitPan.API.Controllers;
 public class SalesController : ControllerBase
 {
     private readonly ISalesService _salesService;
+    private readonly ILogger<SalesController> _logger;
 
-    public SalesController(ISalesService salesService)
+    public SalesController(ISalesService salesService, ILogger<SalesController> logger)
     {
         _salesService = salesService;
+        _logger = logger;
     }
+
+    /// <summary>
+    /// 🔴 고침 10 ④ D6(작업지시서 20261130작_1058_고침10 §5) — 묶음 확정 실패 사유로 고객에게 보이는 고정 문구.
+    /// 종전에는 예외 원문(<c>ex.Message</c>)을 200 OK 본문에 실어 전역 미들웨어(500 + 번호) 보호선 밖으로 샜다.
+    /// 🔴 상태 코드 · 건별 성공 · 실패 가름은 그대로다(헌법 #20) — 바뀌는 것은 실린 글자뿐이다.
+    /// </summary>
+    public const string BulkConfirmFailedMessage =
+        "이 건은 확정하지 못했습니다. 목록을 새로 고친 뒤 상태를 확인해 주세요.";
 
     [HttpPost("orders")]
     public async Task<IActionResult> CreateOrder([FromBody] CreateSalesOrderRequest request, CancellationToken ct)
@@ -184,7 +194,10 @@ public class SalesController : ControllerBase
             }
             catch (Exception ex)
             {
-                failed.Add(new BulkConfirmFailureItem { Id = id, Reason = ex.Message });
+                // 🔴 고침 10 ④ D6 — 예외 원문은 응답에 싣지 않고 로그로만 남긴다(헌법 #15 · 빈 catch 0).
+                //   🔴 창고 id · 회사 id 는 로그에 싣지 않는다 · 건별 실패 목록 꼴 · 200 OK 는 그대로(헌법 #20).
+                _logger.LogWarning(ex, "[SalesController.BulkConfirmDeliveries] 건별 확정 실패 · 명세서 {DeliveryId}", id);
+                failed.Add(new BulkConfirmFailureItem { Id = id, Reason = BulkConfirmFailedMessage });
             }
         }
 

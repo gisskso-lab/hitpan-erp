@@ -181,6 +181,13 @@ public sealed class ItemService : IItemService
         var taxType = string.IsNullOrWhiteSpace(dto.TaxType) ? "taxable" : dto.TaxType.Trim();
         var unit = string.IsNullOrWhiteSpace(dto.Unit) ? "EA" : dto.Unit.Trim();
 
+        // 🔴 고침 10 ① R-1(작업지시서 20261130작_1058_고침10 §2 · 외부 회신 1회차 ⒜) —
+        //   품목 기본창고도 저장 전에 「이 회사 · 쓰는 중인 창고」인지 본다. 종전에는 요청 본문의 창고 id 가
+        //   검사 없이 items.default_warehouse_id 로 들어갔다(그 경로 관문 0건).
+        //   🔴 값이 있을 때만 부른다 — 빈 칸 · null 은 「기본창고 미지정」 정상값이고 아래 묶음이 null 로 바꾼다.
+        //   🔴 PM 결재 = 좁은 쪽(회사 + 활성) — 회사만 보는 쪽으로 넓히지 않는다(지시서 §8).
+        await EnsureDefaultWarehouseUsableAsync(dto.DefaultWarehouseId, tenantId, ct).ConfigureAwait(false);
+
         await _db.ExecuteAsync(new CommandDefinition(
             """
             INSERT INTO items (
@@ -255,6 +262,9 @@ public sealed class ItemService : IItemService
         var oldPurchasePrice = await _db.QueryFirstOrDefaultAsync<decimal>(new CommandDefinition(
             "SELECT COALESCE(purchase_price, cost_price, 0) FROM items WHERE item_id=@ItemId AND tenant_id=@TenantId",
             new { ItemId = itemId, TenantId = tenantId }, cancellationToken: ct)).ConfigureAwait(false);
+
+        // 🔴 고침 10 ① R-1 — 수정 길도 같다(등록만 막으면 수정으로 들어온다 · 지시서 §2).
+        await EnsureDefaultWarehouseUsableAsync(dto.DefaultWarehouseId, tenantId, ct).ConfigureAwait(false);
 
         var affected = await _db.ExecuteAsync(new CommandDefinition(
             """
@@ -502,6 +512,37 @@ public sealed class ItemService : IItemService
             "product" or "material" or "finished" or "semi" or "semi_finished" or "expense" => v,
             _ => "product"
         };
+    }
+
+    /// <summary>
+    /// 🔴 고침 10 ① R-1 — 품목 <b>기본창고</b> 값이 있을 때만 「이 회사 · 활성 창고」인지 본다(지시서 §2).
+    /// </summary>
+    /// <remarks>
+    /// 🔴 <b>빈 칸 · null 은 정상값</b>이라 그냥 돌려준다 — 기본창고 없는 품목 등록 · 수정 길을 끊지 않는다(헌법 #20).
+    ///   값이 있을 때만 ⓐ 앞뒤 공백 거절(<see cref="RejectBlankOrPadded"/> · 저장 값 = 검사 값 · 후9 K3 (가))
+    ///   ⓑ <see cref="WarehouseTenantGuard.EnsureWarehousesUsableAsync"/>(회사 + 활성 · PM 전결 = 좁은 쪽).
+    /// 🔴 트랜잭션을 열기 전에 부르므로 <c>tx</c> 는 <c>null</c> · 테넌트 값은 부르는 쪽이 넘긴 JWT 값(헌법 #2).
+    /// 🔴 첫 쓰기(INSERT · UPDATE) 바로 앞에서 부른다 — 거절되면 아무 행도 바뀌지 않는다.
+    /// </remarks>
+    private async Task EnsureDefaultWarehouseUsableAsync(string? defaultWarehouseId, string tenantId, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(defaultWarehouseId))
+        {
+            return;
+        }
+
+        RejectBlankOrPadded(defaultWarehouseId, WarehouseTenantGuard.NotUsableWarehouseMessage);
+        await WarehouseTenantGuard.EnsureWarehousesUsableAsync(
+            _db, tenantId, new[] { defaultWarehouseId }, null, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>앞뒤 공백이 붙은 id 는 거절한다(자르지 않음) — <c>StockService.RejectBlankOrPadded</c> 와 같은 꼴.</summary>
+    private static void RejectBlankOrPadded(string? id, string message)
+    {
+        if (string.IsNullOrWhiteSpace(id) || id != id.Trim())
+        {
+            throw new InvalidOperationException(message);
+        }
     }
 
     private async Task EnsureOpenAsync(CancellationToken ct)

@@ -354,7 +354,19 @@ public class PurchaseService : IPurchaseService
             //   item_id 그룹 가중평균(supplySum/qtySum)이라 불일치. 정확한 이동평균(기존재고 가중)은 과도한
             //   재설계라 범위 밖 — ledger 와 동일한 "그룹 가중평균 단가"를 써 둘의 일관성만 확보(근사).
             //   item_stock 은 (item,warehouse) 단위 행이므로 창고까지 묶어 그룹화.
-            foreach (var grp in receiptItems.GroupBy(x => new { x.ItemId, x.WarehouseId }))
+            // ⬛ 덧 (2026-11-30 고침 10 ②, 외부 회신 1회차 ⒝): 위 봉합은 묶기 열쇠가 대소문자를 가려 되돌려졌다 —
+            //   같은 품목을 WH-A / wh-a 두 줄로 보내면 묶음이 2개가 되는데, item_stock 의 유니크 키
+            //   uk_tenant_item_wh (tenant_id,item_id,warehouse_id) 와 표 콜레이션(utf8mb4_unicode_ci)은
+            //   대소문자를 안 가려 둘이 같은 한 줄에 떨어진다 ⇒ 수량은 더해져 맞지만 뒤 묶음의 단가가 앞을 덮는다.
+            //   ⇒ 묶기 열쇠를 DB 와 같은 셈으로 맞춘다: 품목 · 창고 글자를 대문자로 정규화한 값으로 묶는다
+            //     (ItemId 도 함께 — 유니크 키 세 칸이 모두 그 콜레이션이라 창고만 맞추면 품목 쪽에 같은 결함이 남는다).
+            //   🔴 저장하는 값은 정규화한 글자가 아니라 그 묶음의 대표 원본값이다(저장 값 = 요청 값 보존 · 후9 K3).
+            //   🔴 avg_cost = @UnitCost 는 그대로 둔다 — 기존재고 가중 이동평균 재설계는 위 봉합 주석대로 범위 밖.
+            foreach (var grp in receiptItems.GroupBy(x => new
+            {
+                ItemKey = x.ItemId?.ToUpperInvariant(),
+                WarehouseKey = x.WarehouseId?.ToUpperInvariant()
+            }))
             {
                 var qtySum = grp.Sum(x => x.Qty);
                 var supplySum = grp.Sum(x => x.SupplyAmount);
@@ -374,8 +386,9 @@ public class PurchaseService : IPurchaseService
                     new
                     {
                         TenantId = receipt.TenantId,
-                        ItemId = grp.Key.ItemId,
-                        WarehouseId = grp.Key.WarehouseId,
+                        // 🔴 고침 10 ② — 묶기 열쇠는 정규화한 글자지만 저장은 그 묶음의 대표 **원본값**으로 한다.
+                        ItemId = grp.First().ItemId,
+                        WarehouseId = grp.First().WarehouseId,
                         Qty = qtySum,
                         UnitCost = groupUnitCost
                     },

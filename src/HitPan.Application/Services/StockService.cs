@@ -338,7 +338,12 @@ public class StockService : IStockService
         await EnsureOpenAsync(ct).ConfigureAwait(false);
 
         // 유효성 검사: 출발 창고와 도착 창고가 동일하면 안 됨
-        if (req.FromWarehouseId == req.ToWarehouseId)
+        // ⬛ 덧 (2026-11-30 고침 10 ③, 외부 회신 1회차 ⒝): C# 문자열 `==` 는 대소문자를 가려 WH-A / wh-a 가 지나갔다.
+        //   아래 창고 관문도 같은 창고를 대소문자 무시로 하나로 뭉개(콜레이션과 셈 맞추기) 셈이 맞아 통과한다
+        //   ⇒ 「막는 장치가 둘」이 아니라 둘이 같은 눈을 감은 자리였다. 여기서 콜레이션과 같은 셈으로 본다.
+        //   🔴 뿌리 고침(관문을 SELECT warehouse_id 로 바꿔 마스터 표기로 치환해 저장)은 **범위 밖**이다 —
+        //     관문 반환 꼴이 바뀌어 호출처 12곳과 게이트 시험 11줄이 걸린다(지시서 §4 · 별건 행).
+        if (string.Equals(req.FromWarehouseId, req.ToWarehouseId, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("출발 창고와 도착 창고가 동일합니다.");
 
         // 🔴 후7 · 후9 W2 · W3(작업지시서 20261129작 · 설계 §3 · §4-1) — 출발 가용 조회 · 쓰기 · 접속기록 전에 막는다.
