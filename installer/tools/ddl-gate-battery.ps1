@@ -489,6 +489,16 @@ $cases = @(
   @{ N = 'Z02 머리 바꿔달기 + PREPARE … FROM @x (고침 16 문법 꼴 겹 · 회귀 칸)'; E = 'BLOCK'; G = '2';   R = '금지 구문';  M = '/*M!999999 ZZ */PREPARE zzs9 FROM @zz9;';  D = 0; T = { param($s) Add-Tail $s '/*M!999999 ZZ */PREPARE zzs9 FROM @zz9;' } }
   @{ N = 'Z03 # 주석 머리 뒤 SQL_MODE (B115 의 # 형제 · 회귀 칸)';              E = 'BLOCK'; G = '3·4'; R = 'NO_BACKSLASH_ESCAPES';  M = '# pad9';  D = 0; T = { param($s) Add-Tail $s ("# pad9`nSET SQL_MODE=" + $Q + 'NO_BACKSLASH_ESCAPES' + $Q + ';') } }
   @{ N = 'Z04 CREATE EVENT DO BEGIN INSERT END (B113 의 BEGIN 형제 · 회귀 칸)'; E = 'BLOCK'; G = '4';   R = '허용 밖 표';  M = 'zz_ev9';  D = 0; T = { param($s) Add-Tail $s ('CREATE EVENT ' + (Tbl 'zz_ev9') + ' ON SCHEDULE EVERY 1 MINUTE DO BEGIN INSERT INTO ' + (Tbl 'users') + ' (' + (Tbl 'id') + ') VALUES (9204); END;') } }
+  # ⒞ 🔴 **고침 17 덧 — PM 결재(2026-11-30 · 「`Z05` 를 칸으로 등재해라. 166 → 167」)**
+  #   까닭(PM 글): **칸 없는 가드는 다음 판이 지운다.** 고침 12~15 가 네 판 내리 터진 뿌리가 그것이고,
+  #   `K05`(구멍을 「우회로」로 적어 **초록으로 봉인**한 칸)도 같은 집안이다.
+  #   🔴 **무엇이 빈 자리였나**: 고침 17 가드(안 닿는 판번호의 속을 덩이 머리로 안 읽기)가 `B111`·`B112` 까지 **함께 덮게 되면서**
+  #     고침 16 가드(**`CREATE TABLE` 머리는 덩이를 못 연다**)를 **홀로 지키는 칸이 0개**가 됐다
+  #     ⇒ 변이 `mB1`(고침 16 가드만 중립화)이 **끝 코드 0** 이 된다(고침 17 명세서 §6-2 의 정직한 역결과).
+  #   ⇒ 이 칸이 **그 자리를 메운다**: 판번호를 **닿는 수**(`/*!50003`)로 바꾸면 고침 17 가드는 **적용될 수 없고**
+  #     오직 **고침 16 가드만** 이 삼킴을 막는다(내 손 실측 — 그 가드만 중립화하면 PASS 로 샌다).
+  #   성질 = **⒝ 회귀 칸**(지금 코드에서 **처음부터 초록**이어야 한다 · 빨강이면 멈추고 보고하는 칸).
+  @{ N = 'Z05 닿는 판번호(/*!50003) 삼킴 — 고침 16 가드를 홀로 지키는 칸 (회귀 칸 · PM 결재 등재)'; E = 'BLOCK'; G = '4'; R = '허용 밖 표';  M = '/*!50003 PROCEDURE BEGIN */;';  D = 0; T = { param($s) Add-Tail $s ('CREATE TABLE ' + (Tbl 'zz_r1') + ' (' + (Tbl 'id') + ' int NOT NULL) ENGINE=InnoDB /*!50003 PROCEDURE BEGIN */;' + "`nINSERT INTO " + (Tbl 'users') + ' (' + (Tbl 'id') + ') VALUES (9205);' + "`n/*!50003 END */;") } }
 )
 
 # ── 🔴 고침 15 칸 H — 2부: 깃발 「뒤 겹」에 칸을 세운다 ──
