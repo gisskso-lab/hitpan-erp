@@ -97,7 +97,10 @@ $needCode = @(
     '/\*[Mm]?!\d*', 'ANSI_QUOTES',
     # 🔴 고침 16 — 이 판이 세운 가드 다섯. ⬛ 주석으로는 채워지지 않는다(줄머리 `#` 을 걷은 몸에서만 찾는다).
     #   B1·B2 삼킴 막기 · B3 EVENT 면제 빼기 · B4 시드 트리거 몸 보기 · B5 모드 검사 몸 · A8 권한 문장 빼기
-    '$bufHead -notmatch', '(?:TRIGGER|PROCEDURE|FUNCTION)\b', '$seedTrgHead', '$sqlModeBody', '$grantHead'
+    '$bufHead -notmatch', '(?:TRIGGER|PROCEDURE|FUNCTION)\b', '$seedTrgHead', '$sqlModeBody', '$grantHead',
+    # 🔴 고침 17 — 안 닿는 판 번호를 **덩이 판단까지** 나르는 끈. ⬛ 주석으로는 채워지지 않는다.
+    #   이 표지가 빠지면 `Z01`(본표 W-X-40)이 다시 샌다 — 서버는 실행하고 게이트는 안 보는 꼴이다.
+    '$condFutureHere'
 )
 $missCode = @($needCode | Where-Object { -not $gateCode.Contains($_) })
 if ($missCode.Count -gt 0) { throw ("떼어낸 게이트 블록의 **코드 줄**에 가드가 없다(빠진 표지: {0}) — ⬛ 주석으로는 채워지지 않는다. 고침이 지워졌는지 확인하라." -f ($missCode -join ' · ')) }
@@ -469,6 +472,23 @@ $cases = @(
   #     `$sqlNoComments` 는 줄머리 `--` 줄만 걷으므로 `/* … */` 와 `#` 은 남고, `\s*` 는 그 글자를 못 넘는다.
   #     🔴 `mariadb-dump` 산출물은 `/* … */` 로 가득하다 ⇒ **꾸미지 않아도 자연히 생기는 모양**이다. 대조군은 `X7b`(= 주석 없으면 BLOCK/3).
   @{ N = 'B115 (B5) 주석 한 조각 뒤 SQL_MODE 모드 바꾸기 ([3-V] P1-1 X5c)';   E = 'BLOCK'; G = '3·4'; R = 'NO_BACKSLASH_ESCAPES';  M = '/* pad */ SET SQL_MODE=';  D = 0; T = { param($s) Add-Tail $s ('/* pad */ SET SQL_MODE=' + $Q + 'NO_BACKSLASH_ESCAPES' + $Q + ';') } }
+
+  # ㉓ 🔴 고침 17 (지시서 `../../docs/운영기록/20261130작_출하DDL게이트_고침17_작업지시서.md` · 🔴 대표 결재 「A 로」)
+  #   🔴 **공정표 근거 = 새 행이 아니다.** 본표 행 **W-X-40**(「게이트가 `/*M!NNNNN … */` 를 못 본다 · 그 안에 실데이터 INSERT 를 넣으면
+  #     네 게이트가 다 지나간다」 · `60_WBS_출시일재산정.md` §13-9)의 **아직 안 닫힌 부분**이다 ⇒ 별건 행을 새로 세우지 않는다(#41).
+  #   🔴 **칸 성질이 둘로 갈린다. 섞어 세지 마라**(지시서 §3):
+  #     ⒜ `Z01` = **새로 닫을 칸 1개** — 칸을 넣은 직후 묶음이 **빨개져야** 한다(끝 코드 1 · 어긋남 **1**).
+  #     ⒝ `Z02`·`Z03`·`Z04` = **회귀 칸 3개** — 고침 16 이 **이미 닫은 동작**을 못박는 칸이라 **처음부터 초록**이어야 한다.
+  #        🔴 그래서 ⒝ 에는 「칸 넣었더니 초록이면 칸이 틀렸다」 규칙을 **적용하지 않는다**. 장식이 아님은 **되돌림 대조**로 보인다
+  #        (고침 16 가드를 중립화하면 ⒝ 가 빨개진다 — 고침 17 명세서 §6).
+  # ⒜ 새로 닫을 칸 — 서버는 실행하고 게이트는 안 보는 꼴 (세 판 14·15·16 내리 PASS · 내 손 실측)
+  #   `999999` 는 **어떤 서버 판도 안 닿는 수**라 서버는 조건부 주석을 **통째로 건너뛰고** 가운데 INSERT 를 **그냥 실행한다**.
+  #   게이트는 거꾸로 — 속의 `CREATE PROCEDURE … BEGIN` 을 **루틴 머리로 믿어** `END` 까지 한 덩이로 삼키고 그 안의 데이터 문장을 **검사에서 뺀다**.
+  @{ N = 'Z01 안 닿는 판번호 속 가짜 루틴 머리 + users INSERT (W-X-40 · 세 판 선재)'; E = 'BLOCK'; G = '4'; R = '허용 밖 표';  M = '/*M!999999 CREATE PROCEDURE BEGIN */;';  D = 0; T = { param($s) Add-Tail $s ('/*M!999999 CREATE PROCEDURE BEGIN */;' + "`nINSERT INTO " + (Tbl 'users') + ' (' + (Tbl 'id') + ') VALUES (9201);' + "`n/*M!999999 END */;") } }
+  # ⒝ 회귀 칸 3개 — 고침 16 이 닫은 것을 못박는다(고침 16 명세서 §7 에서 14 PASS → 16 BLOCK 으로 실측했다)
+  @{ N = 'Z02 머리 바꿔달기 + PREPARE … FROM @x (고침 16 문법 꼴 겹 · 회귀 칸)'; E = 'BLOCK'; G = '2';   R = '금지 구문';  M = '/*M!999999 ZZ */PREPARE zzs9 FROM @zz9;';  D = 0; T = { param($s) Add-Tail $s '/*M!999999 ZZ */PREPARE zzs9 FROM @zz9;' } }
+  @{ N = 'Z03 # 주석 머리 뒤 SQL_MODE (B115 의 # 형제 · 회귀 칸)';              E = 'BLOCK'; G = '3·4'; R = 'NO_BACKSLASH_ESCAPES';  M = '# pad9';  D = 0; T = { param($s) Add-Tail $s ("# pad9`nSET SQL_MODE=" + $Q + 'NO_BACKSLASH_ESCAPES' + $Q + ';') } }
+  @{ N = 'Z04 CREATE EVENT DO BEGIN INSERT END (B113 의 BEGIN 형제 · 회귀 칸)'; E = 'BLOCK'; G = '4';   R = '허용 밖 표';  M = 'zz_ev9';  D = 0; T = { param($s) Add-Tail $s ('CREATE EVENT ' + (Tbl 'zz_ev9') + ' ON SCHEDULE EVERY 1 MINUTE DO BEGIN INSERT INTO ' + (Tbl 'users') + ' (' + (Tbl 'id') + ') VALUES (9204); END;') } }
 )
 
 # ── 🔴 고침 15 칸 H — 2부: 깃발 「뒤 겹」에 칸을 세운다 ──

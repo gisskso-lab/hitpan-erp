@@ -288,11 +288,17 @@ function Get-SqlStatementList {
                 #     7자리 이상이면 어느 서버에서 도는지 **우리가 셀 수 없다** ⇒ 이 게이트가 스스로 적은 「못 읽으면 막는 쪽」으로 받는다.
                 #   정본 영향 0 실측(2026-11-30): 조건부 표지 **649곳** 전부 5~6자리(`/*!40101` 468 · `/*!50001` 126 · `/*!50003` 42 ·
                 #     `/*!40014` 4 · `/*!50017` 3 · `/*!40103` 3 · `/*M!100616` 2 · `/*M!999999` 1) · **7자리 이상 0건**.
+                # 🔴 고침 17 (2026-11-30 · `Z01` · 본표 **W-X-40** 의 안 닫힌 부분 · 지시서 §4) — 판 번호를 **「삼킴 판단」에까지** 들이댄다.
+                #   여기서 판 번호를 **세고도** 그 값을 아래 덩이(BEGIN…END) 모으기에는 **안 썼다**(고침 15·16 은 금지 구문 검사에만 썼다).
+                #   아래 `$condFutureHere` 가 그 값을 **덩이 판단까지 나르는 유일한 끈**이다.
+                $condFutureHere = $false
                 $condDigits = $j - ($bangAt + 1)
                 if ($condDigits -gt 6) { $script:sqlCondUnreadable = $true }
                 elseif ($condDigits -eq 0) { $script:sqlCondAlways++ }
                 elseif ([int64]$txt.Substring($bangAt + 1, $condDigits) -le $script:sqlServerVerId) { $script:sqlCondReach++ }
-                else { $script:sqlCondFuture++ }
+                # ⬛ [낡은 줄 · 고침 17 전 · 안 닿는 수를 **세기만** 하고 덩이 판단에 안 썼다 — 줄 그대로 보존]
+                # ⬛ else { $script:sqlCondFuture++ }
+                else { $script:sqlCondFuture++; $condFutureHere = $true }
                 $tailAfter = ''
                 if ($close + 2 -lt $txt.Length) { $tailAfter = $txt.Substring($close + 2) }
                 # 🔴 고침 15 칸 B (2026-11-30 · PM 직접대조 §2 `N5`·`N5b`·`N5c` — **P0 되돌림 + P0 선재**) — 속에 `/*` 가 **또 열리면 막는다.**
@@ -319,6 +325,24 @@ function Get-SqlStatementList {
                 $condProbe = [regex]::Replace($condInside, "'(?:\\.|''|[^'])*'", "''")
                 $condProbe = [regex]::Replace($condProbe, '"(?:\\.|""|[^"])*"', '""')
                 if ($condProbe -match '/\*(?!\+)') { $script:sqlCondUnreadable = $true }
+                # 🔴 고침 17 (2026-11-30 · `Z01` · 본표 **W-X-40** · 지시서 §4 가설을 내가 실측으로 확인했다 — 명세서 §4) —
+                #   **닿지 않는 판 번호의 조건부 주석 속 글은 「덩이 머리」로 읽지 않는다.**
+                #   적발(세 판 14·15·16 내리 PASS · 내 손 실측):
+                #     `/*M!999999 CREATE PROCEDURE BEGIN */;` + `INSERT INTO users …;` + `/*M!999999 END */;`
+                #     ⇒ 🔴 **서버는 실행하고 게이트는 안 본다.** `999999` 는 어떤 서버 판도 안 닿는 수라 서버는 주석을 **통째로 건너뛰고**
+                #        가운데 INSERT 를 **그냥 실행한다**([3-V] 가 실 MariaDB 11.4.10 에서 **읽기만** 으로 쟀다 — 두 문장 독립 실행).
+                #        게이트는 거꾸로 속의 `CREATE PROCEDURE … BEGIN` 을 **루틴 머리로 믿어** `END` 까지 한 덩이로 삼키고,
+                #        그 덩이는 `$routineDef` **면제**에 걸려 데이터 동사 검사에서 빠진다(고침 16 의 `CREATE TABLE` 가드도 머리가 달라 안 걸린다).
+                #   ⇒ 고침: 안 닿는 수일 때만 속의 **덩이 기계 두 낱말(`BEGIN`·`END`)** 을 비운다. 그러면 `;` 가 문장을 제대로 쪼개
+                #     가운데 INSERT 가 **홀로 드러나** 종전 데이터 동사 검사(게이트4)에 걸린다.
+                #   🔴 **반대쪽을 안 깼다** — `mariadb-dump` 는 루틴 몸을 **닿는 판 번호**(`/*!50003 …*/`)에 담고 정본 트리거 3개가 그 꼴이다.
+                #     이 고침은 `$condFutureHere`(= **안 닿는 수**)일 때만 돌므로 **닿는 수는 지금처럼 읽는다**(정본 실측 = §4 표).
+                #   🔴 **판 번호 기준을 새로 세우지 않았다**(지시서 §4 ⚠️) — 이미 쓰던 `$script:sqlServerVerId`(서버 판) · 5~6자리 규칙을 **그대로** 썼다.
+                #   왜 두 낱말만 비우나(좁힘의 근거): `CREATE`·`TRIGGER`·`DATABASE` 따위를 같이 비우면 **안 닿는 조건부 속 `CREATE DATABASE`·`USE` 가
+                #     게이트2 눈에서 사라진다** = 되돌림. `BEGIN`·`END` 는 **덩이 깊이에만** 쓰이는 낱말이라 비워도 다른 판정이 눈을 안 잃는다
+                #     (동적 SQL 자리 닻의 `BEGIN` 은 고침 16 의 `$dynStmtShape` 문법 꼴이 받친다 — 묶음 `Z02` 가 PASS 아닌 BLOCK 으로 받친다).
+                #   정본 영향 0 실측(2026-11-30 · 내 손): 정본의 **안 닿는** 조건부는 `/*M!999999` **1곳**(`:10`)뿐이고 그 줄에 `BEGIN`·`END` **0건**.
+                if ($condFutureHere) { $condInside = [regex]::Replace($condInside, '(?i)\b(?:BEGIN|END)\b', ' ') }
                 # ⬛ [낡은 줄 · 고침 12 전 · 꼬리를 늘 Substring 해 글 끝 꼴에서 터졌다] $txt = $txt.Substring(0, $i) + ' ' + $txt.Substring($j, $close - $j) + ' ' + $txt.Substring($close + 2)
                 # ⬛ [낡은 줄 · 고침 15 전 · 속을 꺼내 쓰기만 하고 **중첩을 보지 않았다**] $txt = $txt.Substring(0, $i) + ' ' + $txt.Substring($j, $close - $j) + ' ' + $tailAfter
                 $txt = $txt.Substring(0, $i) + ' ' + $condInside + ' ' + $tailAfter
