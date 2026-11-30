@@ -29,6 +29,15 @@ public partial class PurchaseOrderPage : ComponentBase
     // 발주 전용 납기일(서버 CreatePurchaseOrderRequest.ExpectedDate 에 매핑). DeliveryDraftModel 은 수정 금지이므로 페이지 필드로 둔다.
     private DateTime? _deliveryDueDate;
 
+    // 🔴 2026-11-29 CTO 전결 3 ⓓ — api/warehouses 응답 한 줄(매입명세서 화면과 같은 꼴 · 저장 때만 쓰므로 캐시 필드 0).
+    private sealed class WarehouseSimple
+    {
+        [JsonPropertyName("warehouseId")] public string WarehouseId { get; set; } = string.Empty;
+        [JsonPropertyName("whCode")] public string WhCode { get; set; } = string.Empty;
+        [JsonPropertyName("whName")] public string WhName { get; set; } = string.Empty;
+        [JsonPropertyName("isActive")] public bool IsActive { get; set; }
+    }
+
     // 푸터 합계
     private DeliverySummaryModel _summary = new();
 
@@ -246,90 +255,171 @@ public partial class PurchaseOrderPage : ComponentBase
         await InvokeAsync(StateHasChanged);
     }
 
+    // 🔴 2026-11-29 §16 고침 3 (PR #1058) — 저장 단추 재진입 막음. 두 클릭 = POST 2건 = 중복 전표였다.
+    //   발주는 매입전환의 머리라 중복 전표가 그대로 중복 매입·중복 재고로 이어진다(헌법 #20).
+    //   매입명세서와 같은 꼴로 닫는다 — 확정 단추 _isConfirming(매입 ConfirmAsync) 꼴: 필드 + Disabled + try/finally.
+    private bool _isSaving;
+
     /// <summary>
     /// 발주를 저장한다. 서버 PurchaseController POST 가 성공하면 Id 를 반영하고, 실패 시 로컬 채번 스텁으로 폴백한다.
     /// </summary>
     /// <returns>HTTP 또는 스텁 처리</returns>
     private async Task SaveAsync()
     {
-        if (_draft is null)
-        {
-            return;
-        }
-
-        var lines = _draft.Lines.Where(x => !x.IsPlaceholder).ToList();
-        // 저장 가능한 라인이 없으면 API 호출을 하지 않는다.
-        if (lines.Count == 0)
-        {
-            Snackbar.Add("저장할 라인이 없습니다.", Severity.Warning);
-            return;
-        }
-
-        // PartnerId 없이는 서버 검증에 걸릴 수 있으므로 먼저 차단한다.
-        if (string.IsNullOrWhiteSpace(_draft.PartnerId))
-        {
-            // 봉합 (2026-06-22, 13차 축5 P1): 종전엔 PartnerId 미입력 시 가짜 채번·dirty 해제로 저장 위장.
-            //   미저장이므로 dirty 유지(SetTabDirty 안 함)·Error 표시. 사용자가 공급처를 채워 재저장하게 한다.
-            Snackbar.Add("공급처를 선택해야 저장할 수 있습니다. 저장되지 않았습니다.", Severity.Error);
-            return;
-        }
-
-        var request = new PurchaseOrderCreateJsonRequest
-        {
-            PartnerId = _draft.PartnerId!,
-            EmployeeId = null,
-            PoDate = _draft.SalesDate,
-            ExpectedDate = _deliveryDueDate,
-            Memo = _draft.Memo,
-            Items = lines.Select(static x => new PurchaseOrderCreateItemJson
-            {
-                ItemId = x.ItemId,
-                OrderedQty = x.Qty,
-                UnitPrice = x.UnitPrice,
-                SupplyAmount = x.Amount,
-                VatAmount = x.VatAmount,
-                WarehouseId = string.IsNullOrWhiteSpace(x.Warehouse) ? null : x.Warehouse
-            }).ToList()
-        };
-
+        // 🔴 §16 고침 3 ① — 두 번째 클릭은 여기서 돌아간다(확정 단추 if (_isConfirming) return; 과 같은 꼴).
+        if (_isSaving) return;
+        _isSaving = true;
         try
         {
-            using var resp = await Http.PostAsJsonAsync("api/purchase/orders", request);
-            // 성공 시 Created 이며 본문에 id 가 온다.
-            if (resp.IsSuccessStatusCode)
+            // 단추가 바로 회색으로 보이게 한 번 그린다 — 확인창 await 전에 막혀야 확인창이 뜨는 사이 다시 눌리지 않는다.
+            await InvokeAsync(StateHasChanged);
+
+            if (_draft is null)
             {
-                var body = await resp.Content.ReadFromJsonAsync<PurchaseOrderCreateJsonResponse>();
-                if (!string.IsNullOrWhiteSpace(body?.Id))
-                {
-                    _draft.Id = body.Id;
-                }
-
-                _draft.DocumentNumber ??= $"발-{_draft.SalesDate:yyyyMMdd}-API"; // WO-11 한글 prefix
-                _isNew = false;
-                _hasUnsavedChanges = false;
-                _status = "Draft";
-                if (TabService.ActiveTabId is { } tabId)
-                {
-                    TabService.SetTabDirty(tabId, false);
-                    TabService.UpdateSubTitle(tabId, _draft.SalesCompany);
-                }
-
-                Snackbar.Add("발주서가 서버에 저장되었습니다.", Severity.Success);
                 return;
             }
 
-            // 봉합 (2026-06-22, 13차 축5 P1 저장실패 위장): 종전엔 비-2xx 응답에도 fall-through 하여
-            //   가짜 채번('발-...-001') + dirty 해제 + "로컬 채번으로 저장 상태를 표시" 안내로 서버 미저장을
-            //   저장 성공처럼 위장했다(헌법 #15 silent·#20 매입흐름·#33 가짜성공 3중 저촉). 탭을 닫으면
-            //   입력이 영구 유실됐다. 실패는 정직하게 — dirty 유지(SetTabDirty 안 함)·_status 미변경·Error
-            //   표시·return 으로 사용자가 재시도하게 한다. 가짜 채번 제거.
-            Snackbar.Add($"발주서 저장 실패 (응답 {(int)resp.StatusCode}). 저장되지 않았습니다. 다시 시도해주세요.", Severity.Error);
-            return;
+            var lines = _draft.Lines.Where(x => !x.IsPlaceholder).ToList();
+            // 저장 가능한 라인이 없으면 API 호출을 하지 않는다.
+            if (lines.Count == 0)
+            {
+                Snackbar.Add("저장할 라인이 없습니다.", Severity.Warning);
+                return;
+            }
+
+            // PartnerId 없이는 서버 검증에 걸릴 수 있으므로 먼저 차단한다.
+            if (string.IsNullOrWhiteSpace(_draft.PartnerId))
+            {
+                // 봉합 (2026-06-22, 13차 축5 P1): 종전엔 PartnerId 미입력 시 가짜 채번·dirty 해제로 저장 위장.
+                //   미저장이므로 dirty 유지(SetTabDirty 안 함)·Error 표시. 사용자가 공급처를 채워 재저장하게 한다.
+                Snackbar.Add("공급처를 선택해야 저장할 수 있습니다. 저장되지 않았습니다.", Severity.Error);
+                return;
+            }
+
+            // 🔴 2026-11-29 CTO 전결 3 ⓓ (PR #1058 고침 2) — 발주도 [복사] 가 있어 같은 꼴로 걸린다(전결 3 §0).
+            //   발주 화면에는 창고 칸이 없어 화면에서 새로 만든 발주는 창고가 null 이라 무사하지만,
+            //   레거시 이관 자료(purchase_order_items.warehouse_id)와 API 로 들어온 발주는 옛 창고를 물고 있다.
+            //   옮겨 온 고객이 그 창고를 쉬게 하면 복사 저장이 막힌다 → 줄에 창고가 하나라도 있을 때만 목록을 1회 읽는다.
+            //   발주는 재고를 만들지 않고 입고 때 서버가 품목 기본창고로 채우므로(PurchaseService) 쉬는 줄은 null 로 둔다
+            //   = 화면에서 새로 만든 발주와 같은 길. 확인창을 띄우지 않는 까닭 = 바꿔도 재고·원장에 아무 일이 없다.
+            var activeWarehouseIds = new List<string>();
+            if (lines.Any(x => !string.IsNullOrWhiteSpace(x.Warehouse)))
+            {
+                try
+                {
+                    var rows = await Http.GetFromJsonAsync<List<WarehouseSimple>>("api/warehouses");
+                    activeWarehouseIds = (rows ?? new List<WarehouseSimple>())
+                        .Where(x => x.IsActive).Select(x => x.WarehouseId).ToList();
+                }
+                catch (Exception)
+                {
+                    // 빈 catch 금지(헌법 #15) · 목록을 못 읽으면 줄 값을 그대로 보내고 판정은 서버에 맡긴다.
+                    //   빈 목록을 「전부 쉬는 창고」 로 읽으면 멀쩡한 줄까지 지운다(DocumentLineWarehouseRule 주석).
+                    Snackbar.Add("창고 목록을 읽지 못했습니다. 줄에 입력된 창고 그대로 저장을 시도합니다.", Severity.Warning);
+                }
+            }
+
+            var request = new PurchaseOrderCreateJsonRequest
+            {
+                PartnerId = _draft.PartnerId!,
+                EmployeeId = null,
+                PoDate = _draft.SalesDate,
+                ExpectedDate = _deliveryDueDate,
+                Memo = _draft.Memo,
+                // ⬛ 낡음 (2026-11-29 전결 3 ⓓ): Items = lines.Select(static x => new PurchaseOrderCreateItemJson
+                //   활성 창고 목록을 품으므로 static 람다로는 둘 수 없다(그 밖 손 0).
+                Items = lines.Select(x => new PurchaseOrderCreateItemJson
+                {
+                    ItemId = x.ItemId,
+                    OrderedQty = x.Qty,
+                    UnitPrice = x.UnitPrice,
+                    SupplyAmount = x.Amount,
+                    VatAmount = x.VatAmount,
+                    // ⬛ 낡음 (2026-11-29 전결 3 ⓓ): WarehouseId = string.IsNullOrWhiteSpace(x.Warehouse) ? null : x.Warehouse
+                    WarehouseId = DocumentLineWarehouseRule.Resolve(x.Warehouse, null, activeWarehouseIds)
+                }).ToList()
+            };
+
+            try
+            {
+                // 🔴 2026-11-29 §17 고침 4 ① (PR #1058 · [4] 재확인 P1-A) — 저장도 멱등키를 보낸다(매입명세서와 짝).
+                //   ⬛ 낡음: using var resp = await Http.PostAsJsonAsync("api/purchase/orders", request);
+                //   까닭 — 응답만 잃으면 화면엔 「저장하지 못했습니다」 가 뜨고 _isSaving 은 이미 풀려 있어
+                //   다시 누르면 발주 2장 = 중복 매입·중복 재고로 이어진다(헌법 #20).
+                //   키 = "po-save-" + 초안 Id. 머리말을 붙이는 까닭은 멱등 캐시 열쇠가 (회사, 키) 뿐이어서
+                //   (uk_tenant_key) 다른 길이 같은 Id 를 생 키로 쓰면 겹치기 때문이다. 머리말 8자 = 최소 길이 충족.
+                using var content = JsonContent.Create(request);
+                using var req = new HttpRequestMessage(HttpMethod.Post, "api/purchase/orders") { Content = content };
+                // 🔴 2026-11-29 §18 고침 5 ⑤ (PR #1058 · [3-V] V-4 · 헌법 #23) — 헤더가 실렸는지 **확인한다**(매입명세서와 짝).
+                //   ⬛ 낡음: req.Headers.TryAddWithoutValidation("Idempotency-Key", "po-save-" + _draft.Id);  ← 반환값 버림
+                //   까닭 — 못 실으면 서버가 키 없는 요청으로 보고 400 「'Idempotency-Key' 헤더가 필요합니다」 를
+                //   돌려주고, ApiErrorText 가 그 문장을 맨 먼저 꺼내 고객 화면에 개발 용어가 그대로 뜬다.
+                if (!req.Headers.TryAddWithoutValidation("Idempotency-Key", "po-save-" + _draft.Id))
+                {
+                    Snackbar.Add("지금은 저장을 보낼 수 없습니다. 화면을 새로 열고 다시 저장해 주세요.", Severity.Error);
+                    return;
+                }
+
+                using var resp = await Http.SendAsync(req);
+                // 성공 시 Created 이며 본문에 id 가 온다.
+                if (resp.IsSuccessStatusCode)
+                {
+                    var body = await resp.Content.ReadFromJsonAsync<PurchaseOrderCreateJsonResponse>();
+                    if (!string.IsNullOrWhiteSpace(body?.Id))
+                    {
+                        _draft.Id = body.Id;
+                    }
+
+                    _draft.DocumentNumber ??= $"발-{_draft.SalesDate:yyyyMMdd}-API"; // WO-11 한글 prefix
+                    _isNew = false;
+                    _hasUnsavedChanges = false;
+                    _status = "Draft";
+                    if (TabService.ActiveTabId is { } tabId)
+                    {
+                        TabService.SetTabDirty(tabId, false);
+                        TabService.UpdateSubTitle(tabId, _draft.SalesCompany);
+                    }
+
+                    Snackbar.Add("발주서가 서버에 저장되었습니다.", Severity.Success);
+                    return;
+                }
+
+                // 봉합 (2026-06-22, 13차 축5 P1 저장실패 위장): 종전엔 비-2xx 응답에도 fall-through 하여
+                //   가짜 채번('발-...-001') + dirty 해제 + "로컬 채번으로 저장 상태를 표시" 안내로 서버 미저장을
+                //   저장 성공처럼 위장했다(헌법 #15 silent·#20 매입흐름·#33 가짜성공 3중 저촉). 탭을 닫으면
+                //   입력이 영구 유실됐다. 실패는 정직하게 — dirty 유지(SetTabDirty 안 함)·_status 미변경·Error
+                //   표시·return 으로 사용자가 재시도하게 한다. 가짜 채번 제거.
+                // 🔴 2026-11-29 CTO 전결 3 ⓒ (PR #1058 고침 2) — 서버 문장을 버리지 않는다(매입명세서와 짝 · 삭제 길 선례).
+                // ⬛ 낡음: Snackbar.Add($"발주서 저장 실패 (응답 {(int)resp.StatusCode}). 저장되지 않았습니다. 다시 시도해주세요.", Severity.Error);
+                // 🔴 2026-11-29 §18 고침 5 ③ (PR #1058 · [4] 재확인 P2-NEW · [3-V] V-1) — 409 는 「이미 저장되었습니다」 다.
+                //   장면 — 저장이 서버에는 들어갔는데 응답만 잃었다 → 화면은 「저장하지 못했습니다」 → 사용자가 줄을
+                //   고쳐 다시 저장 → 같은 키 + 다른 본문 → 409. 미들웨어 문안의 「새 요청으로 다시 시도해주세요」 를
+                //   따르는 손은 [복사](새 Guid = 새 키) 뿐이고, 그러면 **둘째 전표가 생긴다** = 고침 4 ①이 막으려던
+                //   바로 그 사고다. 미들웨어 문안은 다른 입구도 쓰므로 손대지 않고 화면에서 받아 갈라 준다.
+                if (resp.StatusCode == System.Net.HttpStatusCode.Conflict)
+                {
+                    Snackbar.Add(
+                        "이 발주서는 이미 저장되었습니다. 발주서 목록에서 저장된 내용을 확인한 뒤 고쳐 주세요.",
+                        Severity.Info);
+                    return;
+                }
+
+                var failBody = await resp.Content.ReadAsStringAsync();
+                Snackbar.Add($"발주서를 저장하지 못했습니다. {ApiErrorText.Extract(failBody, (int)resp.StatusCode)}", Severity.Error);
+                return;
+            }
+            catch (Exception ex)
+            {
+                // 네트워크·직렬화 오류도 동일 — 저장 실패를 위장하지 않는다. dirty 유지로 입력 보존.
+                Snackbar.Add($"발주서 저장 실패: {ex.Message}. 저장되지 않았습니다. 다시 시도해주세요.", Severity.Error);
+            }
         }
-        catch (Exception ex)
+        finally
         {
-            // 네트워크·직렬화 오류도 동일 — 저장 실패를 위장하지 않는다. dirty 유지로 입력 보존.
-            Snackbar.Add($"발주서 저장 실패: {ex.Message}. 저장되지 않았습니다. 다시 시도해주세요.", Severity.Error);
+            // 🔴 §16 고침 3 ② — 성공 · 저장할 줄 0 · 공급처 없음 · 단가 0 · 문닫은 상황(400) · 예외,
+            //   어느 길로 나가도 여기를 지나므로 단추가 막힌 채 굳지 않는다(지시서 §16 ② · 헌법 #20).
+            _isSaving = false;
+            await InvokeAsync(StateHasChanged);
         }
     }
 

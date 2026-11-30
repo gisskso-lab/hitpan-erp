@@ -5,6 +5,10 @@
 // 주의: 이 스크립트는 pipeline.mjs가 먼저 실행된 이후(마스터·매입·판매 5건씩 존재하는 상태)를 가정.
 
 import { randomUUID } from 'crypto';
+// 🔴 2026-11-29 §20 고침 7 ① ([3-V] 고침 6 W-1) — 이 파일이 **관문 밖**이었다. 여기가 원장에 가장 많이 쓴다:
+//   POST /api/stock/adjust(+1) · POST /api/bom/assemble · POST /api/purchase/returns/{id}/confirm.
+//   멱등키도 randomUUID() 라 늘 새 키 = 늘 통과였다. 들목 api() 안에서 관문을 지나게 한다.
+import { guardWriteCall } from './write-gate.mjs';
 
 const API = 'http://localhost:5257';
 const EMAIL = 'tenant@hitpan.kr';
@@ -20,6 +24,8 @@ function log(step, ok, detail) {
 }
 
 async function api(method, path, body, extraHeaders = {}) {
+  // 🔴 고침 7 ① — 쓰는 호출 바로 앞 관문(읽기·로그인은 지난다).
+  guardWriteCall(API, '확장 스모크(반품·조립·재고조정)', method, path);
   const h = { 'Content-Type': 'application/json', ...extraHeaders };
   if (token) h.Authorization = `Bearer ${token}`;
   const opts = { method, headers: h };
