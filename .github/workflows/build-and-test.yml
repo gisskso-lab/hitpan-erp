@@ -1420,6 +1420,10 @@ jobs:
           GATES="$GATES|WarehouseTenantGuardGate"
           GATES="$GATES|StockWriteTenantGate"
           GATES="$GATES|VoucherSaveWarehouseTenantGate"
+          # 🔴 20261130 #1058 고침 11 ① — 후7·후9 창고 회사 검사. 이 이름이 없으면 창고 관문이 DB 와 함께 안 돈다.
+          #    🔴 위 세 줄(WarehouseTenantGuardGate · StockWriteTenantGate · VoucherSaveWarehouseTenantGate)은
+          #       2026-11-29 e7ef3c8b1 에 이미 섰고 런 46339762247 에서 실제로 돌았다 ⇒ 이번엔 빠져 있던 한 이름만 더한다(#1).
+          GATES="$GATES|ItemDefaultWarehouseAndCaseGate"
           # 🔴 20260928작4 쿨타임 1-b 갈래 ③ (설계 §7 · §D · §E) — G-C1~G-C21(④=G-C22 보류) · G-C14 진짜 파이프라인.
           #    CooltimeDbGate = 출하 DDL 격리 DB + 제품 공개 메서드(엔진 · HrService · SettingsService · UserService · AuthService)
           #    · CooltimeRuleGate = DB 없는 순수 규칙(화면 규칙 소스 링크). 음성 대조군 = 시험 안 짝 + 변이 런
