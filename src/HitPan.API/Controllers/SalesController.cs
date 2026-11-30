@@ -41,7 +41,7 @@ public class SalesController : ControllerBase
     /// <para>🔴 <b>일부러 뺀 것</b>: `draft` 상태 낱말 · 「매칭된 수주 라인」(개발 말 · #23) ·
     /// 마감월 · 필수값 안내(보간 글자 · 칸 이름). 까닭은 <see cref="SalesService"/> 상수 묶음 주석에 적었다.</para>
     /// </summary>
-    public static readonly string[] BulkConfirmCustomerSafeMessages =
+    private static readonly string[] BulkConfirmCustomerSafeMessagesInner =
     {
         SalesService.DeliveryNotFoundMessage,
         SalesService.ZeroTotalCannotConfirmMessage,
@@ -50,9 +50,12 @@ public class SalesController : ControllerBase
         SalesService.AssemblyMaterialShortageMessage,
     };
 
+    /// <summary>🔴 바깥에서는 읽기만 — 목록 값이 런타임에 바뀔 수 없다(통과목록은 배선이다).</summary>
+    public static IReadOnlyList<string> BulkConfirmCustomerSafeMessages => BulkConfirmCustomerSafeMessagesInner;
+
     /// <summary>예외 원문을 싣지 않는다 — 우리가 쓴 안내면 그대로, 아니면 고정 문구(고침 11 ②).</summary>
     public static string BulkConfirmCustomerSafeMessage(Exception ex) =>
-        Array.IndexOf(BulkConfirmCustomerSafeMessages, ex.Message) >= 0 ? ex.Message : BulkConfirmFailedMessage;
+        Array.IndexOf(BulkConfirmCustomerSafeMessagesInner, ex.Message) >= 0 ? ex.Message : BulkConfirmFailedMessage;
 
     [HttpPost("orders")]
     public async Task<IActionResult> CreateOrder([FromBody] CreateSalesOrderRequest request, CancellationToken ct)
