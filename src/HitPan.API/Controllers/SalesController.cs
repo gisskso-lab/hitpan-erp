@@ -1,5 +1,6 @@
 using HitPan.Application.DTOs.Sales;
 using HitPan.Application.Interfaces;
+using HitPan.Application.Services;   // 고침 11 ② — 확정 길 고객 안내 문구 상수(SalesService)
 using HitPan.Contracts.Idempotency;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -27,6 +28,31 @@ public class SalesController : ControllerBase
     /// </summary>
     public const string BulkConfirmFailedMessage =
         "이 건은 확정하지 못했습니다. 목록을 새로 고친 뒤 상태를 확인해 주세요.";
+
+    /// <summary>
+    /// 🔴 고침 11 ② (작업지시서 20261130작_1058_고침11 §3) — 건별 실패 사유로 <b>그대로 내보내도 되는</b> 문구 목록.
+    /// <para>🔴 <b>고침 10 이 사장님 지시 기능을 죽인 자리다.</b> 화면
+    /// (<c>src/HitPan.Web/Components/Sales/SalesListDialog.razor:397-401</c>)은 <c>Reason</c> 에서
+    /// 「재고」∧「부족」을 찾아 <b>자동발주 묻기</b>를 띄운다(사장님 지시 2026-04-26). 고침 10 의 전면 고정 문구는
+    /// 그 글자를 영구히 못 가게 만들었다 — 묶음 저장(<c>DeliveryBatchService</c>)엔 통과목록이 있고
+    /// 이 컨트롤러엔 없던 <b>비대칭</b>이 원인이다. 그 꼴을 여기에도 그대로 둔다.</para>
+    /// <para>🔴 <b>정확일치</b>다(머리 글자 일치 · 부분 일치 아님) — 느슨하게 만들면 DB 예외 원문이 지나가 D6 이 다시 열린다.
+    /// 목록 밖 예외는 <see cref="BulkConfirmFailedMessage"/> 그대로다. 글자는 <see cref="SalesService"/> 한 자리에만 있다.</para>
+    /// <para>🔴 <b>일부러 뺀 것</b>: `draft` 상태 낱말 · 「매칭된 수주 라인」(개발 말 · #23) ·
+    /// 마감월 · 필수값 안내(보간 글자 · 칸 이름). 까닭은 <see cref="SalesService"/> 상수 묶음 주석에 적었다.</para>
+    /// </summary>
+    public static readonly string[] BulkConfirmCustomerSafeMessages =
+    {
+        SalesService.DeliveryNotFoundMessage,
+        SalesService.ZeroTotalCannotConfirmMessage,
+        SalesService.OverDeliveryNotAllowedMessage,
+        SalesService.StockShortageMessage,
+        SalesService.AssemblyMaterialShortageMessage,
+    };
+
+    /// <summary>예외 원문을 싣지 않는다 — 우리가 쓴 안내면 그대로, 아니면 고정 문구(고침 11 ②).</summary>
+    public static string BulkConfirmCustomerSafeMessage(Exception ex) =>
+        Array.IndexOf(BulkConfirmCustomerSafeMessages, ex.Message) >= 0 ? ex.Message : BulkConfirmFailedMessage;
 
     [HttpPost("orders")]
     public async Task<IActionResult> CreateOrder([FromBody] CreateSalesOrderRequest request, CancellationToken ct)
@@ -197,7 +223,9 @@ public class SalesController : ControllerBase
                 // 🔴 고침 10 ④ D6 — 예외 원문은 응답에 싣지 않고 로그로만 남긴다(헌법 #15 · 빈 catch 0).
                 //   🔴 창고 id · 회사 id 는 로그에 싣지 않는다 · 건별 실패 목록 꼴 · 200 OK 는 그대로(헌법 #20).
                 _logger.LogWarning(ex, "[SalesController.BulkConfirmDeliveries] 건별 확정 실패 · 명세서 {DeliveryId}", id);
-                failed.Add(new BulkConfirmFailureItem { Id = id, Reason = BulkConfirmFailedMessage });
+                // 🔴 고침 11 ② — 우리가 쓴 안내는 그대로 가고(사장님 지시 2026-04-26 자동발주 묻기),
+                //   그 밖의 예외만 고정 문구로 바뀐다. D6(예외 원문 유출)은 닫힌 채다.
+                failed.Add(new BulkConfirmFailureItem { Id = id, Reason = BulkConfirmCustomerSafeMessage(ex) });
             }
         }
 

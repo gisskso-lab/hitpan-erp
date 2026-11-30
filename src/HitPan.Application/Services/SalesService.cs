@@ -17,6 +17,34 @@ public class SalesService : ISalesService
     public const string DeliveryChangedElsewhereMessage =
         "이미 확정되었거나 다른 곳에서 바뀐 거래명세서라 저장하지 않았습니다. 화면을 새로 열어 확인해 주세요.";
 
+    // 🔴 20261130 #1058 고침 11 ② (작업지시서 §3) — 거래명세서 **확정** 길이 던지는 고객 안내 문구.
+    //   까닭: 묶음 확정(SalesController.BulkConfirmDeliveries)은 건별 실패 사유를 200 OK 본문에 싣고,
+    //   화면(src/HitPan.Web/Components/Sales/SalesListDialog.razor:397-401)이 그 글자에서
+    //   「재고」∧「부족」을 찾아 **자동발주 묻기**를 띄운다(사장님 지시 2026-04-26).
+    //   고침 10 은 그 자리를 전면 고정 문구로 덮어 그 기능을 영구히 막았다.
+    //   ⇒ 통과목록을 쓰려면 글자가 **한 자리**에 있어야 한다. 베낀 글자는 언젠가 어긋난다.
+    //   🔴 아래에 **없는** 것(일부러 뺀 것)과 까닭:
+    //     · "draft 상태 전표만 확정할 수 있습니다."  → DB enum 낱말 `draft` 가 고객에게 간다(사장님 결재 7 · 상태는 한글).
+    //     · "매칭된 수주 라인을 찾을 수 없습니다."   → 「매칭」·「라인」은 개발 말이다(#23).
+    //     · ApprovalTriggerHelper 마감월 안내 · MonthlySummaryGuard 필수값 안내 → 보간 글자 · 칸 이름 섞임.
+    //     못 들어간 것은 고정 문구로 바뀐다 — 막는 쪽(D6)이 안전한 쪽이다.
+
+    /// <summary>확정할 거래명세서를 못 찾았을 때의 안내.</summary>
+    public const string DeliveryNotFoundMessage = "거래명세서를 찾을 수 없습니다.";
+
+    /// <summary>합계 0원 전표를 확정하려 할 때의 안내.</summary>
+    public const string ZeroTotalCannotConfirmMessage =
+        "합계가 0원인 거래명세서는 확정할 수 없습니다. 품목·수량·단가를 확인해주세요.";
+
+    /// <summary>수주 잔량을 넘겨 출고하려 할 때의 안내.</summary>
+    public const string OverDeliveryNotAllowedMessage = "수주 잔량을 초과하여 출고할 수 없습니다.";
+
+    /// <summary>🔴 회사 합산 재고가 모자랄 때의 안내 — 화면이 이 글자로 자동발주를 묻는다.</summary>
+    public const string StockShortageMessage = "재고가 부족합니다.";
+
+    /// <summary>🔴 조립품 자재 재고가 모자랄 때의 안내 — 위와 같은 길(「재고」∧「부족」).</summary>
+    public const string AssemblyMaterialShortageMessage = "조립 자재 재고가 부족합니다.";
+
     private readonly IUnitOfWork _unitOfWork;
     private readonly ICurrentTenant _currentTenant;
     private readonly IDbConnection _db;
@@ -416,7 +444,7 @@ public class SalesService : ISalesService
         var ledgerRepo = _unitOfWork.Repository<StockLedger>();
 
         var delivery = await deliveryRepo.GetByIdAsync(deliveryId)
-            ?? throw new InvalidOperationException("거래명세서를 찾을 수 없습니다.");
+            ?? throw new InvalidOperationException(DeliveryNotFoundMessage);   // 고침 11 ② — 확정 길만(취소 길 :1246 은 범위 밖)
         if (delivery.Status != SalesDeliveryStatus.Draft)
         {
             throw new InvalidOperationException("draft 상태 전표만 확정할 수 있습니다.");
@@ -425,7 +453,7 @@ public class SalesService : ISalesService
         // 합계 0원 판매는 확정 금지 — journal_lines CHECK 제약 위반 방지(§20 워크플로우 오염 차단).
         if (delivery.TotalAmount + delivery.VatAmount <= 0m)
         {
-            throw new InvalidOperationException("합계가 0원인 거래명세서는 확정할 수 없습니다. 품목·수량·단가를 확인해주세요.");
+            throw new InvalidOperationException(ZeroTotalCannotConfirmMessage);   // 고침 11 ②
         }
 
         // 월마감 체크 — 마감된 월의 전표 확정 차단
@@ -449,7 +477,7 @@ public class SalesService : ISalesService
 
                     if (orderItem.DeliveredQty + line.Qty > orderItem.OrderedQty)
                     {
-                        throw new InvalidOperationException("수주 잔량을 초과하여 출고할 수 없습니다.");
+                        throw new InvalidOperationException(OverDeliveryNotAllowedMessage);   // 고침 11 ②
                     }
                 }
             }
@@ -478,7 +506,7 @@ public class SalesService : ISalesService
                     new { TenantId = delivery.TenantId, ItemId = line.ItemId }, cancellationToken: ct));
                 if (currentBalance - line.Qty < 0m)
                 {
-                    throw new InvalidOperationException("재고가 부족합니다.");
+                    throw new InvalidOperationException(StockShortageMessage);   // 고침 11 ② — 화면이 이 글자를 읽는다
                 }
 
                 // 🔴 20260903작19 — 회사엔 있는데 **그 창고엔** 없는 경우를 알린다.
@@ -1689,7 +1717,7 @@ public class SalesService : ISalesService
                     new { TenantId = delivery.TenantId, ItemId = materialItemId }, cancellationToken: ct));
                 if (matBalance - consumeQty < 0m)
                 {
-                    throw new InvalidOperationException("조립 자재 재고가 부족합니다.");
+                    throw new InvalidOperationException(AssemblyMaterialShortageMessage);   // 고침 11 ②
                 }
             }
 

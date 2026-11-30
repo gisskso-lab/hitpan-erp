@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Data;
+using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -64,11 +65,19 @@ public sealed class ItemDefaultWarehouseAndCaseGateDbTests
         if (Skip("I-1")) return;
         using var db = FreshDb();
 
+        // ⬛ 덧 (고침 11 ③ · [4] V-02): 종전 이 칸은 `COUNT(*) FROM items == 1` · 주석 「씨앗 1줄만」이었다.
+        //   씨앗(:353-356)은 **값 두 묶음**(ItemA1 · SeedItem)이라 돌리면 빨강이었다 — 이 칸이 DB 에서
+        //   한 번도 안 돌았다는 증거다(고침 11 ① 로 CI 에 등재했다).
+        //   🔴 숫자를 2 로 고치지 않는다. 재려 한 것은 「씨앗이 몇이냐」가 아니라 **「새로 쓴 행이 0」**이다
+        //     ⇒ 씨앗 수에 안 매달리는 꼴로 다시 썼다(부른 앞뒤 대조 + 그 품목코드로 들어간 행 0).
+        var before = Count(db, "SELECT COUNT(*) FROM items");
+
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Items(db).CreateAsync(NewItem("F10NAMEBAD", WhB), TenantA, CancellationToken.None));
 
         Assert.Equal(WhMsg, ex.Message);
-        Assert.Equal(1, Count(db, "SELECT COUNT(*) FROM items"));   // 씨앗 1줄만 — 새로 쓴 행 0
+        Assert.Equal(before, Count(db, "SELECT COUNT(*) FROM items"));                               // 새로 쓴 행 0
+        Assert.Equal(0, Count(db, "SELECT COUNT(*) FROM items WHERE item_code='F10-F10NAMEBAD'"));   // 그 품목코드로 들어간 행 0
 
         // 대조군 — 내 회사 활성 창고면 등록된다(거절이 표 · 씨앗 결함 탓이 아님)
         var id = await Items(db).CreateAsync(NewItem("F10NAMEOK", WhA), TenantA, CancellationToken.None);
@@ -252,6 +261,159 @@ public sealed class ItemDefaultWarehouseAndCaseGateDbTests
     }
 
     // ════════════════════════════════════════════════════════════════════════
+    //  E-2 · E-3 — 고침 11 ② 되돌림 대조(DB 없음 · Moq) · 사장님 지시 2026-04-26
+    // ════════════════════════════════════════════════════════════════════════
+
+    [Fact(DisplayName = "고침11 E-2 🔴 재고 부족 사유는 화면까지 간다 — 되돌리면(전면 고정 문구) 빨강")]
+    public async Task E2_BulkConfirm_StockShortageReason_ReachesScreen()
+    {
+        // 🔴 이 칸이 고침 10 의 사고를 막는 칸이다. 화면
+        //   src/HitPan.Web/Components/Sales/SalesListDialog.razor:397-401 이 Reason 에서
+        //   「재고」∧「부족」을 찾아 자동발주를 묻는다(사장님 지시 2026-04-26).
+        //   컨트롤러가 다시 전면 고정 문구로 돌아가면 이 칸이 빨강이 된다.
+        foreach (var msg in new[] { SalesService.StockShortageMessage, SalesService.AssemblyMaterialShortageMessage })
+        {
+            var reason = await BulkConfirmReason(new InvalidOperationException(msg));
+
+            Assert.Equal(msg, reason);
+            Assert.NotEqual(SalesController.BulkConfirmFailedMessage, reason);
+            // 화면이 찾는 두 낱말 — 하나라도 빠지면 자동발주 묻기가 안 뜬다
+            Assert.Contains("재고", reason, StringComparison.Ordinal);
+            Assert.Contains("부족", reason, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact(DisplayName = "고침11 E-3 🔴 통과목록 밖은 고정 문구 그대로 — D6(예외 원문 유출)은 닫힌 채다")]
+    public async Task E3_BulkConfirm_OutsideAllowlist_StaysFixedMessage()
+    {
+        // 🔴 음성 대조군. 목록을 느슨하게(머리 글자 일치 따위) 만든 날 이 칸이 빨강이 된다.
+        var outside = new[]
+        {
+            "Unknown column 'delivery_no' in 'field list'",   // DB 예외 원문(표 · 칸 이름)
+            "draft 상태 전표만 확정할 수 있습니다.",             // 일부러 뺐다 — DB enum 낱말(사장님 결재 7)
+            "매칭된 수주 라인을 찾을 수 없습니다.",              // 일부러 뺐다 — 개발 말(#23)
+            "tenantId, sourceType, sourceId 모두 필수입니다.",  // 칸 이름 섞임
+            "재고가 부족합니다",                                // 🔴 끝 점 하나 다르다 = 정확일치라 통과 안 된다
+        };
+
+        foreach (var raw in outside)
+        {
+            var reason = await BulkConfirmReason(new InvalidOperationException(raw));
+
+            Assert.Equal(SalesController.BulkConfirmFailedMessage, reason);
+            Assert.DoesNotContain(RawLeakToken, reason, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    [Fact(DisplayName = "고침11 E-4 🔴 통과목록은 정확일치다 · 글자 진실원은 한 자리 · 목록 수 5")]
+    public void E4_AllowlistIsExactMatch_AndSingleSourceOfTruth()
+    {
+        // ⓐ 목록 내용 — 늘거나 줄면 이 칸이 빨강이다(모르는 글자가 조용히 들어오지 못한다)
+        Assert.Equal(
+            new[]
+            {
+                SalesService.DeliveryNotFoundMessage,
+                SalesService.ZeroTotalCannotConfirmMessage,
+                SalesService.OverDeliveryNotAllowedMessage,
+                SalesService.StockShortageMessage,
+                SalesService.AssemblyMaterialShortageMessage,
+            },
+            SalesController.BulkConfirmCustomerSafeMessages);
+
+        // ⓑ 정확일치 — 머리 글자 · 부분 일치로 느슨해지면 빨강
+        Assert.Equal(
+            SalesController.BulkConfirmFailedMessage,
+            SalesController.BulkConfirmCustomerSafeMessage(
+                new InvalidOperationException(SalesService.StockShortageMessage + " 창고를 확인하세요.")));
+
+        // ⓒ 글자가 베껴져 있지 않다 — 컨트롤러 소스엔 그 문구 리터럴이 없다(어긋날 길 0)
+        // 🔴 ExecutableCode 는 문자열 **안**을 지운다 ⇒ 리터럴 단언에 쓰면 조용히 초록이다(11/30 실측).
+        //   리터럴을 볼 때는 StripComments(원문 유지) · 식별자를 볼 때는 ExecutableCode 를 쓴다.
+        var salesSrc = TestSource.Read("src", "HitPan.API", "Controllers", "SalesController.cs");
+        var salesLit = SourceText.StripComments(salesSrc);
+        var sales = SourceText.ExecutableCode(salesSrc);
+        Assert.DoesNotContain("\"재고가 부족합니다.\"", salesLit, StringComparison.Ordinal);
+        Assert.Contains("SalesService.StockShortageMessage", Flat(sales), StringComparison.Ordinal);
+    }
+
+    [Fact(DisplayName = "고침11 E-5 🔴 ⑥ 품명 못 찾음 안내 = 보간 없는 고정 · 통과목록에 들었다")]
+    public void E5_ItemNameNotFound_IsNonInterpolated_AndAllowlisted()
+    {
+        // 🔴 목록 꼴을 느슨하게 만들지 않고 문구 쪽을 바꿨다는 증거(지시서 §7).
+        // 🔴 리터럴은 StripComments · 식별자는 ExecutableCode(위 E-4 와 같은 까닭).
+        var src = TestSource.Read("src", "HitPan.API", "Services", "DeliveryBatchService.cs");
+        var lit = Flat(SourceText.StripComments(src));
+        var code = Flat(SourceText.ExecutableCode(src));
+
+        // ⓐ 보간 글자가 사라졌다 — 되돌리면 빨강
+        Assert.DoesNotContain("등록된 품목을 찾을 수 없습니다: {itemName}", lit, StringComparison.Ordinal);
+        Assert.Contains("throw new InvalidOperationException(ItemNameNotFoundMessage)", code, StringComparison.Ordinal);
+
+        // ⓑ 품명을 버리지 않았다 — 로그로 남는다(#15)
+        Assert.Contains("품명 {ItemName}", lit, StringComparison.Ordinal);
+
+        // ⓒ 그 문구가 통과목록에 들어 고객에게 그대로 간다
+        Assert.Contains("ItemNameNotFoundMessage,", code, StringComparison.Ordinal);
+        Assert.DoesNotContain("StartsWith", code, StringComparison.Ordinal);   // 머리 글자 일치로 느슨해지면 빨강
+    }
+
+    // ════════════════════════════════════════════════════════════════════════
+    //  P-2 — 🔴 알려진 구멍 · W-X-63 (고침 아님 · 재는 칸만 · 지시서 §8 ⒝)
+    // ════════════════════════════════════════════════════════════════════════
+
+    [Fact(DisplayName = "고침11 P-2 ⚠️ 알려진 구멍 W-X-63 — 매입 입고 묶기가 품목 id 대소문자를 가린다(통과 ≠ 옳다)")]
+    public void P2_PurchaseReceiptGrouping_ItemIdCaseSensitive_KnownHole_WX63()
+    {
+        // 🔴 이 칸은 「옳다」를 재는 칸이 아니다. 🔴 구멍이 아직 열려 있다는 사실을 못박는 칸이다.
+        //   [4] V-06: PurchaseService.cs `receiptItems.GroupBy(x => x.ItemId)` 는 기본 비교자(대소문자 가림)다.
+        //   한 입고에 'A1' · 'a1' 두 줄이면 묶음이 2개 → stock_ledger 2행 INSERT.
+        //   stock_ledger UNIQUE 열쇠 = (tenant_id, source_type, source_id, item_id, move_type) 이고
+        //   item_id 콜레이션이 대소문자를 뭉개면 두 행의 열쇠가 같다 → UNIQUE 위반 → 매입 전체 롤백
+        //   (#20 · 6/21 봉합 증상 재개). 등급 P1.
+        //   🔴 고침은 이 작업 범위 밖이다 — PM 판정 = 별건(공정표 W-X-63). 여기서 `기대=PASS` 로 봉인하지 않는다.
+        //   🔴 이 칸이 빨강이 되는 날 = 누가 구멍을 메운 날이다. 그때 W-X-63 을 닫고 이 칸을 뒤집어라.
+
+        // ⓐ 셈 — 지금 열쇠로는 대소문자 변이 두 줄이 2 묶음이다(뭉개는 비교자면 1 이어야 한다)
+        var lines = new[] { "GATE-F11-ITEM-A1", "gate-f11-item-a1" };
+        Assert.Equal(2, lines.GroupBy(x => x).Count());
+        Assert.Single(lines.GroupBy(x => x, StringComparer.OrdinalIgnoreCase));
+
+        // ⓑ 자리 — 그 줄이 아직 기본 비교자다(누가 비교자를 넣으면 빨강 ⇒ W-X-63 닫기)
+        var code = Flat(SourceText.ExecutableCode(
+            TestSource.Read("src", "HitPan.Application", "Services", "PurchaseService.cs")));
+        Assert.Contains("receiptItems.GroupBy(x => x.ItemId)", code, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// 묶음 확정 한 건을 돌려 건별 실패 사유 글자만 꺼낸다 — 🔴 DB 없음(Moq) 이라 ① 이 깨져도 돈다.
+    /// E-1 ⒞ 는 손대지 않았다(#1) — 같은 뼈대를 쓰는 새 칸만 이 거리를 쓴다.
+    /// </summary>
+    private static async Task<string> BulkConfirmReason(Exception thrown)
+    {
+        var sales = new Mock<ISalesService>();
+        sales.Setup(s => s.ConfirmDeliveryAsync(It.IsAny<string>(), It.IsAny<ConfirmDeliveryRequest>(), It.IsAny<CancellationToken>()))
+             .ThrowsAsync(thrown);
+
+        var controller = new SalesController(sales.Object, NullLogger<SalesController>.Instance)
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
+        };
+        controller.HttpContext.Items["TenantId"] = TenantA;
+
+        var result = await controller.BulkConfirmDeliveries(
+            new BulkConfirmDeliveriesRequest { DeliveryIds = new List<string> { "GATE-F11-DN-1" } },
+            CancellationToken.None);
+
+        var ok = Assert.IsType<OkObjectResult>(result);
+        var body = Assert.IsAssignableFrom<object>(ok.Value);
+        var failedValue = body.GetType().GetProperty("failed")?.GetValue(body);
+        var failed = Assert.IsType<List<BulkConfirmFailureItem>>(failedValue);
+
+        Assert.Single(failed);
+        return failed[0].Reason;
+    }
+
+    // ════════════════════════════════════════════════════════════════════════
     //  거리 · 표 · 씨앗
     // ════════════════════════════════════════════════════════════════════════
 
@@ -322,7 +484,8 @@ public sealed class ItemDefaultWarehouseAndCaseGateDbTests
     private static bool Skip(string fact)
     {
         if (ServerAvailable()) return false;
-        DbGateEnvironment.SkipOrFail($"ItemDefaultWarehouseAndCaseGate {fact}");
+        // ⬛ 덧 (고침 11 ⑤ · [3-V] A-03): 느슨판은 선언 없는 건너뛰기를 초록으로 흘린다 ⇒ 엄격판으로.
+        DbGateEnvironment.SkipOrFailStrict($"ItemDefaultWarehouseAndCaseGate {fact}");
         return true;
     }
 

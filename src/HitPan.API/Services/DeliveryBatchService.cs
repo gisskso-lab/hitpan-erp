@@ -47,6 +47,17 @@ public sealed class DeliveryBatchService : IDeliveryBatchService
     public const string ItemIdOrNameRequiredMessage = "품목 ID 또는 품명이 필요합니다.";
 
     /// <summary>
+    /// 🔴 고침 11 ⑥ (작업지시서 §7) — 품명으로 품목을 못 찾았을 때의 안내.
+    /// <para>⬛ 종전 <c>$"등록된 품목을 찾을 수 없습니다: {itemName}"</c> 은 <b>보간 글자</b>라
+    /// 정확일치 통과목록에 넣을 수 없었다. 🔴 목록을 느슨하게(머리 글자 일치) 만들면 DB 예외 원문이 지나가
+    /// <b>D6 이 다시 열린다</b> — 그래서 <b>문구 쪽</b>을 고정으로 바꿨다.</para>
+    /// <para>어느 품명이었는지는 <b>로그</b>로 남는다(#15). 어차피 이 길의 실패 응답은 묶음 전체에
+    /// <b>한 문구</b>를 싣기 때문에(아래 catch), 보간된 품명은 이미 줄별로 짝이 맞지 않았다.</para>
+    /// </summary>
+    public const string ItemNameNotFoundMessage =
+        "입력한 품명으로 등록된 품목을 찾을 수 없습니다. 품명을 확인하거나 품목을 먼저 등록해 주세요.";
+
+    /// <summary>
     /// 🔴 건별 실패 문구로 **그대로 내보내도 되는** 문구 목록 — 모두 우리가 쓴 고정 안내다(개발 용어 0 · 헌법 #23).
     /// 창고 · 품목 가드 문구가 여기 있는 까닭: 저장 입구 가드의 안내가 고객에게 닿는 것이 후7 · 후9 의 설계이고
     /// 게이트 시험(<c>VoucherSaveWarehouseTenantGateDbTests</c> W10 R · <c>VoucherSaveItemTenantGateDbTests</c>)이 그것을 잰다.
@@ -59,6 +70,7 @@ public sealed class DeliveryBatchService : IDeliveryBatchService
         ItemLineRequiredMessage,
         NoWarehouseMessage,
         ItemIdOrNameRequiredMessage,
+        ItemNameNotFoundMessage,   // 고침 11 ⑥ — 7번째 고객 문구(보간 걷어낸 뒤 정확일치로 들어왔다)
     };
 
     /// <summary>예외 원문을 싣지 않는다 — 우리가 쓴 안내면 그대로, 아니면 고정 문구.</summary>
@@ -298,7 +310,9 @@ public sealed class DeliveryBatchService : IDeliveryBatchService
 
         if (string.IsNullOrWhiteSpace(itemId))
         {
-            throw new InvalidOperationException($"등록된 품목을 찾을 수 없습니다: {itemName}");
+            // 🔴 고침 11 ⑥ — 품명은 응답이 아니라 로그로(#15). 고객 문구는 보간 없는 고정이라야 통과목록에 든다.
+            _logger.LogWarning("[DeliveryBatchService] 품명으로 품목을 찾지 못했다 · 품명 {ItemName}", itemName);
+            throw new InvalidOperationException(ItemNameNotFoundMessage);
         }
 
         return itemId;

@@ -748,7 +748,8 @@ public sealed class VoucherSaveWarehouseTenantGateDbTests
     private static bool Skip(string fact)
     {
         if (ServerAvailable()) return false;
-        DbGateEnvironment.SkipOrFail($"VoucherSaveWarehouseTenantGate {fact}");
+        // ⬛ 덧 (고침 11 ⑤ · [3-V] A-03): 짝 게이트도 같이 엄격판으로 — 한쪽만 바꾸면 DB 빠진 날 또 초록이다.
+        DbGateEnvironment.SkipOrFailStrict($"VoucherSaveWarehouseTenantGate {fact}");
         return true;
     }
 
