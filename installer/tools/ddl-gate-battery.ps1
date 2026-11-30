@@ -105,7 +105,11 @@ $needCode = @(
     #   빠지면 묶음이 **조용히 짧은·낡은 블록**을 돌려 고침 18 의 새 칸 14개가 전부 거짓 초록이 된다.
     #   ① 몫 가름(표지 문자 · 두 몫 목록) · ② 선언 표와 대기줄 · ③ 면제 낱말 단일 진실원 · ⒎ 자가 방어 깃발.
     '$zMarkOpen', '$zRealList', '$zCondList', '$zRoutineBody', '$zQueue',
-    '$routineWordsStruct', '$routineWordsExempt', '$script:sqlMarkerInInput'
+    '$routineWordsStruct', '$routineWordsExempt', '$script:sqlMarkerInInput',
+    # 🔴 고침 19 (지시서 §2 ⓖ·ⓗ) — 이 판이 세운 가드 표지를 **더한다**(더하기만 · 지우기 0). ⬛ 주석으로는 채워지지 않는다.
+    #   빠지면 묶음이 **조용히 낡은 블록**을 돌려 새 칸 `X01`~`X09` 가 전부 거짓 초록이 된다.
+    #   ① `Plain` 을 세 번째 몫으로 세우는 단일 진실원 ② 문장마다 「데이터 문장으로 세졌나」 ③ 짝 맞추기(빚 못 메움)
+    'Get-ZJudgeShares', '$zDataSeen', '$zShapeOrphan', '$zShapeHere'
 )
 $missCode = @($needCode | Where-Object { -not $gateCode.Contains($_) })
 if ($missCode.Count -gt 0) { throw ("떼어낸 게이트 블록의 **코드 줄**에 가드가 없다(빠진 표지: {0}) — ⬛ 주석으로는 채워지지 않는다. 고침이 지워졌는지 확인하라." -f ($missCode -join ' · ')) }
@@ -550,6 +554,26 @@ $cases = @(
   # ⒠ 🔴 PASS 축 — **거짓 차단 감시용.** 이 칸이 빨개지면 고침 18 이 출하를 세운 것이다(이 문이 넉 달 죽은 뿌리가 거짓 차단이다).
   @{ N = 'Y13 (PASS) 적법 프로시저 몸의 employees INSERT (루틴 몸 면제가 살아 있나)'; E = 'PASS'; G = ''; R = '';  M = 'CREATE PROCEDURE `zz_y13`() BEGIN INSERT INTO `employees`';  D = 0; T = { param($s) Add-Tail $s ('CREATE PROCEDURE ' + (Tbl 'zz_y13') + '() BEGIN INSERT INTO ' + (Tbl 'employees') + ' (' + (Tbl 'id') + ') VALUES (9313); END;') } }
   @{ N = 'Y14 (PASS) 적법 CALL — 프로시저가 프로시저를 부름 · 데이터 0 (`CALL` 다 막기 아님)'; E = 'PASS'; G = ''; R = '';  M = 'CREATE PROCEDURE `zz_y14b`() BEGIN SET @zzy14=1; END;';  D = 0; T = { param($s) Add-Tail $s ('CREATE PROCEDURE ' + (Tbl 'zz_y14') + '() BEGIN CALL zz_y14b(); END;' + "`nCREATE PROCEDURE " + (Tbl 'zz_y14b') + '() BEGIN SET @zzy14=1; END;') } }
+
+  # ── 🔴 고침 19 (2026-11-30 · 지시서 §2 ⓘ) — **묶음에 칸이 없던 축**에 칸을 세운다 ──
+  #   🔴 왜 이 묶음이 오늘 두 번이나 「전건 초록」인 채 P0 을 놓쳤나:
+  #     ⒜ 구현 벡터 18칸 전건 초록인데 **묶음 181칸**이 거짓 차단 2칸을 잡았고
+  #     ⒝ 묶음 181칸 전건 초록인데 **[3-V]** 가 P0-S 를 잡았다 — 🔴 **그 꼴의 칸이 0개**였기 때문이다.
+  #   ⇒ 「전건 초록」을 닫힘의 근거로 쓰지 않는다. 먼저 **「그 꼴의 칸이 있나」**를 세운다(지시서 §5 ⒈).
+  #   축 ⒜ = 동사와 값 꼴이 **몫 경계로 갈린** 혼입(`X01`~`X04` · 바닥 판에서 막던 것이 머리 판에서 샜다)
+  #   축 ⒝ = `--*/` 표지 축(`X07` · [4] 가 찾은 제3의 자리 `:277`)
+  #   축 ⒞ = 거짓 차단 되돌림(`X05`·`X06` = **PASS 여야 한다**)
+  #   축 ⒟ = 합계 빚으로 메우는 꼴(`X08` · 짝 맞추기가 홀로 지키는 칸)
+  #   축 ⒠ = 차단 사유 글의 표 이름(`X09` · 사람이 엉뚱한 표를 뒤지지 않게)
+  @{ N = 'X01 (G) 허용 표 SET 빚 1 + 몫 경계로 쪼갠 employees 혼입 (바닥 판 BLOCK 이고 고침 18 PASS 였다)'; E = 'BLOCK'; G = '4'; R = '허용 밖 표';  M = ('INSERT INTO ' + (Tbl 'employees') + ' /*M!999999 (' + (Tbl 'id') + ') VALUES (99902) */;');  D = 0; T = { param($s) Add-Tail $s ('INSERT INTO ' + (Tbl 'common_codes') + ' SET ' + (Tbl 'id') + '=99901;' + "`nINSERT INTO " + (Tbl 'employees') + ' /*M!999999 (' + (Tbl 'id') + ') VALUES (99902) */;') } }
+  @{ N = 'X02 (G) 빚 2 + 쪼갠 employees 2건 (빚으로 임의 개수를 통과시킨 꼴)'; E = 'BLOCK'; G = '4'; R = '허용 밖 표';  M = ('INSERT INTO ' + (Tbl 'employees') + ' /*M!999999 (' + (Tbl 'id') + ') VALUES (99906) */;');  D = 0; T = { param($s) Add-Tail $s ('INSERT INTO ' + (Tbl 'common_codes') + ' SET ' + (Tbl 'id') + '=99903;' + "`nINSERT INTO " + (Tbl 'common_codes') + ' SET ' + (Tbl 'id') + '=99904;' + "`nINSERT INTO " + (Tbl 'employees') + ' /*M!999999 (' + (Tbl 'id') + ') VALUES (99905) */;' + "`nINSERT INTO " + (Tbl 'employees') + ' /*M!999999 (' + (Tbl 'id') + ') VALUES (99906) */;') } }
+  @{ N = 'X03 (G) 빚을 SELECT 꼴로 사고 쪼갠 employees (값 꼴이 VALUES 괄호보다 넓은 자리)'; E = 'BLOCK'; G = '4'; R = '허용 밖 표';  M = ('INSERT INTO ' + (Tbl 'employees') + ' /*M!999999 (' + (Tbl 'id') + ') VALUES (99907) */;');  D = 0; T = { param($s) Add-Tail $s ('INSERT INTO ' + (Tbl 'common_codes') + ' SELECT * FROM ' + (Tbl 'common_codes') + ' WHERE 1=0;' + "`nINSERT INTO " + (Tbl 'employees') + ' /*M!999999 (' + (Tbl 'id') + ') VALUES (99907) */;') } }
+  @{ N = 'X04 (G 대조군) 빚 1 + 쪼개지 않은 employees 한 줄 (양쪽 판 BLOCK — 장치가 다 막는 게 아님)'; E = 'BLOCK'; G = '4'; R = '허용 밖 표';  M = ('INSERT INTO ' + (Tbl 'employees') + ' (' + (Tbl 'id') + ') VALUES (99909);');  D = 0; T = { param($s) Add-Tail $s ('INSERT INTO ' + (Tbl 'common_codes') + ' SET ' + (Tbl 'id') + '=99908;' + "`nINSERT INTO " + (Tbl 'employees') + ' (' + (Tbl 'id') + ') VALUES (99909);') } }
+  @{ N = 'X05 (G 대조군 · PASS) 허용 표 SET 한 줄만 (빚 줄 자체는 적법 — 양쪽 판 PASS)'; E = 'PASS'; G = ''; R = '';  M = ('INSERT INTO ' + (Tbl 'common_codes') + ' SET ' + (Tbl 'id') + '=99910;');  D = 0; T = { param($s) Add-Tail $s ('INSERT INTO ' + (Tbl 'common_codes') + ' SET ' + (Tbl 'id') + '=99910;') } }
+  @{ N = 'X06 (J-a · PASS) 허용 표 데이터 문장이 쪼개진 꼴 ([3-V] P1-S 거짓 차단 신설 — 되돌림 칸)'; E = 'PASS'; G = ''; R = '';  M = ('INSERT INTO ' + (Tbl 'common_codes') + ' /*M!999999 (' + (Tbl 'id') + ') VALUES (99911) */;');  D = 0; T = { param($s) Add-Tail $s ('INSERT INTO ' + (Tbl 'common_codes') + ' /*M!999999 (' + (Tbl 'id') + ') VALUES (99911) */;') } }
+  @{ N = 'X07 (I-b) 줄끝 주석 가름이 표지에 걸리는 제3의 자리 ([4] P1-1 · 이 축에 칸이 0개였다)'; E = 'BLOCK'; G = '4'; R = '허용 밖 표';  M = ('/*!50003 SELECT 1 --*/ INSERT INTO ' + (Tbl 'employees') + ' (' + (Tbl 'id') + ') VALUES (99912);');  D = 0; T = { param($s) Add-Tail $s ('/*!50003 SELECT 1 --*/ INSERT INTO ' + (Tbl 'employees') + ' (' + (Tbl 'id') + ') VALUES (99912);') } }
+  @{ N = 'X08 (H) 허용 표 빚 1 + CREATE EVENT 몸 값 꼴 — 합계 비교를 빚으로 메운 꼴 (짝 맞추기가 홀로 지킨다)'; E = 'BLOCK'; G = '4'; R = '짝 없는 값 꼴';  M = 'zz_x08';  D = 0; T = { param($s) Add-Tail $s ('INSERT INTO ' + (Tbl 'common_codes') + ' SET ' + (Tbl 'id') + '=99913;' + "`nCREATE EVENT " + (Tbl 'zz_x08') + ' ON SCHEDULE EVERY 1 HOUR DO SELECT 1 FROM ' + (Tbl 'common_codes') + ' WHERE ' + (Tbl 'id') + ' IN (SELECT a FROM (VALUES (1),(2)) v);') } }
+  @{ N = 'X09 (J-b) 쪼갠 문장의 표 이름 — 사유 글에 into 가 아니라 못 읽음·실제 표가 적히나'; E = 'BLOCK'; G = '4'; R = '이름을 읽지 못함';  M = ('INSERT INTO /*M!999999 ' + (Tbl 'employees') + ' */ (' + (Tbl 'id') + ') VALUES (99914);');  D = 0; T = { param($s) Add-Tail $s ('INSERT INTO /*M!999999 ' + (Tbl 'employees') + ' */ (' + (Tbl 'id') + ') VALUES (99914);') } }
 )
 
 # ── 🔴 고침 15 칸 H — 2부: 깃발 「뒤 겹」에 칸을 세운다 ──
