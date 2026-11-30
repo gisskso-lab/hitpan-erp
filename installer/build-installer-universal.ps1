@@ -219,6 +219,32 @@ if ($backdoorHits -gt 0) { throw "  ❌ 게이트1 실패: 백도어 테스트�
 #   게이트1 이 이 줄 위인 까닭: 백도어 검사는 줄끝과 무관한 글자 셈이고, 떼어내는 **시작 닻이 게이트1 첫 줄**이다(닻 글자는 적지 않는다).
 $sql = ($sql -replace "`r`n", "`n") -replace "`r", "`n"
 
+# 🔴 고침 18 걸음 ⓐ · 칸 ③ (2026-11-30 · [4] 반려 ③ · 설계 §5) — 루틴 낱말 목록을 **쓰임마다 이름 하나**로 모은다.
+#   적발: 같은 뜻의 목록이 **세 벌**로 흩어져 있고 이미 갈라져 있었다(설계 §5-1 실측 · 내가 다시 쟀다 — 명세서 §2):
+#     `:415` 덩이 깊이(구조 · `EVENT` **있음** · 머리 닻 있음) · `:542` `$routineDef`(면제 · `EVENT` **없음**) · `:914` 인라인(면제 · `EVENT` **있음**).
+#   🔴 `:542` 와 `:914` 는 **같은 일(면제)** 인데 `EVENT` 가 갈렸다 — 고침 16 B3 가 `EVENT` 를 뺄 때 **한쪽만** 고쳤고,
+#     바로 그 판이 `:803` 에 스스로 적은 「목록을 **두 벌로 적지 않는다**」를 **같은 판에서** 어겼다.
+#   ⇒ 쓰임마다 이름 **하나**로 모은다. 🔴 **왜 한 벌이 아니라 두 이름인가**: 구조와 면제는 **다른 질문**이다.
+#     · 구조(덩이 깊이)는 `CREATE EVENT … DO BEGIN … END` 가 **덩이가 맞으므로** `EVENT` 가 **있어야** 한다.
+#     · 면제(데이터 동사 검사에서 빼기)는 `EVENT` 가 **있으면 안 된다** — 이벤트는 호출자 없이 **스스로 도는** 루틴이라
+#       「몸 안 INSERT 는 import 때 안 돈다」 전제가 **거짓**이다(고침 16 B3 가 적은 까닭 그대로).
+#     억지로 한 벌로 묶으면 둘 중 한쪽에서 `EVENT` 를 틀리게 쓴다 ⇒ **둘로 두되 각자 한 자리에만** 적는다.
+#   🔴 `\b` 를 값에 함께 담는다 — 묶음 `$needCode` 가 고침 16 표지로 `'(?:TRIGGER|PROCEDURE|FUNCTION)\b'` 를
+#     **코드 줄에서** 찾으므로(⬛ 주석으로는 안 채워진다) 그 글자가 코드에 남아 있어야 한다.
+$routineWordsStruct = '(?:TRIGGER|PROCEDURE|FUNCTION|EVENT)\b'   # 구조 전용 — 덩이 깊이(`:415`). `EVENT` **유지**
+$routineWordsExempt = '(?:TRIGGER|PROCEDURE|FUNCTION)\b'         # 면제 전용 — `$routineDef`·대조 셈. `EVENT` **빠진다**
+# 🔴 고침 18 걸음 ⓑ · 칸 ① (2026-11-30 · [4] 반려 P0-ㄱ · 설계 §2·§3) — 조건부 주석 **속에서 온 글자**를 표지로 적는다.
+#   적발(설계가 돌려서 반증했고 내가 다시 쟀다 — 명세서 §3): 지시서 앞 판의 「`$routineDef` 에 머리 닻(`^\s*`)을 둔다」는
+#     **이 축에 손도 못 댄다.** 아래 조건부 끼워 넣기(`:348` 집안)가 속을 **제자리에** 끼우므로 벡터의 문장 글자는
+#     ` CREATE TRIGGER zz   INSERT INTO …` 가 되어 **진짜로 `CREATE` 로 시작한다** ⇒ 닻은 그냥 맞는다.
+#   🔴 물어야 할 것은 「문장 안 어디냐」가 아니라 「**주석 속에서 왔나**」다. 게이트가 그것을 **안 기억한 것**이 뿌리다.
+#   ⇒ 끼워 넣을 때 표지 문자로 감싸고(글자 **길이 보존** — `' '` 한 자리를 표지 한 자리로 바꾼다),
+#     문장마다 **두 몫**(진짜 코드 몫 · 조건부 속 몫)으로 갈라 **각 몫 안에서만** 면제를 받게 한다.
+#   표지 글자를 제어문자로 쓰는 까닭: 정상 SQL 글에 올 수 없고(아래 자가 방어가 센다) **한 자리 길이**라 모든 셈이 안 흔들린다.
+$zMarkOpen  = [char]1
+$zMarkClose = [char]2
+$script:sqlMarkerInInput = $false   # 🔴 자가 방어 — 입력 DDL 에 표지 글자가 이미 있으면 깃발을 세운다(표지 위조 금지)
+
 # 🔴 고침 12 #1 (2026-11-30 · [4-X] HQA ② · 지시서 §2-1) — `Get-SqlStatementList` 정의를 **여기로 옮겼다**(옮김만 · 함수 글자 손 0).
 #   까닭: 게이트2 도 **문장 목록**(문자열 속 비움 · 주석 걷음)에서 금지 구문을 세야 하는데, 정의가 게이트3 자리(종전 255행)에 있어 게이트2 가 쓸 수 없었다.
 #   자리: 지시서는 「게이트1 앞」이었지만, 변이 묶음이 떼어내는 **시작 닻이 게이트1 첫 줄**(바로 아래 `$backdoorHits` 셈 줄)이다.
@@ -227,6 +253,10 @@ $sql = ($sql -replace "`r`n", "`n") -replace "`r", "`n"
 #     ⇒ 닻을 지키는 **가장 앞자리 = 게이트1 바로 뒤**. 함수 안에서 고친 것은 아래 고침 12 #2(미종료 블록 주석 깃발 · 안전한 Substring) 두 자리뿐이다.
 function Get-SqlStatementList {
     param([string]$Body)
+    # 🔴 고침 18 걸음 ⓑ ⒎ 자가 방어 — 입력 글에 **표지 글자가 이미 있으면** 깃발을 세운다(아래 게이트2 가 막는다).
+    #   까닭: 표지를 위조해 넣으면 「진짜 코드 몫」을 「조건부 속 몫」으로 둔갑시켜 면제를 훔칠 수 있다.
+    #   정상 SQL 글에 제어문자 `0x01`·`0x02` 는 올 수 없다(정본 실측 0건 — 명세서 §3) ⇒ 있으면 **못 읽는 꼴**로 보아 막는 쪽.
+    if ($Body.IndexOf($zMarkOpen) -ge 0 -or $Body.IndexOf($zMarkClose) -ge 0) { $script:sqlMarkerInInput = $true }
     $out = New-Object System.Collections.ArrayList
     $buf = New-Object System.Text.StringBuilder
     # 🔴 고침 7([4] 5차 P3 5-2) — `DELIMITER xx` 는 **SQL 이 아니라 클라이언트 지시**다. 줄째 남겨 두면
@@ -345,7 +375,14 @@ function Get-SqlStatementList {
                 if ($condFutureHere) { $condInside = [regex]::Replace($condInside, '(?i)\b(?:BEGIN|END)\b', ' ') }
                 # ⬛ [낡은 줄 · 고침 12 전 · 꼬리를 늘 Substring 해 글 끝 꼴에서 터졌다] $txt = $txt.Substring(0, $i) + ' ' + $txt.Substring($j, $close - $j) + ' ' + $txt.Substring($close + 2)
                 # ⬛ [낡은 줄 · 고침 15 전 · 속을 꺼내 쓰기만 하고 **중첩을 보지 않았다**] $txt = $txt.Substring(0, $i) + ' ' + $txt.Substring($j, $close - $j) + ' ' + $tailAfter
-                $txt = $txt.Substring(0, $i) + ' ' + $condInside + ' ' + $tailAfter
+                # 🔴 고침 18 걸음 ⓑ ⒈ (2026-11-30 · [4] 반려 P0-ㄱ · 설계 §3-2 ⒈) — 끼워 넣는 속을 **표지로 감싼다.**
+                #   종전은 앞뒤에 **공백 한 자리**를 두었다 ⇒ 끼운 뒤에는 그 글자가 「조건부 속에서 왔다」는 사실이 **사라졌다**
+                #   = 속의 `CREATE`+`TRIGGER` 가 **면제증**이 되어 밖의 데이터 문장·`CALL` 을 덮었다(P0-ㄱ 본체).
+                #   🔴 **글자 길이를 그대로 지킨다** — 공백 한 자리를 표지 한 자리로 바꾼다. 아래에서 문장마다 표지를
+                #     **공백으로 되돌린 몫**(`$stmtList`)을 만들므로 종전 판정은 **글자가 한 자리도 안 바뀐다**(값 불변).
+                # ⬛ [낡은 줄 · 고침 18 전 · 속을 **표지 없이** 끼워 넣어 「어디서 왔나」를 잃었다 — 줄 그대로 보존]
+                # ⬛ $txt = $txt.Substring(0, $i) + ' ' + $condInside + ' ' + $tailAfter
+                $txt = $txt.Substring(0, $i) + $zMarkOpen + $condInside + $zMarkClose + $tailAfter
                 continue
             }
             $i = $close + 2; [void]$buf.Append(' '); continue
@@ -411,8 +448,24 @@ function Get-SqlStatementList {
             # ⬛ [낡은 줄 · 고침 16 전 · `CREATE TABLE` 머리도 덩이를 열 수 있었다(삼킴) — 줄 그대로 보존]
             # ⬛ if ($buf.ToString() -match '(?is)^\s*CREATE\b.*\b(TRIGGER|PROCEDURE|FUNCTION|EVENT)\b') { $depth++ }
             if ($word -ieq 'BEGIN') {
-                $bufHead = $buf.ToString()
-                if (($bufHead -match '(?is)^\s*CREATE\b.*\b(TRIGGER|PROCEDURE|FUNCTION|EVENT)\b') -and ($bufHead -notmatch '(?is)^\s*CREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMPORARY\s+)?TABLE\b')) { $depth++ }
+                # 🔴 고침 18 걸음 ⓑ ⒈ 의 **되돌림을 막는 한 줄** (2026-11-30 · 🔴 **묶음이 내 첫 판을 4칸으로 잡았다** — 명세서 §6-4)
+                #   적발: 표지(`0x01`·`0x02`)는 .NET `\s` 에 **들어가지 않는다**(`\s` = `[\f\n\r\t\v\x85\p{Z}]`).
+                #     그래서 표지를 넣자 **아래 머리 닻 `^\s*CREATE` 가 안 맞게 됐고** `BEGIN` 이 `$depth` 를 못 올렸다 ⇒
+                #     `mariadb-dump` 꼴 트리거(`/*!50003 CREATE*/ /*!50003 TRIGGER … BEGIN … ; … END */`)의 몸이 `;` 로 **쪼개져**
+                #     ㉠ 몸 안 `INSERT INTO stock_ledger` 가 홀로 선 문장이 되어 **적법 덤프가 거짓 차단**됐고(묶음 `P07`·`P08`)
+                #     ㉡ 짝 없는 `BEGIN` 깃발(`$sqlDepthLeft`)이 **아예 안 서서** 막던 꼴이 열렸다(묶음 `B46`·`H03` = 되돌림).
+                #   🔴 이 자리가 **고침 18 전체에서 머리 닻이 유일하게 일을 하는 곳**이다(다른 닻은 전부 몫·`Plain` 글자에 걸린다).
+                #   ⇒ 표지를 **공백으로 되돌린 사본**으로 판정한다. 표지는 **종전에 공백이던 자리**이므로
+                #     이 사본은 고침 18 전 글자와 **한 자리도 다르지 않다** ⇒ 아래 두 판정은 **값 불변**(묶음 181/181 로 받친다).
+                #   regex 가 아니라 날 글자 바꾸기로 한다(제어문자를 문자 묶음에 넣으면 글꼴 사고가 난다 — 이 PC 에서 겪은 집안).
+                # ⬛ [낡은 줄 · 이 판 안에서 고친 것 · 표지가 든 날 글로 판정해 머리 닻이 죽었다] $bufHead = $buf.ToString()
+                $bufHead = $buf.ToString().Replace([string]$zMarkOpen, ' ').Replace([string]$zMarkClose, ' ')
+                # 🔴 고침 18 걸음 ⓐ · 칸 ③ — 낱말 목록을 **구조 전용 단일 진실원**(`$routineWordsStruct`)에서 가져온다.
+                #   `EVENT` 는 **그대로 있다**(구조 판정이므로 있어야 한다 — 위 정의 자리의 까닭). 글자는 한 자리도 안 바뀐다
+                #   (`(TRIGGER|PROCEDURE|FUNCTION|EVENT)` → `(?:TRIGGER|PROCEDURE|FUNCTION|EVENT)` = **잡는 묶음만 비잡기로**, 이 판정은 참·거짓만 쓴다).
+                # ⬛ [낡은 줄 · 고침 18 전 · 목록을 **여기에도** 적어 세 벌이 됐다 — 줄 그대로 보존]
+                # ⬛ if (($bufHead -match '(?is)^\s*CREATE\b.*\b(TRIGGER|PROCEDURE|FUNCTION|EVENT)\b') -and ($bufHead -notmatch '(?is)^\s*CREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMPORARY\s+)?TABLE\b')) { $depth++ }
+                if (($bufHead -match ('(?is)^\s*CREATE\b.*\b' + $routineWordsStruct)) -and ($bufHead -notmatch '(?is)^\s*CREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMPORARY\s+)?TABLE\b')) { $depth++ }
             }
             elseif ($word -ieq 'END') {
                 $rest = $txt.Substring($k)
@@ -429,6 +482,32 @@ function Get-SqlStatementList {
     # 🔴 고침 5([4] 4차 P1) — 짝을 못 맞춘 깊이는 **못 읽음**으로 본다(이름을 못 읽을 때와 같은 원칙 = 막는 쪽).
     $script:sqlDepthLeft = $depth
     return $out
+}
+
+# 🔴 고침 18 걸음 ⓑ ⒉ (2026-11-30 · 설계 §3-2 ⒉·⒊) — 한 문장을 **두 몫**으로 가른다(길이 보존 · 표지 자리는 공백).
+#   · `Real` = **진짜 코드 몫** — 조건부 주석 속은 전부 공백
+#   · `Cond` = **조건부 속 몫** — 진짜 코드는 전부 공백
+#   · `Plain` = 표지만 공백으로 되돌린 몫 ⇒ 🔴 **고침 18 전 `$stmtList` 와 글자가 한 자리도 다르지 않다**(종전 판정 값 불변).
+#   🔴 깊이를 **문장 사이로 나른다**(`$script:zShareDepth`) — 조건부 속에 깊이 0 의 `;` 가 있으면 표지가 문장 경계를 넘어
+#     한 문장엔 여는 표지만, 다음 문장엔 닫는 표지만 남는다. 문장마다 0 으로 되돌리면 그 자리에서 몫 판정이 뒤집힌다.
+#   🔴 **왜 「몫」이 정본을 안 막나**(거짓 차단 점검 · 설계 §3-3): 정본 트리거 3개는 머리(`/*!50003 CREATE*/`)와 몸이
+#     **통째로 조건부 주석 속**이라 **같은 몫(`Cond`)** 에 있다 ⇒ 그 몫 안에서 면제가 그대로 선다.
+#     공격 벡터는 머리가 `Cond`, 짐(데이터·`CALL`)이 `Real` ⇒ **면제증과 짐이 다른 몫** ⇒ 막힌다.
+#   🔴 **한쪽 몫만 가리면 거짓 차단이 난다**(설계가 먼저 틀린 안을 실측으로 버렸다) ⇒ **두 몫을 각자 판정**한다.
+$script:zShareDepth = 0
+function Get-CondShare {
+    param([string]$One)
+    $zReal = New-Object System.Text.StringBuilder
+    $zCond = New-Object System.Text.StringBuilder
+    $zPlain = New-Object System.Text.StringBuilder
+    foreach ($zc in $One.ToCharArray()) {
+        if ($zc -eq $zMarkOpen) { $script:zShareDepth++; [void]$zReal.Append(' '); [void]$zCond.Append(' '); [void]$zPlain.Append(' '); continue }
+        if ($zc -eq $zMarkClose) { if ($script:zShareDepth -gt 0) { $script:zShareDepth-- }; [void]$zReal.Append(' '); [void]$zCond.Append(' '); [void]$zPlain.Append(' '); continue }
+        [void]$zPlain.Append($zc)
+        if ($script:zShareDepth -gt 0) { [void]$zCond.Append($zc); [void]$zReal.Append(' ') }
+        else { [void]$zReal.Append($zc); [void]$zCond.Append(' ') }
+    }
+    return @{ Real = $zReal.ToString(); Cond = $zCond.ToString(); Plain = $zPlain.ToString() }
 }
 
 # ── 게이트 2·3·4 의 공통 몸 — 줄 **전체**가 `--` 인 줄을 걷는다 (종전 게이트2 첫 줄 · 글자 손 0 · 자리만 위로 옮김)
@@ -460,7 +539,20 @@ $script:sqlCondReach  = 0     # 닿는 판번호(≤ 서버 판) — 우리 서�
 $script:sqlCondFuture = 0     # 안 닿는 판번호(> 서버 판) — 다른 서버·다음 판에서 실행될 수 있다
 $script:sqlCondAlways = 0     # 판번호 0자리(`/*!` 뒤 바로 글) — 늘 실행된다
 $script:sqlServerVerId = 110410   # 우리 서버 11.4.10 (= MariaDB version_id) · 하한을 올리는 일은 별건 결재
-$stmtList   = Get-SqlStatementList -Body $sqlNoComments
+# ⬛ [낡은 줄 · 고침 18 전 · 몫 가름이 없어 조건부 주석 속 글자가 **면제증**이 됐다(P0-ㄱ) — 줄 그대로 보존]
+# ⬛ $stmtList   = Get-SqlStatementList -Body $sqlNoComments
+# 🔴 고침 18 걸음 ⓑ ⒉·⒊ — 문장 목록을 **몫 세 벌**로 받는다.
+#   🔴 **손 0 보장**: `$stmtList` 는 표지를 공백으로 되돌린 몫이라 **글자가 종전과 같다** ⇒ 표 셈(`$tableHead`) ·
+#     트리거 셈 · `$seedTrgHead` · `LOAD DATA` · 게이트 1·2·3 의 다른 판정은 **값이 안 바뀐다**(명세서 §7 세 판 대조).
+$stmtRawList = Get-SqlStatementList -Body $sqlNoComments
+$stmtList = New-Object System.Collections.ArrayList
+$zRealList = New-Object System.Collections.ArrayList
+$zCondList = New-Object System.Collections.ArrayList
+$script:zShareDepth = 0
+foreach ($zOne in $stmtRawList) {
+    $zSh = Get-CondShare -One $zOne
+    [void]$stmtList.Add($zSh.Plain); [void]$zRealList.Add($zSh.Real); [void]$zCondList.Add($zSh.Cond)
+}
 # 🔴 고침 12 #3 (지시서 §2-3 · [4] 독립실측 2) — 문장을 **못 읽는 꼴**은 게이트2 에서 **막는 쪽**으로 끝낸다.
 #   게이트2 가 이제 문장 목록을 믿고 세므로, 목록을 믿을 수 없으면 **게이트2 부터** 서야 한다(종전엔 게이트3·4 자리에서만 섰다).
 #   [4] 실측: 미종료 민 `/*` 뒤의 `INSERT INTO users` · `LOAD DATA` · `CREATE TABLE` 이 **게이트 눈에서 사라져 통째로 PASS** 했다
@@ -472,6 +564,10 @@ if ($script:sqlDepthLeft -gt 0) { throw "  ❌ 게이트2 실패: 열린 덩이 
 # 🔴 고침 14 #3 — 네 번째 깃발의 **앞 그물**(두 겹 중 첫 겹 · 뒤 그물은 게이트3·4 자리에 나란히 더했다)
 if ($script:sqlUnterminatedBacktick) { throw "  ❌ 게이트2 실패: 미종료 백틱 식별자 — 닫히지 않은 백틱(``)이 있어 이름·문장 가름을 믿을 수 없다(문장이 머리를 바꿔 달고 숨는다). 출시 차단." }
 # 🔴 고침 15 칸 B·C — 다섯 번째 깃발의 **앞 겹**(뒤 겹은 게이트3·4 자리에 나란히 더했다 · 칸 H 가 두 겹을 실측한다)
+# 🔴 고침 18 걸음 ⓑ ⒎ — **여섯 번째 깃발**(표지 위조). 앞 다섯 깃발과 같은 꼴로 세운다(못 읽으면 막는 쪽).
+#   표지를 위조해 넣으면 「진짜 코드 몫」을 「조건부 속 몫」으로 둔갑시켜 면제를 훔칠 수 있다 ⇒ 있으면 막는다.
+#   정본 영향 0 실측(2026-11-30 · 명세서 §3): 정본에 `0x01`·`0x02` **0건**(대조군 — 같은 셈이 `0x09`(탭)은 찾아낸다).
+if ($script:sqlMarkerInInput) { throw "  ❌ 게이트2 실패: 조건부 영역 표지 글자(0x01·0x02)가 입력 DDL 에 이미 있다 — 조건부 주석 속·밖 가름을 위조할 수 있어 면제 판정을 믿을 수 없다. 출시 차단." }
 if ($script:sqlCondUnreadable) { throw "  ❌ 게이트2 실패: 읽을 수 없는 조건부 실행 구문 — 속에 블록주석 여는 표지가 또 열리거나 판번호가 5~6자리가 아니다. 서버와 해석이 갈려(서버는 주석을 중첩하지 않는다) 그 뒤 데이터 문장·금지 구문이 숨는다. 출시 차단(판번호 셈 — 닿는 $($script:sqlCondReach) · 안 닿는 $($script:sqlCondFuture) · 늘 $($script:sqlCondAlways))." }
 
 # ── 게이트 2: 금지 구문(USE/CREATE DATABASE/DEFINER) 0건 (회사별 DB import 깨짐 방지, 로그인 500 진범) ──
@@ -539,10 +635,19 @@ if ($script:sqlCondUnreadable) { throw "  ❌ 게이트2 실패: 읽을 수 없�
 #     ⇒ 훑는 장치가 비우므로 판정에 **아예 닿지 않는다**. 정본에 `CREATE EVENT` **0건**.
 # ⬛ [낡은 줄 · 고침 16 전 · 자리가 게이트3·4 머리였고 면제 목록에 `EVENT` 가 있었다 — 줄 그대로 보존]
 # ⬛ $routineDef  = '(?is)\bCREATE\b[\s\S]{0,300}?\b(?:TRIGGER|PROCEDURE|FUNCTION|EVENT)\b'
-$routineDef  = '(?is)\bCREATE\b[\s\S]{0,300}?\b(?:TRIGGER|PROCEDURE|FUNCTION)\b'
+# 🔴 고침 18 걸음 ⓐ · 칸 ③ — 면제 낱말 목록을 **단일 진실원**(`$routineWordsExempt`)에서 조립한다.
+#   `:542`(여기) · `:625` `$callOutside` · `:842` 둘째 겹 · **대조 셈**이 전부 이 하나를 쓴다 ⇒ 갈라질 자리가 없어진다.
+#   글자는 한 자리도 안 바뀐다(조립 결과 = 종전 글자 그대로 · 명세서 §2 에서 글자 대조로 쟀다).
+# ⬛ [낡은 줄 · 고침 18 전 · 면제 목록을 **여기에 직접** 적어 `:914` 인라인과 **갈라졌다**(`EVENT` 가 한쪽에만) — 줄 그대로 보존]
+# ⬛ $routineDef  = '(?is)\bCREATE\b[\s\S]{0,300}?\b(?:TRIGGER|PROCEDURE|FUNCTION)\b'
+$routineDef  = '(?is)\bCREATE\b[\s\S]{0,300}?\b' + $routineWordsExempt
 $banHits = 0
 $banWhat = @()
-foreach ($stmtBan in $stmtList) {
+# ⬛ [낡은 줄 · 고침 18 전 · 몫을 몰라 `$callOutside` 가 **조건부 속 면제증**에 그대로 속았다(P0-ㄱ `V5`) — 줄 그대로 보존]
+# ⬛ foreach ($stmtBan in $stmtList) {
+# 🔴 고침 18 걸음 ⓑ ⒋ — 몫을 쓰려면 **문장 차례**가 필요하다 ⇒ 차례 고리로 바꾼다(문장 글자·판정 순서는 그대로).
+for ($zi = 0; $zi -lt $stmtList.Count; $zi++) {
+    $stmtBan = $stmtList[$zi]
     if ([string]::IsNullOrWhiteSpace($stmtBan)) { continue }
     # ⒞ 판정용 사본 — 백틱 식별자 속을 비운다(`$stmtList` 원본은 손 0 · 게이트4 가 이름을 읽는다)
     $stmtJudge = [regex]::Replace($stmtBan, '`(?:``|[^`])*`', '``')
@@ -622,7 +727,17 @@ foreach ($stmtBan in $stmtList) {
     #       ⇒ `FROM` 뒤에 **변수(`@`)나 글귀(비워진 `''`)** 가 올 때만 센다 = `PREPARE … FROM` 의 실제 문법.
     #     🔴 글꼴 주의: 이 줄은 **홑따옴표 문자열**이다(겹따옴표로 적으면 `[A-Za-z0-9_$]` 의 `$` 를 PS 가 집어삼킬 수 있다 — 이 PC 에서 겪은 집안).
     $dynStmtShape = '(?is)\bPREPARE\s+[A-Za-z0-9_$]+\s+FROM\s*(?:@|'''')|\bEXECUTE\s+[A-Za-z0-9_$]+\s+USING\b'
-    $callOutside  = (($stmtJudge -notmatch $routineDef) -and ($stmtJudge -match '(?i)\bCALL\b'))
+    # 🔴 고침 18 걸음 ⓑ ⒋ (2026-11-30 · [4] 반려 P0-ㄱ `V5` · 설계 §3-2 ⒌) — **면제 쪽만** 진짜 코드 몫으로 본다.
+    #   적발: `/*M!999999 CREATE TRIGGER zz */ CALL zz_evil();` 는 속의 `CREATE`+`TRIGGER` 가 `$routineDef` 에 맞아
+    #     **「루틴 정의 문장이니 몸 안 `CALL` 은 적법」** 으로 읽혔다 ⇒ 밖의 홀로 선 `CALL` 이 그대로 PASS 했다.
+    #   ⇒ 「루틴 정의 문장인가」(= **면제**)는 **진짜 코드 몫**(`$zRealList`)에서만 묻는다.
+    #     `CALL` 찾기는 **지금처럼 문장 전체**(`$stmtJudge`)에서 한다 — 조건부 속 `CALL` 도 서버가 실행하므로 눈을 좁히지 않는다.
+    #   거짓 차단 0 인 까닭: 적법 꼴은 머리와 `CALL` 이 **같은 몫**에 있다 — 민 `CREATE PROCEDURE … BEGIN CALL … END`(묶음 `P47`)는
+    #     통째로 진짜 코드 몫이고, 덤프 꼴 `/*!50003 CREATE*/ … /*!50003 TRIGGER … CALL … */` 는 통째로 조건부 속 몫이다.
+    # ⬛ [낡은 줄 · 고침 18 전 · 면제를 **문장 전체**에서 물어 조건부 속 머리가 면제증이 됐다 — 줄 그대로 보존]
+    # ⬛ $callOutside  = (($stmtJudge -notmatch $routineDef) -and ($stmtJudge -match '(?i)\bCALL\b'))
+    $zRealJudge   = [regex]::Replace($zRealList[$zi], '`(?:``|[^`])*`', '``')
+    $callOutside  = (($zRealJudge -notmatch $routineDef) -and ($stmtJudge -match '(?i)\bCALL\b'))
     if ($stmtJudge -match $dynPosAnchor `
         -or $stmtJudge -match $dynStmtShape `
         -or $stmtJudge -match '(?i)\bEXECUTE\s+IMMEDIATE\b' `
@@ -802,8 +917,33 @@ $seedTrgHead = '(?is)^\s*CREATE\b[^(]{0,200}?\bTRIGGER\b[\s\S]{0,400}?\bON\s+((?
 #   까닭: 위 `$seedTrgHead` 판정이 「이 트리거가 **허용 시드 표** 위인가」를 물어야 하는데 목록이 아래에 있어 쓸 수 없었다(PS 는 그때 `$null` 이다).
 #   🔴 목록을 **두 벌로 적지 않는다** — 적으면 둘이 갈라지는 날 트리거 쪽 눈이 조용히 꺼진다(이 게이트가 세 번 겪은 꼴).
 $allowInsertTables = @('common_codes', 'schema_migrations')
+# 🔴 고침 18 걸음 ⓒ · 칸 ② (2026-11-30 · [3-V] 반려 P0-ㄴ · 설계 §4) — `CALL` 대상 루틴의 **몸까지 따라 읽는다.**
+#   적발: 고침 16 B4 는 **허용 시드 표 트리거의 몸**을 보게 했지만 그 몸이 `CALL p1()` 로 끝나면 **거기서 눈이 멈췄다.**
+#     `CREATE TRIGGER t AFTER INSERT ON common_codes FOR EACH ROW CALL p1();` + `CREATE PROCEDURE p1() BEGIN INSERT INTO employees … END;`
+#     ⇒ 🔴 **정본에 `common_codes` 시드 INSERT 가 실재하므로 import 때 반드시 돈다**(`hitpan_db_clean.sql:3662`·`:4811`)
+#        = 게이트 자신이 허용한 바구니가 방아쇠인데, 데이터는 **프로시저 몸**에 있어 아무 그물에도 안 걸렸다(P0-ㄴ 본체).
+#   ⇒ 이 파일 안에 **선언된 프로시저·함수 몸의 표**(이름 → 문장)를 **루프보다 먼저** 한 번 만든다.
+#     🔴 **루프보다 먼저**인 것이 핵이다 — 트리거가 프로시저보다 **앞에 와도** 잡힌다(자리 바꾸기 방어).
+#   🔴 **깊이 숫자를 쓰지 않는다**(설계 §4-2) — 멈춤은 「선언 집합이 유한 + 본 이름 재방문 금지」(전이 닫힘)로 선다
+#     ⇒ 깊이 1·2·3… 어디든 같고 **순환(`A→B→A`)도 멈춘다**(묶음 `W2`·`W3` 축).
+#   🔴 **`CALL` 을 다 막는 길이 아니다** — 고침 16 이 되돌린 거짓 차단이고 `:608` 집안이 적법 꼴을 적어 뒀다.
+#     사슬의 뿌리는 **허용 시드 표 트리거 하나**뿐이고, 그 밖 트리거의 `CALL` 은 종전대로 면제다(설계 §4-1).
+$zRoutineHead = '(?is)\bCREATE\b[\s\S]{0,300}?\b(?:PROCEDURE|FUNCTION)\s+' + $dataName
+$zCallName    = '(?i)\bCALL\s+' + $dataName
+$zRoutineBody = @{}
+foreach ($zDecl in $stmtList) {
+    if ([string]::IsNullOrWhiteSpace($zDecl)) { continue }
+    $zmDecl = [regex]::Match($zDecl, $zRoutineHead)
+    if ($zmDecl.Success) {
+        $zDeclKey = (Get-SqlLastNameSegment $zmDecl.Groups[1].Value)
+        if (-not $zRoutineBody.ContainsKey($zDeclKey)) { $zRoutineBody[$zDeclKey] = $zDecl }
+    }
+}
 $tableNames = @(); $dataTables = @(); $loadDataCount = 0
-foreach ($stmtOne in $stmtList) {
+# ⬛ [낡은 줄 · 고침 18 전 · 차례를 몰라 몫을 쓸 수 없었다 — 줄 그대로 보존]
+# ⬛ foreach ($stmtOne in $stmtList) {
+for ($zi = 0; $zi -lt $stmtList.Count; $zi++) {
+    $stmtOne = $stmtList[$zi]
     if ([string]::IsNullOrWhiteSpace($stmtOne)) { continue }
     if ($stmtOne -match '(?is)\bLOAD\s+(?:DATA|XML)\b') { $loadDataCount++; continue }
     # 🔴 고침 16 (B4) — **허용 시드 표 트리거의 몸**을 먼저 센다. 🔴 자리가 `continue` **앞**인 것이 핵이다
@@ -822,12 +962,50 @@ foreach ($stmtOne in $stmtList) {
             }
             else { $dataTables += '(이름을 읽지 못함)' }   # 🔴 못 읽으면 허용 아님으로 센다 = 막는 쪽
         }
+        # 🔴 고침 18 걸음 ⓒ ⒉·⒊ — 이 트리거 몸의 `CALL` 에서 **사슬을 따라간다**(선언 집합에 대한 닫힘 · 깊이 숫자 0).
+        $zQueue = New-Object System.Collections.ArrayList
+        foreach ($zmc in [regex]::Matches($trgBody, $zCallName)) { [void]$zQueue.Add($zmc.Groups[1].Value) }
+        $zSeen = @{}
+        while ($zQueue.Count -gt 0) {
+            $zCallee = (Get-SqlLastNameSegment $zQueue[0]); $zQueue.RemoveAt(0)
+            if ($zSeen.ContainsKey($zCallee)) { continue }   # 🔴 본 이름은 다시 안 본다 ⇒ 순환도 멈춘다(`W3`)
+            $zSeen[$zCallee] = $true
+            if (-not $zRoutineBody.ContainsKey($zCallee)) {
+                # 🔴 ⒊ 못 찾으면 **막는 쪽**으로 센다 — 게이트가 안전함을 **증명할 수 없다.**
+                #   빈 출하 DDL 에서 트리거가 **그 파일에 없는** 루틴을 부르는 것은 그 자체로 깨진 설치본이다.
+                #   🔴 묶음 `P48 (A2)` 가 바로 이 꼴이고, 그래서 그 칸의 기대값을 `PASS` → `BLOCK` 으로 바꿨다(PM 결재 ⒜).
+                $dataTables += '(불러온 루틴을 못 찾음)'
+                continue
+            }
+            $zCalleeBody = $zRoutineBody[$zCallee]
+            foreach ($zmc2 in [regex]::Matches($zCalleeBody, $zCallName)) { [void]$zQueue.Add($zmc2.Groups[1].Value) }
+            if (($zCalleeBody -match $dataVerbAny) -and ($zCalleeBody -match $valueShape)) {
+                $zmCallName = [regex]::Match($zCalleeBody, $dataVerbAny + $dataName)
+                if ($zmCallName.Success) {
+                    $zcRaw  = $zmCallName.Groups[1].Value
+                    $zcNoWs = ($zcRaw -replace '\s', '')
+                    if ($zcNoWs -match '\.') { $dataTables += $zcNoWs.Trim('`').ToLowerInvariant() }
+                    else { $dataTables += (Get-SqlLastNameSegment $zcRaw) }
+                }
+                else { $dataTables += '(이름을 읽지 못함)' }
+            }
+        }
     }
     $mTable = [regex]::Match($stmtOne, $tableHead)
     if ($mTable.Success) { $tableNames += (Get-SqlLastNameSegment $mTable.Groups[1].Value); continue }
+    # 🔴 고침 18 걸음 ⓑ ⒌ (2026-11-30 · [4] 반려 P0-ㄱ `V1`~`V4`·`V6`·`V7` · 설계 §3-2 ⒋) — 데이터 문장 판정을 **몫마다 한 번씩** 돌린다.
+    #   적발: 종전은 문장 **전체** 글자로 판정해 「조건부 속 루틴 머리」가 **밖의 데이터 문장**까지 면제했다
+    #     (`/*M!999999 CREATE TRIGGER zz */ INSERT INTO employees … VALUES (…)` ⇒ 머리 닻 겹도 머리가 바뀌어 못 보고,
+    #      둘째 겹은 `$routineDef` 면제에 걸려 빠졌다 = **두 겹이 함께 꺼졌다**).
+    #   ⇒ 동사·값 꼴·이름·`$grantHead`·면제를 **전부 그 몫 글자로** 본다. 면제는 **자기 몫 안**에서만 받는다.
+    #   🔴 **두 몫을 각자** 돈다(한쪽만 보면 정본이 막힌다 — 설계가 실측으로 버린 안).
+    foreach ($zShare in @($zRealList[$zi], $zCondList[$zi])) {
+    if ([string]::IsNullOrWhiteSpace($zShare)) { continue }
     # 🔴 고침 15 칸 D — 어느 겹으로 잡았는지 기억해 **이름도 그 겹으로 읽는다**(머리 닻으로 잡은 것은 종전 그대로).
     $verbUsed = ''
-    if ($stmtOne -match $dataVerb) { $verbUsed = $dataVerb }
+    # ⬛ [낡은 줄 · 고침 18 전 · 문장 **전체** 글자로 보아 조건부 속 머리가 밖의 데이터 문장을 면제했다 — 줄 그대로 보존]
+    # ⬛ if ($stmtOne -match $dataVerb) { $verbUsed = $dataVerb }
+    if ($zShare -match $dataVerb) { $verbUsed = $dataVerb }
     # 🔴 고침 15 칸 D — 루틴 정의 되보기는 **백틱 식별자 속을 비운 사본**에서 한다(게이트2 의 `$stmtJudge` 와 같은 꼴).
     #   내 손 적발(이 판을 쓰면서 스스로 찾았다): 되보기를 날 `$stmtOne` 에서 하면 **칸 이름이 우회로가 된다** —
     #     `/*M!999999 ZZ */INSERT INTO `users`(`CREATE zz TRIGGER`) VALUES (1);`
@@ -839,13 +1017,17 @@ foreach ($stmtOne in $stmtList) {
     # ⬛ [낡은 줄 · 이 판 안에서 고친 것 · 날 문장으로 되보아 백틱 칸 이름이 우회로였다] elseif (($stmtOne -notmatch $routineDef) -and ($stmtOne -match $dataVerbAny)) { $verbUsed = $dataVerbAny }
     # ⬛ [낡은 줄 · 고침 16 전 · 머리가 `GRANT`·`REVOKE` 인 적법 권한 문장을 데이터 문장으로 세었다([4] D-3) — 줄 그대로 보존]
     # ⬛ elseif ((([regex]::Replace($stmtOne, '`(?:``|[^`])*`', '``')) -notmatch $routineDef) -and ($stmtOne -match $dataVerbAny)) { $verbUsed = $dataVerbAny }
-    elseif (($stmtOne -notmatch $grantHead) -and (([regex]::Replace($stmtOne, '`(?:``|[^`])*`', '``')) -notmatch $routineDef) -and ($stmtOne -match $dataVerbAny)) { $verbUsed = $dataVerbAny }
+    # ⬛ [낡은 줄 · 고침 18 전 · 문장 **전체** 글자로 보았다 — 줄 그대로 보존]
+    # ⬛ elseif (($stmtOne -notmatch $grantHead) -and (([regex]::Replace($stmtOne, '`(?:``|[^`])*`', '``')) -notmatch $routineDef) -and ($stmtOne -match $dataVerbAny)) { $verbUsed = $dataVerbAny }
+    elseif (($zShare -notmatch $grantHead) -and (([regex]::Replace($zShare, '`(?:``|[^`])*`', '``')) -notmatch $routineDef) -and ($zShare -match $dataVerbAny)) { $verbUsed = $dataVerbAny }
     # ⬛ [낡은 줄 · 고침 15 전 · **머리 닻**이라 조건부 주석이 머리를 바꾸면 안 보였다] if ($stmtOne -match $dataVerb) {
     if ($verbUsed -ne '') {
         # 데이터 문장 — 값 꼴은 문장 **안 어디든** 있으면 된다(PARTITION 절 따위가 끼어도 센다)
-        if ($stmtOne -notmatch $valueShape) { continue }
+        # ⬛ [낡은 줄 · 고침 18 전] if ($stmtOne -notmatch $valueShape) { continue }
+        if ($zShare -notmatch $valueShape) { continue }
         # ⬛ [낡은 줄 · 고침 15 전 · 이름도 **머리 닻**으로만 읽어 둘째 겹으로 잡은 문장의 이름을 못 읽었다] $mName = [regex]::Match($stmtOne, $dataVerb + $dataName)
-        $mName = [regex]::Match($stmtOne, $verbUsed + $dataName)
+        # ⬛ [낡은 줄 · 고침 18 전] $mName = [regex]::Match($stmtOne, $verbUsed + $dataName)
+        $mName = [regex]::Match($zShare, $verbUsed + $dataName)
         if ($mName.Success) {
             # 🔴 고침 9(CTO 판정 ⒠ · 실측) — 허용 판정이 **마지막 이름 조각만** 보던 탓에 `otherdb.common_codes` 가 통과했다.
             #   ⇒ **수식 이름(`a.b`)은 허용으로 세지 않는다** — 수식째로 넣어 허용 목록에 안 걸리게 한다(막는 쪽 · 정본은 수식 이름 0건이라 거짓 차단 0).
@@ -862,6 +1044,7 @@ foreach ($stmtOne in $stmtList) {
         }
         else { $dataTables += '(이름을 읽지 못함)' }   # 🔴 못 읽으면 허용 아님으로 센다 = 막는 쪽
     }
+    }   # 🔴 고침 18 걸음 ⓑ ⒌ — 몫 고리 닫기
 }
 $tableCount   = (@($tableNames) | Sort-Object -Unique).Count
 # ⬛ [낡은 글 · 고침 6 전 · [3-V] 5차 5-A — 고침 2 시절 글이고 지금은 **틀렸다**] 트리거는 `/*!50003 … */` 지시 블록 안에 있어 주석 거른 몸에서는 사라진다 ⇒ 종전처럼 `$sql` 에서 센다(손 0).
@@ -908,11 +1091,24 @@ $allowInsert = @($dataTables | Where-Object { $allowInsertTables -contains $_ })
 #   정본 실측 = 둘 다 2 로 같다. 삼킴이 생기면(머리가 데이터 문장이 아닌 덩이 안에 `VALUES (` 가 들어가면) 이 셈이 더 커져 잡힌다.
 #   한계(정직히): `INSERT … SET` · `INSERT … SELECT` 꼴은 이 그물에 안 걸린다(`SET` 은 정본에 수백 곳이라 그물로 못 쓴다).
 $crossNet = 0
-foreach ($stmtOne in $stmtList) {
+# ⬛ [낡은 줄 · 고침 18 전 · 차례를 몰라 몫을 쓸 수 없었다 — 줄 그대로 보존]
+# ⬛ foreach ($stmtOne in $stmtList) {
+for ($zi = 0; $zi -lt $stmtList.Count; $zi++) {
+    # 🔴 고침 18 걸음 ⓑ ⒍ — 대조 셈도 **몫마다** 한다(루틴 건너뛰기와 `VALUES (` 셈을 **같은 몫 안**에서).
+    #   까닭: 종전은 문장 전체를 보아 「조건부 속 루틴 머리」 하나로 **밖의 `VALUES (` 까지 그물에서 빠졌다** ⇒ 2겹도 함께 꺼졌다.
+    foreach ($zShare in @($zRealList[$zi], $zCondList[$zi])) {
     # 🔴 루틴(트리거·프로시저·함수·이벤트) 몸은 그물에서 뺀다 — 몸 안 `INSERT … VALUES` 는 **import 때 돌지 않는다**(데이터 0).
     #   머리만 보면 `DELIMITER $$` 가 앞에 붙은 꼴을 놓쳐 **적법한 프로시저를 거짓 차단**했다(변이 묶음 K02 가 잡아낸 자리) ⇒ 문장 **안에 있으면** 뺀다.
-    if ($stmtOne -match '(?is)\bCREATE\b[\s\S]{0,300}?\b(TRIGGER|PROCEDURE|FUNCTION|EVENT)\b') { continue }
-    if ($stmtOne -match '(?i)\bVALUES\s*\(') { $crossNet++ }
+    # 🔴 고침 18 걸음 ⓐ · 칸 ③ — 여기가 **갈라진 셋째 벌**이었다: 같은 「면제」인데 `EVENT` 가 **있었다**(`:542` 에는 없다).
+    #   고침 16 B3 가 `EVENT` 를 뺄 때 한쪽만 고쳤고, 그 판이 `:803` 에 스스로 적은 「두 벌로 적지 않는다」를 같은 판에서 어겼다.
+    #   ⇒ `$routineDef`(= `$routineWordsExempt` 조립) **하나**를 쓴다. 🔴 **이 줄에서 `EVENT` 가 빠지는 것**이 칸 ③ 의 실체다
+    #     — 조건부 속 `CREATE EVENT` 로 대조 셈 눈을 끄는 꼴이 막힌다(묶음 ③ 축 칸이 되돌림으로 받친다).
+    # ⬛ [낡은 줄 · 고침 18 전 · 면제 목록을 **여기에 또** 적고 `EVENT` 를 넣어 `$routineDef` 와 갈라졌다 — 줄 그대로 보존]
+    # ⬛ if ($stmtOne -match '(?is)\bCREATE\b[\s\S]{0,300}?\b(TRIGGER|PROCEDURE|FUNCTION|EVENT)\b') { continue }
+    # ⬛ [낡은 줄 · 고침 18 전] if ($stmtOne -match '(?i)\bVALUES\s*\(') { $crossNet++ }
+    if ($zShare -match $routineDef) { continue }
+    if ($zShare -match '(?i)\bVALUES\s*\(') { $crossNet++ }
+    }
 }
 if ($crossNet -gt $insertCount) { throw "  ❌ 게이트4 실패: 대조 셈 어긋남(값 꼴 품은 문장 $crossNet > 데이터 문장 $insertCount) — 문장 가름이 무엇을 삼켰다. 출시 차단." }
 if (($insertCount - $allowInsert) -gt 0) {

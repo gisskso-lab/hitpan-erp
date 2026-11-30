@@ -100,7 +100,12 @@ $needCode = @(
     '$bufHead -notmatch', '(?:TRIGGER|PROCEDURE|FUNCTION)\b', '$seedTrgHead', '$sqlModeBody', '$grantHead',
     # 🔴 고침 17 — 안 닿는 판 번호를 **덩이 판단까지** 나르는 끈. ⬛ 주석으로는 채워지지 않는다.
     #   이 표지가 빠지면 `Z01`(본표 W-X-40)이 다시 샌다 — 서버는 실행하고 게이트는 안 보는 꼴이다.
-    '$condFutureHere'
+    '$condFutureHere',
+    # 🔴 고침 18 (지시서 §5 ⒊) — 이 판이 세운 가드 표지를 **더한다**(더하기만 · 지우기 0). ⬛ 주석으로는 채워지지 않는다.
+    #   빠지면 묶음이 **조용히 짧은·낡은 블록**을 돌려 고침 18 의 새 칸 14개가 전부 거짓 초록이 된다.
+    #   ① 몫 가름(표지 문자 · 두 몫 목록) · ② 선언 표와 대기줄 · ③ 면제 낱말 단일 진실원 · ⒎ 자가 방어 깃발.
+    '$zMarkOpen', '$zRealList', '$zCondList', '$zRoutineBody', '$zQueue',
+    '$routineWordsStruct', '$routineWordsExempt', '$script:sqlMarkerInInput'
 )
 $missCode = @($needCode | Where-Object { -not $gateCode.Contains($_) })
 if ($missCode.Count -gt 0) { throw ("떼어낸 게이트 블록의 **코드 줄**에 가드가 없다(빠진 표지: {0}) — ⬛ 주석으로는 채워지지 않는다. 고침이 지워졌는지 확인하라." -f ($missCode -join ' · ')) }
@@ -440,7 +445,16 @@ $cases = @(
   #   🔴 뿌리 한 줄: **예약어가 아닌 낱말을 금지어로 쓰면 식별자에서 되돌아온다** — 이 저장소에서 **다섯 번째**다
   #     (`trigger` 고침 8 6-B · `prepare`·`execute` 고침 13 ⒞ · 백틱 칸 이름 고침 15 칸 D · 그리고 아래 A3·A4·A5).
   @{ N = 'P47 (A1) 적법 프로시저가 다른 루틴을 CALL ([4] F3 · 끝조건 정면위반)'; E = 'PASS'; G = ''; R = '';  M = 'BEGIN CALL zz_other();';  D = 0; T = { param($s) Add-Tail $s ('CREATE PROCEDURE ' + (Tbl 'zz_a1') + '() BEGIN CALL zz_other(); END;') } }
-  @{ N = 'P48 (A2) 트리거가 프로시저를 CALL ([4] F4 · 흔한 꼴)';              E = 'PASS'; G = ''; R = '';  M = 'FOR EACH ROW CALL zz_other();';  D = 0; T = { param($s) Add-Tail $s ('CREATE TRIGGER ' + (Tbl 'zz_a2') + ' AFTER INSERT ON ' + (Tbl 'common_codes') + ' FOR EACH ROW CALL zz_other();') } }
+  # 🔴 고침 18 걸음 ⓓ ⒈ (2026-11-30 · **PM 결재 ⒜** · 지시서 §5 ⒈ · 설계 §4-3) — `P48 (A2)` 기대값 **`PASS` → `BLOCK`**.
+  #   까닭: 이 벡터의 `zz_other` 는 **그 파일에 선언이 없다.** 그런데 트리거가 걸린 표는 **허용 시드 표**(`common_codes`)이고
+  #     정본에 그 표의 시드 `INSERT` 가 실재하므로(`hitpan_db_clean.sql:4811`) **import 때 반드시 돈다**
+  #     ⇒ 게이트는 「무엇이 도는지」를 **증명할 수 없다**. 증명 못 하면 막는 쪽이 이 게이트의 원칙이다.
+  #   🔴 **봉인된 구멍이었다** — [3-V] 판정: 기대값을 `PASS` 로 둔 채로는 **칸을 더해도 영원히 안 닫힌다**(`K05` 와 같은 집안).
+  #   🔴 **적법 `CALL` 은 그대로 PASS 다** — `P47 (A1)`(프로시저 몸의 `CALL`) · 새 칸 `Y14`(프로시저→프로시저 · 데이터 0) ·
+  #     **시드 표가 아닌** 트리거의 `CALL` 은 사슬 뿌리가 아니라 안 걸린다 ⇒ 「`CALL` 다 막기」가 아니다(고침 16 이 되돌린 거짓 차단).
+  # ⬛ [낡은 칸 · 고침 18 전 · 기대값이 `PASS` 라 선언 없는 `CALL` 구멍이 **초록으로 봉인**돼 있었다 — 줄 그대로 보존]
+  # ⬛ @{ N = 'P48 (A2) 트리거가 프로시저를 CALL ([4] F4 · 흔한 꼴)';              E = 'PASS'; G = ''; R = '';  M = 'FOR EACH ROW CALL zz_other();';  D = 0; T = { param($s) Add-Tail $s ('CREATE TRIGGER ' + (Tbl 'zz_a2') + ' AFTER INSERT ON ' + (Tbl 'common_codes') + ' FOR EACH ROW CALL zz_other();') } }
+  @{ N = 'P48 (A2) 시드 표 트리거가 선언 없는 루틴을 CALL (고침 18 · PM 결재 ⒜ 로 BLOCK)'; E = 'BLOCK'; G = '4'; R = '허용 밖 표';  M = 'FOR EACH ROW CALL zz_other();';  D = 0; T = { param($s) Add-Tail $s ('CREATE TRIGGER ' + (Tbl 'zz_a2') + ' AFTER INSERT ON ' + (Tbl 'common_codes') + ' FOR EACH ROW CALL zz_other();') } }
   @{ N = 'P49 (A3) 허용 표 INSERT 의 칸 이름 prepare ([4] F1)';               E = 'PASS'; G = ''; R = '';  M = ', prepare) VALUES (9103, 2);';  D = 0; T = { param($s) Add-Tail $s ('INSERT INTO ' + (Tbl 'common_codes') + ' (' + (Tbl 'id') + ', prepare) VALUES (9103, 2);') } }
   @{ N = 'P50 (A4) CREATE VIEW ... SELECT prepare ([4] F2)';                  E = 'PASS'; G = ''; R = '';  M = 'SELECT prepare FROM zz_tbl;';  D = 0; T = { param($s) Add-Tail $s 'CREATE VIEW zz_a4 AS SELECT prepare FROM zz_tbl;' } }
   @{ N = 'P51 (A5) CREATE INDEX ... (prepare) ([4] F5)';                      E = 'PASS'; G = ''; R = '';  M = 'ON zz_tbl (prepare);';  D = 0; T = { param($s) Add-Tail $s 'CREATE INDEX zz_a5 ON zz_tbl (prepare);' } }
@@ -499,6 +513,43 @@ $cases = @(
   #     오직 **고침 16 가드만** 이 삼킴을 막는다(내 손 실측 — 그 가드만 중립화하면 PASS 로 샌다).
   #   성질 = **⒝ 회귀 칸**(지금 코드에서 **처음부터 초록**이어야 한다 · 빨강이면 멈추고 보고하는 칸).
   @{ N = 'Z05 닿는 판번호(/*!50003) 삼킴 — 고침 16 가드를 홀로 지키는 칸 (회귀 칸 · PM 결재 등재)'; E = 'BLOCK'; G = '4'; R = '허용 밖 표';  M = '/*!50003 PROCEDURE BEGIN */;';  D = 0; T = { param($s) Add-Tail $s ('CREATE TABLE ' + (Tbl 'zz_r1') + ' (' + (Tbl 'id') + ' int NOT NULL) ENGINE=InnoDB /*!50003 PROCEDURE BEGIN */;' + "`nINSERT INTO " + (Tbl 'users') + ' (' + (Tbl 'id') + ') VALUES (9205);' + "`n/*!50003 END */;") } }
+
+  # ㉔ 🔴 고침 18 (지시서 `../../docs/운영기록/20261130작_출하DDL게이트_고침18_작업지시서.md` · **PM 결재 §11**)
+  #   근거 = [4] **P0-ㄱ**(조건부 주석 속이 면제증) + [3-V] **P0-ㄴ**(`CALL` 대상 루틴 몸 미추적). 둘은 **다른 구멍**이다.
+  #   🔴 **왜 칸을 세우나**(규칙 14 ⒝): 가드를 되돌렸을 때 **반드시 빨개지는 칸**이 없으면 「닫았다」는 글자뿐이다.
+  #     고침 14·16·17 이 **세 차례** 「닫았다」고 적고 안 닫힌 뿌리가 그것이다.
+  #   🔴 **되돌림 대조 실측**(고침 18 명세서 §5 · 구현이 돌렸다 · 벡터 조사기 18칸):
+  #     · ① 몫 가름 되돌림 → **어긋남 6**(`Y01`~`Y05`·`Y07` 축 = V1·V2·V3·V4·V5·V7)
+  #     · ② `CALL` 사슬 되돌림 → **어긋남 4**(`Y08`~`Y10` 축 + `P48` = W1·W2·W3·W4)
+  #     · ③ 면제 낱말 단일화 되돌림 → **어긋남 1**(`Y11` 축 = 대조 셈이 `CREATE EVENT` 를 다시 건너뛴다)
+  #   ⇒ 🔴 **세 칸이 서로를 못 덮는다 = 셋 다 필요하다.**
+  # ⒜ ① 축 — 조건부 주석 속에 **루틴 머리만** 두고 **밖에** 짐을 두는 꼴(P0-ㄱ 본체). 판번호가 닿든 안 닿든 · 줄바꿈이 끼어도.
+  @{ N = 'Y01 (①) 안 닿는 판 속 TRIGGER 머리 + 밖 employees INSERT ([4] P0-ㄱ V1)'; E = 'BLOCK'; G = '4'; R = '허용 밖 표';  M = '/*M!999999 CREATE TRIGGER zz */ INSERT INTO `employees`';  D = 0; T = { param($s) Add-Tail $s ('/*M!999999 CREATE TRIGGER zz */ INSERT INTO ' + (Tbl 'employees') + ' (' + (Tbl 'id') + ') VALUES (9301);') } }
+  #   🔴 `Y02` 가 가장 무겁다 — `/*!50003` 은 `mariadb-dump` 가 **실제로 쓰는 꼴**이라 꾸미지 않아도 생긴다.
+  @{ N = 'Y02 (①) 닿는 판(/*!50003) 속 TRIGGER 머리 + 밖 INSERT ([4] P0-ㄱ V2)'; E = 'BLOCK'; G = '4'; R = '허용 밖 표';  M = '/*!50003 CREATE TRIGGER zz */ INSERT INTO `employees`';  D = 0; T = { param($s) Add-Tail $s ('/*!50003 CREATE TRIGGER zz */ INSERT INTO ' + (Tbl 'employees') + ' (' + (Tbl 'id') + ') VALUES (9302);') } }
+  @{ N = 'Y03 (①) 조건부 속 PROCEDURE 머리 + 밖 INSERT ([4] P0-ㄱ V3)'; E = 'BLOCK'; G = '4'; R = '허용 밖 표';  M = '/*M!100616 CREATE PROCEDURE zz */ INSERT INTO `employees`';  D = 0; T = { param($s) Add-Tail $s ('/*M!100616 CREATE PROCEDURE zz */ INSERT INTO ' + (Tbl 'employees') + ' (' + (Tbl 'id') + ') VALUES (9303);') } }
+  @{ N = 'Y04 (①) 머리에 줄바꿈 끼움 + 밖 INSERT ([4] P0-ㄱ V4)'; E = 'BLOCK'; G = '4'; R = '허용 밖 표';  M = "/*M!999999`nCREATE TRIGGER zz */ INSERT INTO ";  D = 0; T = { param($s) Add-Tail $s ("/*M!999999`nCREATE TRIGGER zz */ INSERT INTO " + (Tbl 'employees') + ' (' + (Tbl 'id') + ') VALUES (9304);') } }
+  #   🔴 `Y05` 는 **게이트2** 로 막힌다 — 면제가 `$callOutside`(`:625` 집안)를 무력화한 자리다([4] P0-ㄱ V5).
+  @{ N = 'Y05 (①) 조건부 속 TRIGGER 머리 + 밖 홀로 선 CALL ([4] P0-ㄱ V5)'; E = 'BLOCK'; G = '2'; R = '금지 구문';  M = '/*M!999999 CREATE TRIGGER zz */ CALL zz_evil();';  D = 0; T = { param($s) Add-Tail $s '/*M!999999 CREATE TRIGGER zz */ CALL zz_evil();' } }
+  #   🔴 `Y06` 은 **사유까지** 본다 — `GRANT` 머리 위조([3-V] ㈀-2)가 **1차 그물(「허용 밖 표」)** 로 돌아와야 그 그물이 산 것이다.
+  @{ N = 'Y06 (①) 조건부 속 GRANT 머리 위조 + 밖 INSERT ([3-V] ㈀-2 · 1차 그물로 와야 한다)'; E = 'BLOCK'; G = '4'; R = '허용 밖 표';  M = '/*M!999999 GRANT */ INSERT INTO `employees`';  D = 0; T = { param($s) Add-Tail $s ('/*M!999999 GRANT */ INSERT INTO ' + (Tbl 'employees') + ' (' + (Tbl 'id') + ') VALUES (9306);') } }
+  @{ N = 'Y07 (①) 조건부 속 FUNCTION 머리 + 밖 INSERT ([4] P0-ㄱ V7 · 세 낱말 전건)'; E = 'BLOCK'; G = '4'; R = '허용 밖 표';  M = '/*M!999999 CREATE FUNCTION zz */ INSERT INTO `employees`';  D = 0; T = { param($s) Add-Tail $s ('/*M!999999 CREATE FUNCTION zz */ INSERT INTO ' + (Tbl 'employees') + ' (' + (Tbl 'id') + ') VALUES (9307);') } }
+  # ⒝ ② 축 — **허용 시드 표 트리거**에서 `CALL` 로 뻗는 사슬(P0-ㄴ 본체). 🔴 깊이 숫자를 안 쓰므로 겹을 더해도·순환이어도 같다.
+  @{ N = 'Y08 (②) 시드 표 트리거 → CALL → 프로시저 몸 employees INSERT ([3-V] P0-ㄴ W1)'; E = 'BLOCK'; G = '4'; R = '허용 밖 표';  M = 'FOR EACH ROW CALL zz_w1();';  D = 0; T = { param($s) Add-Tail $s ('CREATE TRIGGER ' + (Tbl 'zz_y8') + ' AFTER INSERT ON ' + (Tbl 'common_codes') + ' FOR EACH ROW CALL zz_w1();' + "`nCREATE PROCEDURE " + (Tbl 'zz_w1') + '() BEGIN INSERT INTO ' + (Tbl 'employees') + ' (' + (Tbl 'id') + ') VALUES (9308); END;') } }
+  @{ N = 'Y09 (②) 같은 사슬 한 겹 더 (깊이 +1 우회 점검 · W2)'; E = 'BLOCK'; G = '4'; R = '허용 밖 표';  M = 'CREATE PROCEDURE `zz_w2a`() BEGIN CALL zz_w2b(); END;';  D = 0; T = { param($s) Add-Tail $s ('CREATE TRIGGER ' + (Tbl 'zz_y9') + ' AFTER INSERT ON ' + (Tbl 'common_codes') + ' FOR EACH ROW CALL zz_w2a();' + "`nCREATE PROCEDURE " + (Tbl 'zz_w2a') + '() BEGIN CALL zz_w2b(); END;' + "`nCREATE PROCEDURE " + (Tbl 'zz_w2b') + '() BEGIN INSERT INTO ' + (Tbl 'employees') + ' (' + (Tbl 'id') + ') VALUES (9309); END;') } }
+  #   🔴 `Y10` 은 **멈춤과 잡기를 함께** 센다 — 순환이면 「본 이름 재방문 금지」가 없으면 묶음이 **영원히 돈다**(장치오류로도 안 온다).
+  @{ N = 'Y10 (②) 순환 사슬 c1→c2→c1 + c2 몸 INSERT (멈춤 + 잡기 · W3)'; E = 'BLOCK'; G = '4'; R = '허용 밖 표';  M = 'CREATE PROCEDURE `zz_c2`() BEGIN CALL zz_c1();';  D = 0; T = { param($s) Add-Tail $s ('CREATE TRIGGER ' + (Tbl 'zz_y10') + ' AFTER INSERT ON ' + (Tbl 'common_codes') + ' FOR EACH ROW CALL zz_c1();' + "`nCREATE PROCEDURE " + (Tbl 'zz_c1') + '() BEGIN CALL zz_c2(); END;' + "`nCREATE PROCEDURE " + (Tbl 'zz_c2') + '() BEGIN CALL zz_c1(); INSERT INTO ' + (Tbl 'employees') + ' (' + (Tbl 'id') + ') VALUES (9310); END;') } }
+  #   (② 축의 「선언 없는 `CALL`」은 `P48` 이 **그 꼴 자체**라 따로 세우지 않는다 — 지시서 §5 ⒉ 가 허용한 갈음.)
+  # ⒞ ③ 축 — 🔴 **이 칸이 ③ 을 홀로 지킨다.** 데이터 동사가 **없으므로** 게이트4 둘째 겹은 이 문장을 **아예 안 센다**
+  #   ⇒ `VALUES (` 를 보는 **대조 셈**만 이 문장을 볼 수 있고, 면제 목록에 `EVENT` 가 되살아나면 **통째로 건너뛰어 샌다**.
+  #   🔴 처음 세운 ③ 벡터(`/*M!999999 CREATE EVENT zz */ … INSERT …`)는 **①이 이미 잡아** 되돌림으로 빨개지지 않았다
+  #     — 그래서 **③ 만 지키는 꼴로 다시 세웠다**(명세서 §5 ⒞ · 지시서 §2 의 축이 좁았던 자리).
+  @{ N = 'Y11 (③) CREATE EVENT 몸에 VALUES( 만 (데이터 동사 0 · 대조 셈이 홀로 본다)'; E = 'BLOCK'; G = '4'; R = '대조 셈 어긋남';  M = 'IN (SELECT a FROM (VALUES (1),(2)) v);';  D = 0; T = { param($s) Add-Tail $s ('CREATE EVENT ' + (Tbl 'zz_y11') + ' ON SCHEDULE EVERY 1 HOUR DO SELECT 1 FROM ' + (Tbl 'common_codes') + ' WHERE ' + (Tbl 'id') + ' IN (SELECT a FROM (VALUES (1),(2)) v);') } }
+  # ⒟ 자가 방어 축 — 표지 글자를 **위조**해 넣는 꼴(지시서 §3 ⒎). 정상 SQL 엔 `0x01`·`0x02` 가 없다.
+  @{ N = 'Y12 (①⒎) 조건부 영역 표지 글자 위조 (자가 방어)'; E = 'BLOCK'; G = '2'; R = '표지 글자';  M = 'CREATE TRIGGER zzmk';  D = 0; T = { param($s) Add-Tail $s ([char]1 + ' CREATE TRIGGER zzmk ' + [char]2 + ' INSERT INTO ' + (Tbl 'employees') + ' (' + (Tbl 'id') + ') VALUES (9312);') } }
+  # ⒠ 🔴 PASS 축 — **거짓 차단 감시용.** 이 칸이 빨개지면 고침 18 이 출하를 세운 것이다(이 문이 넉 달 죽은 뿌리가 거짓 차단이다).
+  @{ N = 'Y13 (PASS) 적법 프로시저 몸의 employees INSERT (루틴 몸 면제가 살아 있나)'; E = 'PASS'; G = ''; R = '';  M = 'CREATE PROCEDURE `zz_y13`() BEGIN INSERT INTO `employees`';  D = 0; T = { param($s) Add-Tail $s ('CREATE PROCEDURE ' + (Tbl 'zz_y13') + '() BEGIN INSERT INTO ' + (Tbl 'employees') + ' (' + (Tbl 'id') + ') VALUES (9313); END;') } }
+  @{ N = 'Y14 (PASS) 적법 CALL — 프로시저가 프로시저를 부름 · 데이터 0 (`CALL` 다 막기 아님)'; E = 'PASS'; G = ''; R = '';  M = 'CREATE PROCEDURE `zz_y14b`() BEGIN SET @zzy14=1; END;';  D = 0; T = { param($s) Add-Tail $s ('CREATE PROCEDURE ' + (Tbl 'zz_y14') + '() BEGIN CALL zz_y14b(); END;' + "`nCREATE PROCEDURE " + (Tbl 'zz_y14b') + '() BEGIN SET @zzy14=1; END;') } }
 )
 
 # ── 🔴 고침 15 칸 H — 2부: 깃발 「뒤 겹」에 칸을 세운다 ──
