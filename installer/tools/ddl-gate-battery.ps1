@@ -574,6 +574,26 @@ $cases = @(
   @{ N = 'X07 (I-b) 줄끝 주석 가름이 표지에 걸리는 제3의 자리 ([4] P1-1 · 이 축에 칸이 0개였다)'; E = 'BLOCK'; G = '4'; R = '허용 밖 표';  M = ('/*!50003 SELECT 1 --*/ INSERT INTO ' + (Tbl 'employees') + ' (' + (Tbl 'id') + ') VALUES (99912);');  D = 0; T = { param($s) Add-Tail $s ('/*!50003 SELECT 1 --*/ INSERT INTO ' + (Tbl 'employees') + ' (' + (Tbl 'id') + ') VALUES (99912);') } }
   @{ N = 'X08 (H) 허용 표 빚 1 + CREATE EVENT 몸 값 꼴 — 합계 비교를 빚으로 메운 꼴 (짝 맞추기가 홀로 지킨다)'; E = 'BLOCK'; G = '4'; R = '짝 없는 값 꼴';  M = 'zz_x08';  D = 0; T = { param($s) Add-Tail $s ('INSERT INTO ' + (Tbl 'common_codes') + ' SET ' + (Tbl 'id') + '=99913;' + "`nCREATE EVENT " + (Tbl 'zz_x08') + ' ON SCHEDULE EVERY 1 HOUR DO SELECT 1 FROM ' + (Tbl 'common_codes') + ' WHERE ' + (Tbl 'id') + ' IN (SELECT a FROM (VALUES (1),(2)) v);') } }
   @{ N = 'X09 (J-b) 쪼갠 문장의 표 이름 — 사유 글에 into 가 아니라 못 읽음·실제 표가 적히나'; E = 'BLOCK'; G = '4'; R = '이름을 읽지 못함';  M = ('INSERT INTO /*M!999999 ' + (Tbl 'employees') + ' */ (' + (Tbl 'id') + ') VALUES (99914);');  D = 0; T = { param($s) Add-Tail $s ('INSERT INTO /*M!999999 ' + (Tbl 'employees') + ' */ (' + (Tbl 'id') + ') VALUES (99914);') } }
+  # 🔴 고침 19 — CTO [5] 조건 ④·⑦ (2026-12-01 · 지시서 §2 ⒠·⒟ · 기대값 정본 = PM 결재 `20261201_PM결재_고침19_묶음신설7칸_기대값.md` §1 표 + §5 ⒜)
+  #   왜 더하나: [4] 작업리뷰서 §5 새-ㄱ·새-ㄴ 이 **칸이 0개인 축 둘**을 찾았다 ⇒ 전건 초록이 그 둘의 받침이 못 됐다.
+  #     축 ⒡ = 값 꼴 구성자(`(VALUES (1),(2))`)가 든 **비(非)데이터 문장** — `X10`·`X11`.
+  #            🔴 바닥·고침18 은 **통과시켰고** 고침19 가 처음 막는다(고침19 명세서 §12 ⒐ 의 「세 판 모두 막는다」가 반증됐다).
+  #            대조군 `v02`(같은 꼴을 **빚 없이**)는 세 판 모두 BLOCK ⇒ **빚 유무가 축**이라 `CREATE TABLE`·`CREATE VIEW` 를 **따로** 센다.
+  #     축 ⒢ = 한 문장의 **두 몫에 값 꼴이 함께** 있는 꼴 — `X12`. 고침18 BLOCK → 고침19 PASS = 🔴 **이 판의 유일한 약화**.
+  #            까닭은 `$crossNet` 셈 **단위**다(바닥 문장 / 고침18 몫 / 고침19 문장) — 고침18 만 몫 단위 수를 문장 단위 `$insertCount` 와 견줬다.
+  #            ⇒ 그 BLOCK 은 결함의 부산물이고 고침19 는 바닥 단위로 돌아온 것이다. 🔴 **봉인이 아니라 감시칸**이다(반증 조건 = PM 결재 §3).
+  #     축 ⒣ = 🔴 **그 PASS 를 떠받치는 그물 자체** — `X12G`(CTO 조건 ⑦ 이 더한 칸).
+  #            그물 = 「숨긴 몫에 데이터 동사를 넣으면 그 표가 `$dataTables` 에 들어가 **허용 밖 표로 막힌다**」.
+  #            🔴 종전 그 그물을 지키는 묶음 칸이 **0개**였고 받침이 [4] 의 일회성 probe(`t01`·`t09`)에만 있었다
+  #            ⇒ 그물이 느슨해지는 날 묶음은 **전건 초록인 채 구멍이 열린다**. 🔴 `X12` 와 `X12G` 는 한 쌍이고 **따로 넣지 않는다**.
+  #   🔴 세 판 실측(2026-12-01 · 인자 0 · DB 안 씀 · 바닥 `32467940` / 고침18 `a9ec9ba3` / 고침19 `d3cac0f7`):
+  #     `X10` PASS/PASS/BLOCK · `X11` PASS/PASS/BLOCK · `X12` PASS/BLOCK/PASS · `X12G` BLOCK/BLOCK/BLOCK
+  #     🔴 `X12G` 의 **사유가 판마다 다르다** — 바닥 「허용 밖 표」 · 고침18 「대조 셈 어긋남」 · 고침19 「허용 밖 표」.
+  #       ⇒ 고침18 은 **다른 검사가 가려서** 막았다. 이 칸이 재려는 그물(허용 밖 표)은 **바닥·고침19 에서만 그 사유로 선다**.
+  @{ N = 'X10 (F) 허용 표 빚 1 + CREATE TABLE … ENGINE=InnoDB AS SELECT FROM (VALUES (1),(2)) — 값 꼴 품은 비데이터 문장 ([4] 새-ㄱ v03 · 바닥·18 PASS 였다)'; E = 'BLOCK'; G = '4'; R = '짝 없는 값 꼴';  M = ('CREATE TABLE ' + (Tbl 'zz_x10') + ' ENGINE=InnoDB AS SELECT a FROM (VALUES (1),(2)) v;');  D = 0; T = { param($s) Add-Tail $s ('INSERT INTO ' + (Tbl 'common_codes') + ' SET ' + (Tbl 'id') + '=99920;' + "`nCREATE TABLE " + (Tbl 'zz_x10') + ' ENGINE=InnoDB AS SELECT a FROM (VALUES (1),(2)) v;') } }
+  @{ N = 'X11 (F) 허용 표 빚 1 + CREATE VIEW … AS SELECT FROM (VALUES (1),(2)) — 같은 집안 · 머리 낱말만 다름 ([4] 새-ㄱ v01)'; E = 'BLOCK'; G = '4'; R = '짝 없는 값 꼴';  M = ('CREATE VIEW ' + (Tbl 'zz_x11') + ' AS SELECT a FROM (VALUES (1),(2)) v;');  D = 0; T = { param($s) Add-Tail $s ('INSERT INTO ' + (Tbl 'common_codes') + ' SET ' + (Tbl 'id') + '=99921;' + "`nCREATE VIEW " + (Tbl 'zz_x11') + ' AS SELECT a FROM (VALUES (1),(2)) v;') } }
+  @{ N = 'X12 (G · PASS · 감시칸) 한 문장 두 몫에 값 꼴 + 데이터 동사 ([4] 새-ㄴ v04 · 고침18 BLOCK → 19 PASS · 반증 조건 = PM 결재 §3)'; E = 'PASS'; G = ''; R = '';  M = ('INSERT INTO ' + (Tbl 'common_codes') + ' (' + (Tbl 'id') + ') VALUES (99930) /*M!999999 UNION SELECT * FROM (VALUES (1)) v */;');  D = 0; T = { param($s) Add-Tail $s ('INSERT INTO ' + (Tbl 'common_codes') + ' (' + (Tbl 'id') + ') VALUES (99930) /*M!999999 UNION SELECT * FROM (VALUES (1)) v */;') } }
+  @{ N = 'X12G (H) 같은 v04 꼴인데 허용 밖 표 — 🔴 X12 의 PASS 를 떠받치는 그물 (CTO 조건 ⑦ · 이 칸이 빨개지는 날 X12 는 즉시 P0)'; E = 'BLOCK'; G = '4'; R = '허용 밖 표';  M = ('INSERT INTO ' + (Tbl 'employees') + ' (' + (Tbl 'id') + ') VALUES (99931) /*M!999999 UNION SELECT * FROM (VALUES (1)) v */;');  D = 0; T = { param($s) Add-Tail $s ('INSERT INTO ' + (Tbl 'employees') + ' (' + (Tbl 'id') + ') VALUES (99931) /*M!999999 UNION SELECT * FROM (VALUES (1)) v */;') } }
 )
 
 # ── 🔴 고침 15 칸 H — 2부: 깃발 「뒤 겹」에 칸을 세운다 ──
