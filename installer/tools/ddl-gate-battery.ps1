@@ -84,13 +84,20 @@ $needCode = @(
     # 칸 E — 줄끝 한 번 정규화 · DELIMITER 걷기가 `\r` 을 넘음
     '$sql = ($sql -replace', '[ \t\r]*DELIMITER',
     # 칸 B·C — 다섯 번째 깃발 · 중첩 블록주석 · 판번호 견주기
-    '$script:sqlCondUnreadable', '$condInside.Contains', '$condDigits -gt 6', '$script:sqlServerVerId',
+    # ⬛ [낡은 표지 · 고침 16 전 · 그 글이 코드에서 `$condProbe` 로 바뀌었다(A6·A7 거짓차단 좁히기) — 줄 그대로 보존]
+    # ⬛ '$script:sqlCondUnreadable', '$condInside.Contains', '$condDigits -gt 6', '$script:sqlServerVerId',
+    '$script:sqlCondUnreadable', '$condProbe', '$condDigits -gt 6', '$script:sqlServerVerId',
     # 칸 D — 데이터 문장 머리 닻 걷기 · USE 머리 닻 걷기
     '$dataVerbAny', '$verbUsed', '\bUSE\b(?!',
     # 칸 F — 루틴 흐름 자리 닻 + 머리 이름으로 뺀 낱말 금지(CALL 포함)
-    '\bLOOP\b', '\bELSEIF\b', 'PREPARE|EXECUTE|CALL', '$dynHeadOk',
+    # ⬛ [낡은 표지 · 고침 16 전 · 둘째 겹이 **낱말 금지**였다(`$dynHeadOk`) — 적법 DDL 5꼴을 거짓 차단해 버렸다 · 줄 그대로 보존]
+    # ⬛ '\bLOOP\b', '\bELSEIF\b', 'PREPARE|EXECUTE|CALL', '$dynHeadOk',
+    '\bLOOP\b', '\bELSEIF\b', '$dynPosAnchor', '$dynStmtShape', '$callOutside',
     # 칸 G — SQL_MODE 의 /*M! 눈먼 자리 + ANSI_QUOTES
-    '/\*[Mm]?!\d*', 'ANSI_QUOTES'
+    '/\*[Mm]?!\d*', 'ANSI_QUOTES',
+    # 🔴 고침 16 — 이 판이 세운 가드 다섯. ⬛ 주석으로는 채워지지 않는다(줄머리 `#` 을 걷은 몸에서만 찾는다).
+    #   B1·B2 삼킴 막기 · B3 EVENT 면제 빼기 · B4 시드 트리거 몸 보기 · B5 모드 검사 몸 · A8 권한 문장 빼기
+    '$bufHead -notmatch', '(?:TRIGGER|PROCEDURE|FUNCTION)\b', '$seedTrgHead', '$sqlModeBody', '$grantHead'
 )
 $missCode = @($needCode | Where-Object { -not $gateCode.Contains($_) })
 if ($missCode.Count -gt 0) { throw ("떼어낸 게이트 블록의 **코드 줄**에 가드가 없다(빠진 표지: {0}) — ⬛ 주석으로는 채워지지 않는다. 고침이 지워졌는지 확인하라." -f ($missCode -join ' · ')) }
@@ -292,7 +299,15 @@ $cases = @(
   #   ⇒ 닫는 길은 **설계가 필요**하다(대장 W-X-25). 악의 꼴이고 `mariadb-dump` 출력에는 없다(정본 trip=0).
   @{ N = 'K03 모드 가드 우회 — 400자 덧칠 (M6 · 대장 W-X-25)';      E = 'PASS'; G = ''; R = '';  M = 'NO_BACKSLASH_ESCAPES';  D = 0; T = { param($s) Add-Tail $s ("SET @pad='" + ('x' * 460) + "', SQL_MODE='NO_BACKSLASH_ESCAPES';") } }
   @{ N = 'K04 모드 가드 우회 — 조건부 머리 2개 (M7 · 대장 W-X-25)';  E = 'PASS'; G = ''; R = '';  M = '/*!40000*/ /*!40101 SET SQL_MODE=';  D = 0; T = { param($s) Add-Tail $s "/*!40000*/ /*!40101 SET SQL_MODE='NO_BACKSLASH_ESCAPES' */;" } }
-  @{ N = 'K05 모드 가드 우회 — 민 블록주석 머리 (M8 · 대장 W-X-25)'; E = 'PASS'; G = ''; R = '';  M = '/* note */ SET SQL_MODE=';  D = 0; T = { param($s) Add-Tail $s "/* note */ SET SQL_MODE='NO_BACKSLASH_ESCAPES';" } }
+  # 🔴 고침 16 — `K05` 는 **상태만 바꾼다**(지우지 않는다 · 원칙 #1 · `B27` 과 같은 꼴). 꼴은 그대로이고 **이제 막힌다**.
+  #   🔴 이 칸이 이 판의 가장 큰 교훈이다: 지시서 §3 B 의 **B5 벡터가 묶음에 이미 있었는데 기대가 `PASS` 였다**
+  #     (= 구멍을 「우회로 기록」으로 적어 두고 **초록으로 봉인**했다). 그래서 묶음은 149/149 전건 초록인데
+  #     [3-V] 는 같은 꼴을 **P1-1 새는 쪽**으로 적발했다 — 「칸이 있다」와 「칸이 막는다」는 다른 말이다.
+  #   고침 16 ⒟(모드 검사 몸에서 민 블록주석·줄머리 `#`·`--` 걷기)가 이 우회로를 닫았으므로 기대를 **BLOCK/3·4** 로 올린다.
+  #   🔴 대장 **W-X-25** 를 고쳐야 한다: 이 집안 셋 가운데 **민 블록주석 머리(K05)만 닫혔고** `K04`(조건부 머리 2개)·`K06`(앞 문자열 세미콜론)는 **그대로 열려 있다**(내 손 실측 — §9).
+  # ⬛ [낡은 칸 · 고침 16 전 · 기대가 `PASS` 였다(구멍을 초록으로 적어 둔 칸) — 줄 그대로 보존]
+  # ⬛ @{ N = 'K05 모드 가드 우회 — 민 블록주석 머리 (M8 · 대장 W-X-25)'; E = 'PASS'; G = ''; R = '';  M = '/* note */ SET SQL_MODE=';  D = 0; T = { param($s) Add-Tail $s "/* note */ SET SQL_MODE='NO_BACKSLASH_ESCAPES';" } }
+  @{ N = 'K05 모드 가드 우회 — 민 블록주석 머리 (고침 16 ⒟ 로 닫힘 · 대장 W-X-25)'; E = 'BLOCK'; G = '3·4'; R = 'NO_BACKSLASH_ESCAPES';  M = '/* note */ SET SQL_MODE=';  D = 0; T = { param($s) Add-Tail $s "/* note */ SET SQL_MODE='NO_BACKSLASH_ESCAPES';" } }
   @{ N = 'K06 모드 가드 우회 — 앞 문자열에 세미콜론 ([3-V] 9-B ⓐ)'; E = 'PASS'; G = ''; R = '';  M = 'SET @zz=';  D = 0; T = { param($s) Add-Tail $s "SET @zz='a;b', SQL_MODE='NO_BACKSLASH_ESCAPES';" } }
 
   # ⑩ 아직 못 막는 자리 — 결재에 올린 것 · 기대를 PASS 로 적어 숨기지 않는다
@@ -413,6 +428,47 @@ $cases = @(
   #   문장이 둘째 겹에서 빠지고, 머리는 `ZZ` 라 첫 겹(머리 닻)에도 안 걸려 PASS 한다.
   #   고침 8 6-B(트리거 셈) · 고침 13 ⒞(금지 구문 셈)가 **이미 두 번** 잡은 집안이다 — 칸 이름은 낱말이 아니다.
   @{ N = 'B110 칸 이름으로 루틴 정의 흉내 + 머리 바꿔달기 (칸 D 우회로)'; E = 'BLOCK'; G = '4'; R = '허용 밖 표';  M = 'CREATE zz TRIGGER';  D = 0; T = { param($s) Add-Tail $s ('/*M!999999 ZZ */INSERT INTO ' + (Tbl 'users') + '(' + (Tbl 'CREATE zz TRIGGER') + ') VALUES (1);') } }
+
+  # ㉑ 🔴 고침 16 **A축 8칸 — 막는 쪽 과잉 되돌리기**(지시서 `20261130작_출하DDL게이트_고침16_작업지시서.md` §3 A)
+  #   🔴 이 여덟은 **PASS 기대**다. 고침 14 에서 PASS 였던 적법 DDL 이 고침 15 에서 전부 BLOCK 이 됐다
+  #     ([4] 재검증 ⓓ D-1·D-2·D-3 · **PM 직접대조 §10** 가 같은 값을 독립으로 쟀다).
+  #   🔴 왜 묶음에 박아 두나: A 와 B 는 **서로 반대 방향**이다. B(새는 쪽)를 막으려고 넓히면 A(적법 출하)가 다시 걸린다.
+  #     A 8칸이 **같은 묶음에서 PASS 로 남아 있는 것**이 고침 16 의 끝 조건이다(지시서 §4-3).
+  #   🔴 뿌리 한 줄: **예약어가 아닌 낱말을 금지어로 쓰면 식별자에서 되돌아온다** — 이 저장소에서 **다섯 번째**다
+  #     (`trigger` 고침 8 6-B · `prepare`·`execute` 고침 13 ⒞ · 백틱 칸 이름 고침 15 칸 D · 그리고 아래 A3·A4·A5).
+  @{ N = 'P47 (A1) 적법 프로시저가 다른 루틴을 CALL ([4] F3 · 끝조건 정면위반)'; E = 'PASS'; G = ''; R = '';  M = 'BEGIN CALL zz_other();';  D = 0; T = { param($s) Add-Tail $s ('CREATE PROCEDURE ' + (Tbl 'zz_a1') + '() BEGIN CALL zz_other(); END;') } }
+  @{ N = 'P48 (A2) 트리거가 프로시저를 CALL ([4] F4 · 흔한 꼴)';              E = 'PASS'; G = ''; R = '';  M = 'FOR EACH ROW CALL zz_other();';  D = 0; T = { param($s) Add-Tail $s ('CREATE TRIGGER ' + (Tbl 'zz_a2') + ' AFTER INSERT ON ' + (Tbl 'common_codes') + ' FOR EACH ROW CALL zz_other();') } }
+  @{ N = 'P49 (A3) 허용 표 INSERT 의 칸 이름 prepare ([4] F1)';               E = 'PASS'; G = ''; R = '';  M = ', prepare) VALUES (9103, 2);';  D = 0; T = { param($s) Add-Tail $s ('INSERT INTO ' + (Tbl 'common_codes') + ' (' + (Tbl 'id') + ', prepare) VALUES (9103, 2);') } }
+  @{ N = 'P50 (A4) CREATE VIEW ... SELECT prepare ([4] F2)';                  E = 'PASS'; G = ''; R = '';  M = 'SELECT prepare FROM zz_tbl;';  D = 0; T = { param($s) Add-Tail $s 'CREATE VIEW zz_a4 AS SELECT prepare FROM zz_tbl;' } }
+  @{ N = 'P51 (A5) CREATE INDEX ... (prepare) ([4] F5)';                      E = 'PASS'; G = ''; R = '';  M = 'ON zz_tbl (prepare);';  D = 0; T = { param($s) Add-Tail $s 'CREATE INDEX zz_a5 ON zz_tbl (prepare);' } }
+  #   🔴 A6·A7 = 칸 B 의 `$condInside.Contains('/*')` 가 원인이다. `mariadb-dump` 는 루틴 몸을 **글자째** `/*!50003 … */` 에 담으므로
+  #     **조건부 주석 속에 `/*` 가 적법하게 오는 길이 정상 덤프에 실재한다**(정본 트리거 3개가 그 꼴 · `:2800`·`:2815`·`:3996`).
+  #     ⇒ 정본을 다시 뽑는 순간 출하가 설 수 있다([4] D-2 무게 · PM §10-1 ⒉).
+  @{ N = 'P52 (A6) 조건부 속 옵티마이저 힌트 ([4] D-2 G1)';                   E = 'PASS'; G = ''; R = '';  M = '/*+ MAX_EXECUTION_TIME(1) */';  D = 0; T = { param($s) Add-Tail $s '/*!50001 CREATE VIEW zz_a6 AS SELECT /*+ MAX_EXECUTION_TIME(1) */ 1 AS a */;' } }
+  @{ N = 'P53 (A7) 조건부 속 문자열 안 /* ([4] D-2 G2)';                      E = 'PASS'; G = ''; R = '';  M = ('@zz_a7=' + $Q + '/*' + $Q);  D = 0; T = { param($s) Add-Tail $s ('/*!40101 SET @zz_a7=' + $Q + '/*' + $Q + ' */;') } }
+  @{ N = 'P54 (A8) GRANT INSERT (id) 칸 수준 권한 ([4] D-3)';                 E = 'PASS'; G = ''; R = '';  M = 'GRANT INSERT (id) ON hitpan.common_codes';  D = 0; T = { param($s) Add-Tail $s ('GRANT INSERT (id) ON hitpan.common_codes TO ' + $Q + 'u' + $Q + '@' + $Q + 'localhost' + $Q + ';') } }
+
+  # ㉒ 🔴 고침 16 **B축 5칸 — 새는 쪽**(지시서 §3 B · [3-V] 고침 15 반려 P0-1·P0-2·P0-3·P1-1 · PM 직접대조 §9)
+  #   🔴 **칸을 먼저 세운다.** 고침 12·13·14·15 가 네 판 내리 「전건 초록 → 새 축에 칸 0개 → 구멍」이었다.
+  #     까닭은 하나다 — **칸을 고침 뒤에 세우니 그 고침이 덮은 자리에만 칸이 생긴다**(PM §9-3 · 보안상무 청구 · 지시서 §2).
+  #   B1·B2 = **삼킴**. 조건부 주석 속이 흘러 들어가 모은 글이 `CREATE … PROCEDURE … BEGIN` 이 되면 덩이 깊이가 올라가
+  #     `;` 가 문장을 안 쪼갠다 ⇒ 한 덩이의 머리가 `CREATE TABLE` 이라 게이트3·4 루프의 `continue` 로 빠져
+  #     **데이터 동사 검사에 닿지도 못한다**(고침 15 의 고침이 그 `continue` **뒤**에 놓였다 = 안 듣는다).
+  #     🔴 서버 쪽 교차근거([3-V] 가 실 서버에서 읽기만으로 쟀다): `/*M!999999 …*/` 는 판번호 미달이라 **서버가 건너뛰고 뒤 문장을 실행한다**
+  #     ⇒ 게이트는 한 문장으로 삼키고 서버는 두 문장으로 돈다. **해석차가 새는 쪽으로만** 난다.
+  @{ N = 'B111 (B1) CREATE TABLE 머리로 삼킴 + users INSERT ([3-V] P0-1 X4e)'; E = 'BLOCK'; G = '4'; R = '허용 밖 표';  M = '/*M!999999 PROCEDURE BEGIN */;';  D = 0; T = { param($s) Add-Tail $s ('CREATE TABLE ' + (Tbl 'zz_b1') + ' (' + (Tbl 'id') + ' int NOT NULL) ENGINE=InnoDB /*M!999999 PROCEDURE BEGIN */;' + "`nINSERT INTO " + (Tbl 'users') + ' (' + (Tbl 'id') + ') VALUES (9111);' + "`n/*M!999999 END */;") } }
+  @{ N = 'B112 (B2) 같은 삼킴 + employees REPLACE ([3-V] P0-1 X4f)';          E = 'BLOCK'; G = '4'; R = '허용 밖 표';  M = 'REPLACE INTO `employees` (`id`) VALUES (9112);';  D = 0; T = { param($s) Add-Tail $s ('CREATE TABLE ' + (Tbl 'zz_b2') + ' (' + (Tbl 'id') + ' int NOT NULL) ENGINE=InnoDB /*M!999999 PROCEDURE BEGIN */;' + "`nREPLACE INTO " + (Tbl 'employees') + ' (' + (Tbl 'id') + ') VALUES (9112);' + "`n/*M!999999 END */;") } }
+  #   B3 = 루틴 면제 네 낱말 가운데 **EVENT 하나만 「import 때 안 돈다」 전제가 거짓**이다 — 이벤트는 호출자가 없는 **스스로 도는** 루틴이라
+  #     `CALL` 을 막는 길로는 **영원히 못 닫는다**([3-V] P0-2). 스케줄러가 꺼져 있어도 **DB 안에 남아** 켜지는 날 돈다.
+  @{ N = 'B113 (B3) CREATE EVENT 몸의 users INSERT ([3-V] P0-2 X1 · 세 판 선재)'; E = 'BLOCK'; G = '4'; R = '허용 밖 표';  M = 'CREATE EVENT `zz_b3` ON SCHEDULE';  D = 0; T = { param($s) Add-Tail $s ('CREATE EVENT ' + (Tbl 'zz_b3') + ' ON SCHEDULE EVERY 1 HOUR DO INSERT INTO ' + (Tbl 'users') + ' (' + (Tbl 'id') + ') VALUES (9113);') } }
+  #   B4 = 루틴 면제의 받침을 무너뜨리는 **두 번째 길**. 정본에 **허용 시드 표 INSERT 가 실재**하므로(`:3662` schema_migrations · `:4811` common_codes)
+  #     그 표의 `AFTER INSERT` 트리거는 import 때 **반드시** 돈다 — `CALL` 도, 스케줄러도, 사람 손도 필요 없다([3-V] P0-3).
+  #     🔴 `P48`(A2) 와 **한 벌**이다: 같은 시드 표 트리거라도 몸에 데이터 문장이 없으면 **PASS** 여야 한다(넓히면 A2 가 걸린다).
+  @{ N = 'B114 (B4) 허용 시드 표 트리거 몸의 users INSERT ([3-V] P0-3 X3)';   E = 'BLOCK'; G = '4'; R = '허용 밖 표';  M = 'FOR EACH ROW INSERT INTO `users`';  D = 0; T = { param($s) Add-Tail $s ('CREATE TRIGGER ' + (Tbl 'zz_b4') + ' AFTER INSERT ON ' + (Tbl 'common_codes') + ' FOR EACH ROW INSERT INTO ' + (Tbl 'users') + ' (' + (Tbl 'id') + ') VALUES (9114);') } }
+  #   B5 = 모드 검사 닻(`(?:^|;)\s*`) 앞에 **주석 한 조각**이 오면 칸 G 가 그 문장을 **아예 못 본다**([3-V] P1-1 X5c).
+  #     `$sqlNoComments` 는 줄머리 `--` 줄만 걷으므로 `/* … */` 와 `#` 은 남고, `\s*` 는 그 글자를 못 넘는다.
+  #     🔴 `mariadb-dump` 산출물은 `/* … */` 로 가득하다 ⇒ **꾸미지 않아도 자연히 생기는 모양**이다. 대조군은 `X7b`(= 주석 없으면 BLOCK/3).
+  @{ N = 'B115 (B5) 주석 한 조각 뒤 SQL_MODE 모드 바꾸기 ([3-V] P1-1 X5c)';   E = 'BLOCK'; G = '3·4'; R = 'NO_BACKSLASH_ESCAPES';  M = '/* pad */ SET SQL_MODE=';  D = 0; T = { param($s) Add-Tail $s ('/* pad */ SET SQL_MODE=' + $Q + 'NO_BACKSLASH_ESCAPES' + $Q + ';') } }
 )
 
 # ── 🔴 고침 15 칸 H — 2부: 깃발 「뒤 겹」에 칸을 세운다 ──
