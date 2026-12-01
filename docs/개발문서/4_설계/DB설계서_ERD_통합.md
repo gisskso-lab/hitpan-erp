@@ -9,7 +9,8 @@
 ```mermaid
 erDiagram
   HQ_landing_signups {
-    string signup_token PK
+    bigint signup_id PK
+    string signup_token UK
     string tenant_id FK
   }
   HQ_tenants {
@@ -61,6 +62,7 @@ erDiagram
 ```
 
 굵은 선 = 같은 DB 안 · 점선 = 연결이 실어 나르는 값(DB 가 강제하지 않는다). 표 앞 `HQ_` = 본사, `ERP_` = 고객 PC.
+🟢 고침([4] 검증 12-01): `landing_signups` 의 기본 키는 `signup_id` 이고 가입 열쇠 `signup_token` 은 유일 키(`uk_signup_token`)다 — 앞 그림은 열쇠를 기본 키로 그렸다(`installer/backoffice/00_backoffice_core.sql:148 · 161 · 162`).
 
 ## §2 두 DB 를 잇는 식별자 (이것뿐이다)
 
