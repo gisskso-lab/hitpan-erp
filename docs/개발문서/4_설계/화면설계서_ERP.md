@@ -1,6 +1,6 @@
 # 화면 설계서(현행) — 히트판 ERP
 
-> 세움 PM 브라운킴 · 2026-12-01 · 상태 🟡 1판(화면 파일에서 기계로 뽑음 · 독립 검증 전) · 바닥 main `eb05fe48`
+> 세움 PM 브라운킴 · 2026-12-01 · 상태 🟡 1판(화면 파일에서 기계로 뽑음 · 화면 수 · 주소 140 은 [4] 독립 검증이 재현 · 나머지 칸은 검증 전) · 바닥 main `eb05fe48`
 > 🔴 **지금 있는 화면의 설계서다** — 「이렇게 바꾸자」가 아니다. 글자로 뽑은 것이라 칸 · 단추 수는 어림이고, 열어 보거나 눌러 보지 않았다. 「막는 것」은 화면 표식이고 진짜 관문은 서버다(권한 설계서).
 > 화면을 고칠 때는 이 표가 아니라 기능정의서의 그 칸을 먼저 본다(「의도된 설계 — 건드리지 말 것」).
 
@@ -24,7 +24,7 @@
 | `BetaClosedNoticePage` 42줄 | @BetaClosedRoutes.NoticeTitle | `/settings` · `/settings/ai-assistant` · `/sales/profitability` · `/tax-invoice-stats` · `/accounting/export` · `/welcome` | Authorize | 0 · 0 | — | — | (서비스 경유) | 017 · 022 · 347 · 354 · 215 |
 | `Bom` 553줄 | BOM 자재명세서 | `/bom` | Authorize | 1 · 3 | 검색 · 초기화 · 생산 실행 | — | (서비스 경유) | 047 |
 | `BomDetail` 708줄 | @(_isNew ? "BOM 등록" : "BOM 수정") | `/bom/new` · `/bom/{Id}` | Authorize | 1 · 14 | 저장 · 조립 실행 · 조립 해체 · 삭제 · + 자재 추가 · 나중에 · 상품 등록 · 실행 | — | (서비스 경유) | 047 · 048 |
-| `Dashboard` 719줄 | 대시보드 — 히트판 ERP | `/` · `/dashboard` | Authorize | 0 · 1 | — | — | `api/finance/dashboard` | 039 · 240 · 241 |
+| `Dashboard` 719줄 | 대시보드 — 히트판 ERP | `/` · `/dashboard` | Authorize | 0 · 1 | — | — | `api/finance/dashboard` | 039 · 240 · 241 · 378 |
 | `ExcelImportPage` 174줄 | 품명 | `/sales/import` | Authorize | 1 · 0 | 미리보기 · 확인 후 저장 | — | `api/documents/import/excel` · `api/documents/import/confirm` | 217 |
 | `Home` 61줄 | 대시보드 · 히트판 ERP | `/home-old` | Authorize | 0 · 0 | 거래명세서 작성하기 | — | (서비스 경유) | 357 |
 | `ItemDetail` 215줄 | @(_isNew ? "상품 등록" : "상품 수정") | `/items/new` · `/items/{Id}` | Authorize | 0 · 18 | 저장 · 삭제 · 목록으로 | — | `api/warehouses` | 041 |
@@ -211,11 +211,11 @@
 | 파일 | 줄 | 쓰는 곳 | 기능 |
 |---|---|---|---|
 | `App.razor` | 69 | 못 찾음 | — |
-| `Components/Common/CommsRecoveryBanner.razor` | 186 | `MainLayout` | — |
+| `Components/Common/CommsRecoveryBanner.razor` | 186 | `MainLayout` | 379 |
 | `Components/Common/ConfirmDialog.razor` | 119 | 못 찾음 | — |
 | `Components/Common/CooltimePrompt.razor` | 410 | `MainLayout` | 304 |
 | `Components/Common/CsReplyBadge.razor` | 106 | `MainLayout` | 344 |
-| `Components/Common/DailyBriefingModal.razor` | 392 | `Dashboard` | — |
+| `Components/Common/DailyBriefingModal.razor` | 392 | `Dashboard` | 378 |
 | `Components/Common/DeviceAuthGate.razor` | 814 | `Login` · `MainLayout` | 325 |
 | `Components/Common/DocumentPrintPreviewDialog.razor` | 330 | 못 찾음 | 218 |
 | `Components/Common/EmailSendDialog.razor` | 203 | `DeliveryPage` · `PurchaseOrderPage` · `PurchaseReceiptPage` · `QuotationPage` · `ReturnPage` · `SalesOrderPage` 외 2 | — |
@@ -271,14 +271,14 @@
 | `Layout/ChatPopup.razor` | 397 | `TopHeader` | 296 |
 | `Layout/ChatbotBar.razor` | 478 | `TopHeader` | 346 |
 | `Layout/EmptyLayout.razor` | 6 | `App` | — |
-| `Layout/MainLayout.razor` | 127 | `App` | 304 · 325 · 323 · 327 · 336 |
+| `Layout/MainLayout.razor` | 127 | `App` | 304 · 325 · 323 · 327 · 336 · 379 |
 | `Layout/MobileBottomNav.razor` | 104 | `MainLayout` | — |
 | `Layout/MobileHeaderActions.razor` | 32 | `MainLayout` | — |
-| `Layout/MultiTabBar.razor` | 154 | `TopHeader` | — |
+| `Layout/MultiTabBar.razor` | 154 | `TopHeader` | 380 |
 | `Layout/NavLinkItem.razor` | 23 | 못 찾음 | — |
 | `Layout/NotificationBell.razor` | 205 | `TopHeader` | 285 |
 | `Layout/Sidebar.razor` | 765 | `MainLayout` | 001 · 009 · 015 · 016 · 017 · 021 |
-| `Layout/TopHeader.razor` | 83 | `MainLayout` | 296 · 346 |
+| `Layout/TopHeader.razor` | 83 | `MainLayout` | 296 · 346 · 380 |
 | `Pages/Approval/ApprovalCompletedPage.razor` | 120 | 못 찾음 | — |
 | `Pages/Approval/ApprovalPendingPage.razor` | 177 | 못 찾음 | — |
 | `Pages/Approval/ApprovalSentPage.razor` | 138 | 못 찾음 | — |

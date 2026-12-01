@@ -1,7 +1,8 @@
 # DB 설계서 · ERD — 히트판 ERP
 
-> 세움 PM 브라운킴 · 2026-12-01 · 상태 🟡 초안(독립 검증 전) · 대표 지시 「설계에 데이터베이스 ERD도 추가」
+> 세움 PM 브라운킴 · 2026-12-01 · 상태 🟡 2판([4] 독립 검증 조건부 — 표 · 칸 · 열쇠 전부 일치 · 점선은 이 판에서 고침) · 대표 지시 「설계에 데이터베이스 ERD도 추가」
 > 재료 = `installer/hitpan_db_clean.sql`(신규 설치의 단 하나의 정본 — 헌법 #36) 을 **기계로 풀어** 만들었다. 칸 · 열쇠 · 설명은 손으로 다시 치지 않았다. 바닥 main `eb05fe48`.
+> 🟢 고침([4] 검증 2026-12-01): 이름으로 이은 관계에서 틀린 것 1 을 지우고(`local_update_attempts.consent_id` 는 약관 동의가 아니라 업데이트 동의) 역할 이름 칸 · 후보 둘짜리를 손으로 이었다. 회사 칸(`tenant_id`)은 **일부러 안 그렸다**(거의 모든 표에 있다). `esign_records.device_id` 는 못 가름.
 > 🔴 **한계** — 출하 DDL 이다. 이미 설치된 고객 PC 는 `src/HitPan.API/Migrations/SQL`(117개)로 같은 모양이 되어야 하지만 **실제 설치본과 맞대어 보지 않았다.** 출하 DDL 머리 글의 「137 테이블 + 8 트리거」는 낡은 글이다(지금 154).
 > 묶음 = 그 표를 가장 많이 말하는 기능정의서 대메뉴(자동). 한 표가 여러 대메뉴에 닿으면 가장 많은 쪽에 두고 「닿는 기능」에 전부 적었다.
 
@@ -12,7 +13,7 @@
 | 표 | **154** |
 | 칸 | **2204** |
 | 외래 키(DB 가 강제) | 31 |
-| 이름으로 이은 관계(코드가 지킴 · DB 강제 아님) | 120 |
+| 이름으로 이은 관계(코드가 지킴 · DB 강제 아님) | 136 |
 | 유일 키 | 92 |
 | 보조 인덱스 | 320 |
 | 코드에 쓰는 문장이 없는 표 | 24 |
@@ -102,7 +103,7 @@ erDiagram
   }
 ```
 
-### 2-02 그룹웨어 (표 26)
+### 2-02 그룹웨어 (표 25)
 
 ```mermaid
 erDiagram
@@ -111,11 +112,11 @@ erDiagram
   positions ||..o{ approval_line_steps : "position_id"
   employees ||..o{ approval_line_steps : "employee_id"
   employees ||..o{ attendance : "employee_id"
+  departments ||..o{ departments : "parent_dept_id"
   users ||..o{ employees : "user_id"
   departments ||..o{ employees : "dept_id"
   users ||--o{ esign_records : "user_id"
   tenant_devices ||..o{ esign_records : "device_id"
-  employees ||..o{ hr_expense_requests : "employee_id"
   employees ||..o{ annual_leave_grants : "employee_id"
   employees ||..o{ employee_leave_of_absence : "employee_id"
   approval_documents ||..o{ employee_leave_of_absence : "approval_id"
@@ -162,6 +163,7 @@ erDiagram
   }
   departments {
     varchar dept_id PK
+    varchar parent_dept_id FK
   }
   employees {
     varchar employee_id PK
@@ -172,10 +174,6 @@ erDiagram
     varchar esign_id PK
     varchar user_id FK
     varchar device_id FK
-  }
-  hr_expense_requests {
-    varchar request_id PK
-    varchar employee_id FK
   }
   labor_policy_settings {
     varchar policy_id PK
@@ -281,10 +279,15 @@ erDiagram
 
 ```mermaid
 erDiagram
+  items ||..o{ bom_cost_cache : "product_item_id"
+  items ||..o{ bom_headers : "product_item_id"
   bom_headers ||--o{ bom_items : "bom_id"
+  items ||..o{ bom_items : "material_item_id"
   items ||..o{ item_specs : "item_id"
   items ||..o{ item_stock : "item_id"
   warehouses ||..o{ item_stock : "warehouse_id"
+  warehouses ||..o{ items : "default_warehouse_id"
+  partners ||..o{ items : "auto_order_partner_id"
   items ||..o{ stock_adjust_logs : "item_id"
   warehouses ||..o{ stock_adjust_logs : "warehouse_id"
   users ||..o{ stock_adjust_logs : "user_id"
@@ -293,13 +296,16 @@ erDiagram
   bom_headers ||..o{ stock_alerts : "bom_id"
   bom_cost_cache {
     varchar cache_id PK
+    varchar product_item_id FK
   }
   bom_headers {
     varchar bom_id PK
+    varchar product_item_id FK
   }
   bom_items {
     varchar bom_item_id PK
     varchar bom_id FK
+    varchar material_item_id FK
   }
   item_groups {
     varchar group_id PK
@@ -315,6 +321,8 @@ erDiagram
   }
   items {
     varchar item_id PK
+    varchar auto_order_partner_id FK
+    varchar default_warehouse_id FK
   }
   stock_adjust_logs {
     varchar adjust_id PK
@@ -341,6 +349,7 @@ erDiagram
   items ||..o{ quotation_items : "item_id"
   partners ||..o{ quotations : "partner_id"
   employees ||..o{ quotations : "employee_id"
+  sales_orders ||..o{ quotations : "converted_order_id"
   partners ||--o{ sales_deliveries : "partner_id"
   sales_orders ||..o{ sales_deliveries : "order_id"
   employees ||..o{ sales_deliveries : "employee_id"
@@ -352,6 +361,7 @@ erDiagram
   items ||..o{ sales_order_items : "item_id"
   partners ||--o{ sales_orders : "partner_id"
   employees ||..o{ sales_orders : "employee_id"
+  quotations ||..o{ sales_orders : "quotation_id"
   sales_delivery_items ||--o{ sales_return_items : "delivery_item_id"
   items ||--o{ sales_return_items : "item_id"
   sales_returns ||--o{ sales_return_items : "return_id"
@@ -389,6 +399,7 @@ erDiagram
     varchar quote_id PK
     varchar partner_id FK
     varchar employee_id FK
+    varchar converted_order_id FK
   }
   sales_deliveries {
     varchar delivery_id PK
@@ -412,6 +423,7 @@ erDiagram
     varchar order_id PK
     varchar partner_id FK
     varchar employee_id FK
+    varchar quotation_id FK
   }
   sales_return_items {
     varchar return_item_id PK
@@ -451,6 +463,7 @@ erDiagram
   purchase_orders ||..o{ purchase_receipts : "po_id"
   items ||..o{ purchase_return_items : "item_id"
   warehouses ||..o{ purchase_return_items : "warehouse_id"
+  purchase_returns ||..o{ purchase_return_items : "return_id"
   purchase_receipts ||..o{ purchase_returns : "receipt_id"
   partners ||..o{ purchase_returns : "partner_id"
   monthly_summary_sources {
@@ -481,6 +494,7 @@ erDiagram
   }
   purchase_return_items {
     varchar return_item_id PK
+    varchar return_id FK
     varchar item_id FK
     varchar warehouse_id FK
   }
@@ -514,7 +528,7 @@ erDiagram
   }
 ```
 
-### 2-09 회계관리 (표 13)
+### 2-09 회계관리 (표 14)
 
 ```mermaid
 erDiagram
@@ -525,12 +539,14 @@ erDiagram
   partners ||..o{ cashbook : "partner_id"
   employees ||..o{ expenses : "employee_id"
   approval_documents ||..o{ expenses : "approval_id"
+  employees ||..o{ hr_expense_requests : "employee_id"
   accounts ||--o{ journal_lines : "tenant_id,account_code"
   journal_entries ||--o{ journal_lines : "entry_id"
   partners ||..o{ journal_lines : "partner_id"
   payroll_slips ||..o{ payroll_slip_lines : "slip_id"
   employees ||..o{ severance_payments : "employee_id"
   partners ||..o{ payments : "partner_id"
+  purchase_receipts ||..o{ payments : "ref_order_id"
   accounts {
     varchar account_code PK
     varchar tenant_id PK
@@ -560,6 +576,10 @@ erDiagram
     varchar employee_id FK
     varchar approval_id FK
   }
+  hr_expense_requests {
+    varchar request_id PK
+    varchar employee_id FK
+  }
   journal_entries {
     varchar entry_id PK
   }
@@ -582,6 +602,7 @@ erDiagram
   payments {
     varchar payment_id PK
     varchar partner_id FK
+    varchar ref_order_id FK
   }
 ```
 
@@ -673,7 +694,9 @@ erDiagram
   users ||--o{ ai_conversations : "user_id"
   ai_conversations ||..o{ ai_usage_logs : "conv_id"
   billing_payment_methods ||..o{ billing_invoices : "payment_method_id"
+  billing_subscriptions ||..o{ billing_invoices : "subscription_id"
   billing_payment_methods ||..o{ billing_payment_attempts : "payment_method_id"
+  billing_invoices ||..o{ billing_payment_attempts : "invoice_id"
   billing_payment_methods ||..o{ billing_subscriptions : "payment_method_id"
   partners ||..o{ collections : "partner_id"
   users ||..o{ local_update_consents : "user_id"
@@ -690,10 +713,12 @@ erDiagram
   }
   billing_invoices {
     varchar invoice_id PK
+    varchar subscription_id FK
     varchar payment_method_id FK
   }
   billing_payment_attempts {
     varchar attempt_id PK
+    varchar invoice_id FK
     varchar payment_method_id FK
   }
   billing_payment_methods {
@@ -755,13 +780,16 @@ erDiagram
   partners ||..o{ delivery_tracking : "partner_id"
   tax_invoices ||--o{ etax_send_history : "tax_invoice_id"
   employees ||..o{ evaluations : "employee_id"
+  employees ||..o{ haccp_logs : "checker_employee_id"
   items ||--o{ inventory_lots : "item_id"
   warehouses ||..o{ inventory_lots : "warehouse_id"
-  user_terms_consent ||..o{ local_update_attempts : "consent_id"
+  partners ||..o{ inventory_lots : "supplier_partner_id"
+  local_update_consents ||..o{ local_update_attempts : "consent_id"
   items ||--o{ material_price_history : "item_id"
   migration_jobs ||--o{ migration_errors : "job_id"
   migration_checkpoints ||..o{ migration_errors : "checkpoint_id"
   items ||--o{ mold_assets : "product_item_id"
+  partners ||..o{ mold_assets : "supplier_partner_id"
   mold_assets ||--o{ mold_production_log : "mold_id"
   partners ||..o{ service_tickets : "partner_id"
   items ||..o{ service_tickets : "item_id"
@@ -770,6 +798,7 @@ erDiagram
   employees ||..o{ tenant_employees_snapshot : "employee_id"
   items ||--o{ work_in_process : "item_id"
   sales_order_items ||..o{ work_in_process : "order_item_id"
+  employees ||..o{ work_in_process : "operator_employee_id"
   __efmigrationshistory {
     varchar MigrationId PK
   }
@@ -807,11 +836,13 @@ erDiagram
   }
   haccp_logs {
     bigint haccp_id PK
+    varchar checker_employee_id FK
   }
   inventory_lots {
     varchar lot_id PK
     varchar item_id FK
     varchar warehouse_id FK
+    varchar supplier_partner_id FK
   }
   ledger_balance_snapshot {
     varchar snapshot_id PK
@@ -835,6 +866,7 @@ erDiagram
   mold_assets {
     varchar mold_id PK
     varchar product_item_id FK
+    varchar supplier_partner_id FK
   }
   mold_production_log {
     bigint log_id PK
@@ -867,6 +899,7 @@ erDiagram
     varchar wip_id PK
     varchar order_item_id FK
     varchar item_id FK
+    varchar operator_employee_id FK
   }
 ```
 
@@ -893,7 +926,7 @@ erDiagram
 | `user_permissions` | 11 | `PermissionService` | `ApprovalService` · `EmployeeService` · `PermissionService` · `UserService` | 009 · 334 |
 | `user_sessions` | 12 | `AuthController` · `AuthService` · `CooltimeEngine` · `EmployeeService` · `SettingsService` · `UserService` | `AuthService` · `CooltimeEngine` · `SessionLimitMiddleware` · `SessionValidityMiddleware` · `TenantDeviceService` | 003 · 004 · 016 · 304 · 326 · 012 · 334 · 320 · 321 |
 | `users` | 28 | `CompanyBootstrapProvisioner` · `EmployeeService` · `UserService` | `AccountSeatGuard` · `ApprovalService` · `ChatService` · `CompanyBootstrapProvisioner` · `CsOutboxSenderWorker` · `DataResetService` 외 5 | 003 · 004 · 005 · 006 · 007 · 008 · 009 · 010 · 012 · 302 · 334 · 320 · 352 · 371 |
-| `workflow_settings` | 6 | **없음** | `FinanceService` · `PurchaseService` | 017 · 093 |
+| `workflow_settings` | 6 | **없음** | `FinanceService` · `PurchaseService` | 017 · 093 · 259 |
 
 ### 3-02 그룹웨어
 
@@ -916,7 +949,6 @@ erDiagram
 | `employee_leave_of_absence` | 23 | `AbsenceService` · `ApprovalService` | `AbsenceService` · `ApprovalService` · `PayrollService` | 284 · 293 · 271 |
 | `employees` | 58 | `AbsenceService` · `AnnualLeaveService` · `ApprovalService` · `CompanyBootstrapProvisioner` · `EmployeeLoginIdSync` · `EmployeeService` 외 3 | `AbsenceService` · `AnnualLeaveService` · `ApprovalLineService` · `ApprovalService` · `ChatService` · `CompanyBootstrapProvisioner` 외 24 | 003 · 006 · 007 · 011 · 012 · 013 · 284 · 287 · 291 · 293 · 071 · 088 · 241 · 350 |
 | `esign_records` | 23 | `ESignatureService` | `ESignatureService` · `LaborContractService` | 300 |
-| `hr_expense_requests` | 14 | `ApprovalService` · `FinanceService` · `HrService` | `FinanceService` · `HrService` | 284 · 295 · 258 · 259 |
 | `hr_reports` | 20 | `ApprovalService` · `MdbMigrationService` · `WorkReportService` | `ChatService` · `MdbReconciliationService` · `WorkReportService` | 284 · 294 |
 | `labor_contracts` | 23 | `LaborContractService` | `ChatService` · `LaborContractService` | 300 |
 | `labor_policy_settings` | 14 | `AnnualLeaveService` · `CompanyBootstrapProvisioner` | `AnnualLeaveService` · `CompanyBootstrapProvisioner` | 292 |
@@ -947,7 +979,7 @@ erDiagram
 | `item_specs` | 9 | `ItemSpecService` | `ItemSpecService` | 044 |
 | `item_stock` | 7 | `BomService` · `MdbLegacyFinalStock` · `MdbMigrationService` · `PurchaseService` · `SalesService` · `StockService` | `BomService` · `FinanceService` · `IntegrityCheckService` · `ItemService` · `MdbReconciliationService` · `ReportService` 외 3 | 040 · 041 · 047 · 049 · 050 · 051 · 207 · 208 · 209 · 211 · 075 · 079 · 084 · 085 외 7 |
 | `items` | 41 | `BomService` · `ItemService` · `ItemSpecService` · `MdbMigrationService` | `BomService` · `DeliveryBatchService` · `DocumentController` · `FinanceService` · `ItemService` · `ItemTenantGuard` 외 13 | 037 · 040 · 041 · 042 · 043 · 044 · 045 · 046 · 047 · 048 · 049 · 075 · 088 · 240 외 1 |
-| `stock_adjust_logs` | 12 | `BomService` | `ReportService` | 050 · 051 |
+| `stock_adjust_logs` | 12 | `BomService` | `ReportService` | 050 · 051 · 054 · 056 |
 | `stock_alerts` | 13 | `BomService` · `PurchaseService` · `SyncEventPublisher` | `BomService` · `SyncEventPublisher` | 052 · 207 · 079 · 242 |
 
 ### 3-05 판매관리
@@ -1004,7 +1036,8 @@ erDiagram
 | `card_payment_lines` | 9 | `BillsCardsBankService` · `MdbMigrationService` | `BillsCardsBankService` | 260 |
 | `card_payments` | 17 | `BillsCardsBankService` · `MdbMigrationService` | `BillsCardsBankService` | 260 |
 | `cashbook` | 21 | `FinanceService` · `MdbMigrationService` | `FinanceService` · `MdbReconciliationService` · `MigrationController` | 255 |
-| `expenses` | 20 | `ApprovalService` · `FinanceService` · `MdbMigrationService` | `ChatService` · `FinanceService` · `MdbReconciliationService` · `MigrationController` | 284 · 258 · 259 |
+| `expenses` | 20 | `ApprovalService` · `FinanceService` · `MdbMigrationService` | `ChatService` · `FinanceService` · `MdbReconciliationService` · `MigrationController` | 284 · 250 · 258 · 259 |
+| `hr_expense_requests` | 14 | `ApprovalService` · `FinanceService` · `HrService` | `FinanceService` · `HrService` | 284 · 295 · 250 · 258 · 259 |
 | `journal_entries` | 13 | `AutoJournalHelper` · `MdbMigrationService` | `AutoJournalHelper` · `FinanceService` · `IntegrityCheckService` · `MdbReconciliationService` · `PayrollService` · `PurchaseService` 외 1 | 050 · 207 · 079 · 084 · 228 · 250 · 251 · 253 · 258 · 267 |
 | `journal_lines` | 10 | `AutoJournalHelper` · `MdbMigrationService` | `FinanceService` · `IntegrityCheckService` · `MdbMigrationService` · `MdbReconciliationService` | 050 · 207 · 079 · 084 · 228 · 250 · 251 · 253 · 258 · 267 · 367 |
 | `monthly_closing` | 16 | `MonthlyClosingService` | `ApprovalTriggerHelper` · `CollectionService` · `MonthlyClosingService` | 264 · 265 |
@@ -1055,7 +1088,7 @@ erDiagram
 | `idempotency_keys` | 9 | `IdempotencyCleanupService` · `IdempotencyMiddleware` | `IdempotencyMiddleware` | 321 |
 | `local_company` | 32 | `CompanyBootstrapProvisioner` · `CompanyService` · `SettingsService` | `AccountSeatGuard` · `AnnualLeaveService` · `BackupService` · `CompanyBootstrapProvisioner` · `CompanyService` · `MainPcRegistrationService` 외 5 | 001 · 002 · 334 · 348 · 353 · 370 · 371 |
 | `local_subscription` | 32 | `ChatbotService` · `CompanyBootstrapProvisioner` · `WebhookInboundController` | `AccountSeatGuard` · `ChatbotService` · `CompanyBootstrapProvisioner` · `SessionLimitMiddleware` · `SlotPolicyDefaults` · `TenantDeviceService` 외 1 | 003 · 008 · 334 · 346 · 348 · 351 · 352 · 370 · 371 |
-| `local_update_consents` | 7 | `AuthController` | `AuthController` · `UpdateIssueJudge` · `WatchdogConsentReader` | 336 |
+| `local_update_consents` | 7 | `AuthController` | `AuthController` · `UpdateIssueJudge` · `WatchdogConsentReader` | 336 · 373 |
 | `local_update_status` | 9 | `WatchdogStatusWriter` | `AuthController` · `WatchdogConsentReader` | 336 · 340 · 341 |
 | `schedules` | 16 | `UnifiedCalendarController` | `UnifiedCalendarController` | 241 |
 | `sync_tokens` | 7 | `SyncTokenService` | `SyncTokenService` | 350 |
@@ -1208,7 +1241,7 @@ erDiagram
 | `ip_address` | varchar(50) | 가능 |  |  |
 | `created_at` | datetime(6) | 불가 | current_timestamp(6) |  |
 
-#### `form_templates` — 양식정보설정 — paper_mode 분기 기록(원문 낱말 바꿈) (사장님 헌법 2026-05-31)
+#### `form_templates` — 양식정보설정 — paper_mode 분기 박제 (사장님 헌법 2026-05-31)
 
 - 기본 키 `template_id` · 유일 `tenant_id,form_type,default_key` · 인덱스 `tenant_id,form_type,is_active,is_default`
 
@@ -1846,27 +1879,6 @@ erDiagram
 | `voided_at` | datetime(6) | 가능 |  |  |
 | `voided_by` | varchar(36) | 가능 |  |  |
 | `created_at` | datetime(6) | 불가 | current_timestamp(6) |  |
-
-#### `hr_expense_requests`
-
-- 기본 키 `request_id` · 인덱스 `tenant_id,employee_id`
-
-| 칸 | 꼴 | 빈 값 | 기본 | 설명(DDL 주석) |
-|---|---|---|---|---|
-| `request_id` | varchar(36) | 불가 |  |  |
-| `tenant_id` | varchar(36) | 불가 |  |  |
-| `employee_id` | varchar(36) | 불가 |  |  |
-| `request_date` | date | 불가 |  |  |
-| `category` | varchar(50) | 불가 |  |  |
-| `description` | varchar(200) | 불가 |  |  |
-| `amount` | decimal(15,2) | 불가 |  |  |
-| `receipt_url` | varchar(500) | 가능 |  |  |
-| `status` | varchar(20) | 불가 | 'pending' |  |
-| `approved_by` | varchar(36) | 가능 |  |  |
-| `approved_at` | datetime(6) | 가능 |  |  |
-| `reject_reason` | varchar(200) | 가능 |  |  |
-| `created_at` | datetime(6) | 불가 | current_timestamp(6) |  |
-| `updated_at` | datetime(6) | 불가 | current_timestamp(6) |  |
 
 #### `hr_reports`
 
@@ -3099,6 +3111,27 @@ erDiagram
 | `source_id` | varchar(80) | 가능 |  |  |
 | `migrated_source_hash` | varchar(64) | 가능 |  |  |
 
+#### `hr_expense_requests`
+
+- 기본 키 `request_id` · 인덱스 `tenant_id,employee_id`
+
+| 칸 | 꼴 | 빈 값 | 기본 | 설명(DDL 주석) |
+|---|---|---|---|---|
+| `request_id` | varchar(36) | 불가 |  |  |
+| `tenant_id` | varchar(36) | 불가 |  |  |
+| `employee_id` | varchar(36) | 불가 |  |  |
+| `request_date` | date | 불가 |  |  |
+| `category` | varchar(50) | 불가 |  |  |
+| `description` | varchar(200) | 불가 |  |  |
+| `amount` | decimal(15,2) | 불가 |  |  |
+| `receipt_url` | varchar(500) | 가능 |  |  |
+| `status` | varchar(20) | 불가 | 'pending' |  |
+| `approved_by` | varchar(36) | 가능 |  |  |
+| `approved_at` | datetime(6) | 가능 |  |  |
+| `reject_reason` | varchar(200) | 가능 |  |  |
+| `created_at` | datetime(6) | 불가 | current_timestamp(6) |  |
+| `updated_at` | datetime(6) | 불가 | current_timestamp(6) |  |
+
 #### `journal_entries` — 복식부기 분개 헤더 — INSERT ONLY (updated_at 없음)
 
 - 기본 키 `entry_id` · 유일 `tenant_id,entry_no` / `tenant_id,source_type,source_id` · 인덱스 `tenant_id,entry_date` / `tenant_id,ym` / `source_type,source_id`
@@ -3781,7 +3814,7 @@ erDiagram
 
 | 칸 | 꼴 | 빈 값 | 기본 | 설명(DDL 주석) |
 |---|---|---|---|---|
-| `tenant_id` | varchar(36) | 불가 |  | tenants.tenant_id 와 동일값 기록(원문 낱말 바꿈) |
+| `tenant_id` | varchar(36) | 불가 |  | tenants.tenant_id 와 동일값 박제 |
 | `tenant_code` | varchar(20) | 불가 |  |  |
 | `company_name` | varchar(100) | 불가 |  |  |
 | `biz_no` | varchar(12) | 가능 |  |  |

@@ -1,7 +1,8 @@
 # DB 설계서 · ERD — 백오피스
 
-> 세움 PM 브라운킴 · 2026-12-01 · 상태 🟡 초안(독립 검증 전) · 대표 지시 「설계에 데이터베이스 ERD도 추가」
+> 세움 PM 브라운킴 · 2026-12-01 · 상태 🟡 2판([4] 독립 검증 조건부 — 표 · 칸 · 열쇠 전부 일치 · 점선은 이 판에서 고침) · 대표 지시 「설계에 데이터베이스 ERD도 추가」
 > 재료 = `installer/backoffice/*.sql` 16개를 **번호 순으로 접어**(만들기 → 칸 더하기) 기계로 풀었다. MySQL 8(ERP 는 MariaDB). 바닥 main `eb05fe48`.
+> 🟢 고침([4] 검증 2026-12-01): 회사 칸(`tenant_id`)을 통째로 뺀 그림이라 표들이 외딴섬이었다 → 점선으로 그렸다 · CS / 지식 / 결제 이음 5 를 더했다.
 > 🔴 **한계** — 파일을 접은 값이다. 운영 DB 와 맞대어 보지 않았다(운영은 읽기 전용 · 이번에는 접속 0). 저장 프로시저 꼴로 감싼 칸 더하기는 안 잡힐 수 있다.
 > 닿는 기능 번호 = 전수조사 대장 C 의 `REQ-B-` 줄에 표 이름이 나온 것(= `FN-B-`).
 
@@ -12,7 +13,7 @@
 | 표 | **41** |
 | 칸 | **491** |
 | 외래 키(DB 가 강제) | 10 |
-| 이름으로 이은 관계(코드가 지킴 · DB 강제 아님) | 3 |
+| 이름으로 이은 관계(코드가 지킴 · DB 강제 아님) | 21 |
 | 유일 키 | 18 |
 | 보조 인덱스 | 74 |
 | 코드에 쓰는 문장이 없는 표 | 3 |
@@ -63,6 +64,9 @@ erDiagram
   resellers ||--o{ tenants : "reseller_id"
   platforms ||..o{ tenants : "platform_id"
   tenants ||--o{ landing_signups : "tenant_id"
+  tenants ||..o{ tenant_etax_settings : "tenant_id"
+  tenants ||..o{ webhook_outbox : "tenant_id"
+  landing_signups ||..o{ tenant_payments : "signup_token"
   tenants {
     varchar tenant_id PK
     varchar platform_id FK
@@ -77,12 +81,14 @@ erDiagram
   }
   webhook_outbox {
     bigint outbox_id PK
+    char tenant_id FK
   }
   beta_signups {
     varchar signup_id PK
   }
   tenant_payments {
     char payment_id PK
+    varchar signup_token FK
   }
 ```
 
@@ -90,12 +96,18 @@ erDiagram
 
 ```mermaid
 erDiagram
+  tenants ||..o{ tenant_domains : "tenant_id"
+  tenants ||..o{ serial_verify_attempts : "tenant_id"
   tenants ||--o{ tenant_devices : "tenant_id"
+  tenants ||..o{ tenant_update_history : "tenant_id"
+  tenants ||..o{ tenant_update_state : "tenant_id"
   tenant_domains {
     bigint domain_id PK
+    char tenant_id FK
   }
   serial_verify_attempts {
     bigint attempt_id PK
+    varchar tenant_id FK
   }
   serial_verify_locks {
     bigint lock_id PK
@@ -106,9 +118,11 @@ erDiagram
   }
   tenant_update_history {
     bigint history_id PK
+    varchar tenant_id FK
   }
   tenant_update_state {
     varchar tenant_id_hash PK
+    varchar tenant_id FK
   }
 ```
 
@@ -116,7 +130,9 @@ erDiagram
 
 ```mermaid
 erDiagram
+  tenants ||..o{ tenant_rewards : "tenant_id"
   promotions_legacy ||--o{ promotion_usages : "promotion_id"
+  tenants ||..o{ promotion_usages : "tenant_id"
   promotions {
     varchar promotion_id PK
   }
@@ -128,6 +144,7 @@ erDiagram
   }
   tenant_rewards {
     bigint reward_id PK
+    varchar tenant_id FK
   }
   promotions_legacy {
     bigint promotion_id PK
@@ -135,6 +152,7 @@ erDiagram
   promotion_usages {
     bigint usage_id PK
     bigint promotion_id FK
+    char tenant_id FK
   }
 ```
 
@@ -146,6 +164,7 @@ erDiagram
   resellers ||--o{ reseller_serials : "reseller_id"
   resellers ||--o{ reseller_settlements : "reseller_id"
   reseller_settlements ||--o{ reseller_settlement_lines : "settlement_id"
+  tenants ||..o{ reseller_settlement_lines : "tenant_id"
   resellers {
     char reseller_id PK
   }
@@ -167,6 +186,7 @@ erDiagram
   reseller_settlement_lines {
     bigint line_id PK
     bigint settlement_id FK
+    char tenant_id FK
   }
 ```
 
@@ -175,22 +195,36 @@ erDiagram
 ```mermaid
 erDiagram
   resellers ||..o{ bo_cs_tickets : "reseller_id"
+  bo_kb_docs ||..o{ bo_cs_tickets : "kb_doc_id"
+  tenants ||..o{ bo_cs_tickets : "tenant_id"
+  bo_cs_tickets ||..o{ bo_cs_ticket_logs : "ticket_id"
+  bo_cs_tickets ||..o{ bo_cs_replies : "ticket_id"
+  tenants ||..o{ bo_cs_replies : "tenant_id"
+  bo_cs_tickets ||..o{ bo_kb_docs : "source_ticket_id"
   bo_kb_docs ||..o{ bo_kb_doc_logs : "doc_id"
+  tenants ||..o{ bo_ai_export_consents : "tenant_id"
+  tenants ||..o{ bo_cs_outbound : "tenant_id"
   bo_cs_tickets {
     bigint id PK
+    varchar tenant_id FK
     varchar reseller_id FK
+    bigint kb_doc_id FK
   }
   bo_cs_ticket_logs {
     bigint id PK
+    bigint ticket_id FK
   }
   bo_cs_replies {
     varchar reply_id PK
+    bigint ticket_id FK
+    varchar tenant_id FK
   }
   bo_cs_reject_logs {
     bigint id PK
   }
   bo_kb_docs {
     bigint doc_id PK
+    bigint source_ticket_id FK
   }
   bo_kb_doc_logs {
     bigint id PK
@@ -198,9 +232,11 @@ erDiagram
   }
   bo_ai_export_consents {
     bigint id PK
+    varchar tenant_id FK
   }
   bo_cs_outbound {
     varchar outbound_id PK
+    varchar tenant_id FK
   }
   bo_cs_retention_policy {
     tinyint policy_id PK

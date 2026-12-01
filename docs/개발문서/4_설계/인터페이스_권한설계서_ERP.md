@@ -1,6 +1,6 @@
 # 인터페이스 · 권한 설계서 — 히트판 ERP 서버 입구 전수
 
-> 세움 PM 브라운킴 · 2026-12-01 · 상태 🟡 1판(코드에서 기계로 뽑음 · 독립 검증 전)
+> 세움 PM 브라운킴 · 2026-12-01 · 상태 🟡 2판(코드에서 기계로 뽑음 · 🟢 [4] 검증이 잡은 닫힌 입구 14 를 갈라 냄 — 살아 있는 입구 443 · 나머지는 독립 검증 전)
 > 잰 자리 = 바닥 main `eb05fe48` 의 `src/HitPan.API/Controllers`. 동작 미측정.
 > 🔴 **읽는 법** — 「막는 것」 = 클래스 표식 + 메서드 표식. 표식이 없다고 열린 것이 아니다: 입구 안에서 서버가 다시 판정하는 것(급여의 「본인 것만」 등)은 여기 안 보인다 — 기능정의서의 「업무 규칙」 칸을 본다. 「부르는 화면」 = 화면 · 워치독 · 설치기 소스에서 같은 주소 글자를 찾은 것. **「못 찾음」은 「없다」가 아니다**(조각을 이어 만든 주소는 안 잡힌다).
 > 시스템 사이 인터페이스(랜딩 · 백오피스 · 설치기 · 워치독)는 [`../2_기능정의서/통합_기능정의서.md`](../2_기능정의서/통합_기능정의서.md), 백오피스 입구 127은 [`../2_기능정의서/백오피스_기능정의서.md`](../2_기능정의서/백오피스_기능정의서.md) C-6.
@@ -50,13 +50,14 @@
 
 | 막는 것 | 입구 |
 |---|---|
-| 대표 · 관리자 | 139 |
-| 로그인만 | 78 |
-| 회사 사람 누구나 | 72 |
+| 대표 · 관리자 | 131 |
+| 로그인만 | 75 |
+| 회사 사람 누구나 | 70 |
 | 권한 표식(메뉴 코드) | 70 |
 | 판매 역할 | 42 |
-| 익명 | 19 |
 | 구매 역할 | 19 |
+| 익명 | 18 |
+| 닫힘(NonAction) | 14 |
 | 판매 관리 역할 | 10 |
 | 직원 계정 관리 단계 | 8 |
 | **합** | **457** |
@@ -92,13 +93,13 @@
 
 | 방식 · 주소 | 메서드 | 막는 것 | 부르는 화면 · 프로그램 | 기능 |
 |---|---|---|---|---|
-| GET `/api/ai-settings` | `Get` :34 | Authorize(TenantAdminOnly) | `ChatbotService.cs` | 347 |
-| PUT `/api/ai-settings/apikey` | `SaveApiKey` :52 | Authorize(TenantAdminOnly) | `ChatbotService.cs` | 347 |
+| GET `/api/ai-settings` | `Get` :34 | ⬛ 닫힘 — 서버에 등록 안 됨(`[NonAction]`) | `ChatbotService.cs` | 347 |
+| PUT `/api/ai-settings/apikey` | `SaveApiKey` :52 | ⬛ 닫힘 — 서버에 등록 안 됨(`[NonAction]`) | `ChatbotService.cs` | 347 |
 | DELETE `/api/ai-settings/apikey` | `DeleteApiKey` :81 | Authorize(TenantAdminOnly) | `ChatbotService.cs` | 347 |
-| PUT `/api/ai-settings/apikey/{providerId}` | `SaveApiKeyForProvider` :103 | Authorize(TenantAdminOnly) | `ChatbotService.cs` | 347 |
+| PUT `/api/ai-settings/apikey/{providerId}` | `SaveApiKeyForProvider` :103 | ⬛ 닫힘 — 서버에 등록 안 됨(`[NonAction]`) | `ChatbotService.cs` | 347 |
 | DELETE `/api/ai-settings/apikey/{providerId}` | `DeleteApiKeyForProvider` :131 | Authorize(TenantAdminOnly) | `ChatbotService.cs` | 347 |
-| PUT `/api/ai-settings/provider/{providerId}` | `SetActiveProvider` :147 | Authorize(TenantAdminOnly) | `ChatbotService.cs` | 347 |
-| POST `/api/ai-settings/check/{providerId}` | `CheckConnection` :174 | Authorize(TenantAdminOnly) | `ChatbotService.cs` | 347 |
+| PUT `/api/ai-settings/provider/{providerId}` | `SetActiveProvider` :147 | ⬛ 닫힘 — 서버에 등록 안 됨(`[NonAction]`) | `ChatbotService.cs` | 347 |
+| POST `/api/ai-settings/check/{providerId}` | `CheckConnection` :174 | ⬛ 닫힘 — 서버에 등록 안 됨(`[NonAction]`) | `ChatbotService.cs` | 347 |
 
 ### AnnualLeaveController — `AnnualLeaveController.cs`
 
@@ -236,12 +237,12 @@
 | GET `/api/chat/rooms/{roomId}/messages` | `GetMessages` :94 | Authorize | `ChatService.cs` | 296 |
 | POST `/api/chat/rooms/{roomId}/messages` | `SendMessage` :125 | Authorize | `ChatService.cs` | 296 |
 | POST `/api/chat/rooms/{roomId}/read` | `MarkRead` :152 | Authorize | `ChatService.cs` | 296 |
-| DELETE `/api/chat/messages/{messageId}` | `HideMessage` :168 | Authorize | `ChatService.cs` | 296 |
+| DELETE `/api/chat/messages/{messageId}` | `HideMessage` :168 | ⬛ 닫힘 — 서버에 등록 안 됨(`[NonAction]`) | `ChatService.cs` | 296 |
 | GET `/api/chat/employees` | `GetEmployees` :181 | Authorize | `ChatService.cs` | 296 |
 | GET `/api/chat/documents` | `GetDocuments` :193 | Authorize | `ChatService.cs` | 296 |
 | POST `/api/chat/rooms/{roomId}/files` | `SendFile` :210 | Authorize | `ChatService.cs` | 296 |
 | GET `/api/chat/files/{fileId}` | `DownloadFile` :245 | Authorize | `ChatPage.razor` · `ChatPopup.razor` | 296 |
-| GET `/api/chat/storage` | `GetStorage` :275 | Authorize | `ChatService.cs` | 296 |
+| GET `/api/chat/storage` | `GetStorage` :275 | ⬛ 닫힘 — 서버에 등록 안 됨(`[NonAction]`) | `ChatService.cs` | 296 |
 | GET `/api/chat/unread-count` | `GetUnreadCount` :290 | Authorize | `ChatService.cs` | 296 |
 
 ### ChatbotController — `ChatbotController.cs`
@@ -335,8 +336,8 @@
 | POST `/api/devices/revoke/{id}` | `Revoke` :194 | Authorize(TenantOnly) | 못 찾음 | 015 · 325 |
 | POST `/api/devices/approve/{id}` | `Approve` :223 | Authorize(TenantOnly) | `DeviceAuthGate.razor` | 015 · 325 |
 | POST `/api/devices/reject/{id}` | `Reject` :266 | Authorize(TenantOnly) | 못 찾음 | 015 · 325 |
-| POST `/api/devices/mobile-token` | `IssueMobileToken` :298 | Authorize(TenantOnly) | 못 찾음 | 015 · 328 |
-| POST `/api/devices/mobile-register` | `RegisterMobile` :337 | 익명 | `MobileDeviceRegisterPage.razor` | 015 · 328 |
+| POST `/api/devices/mobile-token` | `IssueMobileToken` :298 | ⬛ 닫힘 — 서버에 등록 안 됨(`[NonAction]`) | 못 찾음 | 015 · 328 |
+| POST `/api/devices/mobile-register` | `RegisterMobile` :337 | ⬛ 닫힘 — 서버에 등록 안 됨(`[NonAction]`) | `MobileDeviceRegisterPage.razor` | 015 · 328 |
 | POST `/api/devices/verify-key` | `VerifyKey` :383 | Authorize(TenantOnly) | `DeviceAuthGate.razor` | 325 |
 | POST `/api/devices/reissue-key/{id}` | `ReissueKey` :444 | Authorize(TenantOnly) | `DeviceAuthGate.razor` | 015 · 325 |
 | POST `/api/devices/mainpc-challenge` | `IssueMainPcChallenge` :528 | Authorize(TenantOnly) | `MainPcGate.razor` · `MainPcProofRunner.cs` · `MainPcRetryCoordinator.cs` | 327 |
@@ -672,7 +673,7 @@
 | GET `/api/reports/returns` | `GetReturnReport` :139 | Authorize + Authorize(TenantOnly) | `ReturnStatusPage.razor` | 089 |
 | GET `/api/reports/sales-returns` | `GetSalesReturnReport` :167 | Authorize + Authorize(TenantOnly) | `SalesReturnStatusPage.razor` | 212 |
 | GET `/api/reports/sales-ranking` | `GetSalesRanking` :189 | Authorize + Authorize(TenantOnly) | `SalesRankingPage.razor` | 213 |
-| GET `/api/reports/sales-profitability` | `GetSalesProfitability` :217 | Authorize + Authorize(TenantOnly) | `SalesProfitabilityPage.razor` | 215 · 294 |
+| GET `/api/reports/sales-profitability` | `GetSalesProfitability` :217 | ⬛ 닫힘 — 서버에 등록 안 됨(`[NonAction]`) | `SalesProfitabilityPage.razor` | 215 · 294 |
 | GET `/api/reports/sales-statistics` | `GetSalesStatistics` :240 | Authorize + Authorize(TenantOnly) | `SalesStatisticsPage.razor` | 213 |
 | GET `/api/reports/purchase-ranking` | `GetPurchaseRanking` :263 | Authorize + Authorize(TenantOnly) | `PurchaseRankingPage.razor` | 088 · 089 (컨트롤러) |
 | GET `/api/reports/purchase-statistics` | `GetPurchaseStatistics` :286 | Authorize + Authorize(TenantOnly) | `PurchaseStatisticsPage.razor` | 088 · 089 (컨트롤러) |
@@ -723,12 +724,12 @@
 
 | 방식 · 주소 | 메서드 | 막는 것 | 부르는 화면 · 프로그램 | 기능 |
 |---|---|---|---|---|
-| GET `/api/settings` | `Get` :30 | Authorize + Authorize(TenantAdminOnly) | `SettingsService.cs` | 017 · 347 |
-| PUT `/api/settings` | `Save` :46 | Authorize + Authorize(TenantAdminOnly) | `SettingsService.cs` | 347 |
+| GET `/api/settings` | `Get` :30 | ⬛ 닫힘 — 서버에 등록 안 됨(`[NonAction]`) | `SettingsService.cs` | 017 · 347 |
+| PUT `/api/settings` | `Save` :46 | ⬛ 닫힘 — 서버에 등록 안 됨(`[NonAction]`) | `SettingsService.cs` | 347 |
 | GET `/api/settings/company` | `GetCompany` :75 | Authorize + Authorize(TenantAdminOnly) | `PrintSettingsPage.razor` · `SettingsService.cs` | 001 · 002 |
 | PUT `/api/settings/company` | `SaveCompany` :97 | Authorize + Authorize(TenantAdminOnly) | `PrintSettingsPage.razor` · `SettingsService.cs` | 001 · 347 |
-| POST `/api/settings/validate-unit-price` | `ValidateUnitPrice` :132 | Authorize | 못 찾음 | 017 · 347 |
-| POST `/api/settings/verify-force-edit-password` | `VerifyForceEditPassword` :155 | Authorize + Authorize(TenantAdminOnly) | `SettingsService.cs` | 018 (컨트롤러) |
+| POST `/api/settings/validate-unit-price` | `ValidateUnitPrice` :132 | ⬛ 닫힘 — 서버에 등록 안 됨(`[NonAction]`) | 못 찾음 | 017 · 347 |
+| POST `/api/settings/verify-force-edit-password` | `VerifyForceEditPassword` :155 | ⬛ 닫힘 — 서버에 등록 안 됨(`[NonAction]`) | `SettingsService.cs` | 018 (컨트롤러) |
 | GET `/api/settings/print-common` | `GetPrintCommon` :184 | Authorize + Authorize(TenantAdminOnly) | `FormTemplateEditorDialog.razor` · `PrintSettingsPage.razor` | 019 |
 | PUT `/api/settings/print-common` | `SavePrintCommon` :202 | Authorize + Authorize(TenantAdminOnly) | `FormTemplateEditorDialog.razor` · `PrintSettingsPage.razor` | 019 |
 | GET `/api/settings/cooltime` | `GetCooltime` :223 | Authorize + Authorize(TenantAdminOnly) | `SettingsService.cs` | 016 · 304 |
