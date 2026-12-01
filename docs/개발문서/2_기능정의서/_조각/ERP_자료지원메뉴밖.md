@@ -749,7 +749,7 @@
 | 업무 영역 | 그 밖(설치·업데이트) |
 | 한 줄 정의 | (만든 뜻) 설치 파일이 시리얼 + 계정 ID 를 내면 도메인 · 터널을 만들어 돌려준다 |
 | 들어가는 길 | `POST api/install/provision-tunnel`(`C/InstallController.cs:31~:35` 익명) |
-| 입력 · 처리 · 결과 | 두 값이 비었나만 본다(시리얼 대조는 「할 일」 주석뿐 — 통합 FN-X-030) → `S/CloudflareProvisioningService.cs:27`(등록 `A/Program.cs:152`) — 도메인 · 터널 발급 API 를 직접 부르는 코드(통합 FN-X-041). 자격이 설정돼 있지 않으면 502 + 로그(`:48~:53`). **부르는 곳 0**(`git grep -n -E "provision-tunnel|api/install/" -- src installer scripts .github` = 받는 파일뿐 — 통합 인용). 실제 설치의 터널 발급은 본사가 한다(FN-X-010 · 038) |
+| 입력 · 처리 · 결과 | 입구의 검사 = 비공개 보안 칸 S-14(통합 FN-X-030) → `S/CloudflareProvisioningService.cs:27`(등록 `A/Program.cs:152`) — 도메인 · 터널 발급 API 를 직접 부르는 코드(통합 FN-X-041). 자격이 설정돼 있지 않으면 502 + 로그(`:48~:53`). **부르는 곳 0**(`git grep -n -E "provision-tunnel|api/install/" -- src installer scripts .github` = 받는 파일뿐 — 통합 인용). 실제 설치의 터널 발급은 본사가 한다(FN-X-010 · 038) |
 | 구현 자리 | 위 |
 | 🔴 구현 상태 | 🟡(받는 쪽만) |
 | 🔴 검증 상태 | **없음** |
