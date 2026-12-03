@@ -15,3 +15,8 @@ src/HitPan.Web/wwwroot/appsettings.Development.json linguist-generated
 # 원본 그대로(5,682 B · LF)가 법무 조건이다 — CRLF 로 풀리면 바이트가 바뀌어 「수정본」 이 된다.
 # 이 한 파일만 문다(*.txt 전체 금지) · 시험 FormalTitleFontEmbedGateTests G1 이 길이 · SHA 로 잰다.
 src/HitPan.Application/Resources/Fonts/NotoSerifKR-OFL.txt text eol=lf
+
+# R1 시험 증거는 바이트 그대로(2026-12-04 · 검증팀 재검토 1 R-P1-3 · 작2 지시문 §6)
+# 스크립트가 CRLF 로 쓰고 그 바이트로 SHA256SUMS.txt 를 만든다 — 줄끝을 바꾸면 해시가 안 맞아 「변조 의심」이 된다.
+# 이 성적서 증거만 문다(기존 증거 폴더는 건드리지 않음).
+docs/검증/증거/시험성적서_R1/** -text
