@@ -301,7 +301,7 @@ $md.Add("- 스크립트 = scripts/readonly/20261203_r1_preinstall_state.ps1 · �
 $md.Add('- A 「있음」 = 설치기가 그 걸음을 건너뛴다는 뜻(A1 MariaDB · A2 .NET · A3 VC++ · A4 재설치 분기 · A5 슬롯 · A6 이전 설치 자리)')
 $md.Add("- 🔴 흔적(B 있음) $trace 건 · 설치기 건너뛰기 조건 걸림(A 있음) $skip 건 · 확인 불가 $unk 건 — 판정 아님(판정 = 검증팀)")
 $md.Add('')
-foreach ($sec in @(@('A', '설치기가 걸음을 건너뛰는 조건'), @('B', '흔적'), @('C', '환경 — 고객 PC 와 다른 점'))) {
+foreach ($sec in @(@('A', '설치기가 걸음을 건너뛰는 조건'), @('B', '흔적'), @('C', '환경 — 고객 컴퓨터와 다른 점'))) {   # 「PC」 낱말을 쓰지 않는다 — 사용자 이름이 pc 면 가림 점검에 헛걸린다(R2-P1-2)
     $md.Add("## $($sec[0]). $($sec[1])")
     $md.Add('')
     $md.Add('| 칸 | 자리 | 값 | 무엇 / 사유 |')
@@ -319,11 +319,18 @@ $rawText = @("시각(KST) $startedKst · $Label · 관리자 $isAdmin · 스크�
 [System.IO.File]::WriteAllLines($rawPath, [string[]]$rawText, (New-Object System.Text.UTF8Encoding($true)))
 
 # 가림 점검 — 자격증명 모양 · 사용자/컴퓨터 이름이 증거 파일에 남았나(남았으면 커밋 · 푸시하지 않는다)
+# 2026-12-04 개정(검증팀 재검토 2 R2-P1-2): 자리표 <USER> · <PC> · <USERPROFILE> 을 지운 뒤 센다 ·
+#   ASCII 이름은 낱말 경계로만(이름이 user · pc 같은 흔한 낱말이어도 「Users」 · 「실측PC」 에 헛걸리지 않게) · 비 ASCII 이름은 경계 없이
+#   — 푸시 점검(20261203_r1_evidence_push_scan.ps1)과 같은 판정식
 $pat = New-Object System.Collections.Generic.List[string]
 foreach ($x in @('--token', 'eyJ', 'PASSWORD', 'TUNNEL_TOKEN', 'TunnelToken')) { $pat.Add([regex]::Escape($x)) }
-foreach ($x in @($env:USERNAME, $env:COMPUTERNAME)) { if ($x -and $x.Length -ge 2) { $pat.Add([regex]::Escape($x)) } }
+foreach ($x in @($env:USERNAME, $env:COMPUTERNAME)) {
+    if ($x -and $x.Length -ge 2) {
+        if ($x -match '^[\x00-\x7F]+$') { $pat.Add('(?<![\p{L}\p{N}_])' + [regex]::Escape($x) + '(?![\p{L}\p{N}_])') } else { $pat.Add([regex]::Escape($x)) }
+    }
+}
 $rx = '(?i)(' + ($pat -join '|') + ')'
-$hits = @(($md + $rawText) | Where-Object { $_ -match $rx }).Count
+$hits = @(($md + $rawText) | Where-Object { ($_ -replace '<(USER|PC|USERPROFILE)>', '') -match $rx }).Count
 $md.Add('## 가림 점검')
 $md.Add('')
 $md.Add("- 자격증명 모양 5종(스크립트 안 목록) · 사용자 이름 · 컴퓨터 이름이 걸린 줄 = **$hits** 줄 (0 이 아니면 커밋 · 푸시하지 않는다 · 이 줄은 낱말을 적지 않아 다시 걸리지 않는다)")
