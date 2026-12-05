@@ -1,0 +1,114 @@
+﻿kind	label	tool_value	direct_value	match
+check	local_company · 줄 수	99	99	YES
+check	local_subscription · 줄 수	46	46	YES
+check	users · 줄 수	63	63	YES
+check	users · is_parent=1 줄 수	21	21	YES
+check	user_sessions · 줄 수	97	97	YES
+check	partners · 줄 수	45	45	YES
+check	partners · tenant_id 가 local_company 의 tenant_id 와 같은 줄 수	23	23	YES
+check	user_terms_consent · 줄 수	37	37	YES
+check	user_terms_consent · agree_service · agree_privacy · agree_subscription · agree_data_ownership 모두 1 인 줄 수	18	18	YES
+check	user_terms_consent · terms_version IS NOT NULL 줄 수	24	24	YES
+check	user_terms_consent · terms_version 빈 글 아님 줄 수	12	12	YES
+check	user_terms_consent · agreed_at IS NOT NULL 줄 수	29	29	YES
+check	user_terms_consent · client_ip IS NOT NULL 줄 수	27	27	YES
+check	user_terms_consent · client_ip 빈 글 아님 줄 수	18	18	YES
+check	local_update_status · 줄 수	94	94	YES
+check	local_update_status · latest_version = 1.3.69 줄 수	24	24	YES
+check	local_update_apply_status · 줄 수	54	54	YES
+check	local_update_apply_status · applied_version = 1.3.69 줄 수	1	1	YES
+business88	ai_conversations	10	10	YES
+business88	approval_doc_lines	57	57	YES
+business88	approval_documents	84	84	YES
+business88	approval_history	21	21	YES
+business88	attendance	61	61	YES
+business88	bank_transactions	93	93	YES
+business88	bills	16	16	YES
+business88	bom_cost_cache	60	60	YES
+business88	bom_headers	76	76	YES
+business88	bom_items	62	62	YES
+business88	card_payment_lines	44	44	YES
+business88	card_payments	17	17	YES
+business88	cashbook	78	78	YES
+business88	collections	25	25	YES
+business88	custom_order_specs	87	87	YES
+business88	delivery_tracking	66	66	YES
+business88	departments	68	68	YES
+business88	document_conversions	14	14	YES
+business88	esign_records	58	58	YES
+business88	evaluations	28	28	YES
+business88	events	19	19	YES
+business88	expenses	40	40	YES
+business88	haccp_logs	34	34	YES
+business88	hr_expense_requests	88	88	YES
+business88	annual_leave_grants	89	89	YES
+business88	employee_leave_of_absence	6	6	YES
+business88	hr_reports	49	49	YES
+business88	inventory_lots	7	7	YES
+business88	item_groups	8	8	YES
+business88	item_special_prices	86	86	YES
+business88	item_specs	77	77	YES
+business88	item_stock	26	26	YES
+business88	items	31	31	YES
+business88	journal_entries	22	22	YES
+business88	journal_lines	96	96	YES
+business88	labor_contracts	4	4	YES
+business88	resignation_letters	15	15	YES
+business88	leave_requests	73	73	YES
+business88	ledger_balance_snapshot	91	91	YES
+business88	legacy_unposted_document_lines	74	74	YES
+business88	legacy_unposted_documents	39	39	YES
+business88	material_price_history	82	82	YES
+business88	mold_assets	59	59	YES
+business88	mold_production_log	90	90	YES
+business88	monthly_closing	64	64	YES
+business88	monthly_summary	75	75	YES
+business88	monthly_summary_sources	20	20	YES
+business88	overtime	47	47	YES
+business88	partner_balance	32	32	YES
+business88	partner_contacts	0	0	YES
+business88	partner_legacy_balances	36	36	YES
+business88	partner_special_prices	38	38	YES
+business88	payroll_slips	85	85	YES
+business88	payroll_slip_lines	27	27	YES
+business88	severance_payments	30	30	YES
+business88	partners	45	45	YES
+business88	payments	11	11	YES
+business88	purchase_order_items	48	48	YES
+business88	purchase_orders	65	65	YES
+business88	purchase_receipt_items	69	69	YES
+business88	purchase_receipts	41	41	YES
+business88	purchase_return_items	35	35	YES
+business88	purchase_returns	24	24	YES
+business88	quotation_items	5	5	YES
+business88	quotations	12	12	YES
+business88	sales_deliveries	43	43	YES
+business88	sales_delivery_items	29	29	YES
+business88	sales_order_items	42	42	YES
+business88	sales_orders	53	53	YES
+business88	sales_return_items	98	98	YES
+business88	sales_returns	55	55	YES
+business88	schedules	51	51	YES
+business88	service_tickets	3	3	YES
+business88	status_history	70	70	YES
+business88	stock_adjust_logs	18	18	YES
+business88	stock_alerts	33	33	YES
+business88	stock_ledger	80	80	YES
+business88	tax_invoice_items	9	9	YES
+business88	tax_invoices	83	83	YES
+business88	work_in_process	71	71	YES
+business88	chat_rooms	67	67	YES
+business88	chat_room_members	13	13	YES
+business88	chat_messages	23	23	YES
+business88	chat_files	72	72	YES
+business88	cs_requests	56	56	YES
+business88	cs_outbox	50	50	YES
+business88	cs_replies	81	81	YES
+business88	cs_rating_outbox	95	95	YES
+summary88	표 수 …	88 · 읽은 표 = 88 · 0 줄 표 = 1 · 칸 없음 표 = 0 · 못 읽음 표 = 0 · 88 표 모두 0 = 거짓	88 · 읽은 표 = 88 · 0 줄 표 = 1 · 칸 없음 표 = 0 · 못 읽음 표 = 0 · 88 표 모두 0 = 거짓	YES
+skeleton5	accounts	2	2	YES
+skeleton5	employees	79	79	YES
+skeleton5	labor_policy_settings	52	52	YES
+skeleton5	positions	92	92	YES
+skeleton5	warehouses	1	1	YES
+# lines 112 · match 112 · mismatch 0 · tool last line = 정상 · perturb = False

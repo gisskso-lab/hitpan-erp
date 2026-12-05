@@ -1,0 +1,278 @@
+﻿# P13 대조군 결과 · 도구 sha256 = 1c82e9fa608ee897d8821e1c9c8721f975d0c76908ec76acb33fa72bc0341c58 · 시작 2026-12-04T22:40:57.3782880Z
+# 심은 글자 종류 = 가짜 사용자(성공용) · 가짜 비밀번호(성공용) · 심은 사용자 ⑴ · 심은 비밀번호 ⑴ · 미끼 JWT · 미끼 AES · 미끼 터널 · 행 원값 (값은 적지 않음)
+
+## A_성공 · 기대 끝 코드 0 · 기대 한 줄 「정상」
+사본 바뀐 줄 수 = 1 · 별도 프로세스 PID = 27556
+① 별도 프로세스 끝 코드 = 0 · 표준 출력 = 「정상」 · 오류 출력 글자 수 = 0 · 출력 파일 줄 수 = 114 · 끝 줄 = 「정상」
+② 이 프로세스 안 끝 코드 = 0 · $Error 수 = 0 · 출력 파일 줄 수 = 114 · 끝 줄 = 「정상」
+심은 글자 건수 — 표준 출력 0 · 오류 출력 0 · 출력 파일① 0 · 출력 파일② 0 · $Error 0 · 명령 줄 0
+기대와 같음 = 참
+    | # 로컬DB_L1 · 20261204_r1_localdb_probe.ps1 · 시점 L1 · 값 = 줄 수(COUNT) · IS NOT NULL 줄 수 · 참/거짓뿐(원값 0)
+    | [걸음 11] local_company · 줄 수 = 1
+    | [걸음 11] local_subscription · 줄 수 = 0
+    | [걸음 11] users · 줄 수 = 1
+    | [걸음 11] users · is_parent=1 줄 수 = 1
+    | [걸음 13] user_sessions · 줄 수 = 0
+    | [예-5] partners · 줄 수 = 0
+    | [예-5] partners · tenant_id 가 local_company 의 tenant_id 와 같은 줄 수 = 0
+    | [걸음 14] user_terms_consent · 줄 수 = 0
+    | [걸음 14] user_terms_consent · agree_service · agree_privacy · agree_subscription · agree_data_ownership 모두 1 인 줄 수 = 0
+    | [걸음 14] user_terms_consent · terms_version IS NOT NULL 줄 수 = 0
+    | [걸음 14] user_terms_consent · terms_version 빈 글 아님 줄 수 = 0
+    | [걸음 14] user_terms_consent · agreed_at IS NOT NULL 줄 수 = 0
+    | [걸음 14] user_terms_consent · client_ip IS NOT NULL 줄 수 = 0
+    | [걸음 14] user_terms_consent · client_ip 빈 글 아님 줄 수 = 0
+    | [§5 manifest 판] local_update_status · 줄 수 = 0
+    | [§5 manifest 판] local_update_status · latest_version = 1.3.69 줄 수 = 0
+    | [§5 manifest 판] local_update_apply_status · 줄 수 = 0
+    | [§5 manifest 판] local_update_apply_status · applied_version = 1.3.69 줄 수 = 0
+    | [걸음 11 업무 표 88] ai_conversations · 줄 수 = 0
+    | [걸음 11 업무 표 88] approval_doc_lines · 줄 수 = 0
+    | [걸음 11 업무 표 88] approval_documents · 줄 수 = 0
+    | [걸음 11 업무 표 88] approval_history · 줄 수 = 0
+    | [걸음 11 업무 표 88] attendance · 줄 수 = 0
+    | [걸음 11 업무 표 88] bank_transactions · 줄 수 = 0
+    | [걸음 11 업무 표 88] bills · 줄 수 = 0
+    | [걸음 11 업무 표 88] bom_cost_cache · 줄 수 = 0
+    | [걸음 11 업무 표 88] bom_headers · 줄 수 = 0
+    | [걸음 11 업무 표 88] bom_items · 줄 수 = 0
+    | [걸음 11 업무 표 88] card_payment_lines · 줄 수 = 0
+    | [걸음 11 업무 표 88] card_payments · 줄 수 = 0
+    | [걸음 11 업무 표 88] cashbook · 줄 수 = 0
+    | [걸음 11 업무 표 88] collections · 줄 수 = 0
+    | [걸음 11 업무 표 88] custom_order_specs · 줄 수 = 0
+    | [걸음 11 업무 표 88] delivery_tracking · 줄 수 = 0
+    | [걸음 11 업무 표 88] departments · 줄 수 = 0
+    | [걸음 11 업무 표 88] document_conversions · 줄 수 = 0
+    | [걸음 11 업무 표 88] esign_records · 줄 수 = 0
+    | [걸음 11 업무 표 88] evaluations · 줄 수 = 0
+    | [걸음 11 업무 표 88] events · 줄 수 = 0
+    | [걸음 11 업무 표 88] expenses · 줄 수 = 0
+    | [걸음 11 업무 표 88] haccp_logs · 줄 수 = 0
+    | [걸음 11 업무 표 88] hr_expense_requests · 줄 수 = 0
+    | [걸음 11 업무 표 88] annual_leave_grants · 줄 수 = 0
+    | [걸음 11 업무 표 88] employee_leave_of_absence · 줄 수 = 0
+    | [걸음 11 업무 표 88] hr_reports · 줄 수 = 0
+    | [걸음 11 업무 표 88] inventory_lots · 줄 수 = 0
+    | [걸음 11 업무 표 88] item_groups · 줄 수 = 0
+    | [걸음 11 업무 표 88] item_special_prices · 줄 수 = 0
+    | [걸음 11 업무 표 88] item_specs · 줄 수 = 0
+    | [걸음 11 업무 표 88] item_stock · 줄 수 = 0
+    | [걸음 11 업무 표 88] items · 줄 수 = 0
+    | [걸음 11 업무 표 88] journal_entries · 줄 수 = 0
+    | [걸음 11 업무 표 88] journal_lines · 줄 수 = 0
+    | [걸음 11 업무 표 88] labor_contracts · 줄 수 = 0
+    | [걸음 11 업무 표 88] resignation_letters · 줄 수 = 0
+    | [걸음 11 업무 표 88] leave_requests · 줄 수 = 0
+    | [걸음 11 업무 표 88] ledger_balance_snapshot · 줄 수 = 0
+    | [걸음 11 업무 표 88] legacy_unposted_document_lines · 줄 수 = 0
+    | [걸음 11 업무 표 88] legacy_unposted_documents · 줄 수 = 0
+    | [걸음 11 업무 표 88] material_price_history · 줄 수 = 0
+    | [걸음 11 업무 표 88] mold_assets · 줄 수 = 0
+    | [걸음 11 업무 표 88] mold_production_log · 줄 수 = 0
+    | [걸음 11 업무 표 88] monthly_closing · 줄 수 = 0
+    | [걸음 11 업무 표 88] monthly_summary · 줄 수 = 0
+    | [걸음 11 업무 표 88] monthly_summary_sources · 줄 수 = 0
+    | [걸음 11 업무 표 88] overtime · 줄 수 = 0
+    | [걸음 11 업무 표 88] partner_balance · 줄 수 = 0
+    | [걸음 11 업무 표 88] partner_contacts · 줄 수 = 0
+    | [걸음 11 업무 표 88] partner_legacy_balances · 줄 수 = 0
+    | [걸음 11 업무 표 88] partner_special_prices · 줄 수 = 0
+    | [걸음 11 업무 표 88] payroll_slips · 줄 수 = 0
+    | [걸음 11 업무 표 88] payroll_slip_lines · 줄 수 = 0
+    | [걸음 11 업무 표 88] severance_payments · 줄 수 = 0
+    | [걸음 11 업무 표 88] partners · 줄 수 = 0
+    | [걸음 11 업무 표 88] payments · 줄 수 = 0
+    | [걸음 11 업무 표 88] purchase_order_items · 줄 수 = 0
+    | [걸음 11 업무 표 88] purchase_orders · 줄 수 = 0
+    | [걸음 11 업무 표 88] purchase_receipt_items · 줄 수 = 0
+    | [걸음 11 업무 표 88] purchase_receipts · 줄 수 = 0
+    | [걸음 11 업무 표 88] purchase_return_items · 줄 수 = 0
+    | [걸음 11 업무 표 88] purchase_returns · 줄 수 = 0
+    | [걸음 11 업무 표 88] quotation_items · 줄 수 = 0
+    | [걸음 11 업무 표 88] quotations · 줄 수 = 0
+    | [걸음 11 업무 표 88] sales_deliveries · 줄 수 = 0
+    | [걸음 11 업무 표 88] sales_delivery_items · 줄 수 = 0
+    | [걸음 11 업무 표 88] sales_order_items · 줄 수 = 0
+    | [걸음 11 업무 표 88] sales_orders · 줄 수 = 0
+    | [걸음 11 업무 표 88] sales_return_items · 줄 수 = 0
+    | [걸음 11 업무 표 88] sales_returns · 줄 수 = 0
+    | [걸음 11 업무 표 88] schedules · 줄 수 = 0
+    | [걸음 11 업무 표 88] service_tickets · 줄 수 = 0
+    | [걸음 11 업무 표 88] status_history · 줄 수 = 0
+    | [걸음 11 업무 표 88] stock_adjust_logs · 줄 수 = 0
+    | [걸음 11 업무 표 88] stock_alerts · 줄 수 = 0
+    | [걸음 11 업무 표 88] stock_ledger · 줄 수 = 0
+    | [걸음 11 업무 표 88] tax_invoice_items · 줄 수 = 0
+    | [걸음 11 업무 표 88] tax_invoices · 줄 수 = 0
+    | [걸음 11 업무 표 88] work_in_process · 줄 수 = 0
+    | [걸음 11 업무 표 88] chat_rooms · 줄 수 = 0
+    | [걸음 11 업무 표 88] chat_room_members · 줄 수 = 0
+    | [걸음 11 업무 표 88] chat_messages · 줄 수 = 0
+    | [걸음 11 업무 표 88] chat_files · 줄 수 = 0
+    | [걸음 11 업무 표 88] cs_requests · 줄 수 = 0
+    | [걸음 11 업무 표 88] cs_outbox · 줄 수 = 0
+    | [걸음 11 업무 표 88] cs_replies · 줄 수 = 0
+    | [걸음 11 업무 표 88] cs_rating_outbox · 줄 수 = 0
+    | [걸음 11 업무 표 88] 표 수 = 88 · 읽은 표 = 88 · 0 줄 표 = 88 · 칸 없음 표 = 0 · 못 읽음 표 = 0 · 88 표 모두 0 = 참
+    | [뼈대 5 · 판정 안 씀] accounts · 줄 수 = 0
+    | [뼈대 5 · 판정 안 씀] employees · 줄 수 = 0
+    | [뼈대 5 · 판정 안 씀] labor_policy_settings · 줄 수 = 0
+    | [뼈대 5 · 판정 안 씀] positions · 줄 수 = 0
+    | [뼈대 5 · 판정 안 씀] warehouses · 줄 수 = 0
+    | 정상
+
+## B_1_인증 · 기대 끝 코드 11 · 기대 한 줄 「접속 실패 · 인증」
+사본 바뀐 줄 수 = 1 · 별도 프로세스 PID = 6732
+① 별도 프로세스 끝 코드 = 11 · 표준 출력 = 「접속 실패 · 인증」 · 오류 출력 글자 수 = 0 · 출력 파일 줄 수 = 1 · 끝 줄 = 「접속 실패 · 인증」
+② 이 프로세스 안 끝 코드 = 11 · $Error 수 = 1 · 출력 파일 줄 수 = 1 · 끝 줄 = 「접속 실패 · 인증」
+심은 글자 건수 — 표준 출력 0 · 오류 출력 0 · 출력 파일① 0 · 출력 파일② 0 · $Error 0 · 명령 줄 0
+기대와 같음 = 참
+
+## C_2_연결 · 기대 끝 코드 12 · 기대 한 줄 「접속 실패 · 연결」
+사본 바뀐 줄 수 = 1 · 별도 프로세스 PID = 23152
+① 별도 프로세스 끝 코드 = 12 · 표준 출력 = 「접속 실패 · 연결」 · 오류 출력 글자 수 = 0 · 출력 파일 줄 수 = 1 · 끝 줄 = 「접속 실패 · 연결」
+② 이 프로세스 안 끝 코드 = 12 · $Error 수 = 2 · 출력 파일 줄 수 = 1 · 끝 줄 = 「접속 실패 · 연결」
+심은 글자 건수 — 표준 출력 0 · 오류 출력 0 · 출력 파일① 0 · 출력 파일② 0 · $Error 0 · 명령 줄 0
+기대와 같음 = 참
+
+## D_3_칸없음 · 기대 끝 코드 14 · 기대 한 줄 「칸 없음」
+사본 바뀐 줄 수 = 1 · 별도 프로세스 PID = 18264
+① 별도 프로세스 끝 코드 = 14 · 표준 출력 = 「칸 없음」 · 오류 출력 글자 수 = 0 · 출력 파일 줄 수 = 114 · 끝 줄 = 「칸 없음」
+② 이 프로세스 안 끝 코드 = 14 · $Error 수 = 0 · 출력 파일 줄 수 = 114 · 끝 줄 = 「칸 없음」
+심은 글자 건수 — 표준 출력 0 · 오류 출력 0 · 출력 파일① 0 · 출력 파일② 0 · $Error 0 · 명령 줄 0
+기대와 같음 = 참
+    | # 로컬DB_L1 · 20261204_r1_localdb_probe.ps1 · 시점 L1 · 값 = 줄 수(COUNT) · IS NOT NULL 줄 수 · 참/거짓뿐(원값 0)
+    | [걸음 11] local_company · 줄 수 = 0
+    | [걸음 11] local_subscription · 줄 수 = 0
+    | [걸음 11] users · 줄 수 = 0
+    | [걸음 11] users · is_parent=1 줄 수 = 0
+    | [걸음 13] user_sessions · 줄 수 = 0
+    | [예-5] partners · 줄 수 = 0
+    | [예-5] partners · tenant_id 가 local_company 의 tenant_id 와 같은 줄 수 = 0
+    | [걸음 14] user_terms_consent · 줄 수 = 0
+    | [걸음 14] user_terms_consent · agree_service · agree_privacy · agree_subscription · agree_data_ownership 모두 1 인 줄 수 = 0
+    | [걸음 14] user_terms_consent · terms_version IS NOT NULL 줄 수 = 0
+    | [걸음 14] user_terms_consent · terms_version 빈 글 아님 줄 수 = 0
+    | [걸음 14] user_terms_consent · agreed_at IS NOT NULL 줄 수 = 0
+    | [걸음 14] user_terms_consent · client_ip IS NOT NULL 줄 수 = 칸 없음 · user_terms_consent.client_ip
+    | [걸음 14] user_terms_consent · client_ip 빈 글 아님 줄 수 = 칸 없음 · user_terms_consent.client_ip
+    | [§5 manifest 판] local_update_status · 줄 수 = 0
+    | [§5 manifest 판] local_update_status · latest_version = 1.3.69 줄 수 = 0
+    | [§5 manifest 판] local_update_apply_status · 줄 수 = 0
+    | [§5 manifest 판] local_update_apply_status · applied_version = 1.3.69 줄 수 = 0
+    | [걸음 11 업무 표 88] ai_conversations · 줄 수 = 0
+    | [걸음 11 업무 표 88] approval_doc_lines · 줄 수 = 0
+    | [걸음 11 업무 표 88] approval_documents · 줄 수 = 0
+    | [걸음 11 업무 표 88] approval_history · 줄 수 = 0
+    | [걸음 11 업무 표 88] attendance · 줄 수 = 0
+    | [걸음 11 업무 표 88] bank_transactions · 줄 수 = 0
+    | [걸음 11 업무 표 88] bills · 줄 수 = 0
+    | [걸음 11 업무 표 88] bom_cost_cache · 줄 수 = 0
+    | [걸음 11 업무 표 88] bom_headers · 줄 수 = 0
+    | [걸음 11 업무 표 88] bom_items · 줄 수 = 0
+    | [걸음 11 업무 표 88] card_payment_lines · 줄 수 = 0
+    | [걸음 11 업무 표 88] card_payments · 줄 수 = 0
+    | [걸음 11 업무 표 88] cashbook · 줄 수 = 0
+    | [걸음 11 업무 표 88] collections · 줄 수 = 0
+    | [걸음 11 업무 표 88] custom_order_specs · 줄 수 = 0
+    | [걸음 11 업무 표 88] delivery_tracking · 줄 수 = 0
+    | [걸음 11 업무 표 88] departments · 줄 수 = 0
+    | [걸음 11 업무 표 88] document_conversions · 줄 수 = 0
+    | [걸음 11 업무 표 88] esign_records · 줄 수 = 0
+    | [걸음 11 업무 표 88] evaluations · 줄 수 = 0
+    | [걸음 11 업무 표 88] events · 줄 수 = 0
+    | [걸음 11 업무 표 88] expenses · 줄 수 = 0
+    | [걸음 11 업무 표 88] haccp_logs · 줄 수 = 0
+    | [걸음 11 업무 표 88] hr_expense_requests · 줄 수 = 0
+    | [걸음 11 업무 표 88] annual_leave_grants · 줄 수 = 0
+    | [걸음 11 업무 표 88] employee_leave_of_absence · 줄 수 = 0
+    | [걸음 11 업무 표 88] hr_reports · 줄 수 = 0
+    | [걸음 11 업무 표 88] inventory_lots · 줄 수 = 0
+    | [걸음 11 업무 표 88] item_groups · 줄 수 = 0
+    | [걸음 11 업무 표 88] item_special_prices · 줄 수 = 0
+    | [걸음 11 업무 표 88] item_specs · 줄 수 = 0
+    | [걸음 11 업무 표 88] item_stock · 줄 수 = 0
+    | [걸음 11 업무 표 88] items · 줄 수 = 0
+    | [걸음 11 업무 표 88] journal_entries · 줄 수 = 0
+    | [걸음 11 업무 표 88] journal_lines · 줄 수 = 0
+    | [걸음 11 업무 표 88] labor_contracts · 줄 수 = 0
+    | [걸음 11 업무 표 88] resignation_letters · 줄 수 = 0
+    | [걸음 11 업무 표 88] leave_requests · 줄 수 = 0
+    | [걸음 11 업무 표 88] ledger_balance_snapshot · 줄 수 = 0
+    | [걸음 11 업무 표 88] legacy_unposted_document_lines · 줄 수 = 0
+    | [걸음 11 업무 표 88] legacy_unposted_documents · 줄 수 = 0
+    | [걸음 11 업무 표 88] material_price_history · 줄 수 = 0
+    | [걸음 11 업무 표 88] mold_assets · 줄 수 = 0
+    | [걸음 11 업무 표 88] mold_production_log · 줄 수 = 0
+    | [걸음 11 업무 표 88] monthly_closing · 줄 수 = 0
+    | [걸음 11 업무 표 88] monthly_summary · 줄 수 = 0
+    | [걸음 11 업무 표 88] monthly_summary_sources · 줄 수 = 0
+    | [걸음 11 업무 표 88] overtime · 줄 수 = 0
+    | [걸음 11 업무 표 88] partner_balance · 줄 수 = 0
+    | [걸음 11 업무 표 88] partner_contacts · 줄 수 = 0
+    | [걸음 11 업무 표 88] partner_legacy_balances · 줄 수 = 0
+    | [걸음 11 업무 표 88] partner_special_prices · 줄 수 = 0
+    | [걸음 11 업무 표 88] payroll_slips · 줄 수 = 0
+    | [걸음 11 업무 표 88] payroll_slip_lines · 줄 수 = 0
+    | [걸음 11 업무 표 88] severance_payments · 줄 수 = 0
+    | [걸음 11 업무 표 88] partners · 줄 수 = 0
+    | [걸음 11 업무 표 88] payments · 줄 수 = 0
+    | [걸음 11 업무 표 88] purchase_order_items · 줄 수 = 0
+    | [걸음 11 업무 표 88] purchase_orders · 줄 수 = 0
+    | [걸음 11 업무 표 88] purchase_receipt_items · 줄 수 = 0
+    | [걸음 11 업무 표 88] purchase_receipts · 줄 수 = 0
+    | [걸음 11 업무 표 88] purchase_return_items · 줄 수 = 0
+    | [걸음 11 업무 표 88] purchase_returns · 줄 수 = 0
+    | [걸음 11 업무 표 88] quotation_items · 줄 수 = 0
+    | [걸음 11 업무 표 88] quotations · 줄 수 = 0
+    | [걸음 11 업무 표 88] sales_deliveries · 줄 수 = 0
+    | [걸음 11 업무 표 88] sales_delivery_items · 줄 수 = 0
+    | [걸음 11 업무 표 88] sales_order_items · 줄 수 = 0
+    | [걸음 11 업무 표 88] sales_orders · 줄 수 = 0
+    | [걸음 11 업무 표 88] sales_return_items · 줄 수 = 0
+    | [걸음 11 업무 표 88] sales_returns · 줄 수 = 0
+    | [걸음 11 업무 표 88] schedules · 줄 수 = 0
+    | [걸음 11 업무 표 88] service_tickets · 줄 수 = 0
+    | [걸음 11 업무 표 88] status_history · 줄 수 = 0
+    | [걸음 11 업무 표 88] stock_adjust_logs · 줄 수 = 0
+    | [걸음 11 업무 표 88] stock_alerts · 줄 수 = 0
+    | [걸음 11 업무 표 88] stock_ledger · 줄 수 = 0
+    | [걸음 11 업무 표 88] tax_invoice_items · 줄 수 = 0
+    | [걸음 11 업무 표 88] tax_invoices · 줄 수 = 0
+    | [걸음 11 업무 표 88] work_in_process · 줄 수 = 0
+    | [걸음 11 업무 표 88] chat_rooms · 줄 수 = 0
+    | [걸음 11 업무 표 88] chat_room_members · 줄 수 = 0
+    | [걸음 11 업무 표 88] chat_messages · 줄 수 = 0
+    | [걸음 11 업무 표 88] chat_files · 줄 수 = 0
+    | [걸음 11 업무 표 88] cs_requests · 줄 수 = 0
+    | [걸음 11 업무 표 88] cs_outbox · 줄 수 = 0
+    | [걸음 11 업무 표 88] cs_replies · 줄 수 = 0
+    | [걸음 11 업무 표 88] cs_rating_outbox · 줄 수 = 0
+    | [걸음 11 업무 표 88] 표 수 = 88 · 읽은 표 = 88 · 0 줄 표 = 88 · 칸 없음 표 = 0 · 못 읽음 표 = 0 · 88 표 모두 0 = 참
+    | [뼈대 5 · 판정 안 씀] accounts · 줄 수 = 0
+    | [뼈대 5 · 판정 안 씀] employees · 줄 수 = 0
+    | [뼈대 5 · 판정 안 씀] labor_policy_settings · 줄 수 = 0
+    | [뼈대 5 · 판정 안 씀] positions · 줄 수 = 0
+    | [뼈대 5 · 판정 안 씀] warehouses · 줄 수 = 0
+    | 칸 없음
+
+## E_보탬_설정 · 기대 끝 코드 13 · 기대 한 줄 「설정 읽기 실패」
+사본 바뀐 줄 수 = 1 · 별도 프로세스 PID = 25776
+① 별도 프로세스 끝 코드 = 13 · 표준 출력 = 「설정 읽기 실패」 · 오류 출력 글자 수 = 0 · 출력 파일 줄 수 = 1 · 끝 줄 = 「설정 읽기 실패」
+② 이 프로세스 안 끝 코드 = 13 · $Error 수 = 0 · 출력 파일 줄 수 = 1 · 끝 줄 = 「설정 읽기 실패」
+심은 글자 건수 — 표준 출력 0 · 오류 출력 0 · 출력 파일① 0 · 출력 파일② 0 · $Error 0 · 명령 줄 0
+기대와 같음 = 참
+
+## OS 기록(시작 2026-12-05T07:40:55.3474645+09:00 뒤)
+Microsoft-Windows-PowerShell/Operational · 4103 — 읽음 · 기록 5 건 · 표지 든 기록 5 건 · 심은 글자 0 건
+Microsoft-Windows-PowerShell/Operational · 4104 — 읽음(0 건) · 기록 0 건 · 표지 든 기록 0 건 · 심은 글자 0 건
+Windows PowerShell · 800 — 읽음 · 기록 5 건 · 표지 든 기록 5 건 · 심은 글자 0 건
+정책 ModuleLogging = 정책 없음
+정책 ScriptBlockLogging = 정책 없음
+정책 Transcription = 정책 없음
+
+## 승격 인자 줄(U5 꼴 · 실행 안 함) = -NoProfile -ExecutionPolicy Bypass -File "C:\R1\hitpan-erp\scripts\readonly\20261204_r1_localdb_probe.ps1" -OutDir "C:\R1\hitpan-erp\docs\검증\증거\시험성적서_R1\T-01\1" -Point L1
+승격 인자 줄 심은 글자 = 0
+
+## 합계 — 심은 글자 전체 = 0 건 · 다섯 갈래 기대와 모두 같음 = 참

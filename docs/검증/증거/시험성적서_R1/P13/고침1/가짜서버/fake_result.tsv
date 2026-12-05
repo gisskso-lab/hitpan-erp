@@ -1,0 +1,21 @@
+﻿mode	tool	tool_sha256	exit	stdout_line	out_file_last_line
+normal	old	f2a7949422bfcdc0	0	정상	정상
+normal	new	c965634443e407fa	0	정상	정상
+cols2	old	f2a7949422bfcdc0	0	정상	정상
+cols2	new	c965634443e407fa	15	알 수 없는 실패	알 수 없는 실패
+extra_field	old	f2a7949422bfcdc0	0	정상	정상
+extra_field	new	c965634443e407fa	15	알 수 없는 실패	알 수 없는 실패
+seq_handshake	old	f2a7949422bfcdc0	0	정상	정상
+seq_handshake	new	c965634443e407fa	15	알 수 없는 실패	알 수 없는 실패
+seq_login	old	f2a7949422bfcdc0	0	정상	정상
+seq_login	new	c965634443e407fa	15	알 수 없는 실패	알 수 없는 실패
+seq_query	old	f2a7949422bfcdc0	0	정상	정상
+seq_query	new	c965634443e407fa	15	알 수 없는 실패	알 수 없는 실패
+seq_row	old	f2a7949422bfcdc0	0	정상	정상
+seq_row	new	c965634443e407fa	15	알 수 없는 실패	알 수 없는 실패
+seq_carry	old	f2a7949422bfcdc0	0	정상	정상
+seq_carry	new	c965634443e407fa	15	알 수 없는 실패	알 수 없는 실패
+rows2	old	f2a7949422bfcdc0	15	알 수 없는 실패	알 수 없는 실패
+rows2	new	c965634443e407fa	15	알 수 없는 실패	알 수 없는 실패
+empty_row	old	f2a7949422bfcdc0	15	알 수 없는 실패	알 수 없는 실패
+empty_row	new	c965634443e407fa	15	알 수 없는 실패	알 수 없는 실패
