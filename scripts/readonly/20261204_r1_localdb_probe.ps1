@@ -48,6 +48,9 @@ class P13Wire {
     [int]$Seq = 0
     [int]$ErrNo = 0
     [int]$ConnTries = 0
+    # 고침 1(아르고스 7426951970) — 마지막 Query 의 열 수 꾸러미 값 · 필드 수보다 남는 바이트가 있던 행 수(COUNT 형식 검사용)
+    [int]$LastCols = 0
+    [int]$LastExtra = 0
 
     [bool] Open([string]$hostName, [int]$port, [int]$timeoutMs) {
         $addrs = [System.Net.Dns]::GetHostAddresses($hostName)
@@ -91,6 +94,8 @@ class P13Wire {
     [byte[]] ReadPacket() {
         $h = $this.ReadExact(4)
         $len = [int]$h[0] -bor ([int]$h[1] -shl 8) -bor ([int]$h[2] -shl 16)
+        # 고침 1 — 받은 순서 번호가 기대 번호와 다르면 규약 오류로 끊는다(→ 15 · 글은 고정 · 값 안 넣음)
+        if ([int]$h[3] -ne $this.Seq) { throw [System.IO.InvalidDataException]::new('p13: protocol') }
         $this.Seq = ([int]$h[3] + 1) -band 0xFF
         if ($len -eq 0) { return [byte[]]::new(0) }
         return $this.ReadExact($len)
@@ -229,6 +234,8 @@ class P13Wire {
     [System.Collections.Generic.List[object]] Query([string]$sql) {
         $this.ErrNo = 0
         $this.Seq = 0
+        $this.LastCols = 0
+        $this.LastExtra = 0
         $b = [System.Text.Encoding]::UTF8.GetBytes($sql)
         $pkt = [byte[]]::new($b.Length + 1)
         $pkt[0] = 3   # COM_QUERY
@@ -241,6 +248,7 @@ class P13Wire {
         if ($p[0] -eq 0) { return $rows }
         $pos = 0
         $ncol = [int]$this.LenEnc($p, [ref]$pos)
+        $this.LastCols = $ncol
         for ($k = 0; $k -lt $ncol; $k++) { $null = $this.ReadPacket() }
         $e = $this.ReadPacket()
         if ($e.Length -lt 1 -or $e[0] -ne 0xFE) { throw [System.IO.InvalidDataException]::new('p13: no column EOF') }
@@ -256,6 +264,7 @@ class P13Wire {
                 $vals[$k] = [System.Text.Encoding]::UTF8.GetString($r, $pos, $len)
                 $pos += $len
             }
+            if ($pos -ne $r.Length) { $this.LastExtra++ }   # 고침 1 — 열 수보다 필드가 더 있는 행(행 끝 뒤 남는 바이트)
             $rows.Add($vals)
         }
         return $rows
@@ -455,6 +464,8 @@ function Invoke-P13Probe {
             if ($miss.Count -gt 0) { return @('MISS', ('칸 없음 · ' + ($miss -join ', '))) }
             $rs = $wire.Query($sql)
             if ($null -eq $rs) { return @('UNREAD', ('못 읽음 · 오류 번호 ' + $wire.ErrNo)) }
+            # 고침 1(아르고스 7426951970) — COUNT 결과는 열 정확히 1 · 행마다 필드 정확히 1 · 아니면 규약 오류로 끊는다(→ 15 · 정상 관찰로 적지 않음)
+            if ($wire.LastCols -ne 1 -or $wire.LastExtra -ne 0) { throw [System.IO.InvalidDataException]::new('p13: protocol') }
             if ($rs.Count -ne 1) { return @('UNREAD', '못 읽음 · 줄 수 다름') }
             $v = [string]$rs[0][0]
             if ($v -notmatch '^[0-9]{1,19}$') { return @('UNREAD', '못 읽음 · 숫자 아님') }   # 숫자 밖 글자는 내지 않는다(원값 0)
