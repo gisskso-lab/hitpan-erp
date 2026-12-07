@@ -1,0 +1,6 @@
+152 out.txt
+ 91 err.txt
+243 total
+SELECT * FROM no_such_tbl_rehearsal
+--------------
+

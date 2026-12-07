@@ -1,0 +1,6 @@
+/tmp/claude/s/682724267558/scratchpad/wt94/docs/검증/증거/시험성적서_R1/T-01/0_실측전/P16_덧리허설_J4/R-d_drv/steps/06_Z.sh: line 1: out.txt: No such file or directory
+/tmp/claude/s/682724267558/scratchpad/wt94/docs/검증/증거/시험성적서_R1/T-01/0_실측전/P16_덧리허설_J4/R-d_drv/steps/06_Z.sh: line 1: err.txt: No such file or directory
+sha256sum: out.txt: No such file or directory
+sha256sum: err.txt: No such file or directory
+sha256sum: hist_before.txt: No such file or directory
+sha256sum: hist_after.txt: No such file or directory

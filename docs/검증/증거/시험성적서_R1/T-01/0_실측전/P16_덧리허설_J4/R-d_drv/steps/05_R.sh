@@ -1,0 +1,1 @@
+cd "/tmp/claude/s/682724267558/scratchpad/wt94/docs/검증/증거/시험성적서_R1/T-01/0_실측전/P16_덧리허설_J4/R-d" && sed -n '1,20p' input.sql | sed '4s/리허설시험사/{시험회사}/' | cmp - <(sed -n '1,20p' "/tmp/claude/s/682724267558/scratchpad/wt94/docs/개발문서/06_통합_인수시험/시험성적서_R1_별첨_운영읽기질의.sql") && echo "b00_revert_cmp=0" >> meta.txt

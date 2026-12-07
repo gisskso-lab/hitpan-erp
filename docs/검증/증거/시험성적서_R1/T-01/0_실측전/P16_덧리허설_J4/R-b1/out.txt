@@ -1,0 +1,10 @@
+--------------
+SELECT 1 AS b01_before_err
+--------------
+
+b01_before_err
+1
+--------------
+SELECT * FROM no_such_tbl_rehearsal
+--------------
+

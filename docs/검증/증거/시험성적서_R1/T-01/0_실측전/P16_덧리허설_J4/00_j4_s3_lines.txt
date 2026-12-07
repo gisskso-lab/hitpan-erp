@@ -1,0 +1,29 @@
+## P0a J-4 :70
+mkdir -p "$(dirname "<시도 폴더>")" && mkdir "<시도 폴더>" && cd "<시도 폴더>" && : > input.sql
+## P0b J-4 :71
+sha256sum "<질의>"
+## P0c J-4 :72
+tr -dc '\r' < "<질의>" | wc -c
+## P0d J-4 :73-76
+cd "<시도 폴더>" && cat > meta.txt <<'EOF'
+cmd=sh -c 'echo $$ > tail.pid; exec tail -n +1 -f input.sql' | ssh -T -o UserKnownHostsFile="<known_hosts 경로>" -o StrictHostKeyChecking=yes root@<주소> 'mysql --default-character-set=utf8mb4 --skip-reconnect -B -n -v hitpan_backoffice' > out.txt 2> err.txt
+query_sha256=2d9a45c0d5557110fa9ab1e8a905088f66c3f5613a35ad2c1bb24e4e5f61fc50
+EOF
+## H0 J-4 :85
+cd "<시도 폴더>" && { ssh -T -o UserKnownHostsFile="<known_hosts 경로>" -o StrictHostKeyChecking=yes root@<주소> 'mysql --version; stat -c "%n|%s|%Y" -- "${MYSQL_HISTFILE:-$HOME/.mysql_history}"' > hist_before.txt 2>&1; echo "rc=$? at=$(date +%FT%T%:z)" >> hist_before.txt; }
+## A1 J-4 :93
+cd "<시도 폴더>" && { echo "start=$(date +%FT%T%:z)" >> meta.txt; sh -c 'echo $$ > tail.pid; exec tail -n +1 -f input.sql' | ssh -T -o UserKnownHostsFile="<known_hosts 경로>" -o StrictHostKeyChecking=yes root@<주소> 'mysql --default-character-set=utf8mb4 --skip-reconnect -B -n -v hitpan_backoffice' > out.txt 2> err.txt; echo "rc=$? end=$(date +%FT%T%:z)" >> meta.txt; }
+## BCHK J-4 :99
+cd "<시도 폴더>" && wc -c out.txt err.txt && tail -n 3 out.txt
+## B00 J-4 :100
+cd "<시도 폴더>" && [ ! -s err.txt ] && sed -n '4s/{시험회사}/<시험회사>/;1,20p' "<질의>" >> input.sql && echo "B00 append=$(date +%FT%T%:z)" >> meta.txt
+## B01 J-4 :101
+cd "<시도 폴더>" && [ ! -s err.txt ] && sed -n '22,78p' "<질의>" >> input.sql && echo "B01 append=$(date +%FT%T%:z)" >> meta.txt
+## R J-4 :109
+cd "<시도 폴더>" && sed -n '1,20p' input.sql | sed '4s/<시험회사>/{시험회사}/' | cmp - <(sed -n '1,20p' "<질의>") && echo "b00_revert_cmp=0" >> meta.txt
+## K J-4 :115
+cd "<시도 폴더>" && kill "$(cat tail.pid)" && echo "kill_tail=$(date +%FT%T%:z)" >> meta.txt
+## H1 J-4 :123
+cd "<시도 폴더>" && { ssh -T -o UserKnownHostsFile="<known_hosts 경로>" -o StrictHostKeyChecking=yes root@<주소> 'mysql --version; stat -c "%n|%s|%Y" -- "${MYSQL_HISTFILE:-$HOME/.mysql_history}"' > hist_after.txt 2>&1; echo "rc=$? at=$(date +%FT%T%:z)" >> hist_after.txt; }
+## Z J-4 :129
+cd "<시도 폴더>" && for f in input.sql out.txt err.txt; do echo "$f cr=$(tr -dc '\r' < "$f" | wc -c)"; done >> meta.txt && sha256sum input.sql out.txt err.txt meta.txt hist_before.txt hist_after.txt > sha256sums.txt
