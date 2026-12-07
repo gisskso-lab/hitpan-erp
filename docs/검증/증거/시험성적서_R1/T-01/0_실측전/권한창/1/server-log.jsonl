@@ -1,0 +1,6 @@
+{"t":"2026-12-07T03:11:26.398Z","event":"listen","host":"127.0.0.1","port":18419,"lifeMs":240000,"node":"v26.14.0"}
+{"t":"2026-12-07T03:11:41.364Z","method":"OPTIONS","path":"/api/devices/mainpc-proof","status":204,"pre":{"origin":true,"access-control-request-method":true,"access-control-request-headers":true,"access-control-request-private-network":false,"access-control-request-local-network":false}}
+{"t":"2026-12-07T03:11:41.368Z","method":"POST","path":"/api/devices/mainpc-proof","status":200,"pre":{"origin":true,"access-control-request-method":false,"access-control-request-headers":false,"access-control-request-private-network":false,"access-control-request-local-network":false}}
+{"t":"2026-12-07T03:11:41.379Z","method":"OPTIONS","path":"/api/devices/mainpc-proof","status":204,"pre":{"origin":true,"access-control-request-method":true,"access-control-request-headers":true,"access-control-request-private-network":false,"access-control-request-local-network":false}}
+{"t":"2026-12-07T03:11:41.381Z","method":"POST","path":"/api/devices/mainpc-proof","status":200,"pre":{"origin":true,"access-control-request-method":false,"access-control-request-headers":false,"access-control-request-private-network":false,"access-control-request-local-network":false}}
+{"t":"2026-12-07T03:15:26.423Z","event":"exit","why":"life"}

@@ -1,0 +1,9 @@
+# 도구 판 (2026-12-07 · 개발 PC 스크래치 · 사용자 경로 가림)
+node --version = v26.14.0
+playwright (require('playwright/package.json').version) = 1.65.2
+playwright-core = 1.65.2
+[VER] browser.version() = 159.0.8154.6 | executable = chromium-1255
+PLAYWRIGHT_BROWSERS_PATH 폴더 안 =  .links,chromium-1255,chromium_headless_shell-1255,ffmpeg-1013,winldd-1007
+node 실행 파일 = node-v26.14.0-win-x64\node.exe (P17 도구 폴더 p17v3\node26 · PATH 맨 앞에 둠)
+playwright node_modules = P17 스크래치 p17v4 의 node_modules 를 실측 폴더로 복사(원본 손 0)
+chromium 폴더 = P17 도구 폴더 p17v3\browsers\chromium-1255 (환경 변수 PLAYWRIGHT_BROWSERS_PATH)
