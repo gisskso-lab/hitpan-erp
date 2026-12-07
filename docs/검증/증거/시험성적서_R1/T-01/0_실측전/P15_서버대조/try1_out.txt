@@ -1,0 +1,87 @@
+/opt/hitpan/backoffice-api
+/opt/hitpan/backoffice-api:
+total 4180
+drwxr-xr-x  5   1001   1001    4096 2026-11-07 16:37:47.804881633 +0900 .
+drwxr-xr-x 14 root   root      4096 2026-11-07 16:38:03.331894974 +0900 ..
+-rw-r--r--  1 197609 197121     127 2026-06-04 16:31:36.000000000 +0900 appsettings.Development.json
+-rw-r--r--  1   1001   1001    2539 2026-11-07 16:37:46.666891538 +0900 appsettings.json
+-rw-------  1 root   root      1050 2026-06-11 17:41:22.018883689 +0900 appsettings.Production.json
+-rw-r--r--  1   1001   1001   23040 2026-11-07 16:37:45.748899527 +0900 BCrypt.Net-Next.dll
+-rw-r--r--  1   1001   1001  246272 2026-11-07 16:37:45.921898021 +0900 Dapper.dll
+-rw-r--r--  1   1001   1001   72504 2026-11-07 16:37:45.922898013 +0900 HitPan.Backoffice.API
+-rw-r--r--  1   1001   1001   14887 2026-11-07 16:37:45.921898021 +0900 HitPan.Backoffice.API.deps.json
+-rw-r--r--  1   1001   1001 1143808 2026-11-07 16:37:46.105896420 +0900 HitPan.Backoffice.API.dll
+-rw-r--r--  1   1001   1001  169820 2026-11-07 16:37:46.105896420 +0900 HitPan.Backoffice.API.pdb
+-rw-r--r--  1   1001   1001     469 2026-11-07 16:37:46.103896437 +0900 HitPan.Backoffice.API.runtimeconfig.json
+-rw-r--r--  1   1001   1001      53 2026-11-07 16:37:46.103896437 +0900 HitPan.Backoffice.API.staticwebassets.endpoints.json
+drwxr-xr-x  3   1001   1001    4096 2026-11-07 16:37:46.668891520 +0900 installer
+drwxr-xr-x  2   1001   1001    4096 2026-11-07 16:37:46.639891773 +0900 LatoFont
+-rw-r--r--  1   1001   1001   51984 2026-11-07 16:37:46.651891668 +0900 Microsoft.AspNetCore.Authentication.JwtBearer.dll
+-rw-r--r--  1   1001   1001   65840 2026-11-07 16:37:46.651891668 +0900 Microsoft.AspNetCore.OpenApi.dll
+-rw-r--r--  1   1001   1001   63768 2026-11-07 16:37:46.650891677 +0900 Microsoft.Extensions.DependencyInjection.Abstractions.dll
+-rw-r--r--  1   1001   1001   65320 2026-11-07 16:37:46.651891668 +0900 Microsoft.Extensions.Logging.Abstractions.dll
+-rw-r--r--  1   1001   1001   19480 2026-11-07 16:37:46.646891712 +0900 Microsoft.IdentityModel.Abstractions.dll
+-rw-r--r--  1   1001   1001  142368 2026-11-07 16:37:46.653891651 +0900 Microsoft.IdentityModel.JsonWebTokens.dll
+-rw-r--r--  1   1001   1001   36888 2026-11-07 16:37:46.646891712 +0900 Microsoft.IdentityModel.Logging.dll
+-rw-r--r--  1   1001   1001   40376 2026-11-07 16:37:46.646891712 +0900 Microsoft.IdentityModel.Protocols.dll
+-rw-r--r--  1   1001   1001  120240 2026-11-07 16:37:46.652891659 +0900 Microsoft.IdentityModel.Protocols.OpenIdConnect.dll
+-rw-r--r--  1   1001   1001  324128 2026-11-07 16:37:46.655891633 +0900 Microsoft.IdentityModel.Tokens.dll
+-rw-r--r--  1   1001   1001  211344 2026-11-07 16:37:46.654891642 +0900 Microsoft.OpenApi.dll
+-rw-r--r--  1   1001   1001  881000 2026-11-07 16:37:46.662891572 +0900 MySqlConnector.dll
+-rw-r--r--  1   1001   1001  411648 2026-11-07 16:37:46.674891468 +0900 QuestPDF.dll
+drwxr-xr-x  9   1001   1001    4096 2026-11-07 16:37:47.574883636 +0900 runtimes
+-rw-r--r--  1   1001   1001   89520 2026-11-07 16:37:46.672891485 +0900 System.IdentityModel.Tokens.Jwt.dll
+-rw-r--r--  1   1001   1001     497 2026-11-07 16:37:47.805881625 +0900 web.config
+
+/opt/hitpan/backoffice-api/installer/backoffice:
+total 164
+drwxr-xr-x 2 1001 1001  4096 2026-11-07 16:37:46.671891494 +0900 .
+drwxr-xr-x 3 1001 1001  4096 2026-11-07 16:37:46.668891520 +0900 ..
+-rw-r--r-- 1 1001 1001 49162 2026-11-07 16:37:46.670891503 +0900 00_backoffice_core.sql
+-rw-r--r-- 1 1001 1001  3635 2026-11-07 16:37:46.671891494 +0900 10_backoffice_payment.sql
+-rw-r--r-- 1 1001 1001  2582 2026-11-07 16:37:46.671891494 +0900 11_backoffice_payment_z3_approved_at.sql
+-rw-r--r-- 1 1001 1001  6829 2026-11-07 16:37:46.671891494 +0900 20_backoffice_telemetry.sql
+-rw-r--r-- 1 1001 1001  1984 2026-11-07 16:37:46.671891494 +0900 30_backoffice_tenants_extra_accounts.sql
+-rw-r--r-- 1 1001 1001 10294 2026-11-07 16:37:46.671891494 +0900 31_backoffice_z2_landing_signups_tenant_fk.sql
+-rw-r--r-- 1 1001 1001  1927 2026-11-07 16:37:46.671891494 +0900 32_backoffice_s2_owner.sql
+-rw-r--r-- 1 1001 1001  6220 2026-11-07 16:37:46.671891494 +0900 40_backoffice_cs.sql
+-rw-r--r-- 1 1001 1001  6158 2026-11-07 16:37:46.671891494 +0900 41_backoffice_cs_kb.sql
+-rw-r--r-- 1 1001 1001  2471 2026-11-07 16:37:46.671891494 +0900 42_backoffice_cs_stages.sql
+-rw-r--r-- 1 1001 1001  4976 2026-11-07 16:37:46.671891494 +0900 43_backoffice_promotion_legacy_align.sql
+-rw-r--r-- 1 1001 1001  4617 2026-11-07 16:37:46.671891494 +0900 44_backoffice_pricing_plan_columns.sql
+-rw-r--r-- 1 1001 1001  7590 2026-11-07 16:37:46.671891494 +0900 45_backoffice_cs_outbound_retention.sql
+-rw-r--r-- 1 1001 1001  5277 2026-11-07 16:37:46.671891494 +0900 46_backoffice_email_send_history.sql
+-rw-r--r-- 1 1001 1001  9185 2026-11-07 16:37:46.671891494 +0900 90_seed_permissions.sql
+-rw-r--r-- 1 1001 1001  2277 2026-11-07 16:37:46.671891494 +0900 91_seed_admin.sql
+/opt/hitpan/backoffice-api/installer/backoffice/00_backoffice_core.sql 49162 2026-11-07 16:37:46.670891503 +0900
+/opt/hitpan/backoffice-api/installer/backoffice/10_backoffice_payment.sql 3635 2026-11-07 16:37:46.671891494 +0900
+/opt/hitpan/backoffice-api/installer/backoffice/11_backoffice_payment_z3_approved_at.sql 2582 2026-11-07 16:37:46.671891494 +0900
+/opt/hitpan/backoffice-api/installer/backoffice/20_backoffice_telemetry.sql 6829 2026-11-07 16:37:46.671891494 +0900
+/opt/hitpan/backoffice-api/installer/backoffice/30_backoffice_tenants_extra_accounts.sql 1984 2026-11-07 16:37:46.671891494 +0900
+/opt/hitpan/backoffice-api/installer/backoffice/31_backoffice_z2_landing_signups_tenant_fk.sql 10294 2026-11-07 16:37:46.671891494 +0900
+/opt/hitpan/backoffice-api/installer/backoffice/32_backoffice_s2_owner.sql 1927 2026-11-07 16:37:46.671891494 +0900
+/opt/hitpan/backoffice-api/installer/backoffice/40_backoffice_cs.sql 6220 2026-11-07 16:37:46.671891494 +0900
+/opt/hitpan/backoffice-api/installer/backoffice/41_backoffice_cs_kb.sql 6158 2026-11-07 16:37:46.671891494 +0900
+/opt/hitpan/backoffice-api/installer/backoffice/42_backoffice_cs_stages.sql 2471 2026-11-07 16:37:46.671891494 +0900
+/opt/hitpan/backoffice-api/installer/backoffice/43_backoffice_promotion_legacy_align.sql 4976 2026-11-07 16:37:46.671891494 +0900
+/opt/hitpan/backoffice-api/installer/backoffice/44_backoffice_pricing_plan_columns.sql 4617 2026-11-07 16:37:46.671891494 +0900
+/opt/hitpan/backoffice-api/installer/backoffice/45_backoffice_cs_outbound_retention.sql 7590 2026-11-07 16:37:46.671891494 +0900
+/opt/hitpan/backoffice-api/installer/backoffice/46_backoffice_email_send_history.sql 5277 2026-11-07 16:37:46.671891494 +0900
+/opt/hitpan/backoffice-api/installer/backoffice/90_seed_permissions.sql 9185 2026-11-07 16:37:46.671891494 +0900
+/opt/hitpan/backoffice-api/installer/backoffice/91_seed_admin.sql 2277 2026-11-07 16:37:46.671891494 +0900
+ddc836372239a23076be80d65fd3c583a746f0e3eca0a4ec7d2667c4b5f4b168  /opt/hitpan/backoffice-api/installer/backoffice/00_backoffice_core.sql
+e527361a5274183d0df25f55fb0b97ae55f72c8e2e7efd84a4a2acdef81c4839  /opt/hitpan/backoffice-api/installer/backoffice/10_backoffice_payment.sql
+bc3644b65ba5cc6296823bb599a2f5d6dcb57dec14c19fdc2408595b81f419c9  /opt/hitpan/backoffice-api/installer/backoffice/11_backoffice_payment_z3_approved_at.sql
+09c21542d28e64cbefb46e9ea2b1ca0fdc3f4a7b8d78dbff905191bd3190a452  /opt/hitpan/backoffice-api/installer/backoffice/20_backoffice_telemetry.sql
+528bbdd93b041dafb1dd59897af8fd0b2e15e85f99809130f109d5a0e60fca8e  /opt/hitpan/backoffice-api/installer/backoffice/30_backoffice_tenants_extra_accounts.sql
+f63b2369f9d65110f464f0c4f2519f468e0a8955d1a5379b884f06ce08d063d0  /opt/hitpan/backoffice-api/installer/backoffice/31_backoffice_z2_landing_signups_tenant_fk.sql
+977ba94ec79c5a4bf824789ad634136bcef3c8219867c1ac5befe2833ec2871d  /opt/hitpan/backoffice-api/installer/backoffice/32_backoffice_s2_owner.sql
+66f40889db0b4ac2d62997f598421577914d5d907333945166c2ddc4b942ec11  /opt/hitpan/backoffice-api/installer/backoffice/40_backoffice_cs.sql
+070ae03ae25a3e4031dc6161f6eb273dc46b0c31665019d61b0691cef83d8b56  /opt/hitpan/backoffice-api/installer/backoffice/41_backoffice_cs_kb.sql
+e693d15df36a674522177b6e186c7cffc32af02051df48fc9b64c404f3b40fd6  /opt/hitpan/backoffice-api/installer/backoffice/42_backoffice_cs_stages.sql
+5f44476062f001a6570e76ae60c2420b397f928e2a0849944fd6194007a9e539  /opt/hitpan/backoffice-api/installer/backoffice/43_backoffice_promotion_legacy_align.sql
+562388b625147a9a7f41256743cca76b68cd0763d798d537c38d6557dbe339ef  /opt/hitpan/backoffice-api/installer/backoffice/44_backoffice_pricing_plan_columns.sql
+7fb8e89a93fa119e5cd9719c5c97442fb18483dc3e9ea4d04e10f1eab3ade00c  /opt/hitpan/backoffice-api/installer/backoffice/45_backoffice_cs_outbound_retention.sql
+ba2f00e24d32118678346e93afc957d2040e1aad3b84970cb07651b3dcd08cc7  /opt/hitpan/backoffice-api/installer/backoffice/46_backoffice_email_send_history.sql
+3f39911270d752db011f6582fac380aa2c6e6097d2a0b43fa90aa6af8ad25c37  /opt/hitpan/backoffice-api/installer/backoffice/90_seed_permissions.sql
+ad455f53e81884f6740f4a51e71154fbf432a7be08e288418d40a70821df70fb  /opt/hitpan/backoffice-api/installer/backoffice/91_seed_admin.sql
