@@ -1,0 +1,114 @@
++-------------------------+-----------------+
+| version                 | version_comment |
++-------------------------+-----------------+
+| 8.0.45-0ubuntu0.24.04.1 | (Ubuntu)        |
++-------------------------+-----------------+
++-----------+---------------+------------+--------------------+
+| cs_client | cs_connection | cs_results | coll_connection    |
++-----------+---------------+------------+--------------------+
+| utf8mb4   | utf8mb4       | utf8mb4    | utf8mb4_0900_ai_ci |
++-----------+---------------+------------+--------------------+
++------------+-------------+--------------------+
+| current_db | cs_database | coll_database      |
++------------+-------------+--------------------+
+| NULL       | utf8mb4     | utf8mb4_0900_ai_ci |
++------------+-------------+--------------------+
++-------------------+----------------------+
+| current_user_name | session_tx_read_only |
++-------------------+----------------------+
+| root@localhost    |                    1 |
++-------------------+----------------------+
++----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+| Grants for root@localhost                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
++----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+| GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, DROP, RELOAD, SHUTDOWN, PROCESS, FILE, REFERENCES, INDEX, ALTER, SHOW DATABASES, SUPER, CREATE TEMPORARY TABLES, LOCK TABLES, EXECUTE, REPLICATION SLAVE, REPLICATION CLIENT, CREATE VIEW, SHOW VIEW, CREATE ROUTINE, ALTER ROUTINE, CREATE USER, EVENT, TRIGGER, CREATE TABLESPACE, CREATE ROLE, DROP ROLE ON *.* TO `root`@`localhost` WITH GRANT OPTION                                                                                                                                                                                                                                                                                                                                                                                     |
+| GRANT APPLICATION_PASSWORD_ADMIN,AUDIT_ABORT_EXEMPT,AUDIT_ADMIN,AUTHENTICATION_POLICY_ADMIN,BACKUP_ADMIN,BINLOG_ADMIN,BINLOG_ENCRYPTION_ADMIN,CLONE_ADMIN,CONNECTION_ADMIN,ENCRYPTION_KEY_ADMIN,FIREWALL_EXEMPT,FLUSH_OPTIMIZER_COSTS,FLUSH_STATUS,FLUSH_TABLES,FLUSH_USER_RESOURCES,GROUP_REPLICATION_ADMIN,GROUP_REPLICATION_STREAM,INNODB_REDO_LOG_ARCHIVE,INNODB_REDO_LOG_ENABLE,PASSWORDLESS_USER_ADMIN,PERSIST_RO_VARIABLES_ADMIN,REPLICATION_APPLIER,REPLICATION_SLAVE_ADMIN,RESOURCE_GROUP_ADMIN,RESOURCE_GROUP_USER,ROLE_ADMIN,SENSITIVE_VARIABLES_OBSERVER,SERVICE_CONNECTION_ADMIN,SESSION_VARIABLES_ADMIN,SET_USER_ID,SHOW_ROUTINE,SYSTEM_USER,SYSTEM_VARIABLES_ADMIN,TABLE_ENCRYPTION_ADMIN,TELEMETRY_LOG_ADMIN,XA_RECOVER_ADMIN ON *.* TO `root`@`localhost` WITH GRANT OPTION |
+| GRANT PROXY ON ``@`` TO `root`@`localhost` WITH GRANT OPTION                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
++----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
++-------------------+----------------------------+------------------------+
+| SCHEMA_NAME       | DEFAULT_CHARACTER_SET_NAME | DEFAULT_COLLATION_NAME |
++-------------------+----------------------------+------------------------+
+| hitpan_backoffice | utf8mb4                    | utf8mb4_unicode_ci     |
++-------------------+----------------------------+------------------------+
++-------------------+------------------------+--------+--------------------+
+| TABLE_SCHEMA      | TABLE_NAME             | ENGINE | TABLE_COLLATION    |
++-------------------+------------------------+--------+--------------------+
+| hitpan_backoffice | bo_email_send_history  | InnoDB | utf8mb4_unicode_ci |
+| hitpan_backoffice | landing_signups        | InnoDB | utf8mb4_unicode_ci |
+| hitpan_backoffice | serial_verify_attempts | InnoDB | utf8mb4_unicode_ci |
+| hitpan_backoffice | tenants                | InnoDB | utf8mb4_unicode_ci |
++-------------------+------------------------+--------+--------------------+
++-------------------+------------------------+------------------+-----------------------------+------------------+-------------+----------------------+------------------------+--------------------+--------------------+
+| TABLE_SCHEMA      | TABLE_NAME             | ORDINAL_POSITION | COLUMN_NAME                 | COLUMN_TYPE      | IS_NULLABLE | COLUMN_DEFAULT       | default_quoted         | CHARACTER_SET_NAME | COLLATION_NAME     |
++-------------------+------------------------+------------------+-----------------------------+------------------+-------------+----------------------+------------------------+--------------------+--------------------+
+| hitpan_backoffice | bo_email_send_history  |                1 | send_id                     | varchar(36)      | NO          | NULL                 | NULL                   | utf8mb4            | utf8mb4_unicode_ci |
+| hitpan_backoffice | bo_email_send_history  |                2 | to_email                    | varchar(200)     | NO          | NULL                 | NULL                   | utf8mb4            | utf8mb4_unicode_ci |
+| hitpan_backoffice | bo_email_send_history  |                3 | subject                     | varchar(200)     | YES         | NULL                 | NULL                   | utf8mb4            | utf8mb4_unicode_ci |
+| hitpan_backoffice | bo_email_send_history  |                4 | result                      | varchar(20)      | NO          | NULL                 | NULL                   | utf8mb4            | utf8mb4_unicode_ci |
+| hitpan_backoffice | bo_email_send_history  |                5 | reason_code                 | varchar(40)      | YES         | NULL                 | NULL                   | utf8mb4            | utf8mb4_unicode_ci |
+| hitpan_backoffice | bo_email_send_history  |                6 | reason                      | varchar(500)     | YES         | NULL                 | NULL                   | utf8mb4            | utf8mb4_unicode_ci |
+| hitpan_backoffice | bo_email_send_history  |                7 | sent_at                     | datetime(6)      | NO          | NULL                 | NULL                   | NULL               | NULL               |
+| hitpan_backoffice | bo_email_send_history  |                8 | caller                      | varchar(120)     | YES         | NULL                 | NULL                   | utf8mb4            | utf8mb4_unicode_ci |
+| hitpan_backoffice | bo_email_send_history  |                9 | has_attachment              | tinyint(1)       | NO          | 0                    | '0'                    | NULL               | NULL               |
+| hitpan_backoffice | landing_signups        |                1 | signup_id                   | bigint unsigned  | NO          | NULL                 | NULL                   | NULL               | NULL               |
+| hitpan_backoffice | landing_signups        |                2 | signup_token                | varchar(64)      | NO          | NULL                 | NULL                   | utf8mb4            | utf8mb4_unicode_ci |
+| hitpan_backoffice | landing_signups        |                3 | biz_no_hash                 | varchar(128)     | NO          | NULL                 | NULL                   | utf8mb4            | utf8mb4_unicode_ci |
+| hitpan_backoffice | landing_signups        |                4 | company_name                | varchar(120)     | NO          | NULL                 | NULL                   | utf8mb4            | utf8mb4_unicode_ci |
+| hitpan_backoffice | landing_signups        |                5 | email                       | varchar(100)     | NO          | NULL                 | NULL                   | utf8mb4            | utf8mb4_unicode_ci |
+| hitpan_backoffice | landing_signups        |                6 | phone                       | varchar(30)      | NO          | NULL                 | NULL                   | utf8mb4            | utf8mb4_unicode_ci |
+| hitpan_backoffice | landing_signups        |                7 | plan_type                   | varchar(20)      | NO          | basic                | 'basic'                | utf8mb4            | utf8mb4_unicode_ci |
+| hitpan_backoffice | landing_signups        |                8 | desired_domain              | varchar(255)     | YES         | NULL                 | NULL                   | utf8mb4            | utf8mb4_unicode_ci |
+| hitpan_backoffice | landing_signups        |                9 | reseller_code               | varchar(20)      | YES         | NULL                 | NULL                   | utf8mb4            | utf8mb4_unicode_ci |
+| hitpan_backoffice | landing_signups        |               10 | agree_terms                 | tinyint(1)       | NO          | 0                    | '0'                    | NULL               | NULL               |
+| hitpan_backoffice | landing_signups        |               11 | agree_privacy               | tinyint(1)       | NO          | 0                    | '0'                    | NULL               | NULL               |
+| hitpan_backoffice | landing_signups        |               12 | status                      | varchar(20)      | NO          | submitted            | 'submitted'            | utf8mb4            | utf8mb4_unicode_ci |
+| hitpan_backoffice | landing_signups        |               13 | submitted_at                | datetime(6)      | NO          | CURRENT_TIMESTAMP(6) | 'CURRENT_TIMESTAMP(6)' | NULL               | NULL               |
+| hitpan_backoffice | landing_signups        |               14 | tenant_id                   | varchar(36)      | YES         | NULL                 | NULL                   | utf8mb4            | utf8mb4_unicode_ci |
+| hitpan_backoffice | serial_verify_attempts |                1 | attempt_id                  | bigint           | NO          | NULL                 | NULL                   | NULL               | NULL               |
+| hitpan_backoffice | serial_verify_attempts |                2 | tenant_id                   | varchar(36)      | YES         | NULL                 | NULL                   | utf8mb4            | utf8mb4_unicode_ci |
+| hitpan_backoffice | serial_verify_attempts |                3 | submitted_hash              | varchar(64)      | NO          | NULL                 | NULL                   | utf8mb4            | utf8mb4_unicode_ci |
+| hitpan_backoffice | serial_verify_attempts |                4 | client_ip                   | varchar(45)      | YES         | NULL                 | NULL                   | utf8mb4            | utf8mb4_unicode_ci |
+| hitpan_backoffice | serial_verify_attempts |                5 | client_fingerprint          | varchar(128)     | YES         | NULL                 | NULL                   | utf8mb4            | utf8mb4_unicode_ci |
+| hitpan_backoffice | serial_verify_attempts |                6 | result                      | varchar(20)      | NO          | NULL                 | NULL                   | utf8mb4            | utf8mb4_unicode_ci |
+| hitpan_backoffice | serial_verify_attempts |                7 | attempted_at                | datetime(6)      | NO          | CURRENT_TIMESTAMP(6) | 'CURRENT_TIMESTAMP(6)' | NULL               | NULL               |
+| hitpan_backoffice | tenants                |                1 | tenant_id                   | varchar(36)      | NO          | NULL                 | NULL                   | utf8mb4            | utf8mb4_unicode_ci |
+| hitpan_backoffice | tenants                |                2 | platform_id                 | varchar(36)      | YES         | NULL                 | NULL                   | utf8mb4            | utf8mb4_unicode_ci |
+| hitpan_backoffice | tenants                |                3 | tenant_code                 | varchar(20)      | NO          | NULL                 | NULL                   | utf8mb4            | utf8mb4_unicode_ci |
+| hitpan_backoffice | tenants                |                4 | company_name                | varchar(100)     | NO          | NULL                 | NULL                   | utf8mb4            | utf8mb4_unicode_ci |
+| hitpan_backoffice | tenants                |                5 | tel                         | varchar(100)     | YES         | NULL                 | NULL                   | utf8mb4            | utf8mb4_unicode_ci |
+| hitpan_backoffice | tenants                |                6 | email                       | varchar(100)     | YES         | NULL                 | NULL                   | utf8mb4            | utf8mb4_unicode_ci |
+| hitpan_backoffice | tenants                |                7 | domain_alias                | varchar(255)     | YES         | NULL                 | NULL                   | utf8mb4            | utf8mb4_unicode_ci |
+| hitpan_backoffice | tenants                |                8 | reseller_id                 | varchar(36)      | YES         | NULL                 | NULL                   | utf8mb4            | utf8mb4_unicode_ci |
+| hitpan_backoffice | tenants                |                9 | reseller_tier               | tinyint unsigned | NO          | 0                    | '0'                    | NULL               | NULL               |
+| hitpan_backoffice | tenants                |               10 | max_users                   | tinyint unsigned | NO          | 3                    | '3'                    | NULL               | NULL               |
+| hitpan_backoffice | tenants                |               11 | status                      | varchar(20)      | NO          | trial                | 'trial'                | utf8mb4            | utf8mb4_unicode_ci |
+| hitpan_backoffice | tenants                |               12 | is_locked_from_landing      | tinyint(1)       | NO          | 0                    | '0'                    | NULL               | NULL               |
+| hitpan_backoffice | tenants                |               13 | bootstrap_at                | datetime(6)      | YES         | NULL                 | NULL                   | NULL               | NULL               |
+| hitpan_backoffice | tenants                |               14 | trial_ends_at               | datetime(6)      | YES         | NULL                 | NULL                   | NULL               | NULL               |
+| hitpan_backoffice | tenants                |               15 | db_host                     | varchar(100)     | NO          |                      | ''                     | utf8mb4            | utf8mb4_unicode_ci |
+| hitpan_backoffice | tenants                |               16 | db_name                     | varchar(50)      | NO          |                      | ''                     | utf8mb4            | utf8mb4_unicode_ci |
+| hitpan_backoffice | tenants                |               17 | license_key_hash            | varchar(256)     | NO          |                      | ''                     | utf8mb4            | utf8mb4_unicode_ci |
+| hitpan_backoffice | tenants                |               18 | serial_verified             | tinyint(1)       | NO          | 0                    | '0'                    | NULL               | NULL               |
+| hitpan_backoffice | tenants                |               19 | serial_verified_at          | datetime         | YES         | NULL                 | NULL                   | NULL               | NULL               |
+| hitpan_backoffice | tenants                |               20 | serial_verified_fingerprint | varchar(128)     | YES         | NULL                 | NULL                   | utf8mb4            | utf8mb4_unicode_ci |
+| hitpan_backoffice | tenants                |               21 | ai_mode                     | varchar(20)      | NO          | hitpan_pool          | 'hitpan_pool'          | utf8mb4            | utf8mb4_unicode_ci |
+| hitpan_backoffice | tenants                |               22 | ai_token_monthly_limit      | int              | NO          | 100000               | '100000'               | NULL               | NULL               |
+| hitpan_backoffice | tenants                |               23 | ai_token_extra              | int              | NO          | 0                    | '0'                    | NULL               | NULL               |
+| hitpan_backoffice | tenants                |               24 | anthropic_api_key_encrypted | varchar(512)     | YES         | NULL                 | NULL                   | utf8mb4            | utf8mb4_unicode_ci |
+| hitpan_backoffice | tenants                |               25 | anthropic_api_key_last4     | varchar(8)       | YES         | NULL                 | NULL                   | utf8mb4            | utf8mb4_unicode_ci |
+| hitpan_backoffice | tenants                |               26 | anthropic_key_status        | varchar(20)      | NO          | none                 | 'none'                 | utf8mb4            | utf8mb4_unicode_ci |
+| hitpan_backoffice | tenants                |               27 | subscription_tier           | varchar(20)      | NO          | basic                | 'basic'                | utf8mb4            | utf8mb4_unicode_ci |
+| hitpan_backoffice | tenants                |               28 | extra_device_slots          | int              | NO          | 0                    | '0'                    | NULL               | NULL               |
+| hitpan_backoffice | tenants                |               29 | extra_accounts              | int              | NO          | 0                    | '0'                    | NULL               | NULL               |
+| hitpan_backoffice | tenants                |               30 | created_at                  | datetime(6)      | NO          | CURRENT_TIMESTAMP(6) | 'CURRENT_TIMESTAMP(6)' | NULL               | NULL               |
+| hitpan_backoffice | tenants                |               31 | updated_at                  | datetime(6)      | NO          | CURRENT_TIMESTAMP(6) | 'CURRENT_TIMESTAMP(6)' | NULL               | NULL               |
+| hitpan_backoffice | tenants                |               32 | owner_account_id            | varchar(100)     | YES         | NULL                 | NULL                   | utf8mb4            | utf8mb4_unicode_ci |
+| hitpan_backoffice | tenants                |               33 | owner_email                 | varchar(255)     | YES         | NULL                 | NULL                   | utf8mb4            | utf8mb4_unicode_ci |
+| hitpan_backoffice | tenants                |               34 | owner_collected_at          | datetime         | YES         | NULL                 | NULL                   | NULL               | NULL               |
+| hitpan_backoffice | tenants                |               35 | owner_collect_path          | varchar(30)      | YES         | NULL                 | NULL                   | utf8mb4            | utf8mb4_unicode_ci |
++-------------------+------------------------+------------------+-----------------------------+------------------+-------------+----------------------+------------------------+--------------------+--------------------+
++--------------------------+
+| session_tx_read_only_end |
++--------------------------+
+|                        1 |
++--------------------------+
