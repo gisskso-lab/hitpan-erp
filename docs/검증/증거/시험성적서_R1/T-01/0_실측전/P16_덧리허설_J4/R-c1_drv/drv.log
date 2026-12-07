@@ -1,0 +1,11 @@
+2026-12-07T21:55:59.140+09:00 attempt=R-c1 client_version=C:\Program Files\MySQL\MySQL Server 8.4\bin\mysql.exe  Ver 8.4.8 for Win64 on x86_64 (MySQL Community Server - GPL)
+2026-12-07T21:55:59.528+09:00 MYSQL_HISTFILE=unset MYSQL_PWD_set=yes real_home_.mysql_history=no mysql_exe=0 tail=0
+2026-12-07T21:55:59.939+09:00 run 00_P0a rc=0 stdout=0 stderr=0
+2026-12-07T21:56:00.264+09:00 run 01_P0b rc=0 stdout=199 stderr=0
+2026-12-07T21:56:00.614+09:00 run 02_P0c rc=0 stdout=2 stderr=0
+2026-12-07T21:56:00.959+09:00 run 03_P0d rc=0 stdout=0 stderr=0
+2026-12-07T21:56:01.475+09:00 run 04_H0 rc=0 stdout=0 stderr=0
+2026-12-07T21:56:03.625+09:00 slept 2s before H1 (같은 파일 두 번)
+2026-12-07T21:56:04.034+09:00 run 05_H1 rc=0 stdout=0 stderr=0
+2026-12-07T21:56:04.628+09:00 run 06_Z rc=1 stdout=0 stderr=462
+2026-12-07T21:56:04.965+09:00 end real_home_.mysql_history=no mysql_exe=0 tail=0

@@ -1,0 +1,33 @@
+2026-12-07T21:55:26.313+09:00 attempt=R-b2 client_version=C:\Program Files\MySQL\MySQL Server 8.4\bin\mysql.exe  Ver 8.4.8 for Win64 on x86_64 (MySQL Community Server - GPL)
+2026-12-07T21:55:26.732+09:00 MYSQL_HISTFILE=unset MYSQL_PWD_set=yes real_home_.mysql_history=no mysql_exe=0 tail=0
+2026-12-07T21:55:27.146+09:00 run 00_P0a rc=0 stdout=0 stderr=0
+2026-12-07T21:55:27.449+09:00 run 01_P0b rc=0 stdout=202 stderr=0
+2026-12-07T21:55:27.774+09:00 run 02_P0c rc=0 stdout=2 stderr=0
+2026-12-07T21:55:28.095+09:00 run 03_P0d rc=0 stdout=0 stderr=0
+2026-12-07T21:55:28.595+09:00 run 04_H0 rc=0 stdout=0 stderr=0
+2026-12-07T21:55:28.696+09:00 run 05_A1 (background pid 2211)
+2026-12-07T21:55:31.184+09:00   after 2s mysql_exe=1 tail=1 out=0
+2026-12-07T21:55:31.554+09:00 run 06_BCHK rc=0 stdout=28 stderr=0
+2026-12-07T21:55:31.757+09:00 before B01 input.sql=0 err=0
+2026-12-07T21:55:32.068+09:00 run 07_B01 rc=0 stdout=0 stderr=0
+2026-12-07T21:55:32.171+09:00 after B01 input.sql=146
+2026-12-07T21:55:33.412+09:00   t+1 out=152 err=52
+2026-12-07T21:55:34.611+09:00   t+2 out=152 err=52
+2026-12-07T21:55:35.834+09:00   t+3 out=152 err=52
+2026-12-07T21:55:37.032+09:00   t+4 out=152 err=52
+2026-12-07T21:55:37.357+09:00   mysql_exe=0 tail=1
+2026-12-07T21:55:37.711+09:00 run 08_BCHK rc=0 stdout=89 stderr=0
+2026-12-07T21:55:37.913+09:00 before B02 input.sql=146 err=52
+2026-12-07T21:55:38.135+09:00 run 09_B02 rc=1 stdout=0 stderr=0
+2026-12-07T21:55:38.237+09:00 after B02 input.sql=146
+2026-12-07T21:55:39.473+09:00   t+1 out=152 err=52
+2026-12-07T21:55:40.678+09:00   t+2 out=152 err=52
+2026-12-07T21:55:41.885+09:00   t+3 out=152 err=52
+2026-12-07T21:55:43.086+09:00   t+4 out=152 err=52
+2026-12-07T21:55:43.419+09:00   mysql_exe=0 tail=1
+2026-12-07T21:55:43.808+09:00 run 10_K rc=0 stdout=0 stderr=0
+2026-12-07T21:55:44.026+09:00 rc_line_after_kill: rc=1 end=2026-12-07T21:55:43+09:00  waited=1s
+2026-12-07T21:55:44.341+09:00 A1 bash wait rc=0 mysql_exe=0 tail=0
+2026-12-07T21:55:44.803+09:00 run 11_H1 rc=0 stdout=0 stderr=0
+2026-12-07T21:55:45.367+09:00 run 12_Z rc=0 stdout=0 stderr=0
+2026-12-07T21:55:45.700+09:00 end real_home_.mysql_history=no mysql_exe=0 tail=0
