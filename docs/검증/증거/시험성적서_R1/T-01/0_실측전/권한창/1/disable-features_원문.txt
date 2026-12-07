@@ -1,0 +1,56 @@
+# playwright-core 1.65.2 lib/coreBundle.js 기본 chromium 인자 원문 줄 (실측 폴더 node_modules 사본 · 출처 = p17v4 node_modules 복사)
+# file sha256: 874451b4e7acf90cda4330be42db2259c9e5036c22150f18016f04768434234c · size 3626940 bytes
+# grep -n -i 'PrivateNetwork|LocalNetwork|BlockInsecurePrivate|local-network|private-network' lib/coreBundle.js 결과 = 아래 [3] 4줄뿐 (disabledFeatures 목록 안 0)
+## [1] disabledFeatures 목록 (sed -n 36530,36574p · 줄번호 붙임)
+ 36530	
+ 36531	// packages/playwright-core/src/server/chromium/chromiumSwitches.ts
+ 36532	var disabledFeatures, enabledFeatures, chromiumSwitches;
+ 36533	var init_chromiumSwitches = __esm({
+ 36534	  "packages/playwright-core/src/server/chromium/chromiumSwitches.ts"() {
+ 36535	    "use strict";
+ 36536	    disabledFeatures = [
+ 36537	      // See https://github.com/microsoft/playwright/issues/14047
+ 36538	      "AvoidUnnecessaryBeforeUnloadCheckSync",
+ 36539	      "DestroyProfileOnBrowserClose",
+ 36540	      // Keep HTTP navigations and routes on HTTP, including with HTTPS-First balanced mode.
+ 36541	      // See https://github.com/microsoft/playwright/issues/43871
+ 36542	      "HttpsUpgrades",
+ 36543	      "HttpsFirstBalancedModeAutoEnable",
+ 36544	      // Hides the Lens feature in the URL address bar. Its not working in unofficial builds.
+ 36545	      "LensOverlay",
+ 36546	      // See https://github.com/microsoft/playwright/pull/8162
+ 36547	      "MediaRouter",
+ 36548	      // See https://github.com/microsoft/playwright/issues/28023
+ 36549	      "PaintHolding",
+ 36550	      // See https://github.com/microsoft/playwright/issues/32230
+ 36551	      "ThirdPartyStoragePartitioning",
+ 36552	      // Chromium 155 aborts preflighted cross-origin redirects with net::ERR_ABORTED while
+ 36553	      // Fetch interception is enabled. See https://github.com/microsoft/playwright/issues/43242
+ 36554	      "AvoidCorsURLLoaderRestartOnRedirect",
+ 36555	      // Avoids intermittent ERR_NO_BUFFER_SPACE failures on Windows (https://crbug.com/572515601).
+ 36556	      "TcpPortRandomizationWin",
+ 36557	      // Prevents downloading optimization hints on startup.
+ 36558	      "OptimizationHints",
+ 36559	      // Prevents network time queries to clients2.google.com on startup.
+ 36560	      "NetworkTimeServiceQuerying",
+ 36561	      // Prevents AI Mode eligibility requests to www.google.com on startup.
+ 36562	      "AimEnabled",
+ 36563	      // Prevents preconnects to the default search engine (www.google.com) on startup.
+ 36564	      // See https://github.com/microsoft/playwright/issues/42910
+ 36565	      "PreconnectToSearch",
+ 36566	      // Disables forced sign-in in Edge.
+ 36567	      "msForceBrowserSignIn",
+ 36568	      // Disables updating the preferred version in LaunchServices preferences on mac.
+ 36569	      "msEdgeUpdateLaunchServicesPreferredVersion"
+ 36570	    ].filter(Boolean);
+ 36571	    enabledFeatures = () => [
+ 36572	      process.env.PLAYWRIGHT_LEGACY_SCREENSHOT ? "" : "CDPScreenshotNewSurface",
+ 36573	      // Prevents /ListAccounts requests to accounts.google.com on startup.
+ 36574	      // See https://github.com/microsoft/playwright/issues/42910 and https://issues.chromium.org/565837024
+## [2] chromiumSwitches 의 --disable-features 줄 (sed -n 36595p)
+ 36595	      "--disable-features=" + disabledFeatures.join(","),
+## [3] local-network 관련 줄 (권한 부여 대응표 · grantPermissions 때만 쓰임 · probe.mjs 는 권한 부여 0)
+40489:          ["local-network-access", ["localNetworkAccess", "localNetwork", "loopbackNetwork"]],
+40505:          fallbackMapping.set("local-network-access", ["localNetworkAccess"]);
+44473:          (permission) => permission === "local-network-access" ? ["local-network", "loopback-network"] : permission
+47616:          ["local-network-access", ["local-network", "loopback-network"]]
