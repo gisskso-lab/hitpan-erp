@@ -1,0 +1,7 @@
+client=/c/Program Files/MySQL/MySQL Server 8.4/bin/mysql.exe
+client_version=C:\Program Files\MySQL\MySQL Server 8.4\bin\mysql.exe  Ver 8.4.8 for Win64 on x86_64 (MySQL Community Server - GPL)
+cmd=MYSQL_PWD=<자리표> "/c/Program Files/MySQL/MySQL Server 8.4/bin/mysql.exe" --host=127.0.0.1 --port=3306 --user=hitpan --default-character-set=utf8mb4 --skip-reconnect   < input.sql > out.txt 2> err.txt
+secret=MYSQL_PWD=<자리표> (환경 변수 · 명령줄 · 파일에 없음)
+start=2026-12-07T20:13:34.858+09:00
+end=2026-12-07T20:13:35.311+09:00
+rc=0

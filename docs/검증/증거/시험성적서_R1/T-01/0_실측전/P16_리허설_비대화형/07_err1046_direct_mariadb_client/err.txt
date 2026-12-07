@@ -1,0 +1,6 @@
+WARNING: option --ssl-verify-server-cert is disabled, because of an insecure passwordless login.
+--------------
+SELECT * FROM no_such_tbl_rehearsal
+--------------
+
+ERROR 1046 (3D000) at line 2: No database selected
