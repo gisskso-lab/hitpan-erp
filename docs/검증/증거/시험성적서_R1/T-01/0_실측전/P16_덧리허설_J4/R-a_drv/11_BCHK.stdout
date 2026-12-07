@@ -1,0 +1,6 @@
+430 out.txt
+  0 err.txt
+430 total
+SELECT 1 AS b01_zero_rows FROM DUAL WHERE 1=0
+--------------
+

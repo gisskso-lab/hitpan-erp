@@ -1,0 +1,10 @@
+﻿checked_at=2026-12-07T20:16:47+09:00
+dir=%USERPROFILE%
+before=2026-12-07T20:12~ (00_connect 앞 · 같은 방법) : .mysql_history 없음 · .mariadb_history 없음 · 이름에 history 든 것 = .bash_history 하나
+.mysql_history exists=False
+.mariadb_history exists=False
+.my.cnf exists=False
+.mylogin.cnf exists=False
+history_named_items=.bash_history
+MYSQL_HISTFILE_env=False
+mysql_procs=0

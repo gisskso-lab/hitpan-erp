@@ -1,0 +1,12 @@
+2026-12-07T21:56:05.525+09:00 attempt=R-c2 client_version=C:\Program Files\MySQL\MySQL Server 8.4\bin\mysql.exe  Ver 8.4.8 for Win64 on x86_64 (MySQL Community Server - GPL)
+2026-12-07T21:56:05.934+09:00 MYSQL_HISTFILE=unset MYSQL_PWD_set=yes real_home_.mysql_history=no mysql_exe=0 tail=0
+2026-12-07T21:56:06.327+09:00 run 00_P0a rc=0 stdout=0 stderr=0
+2026-12-07T21:56:06.647+09:00 run 01_P0b rc=0 stdout=199 stderr=0
+2026-12-07T21:56:06.977+09:00 run 02_P0c rc=0 stdout=2 stderr=0
+2026-12-07T21:56:07.287+09:00 run 03_P0d rc=0 stdout=0 stderr=0
+2026-12-07T21:56:07.377+09:00 made empty file R-c2_home/.mysql_history (rehearsal HOME · R-c 있음 꼴)
+2026-12-07T21:56:07.788+09:00 run 04_H0 rc=0 stdout=0 stderr=0
+2026-12-07T21:56:09.934+09:00 slept 2s before H1 (같은 파일 두 번)
+2026-12-07T21:56:10.350+09:00 run 05_H1 rc=0 stdout=0 stderr=0
+2026-12-07T21:56:10.923+09:00 run 06_Z rc=1 stdout=0 stderr=462
+2026-12-07T21:56:11.282+09:00 end real_home_.mysql_history=no mysql_exe=0 tail=0

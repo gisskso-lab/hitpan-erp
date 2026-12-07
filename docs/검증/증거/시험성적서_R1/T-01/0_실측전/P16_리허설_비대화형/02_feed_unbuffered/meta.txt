@@ -1,0 +1,30 @@
+client=/c/Program Files/MySQL/MySQL Server 8.4/bin/mysql.exe
+client_version=C:\Program Files\MySQL\MySQL Server 8.4\bin\mysql.exe  Ver 8.4.8 for Win64 on x86_64 (MySQL Community Server - GPL)
+cmd=sh -c 'echo $$ > tail.pid; exec tail -n +1 -f input.sql' | MYSQL_PWD=<자리표> "/c/Program Files/MySQL/MySQL Server 8.4/bin/mysql.exe" --host=127.0.0.1 --port=3306 --user=hitpan --default-character-set=utf8mb4 --skip-reconnect -n information_schema > out.txt 2> err.txt
+secret=MYSQL_PWD=<자리표> (환경 변수 · 명령줄 · 파일에 없음)
+start=2026-12-07T20:14:08.412+09:00
+tail_pid_file=635
+## 표본(시각 · out.txt 크기)
+before_any_append 2026-12-07T20:14:10.615+09:00 bytes=0 lines=0
+APPEND blk1 at 2026-12-07T20:14:10.798+09:00 : sed -n '1,3p' source_blocks.sql >> input.sql
+t+1 2026-12-07T20:14:11.987+09:00 bytes=11 lines=2
+t+2 2026-12-07T20:14:13.242+09:00 bytes=11 lines=2
+t+3 2026-12-07T20:14:14.500+09:00 bytes=11 lines=2
+t+4 2026-12-07T20:14:15.749+09:00 bytes=11 lines=2
+t+5 2026-12-07T20:14:16.994+09:00 bytes=37 lines=6
+t+6 2026-12-07T20:14:18.237+09:00 bytes=37 lines=6
+t+7 2026-12-07T20:14:19.471+09:00 bytes=37 lines=6
+t+8 2026-12-07T20:14:20.703+09:00 bytes=37 lines=6
+APPEND blk2 at 2026-12-07T20:14:20.872+09:00 : sed -n '4,6p' source_blocks.sql >> input.sql
+t+1 2026-12-07T20:14:22.074+09:00 bytes=48 lines=8
+t+2 2026-12-07T20:14:23.357+09:00 bytes=48 lines=8
+t+3 2026-12-07T20:14:24.585+09:00 bytes=48 lines=8
+t+4 2026-12-07T20:14:25.819+09:00 bytes=48 lines=8
+t+5 2026-12-07T20:14:27.048+09:00 bytes=74 lines=12
+t+6 2026-12-07T20:14:28.305+09:00 bytes=74 lines=12
+t+7 2026-12-07T20:14:29.534+09:00 bytes=74 lines=12
+t+8 2026-12-07T20:14:30.792+09:00 bytes=74 lines=12
+STOP tail at 2026-12-07T20:14:30.959+09:00 : kill $(cat tail.pid)
+after_stop 2026-12-07T20:14:31.096+09:00 bytes=74 lines=12
+end=2026-12-07T20:14:31.265+09:00
+rc=0 (괄호 안 파이프라인 끝 코드 = mysql 것)

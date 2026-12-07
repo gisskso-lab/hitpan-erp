@@ -1,0 +1,58 @@
+2026-12-07T21:53:55.917+09:00 attempt=R-a client_version=C:\Program Files\MySQL\MySQL Server 8.4\bin\mysql.exe  Ver 8.4.8 for Win64 on x86_64 (MySQL Community Server - GPL)
+2026-12-07T21:53:56.358+09:00 MYSQL_HISTFILE=unset MYSQL_PWD_set=yes real_home_.mysql_history=no mysql_exe=0 tail=0
+2026-12-07T21:53:56.804+09:00 run 00_P0a rc=0 stdout=0 stderr=0
+2026-12-07T21:53:57.107+09:00 run 01_P0b rc=0 stdout=202 stderr=0
+2026-12-07T21:53:57.447+09:00 run 02_P0c rc=0 stdout=2 stderr=0
+2026-12-07T21:53:57.771+09:00 run 03_P0d rc=0 stdout=0 stderr=0
+2026-12-07T21:53:58.272+09:00 run 04_H0 rc=0 stdout=0 stderr=0
+2026-12-07T21:53:58.375+09:00 run 05_A1 (background pid 2004)
+2026-12-07T21:54:00.835+09:00   after 2s mysql_exe=1 tail=1 out=0
+2026-12-07T21:54:01.200+09:00 run 06_BCHK rc=0 stdout=28 stderr=0
+2026-12-07T21:54:01.403+09:00 before B00 input.sql=0 err=0
+2026-12-07T21:54:01.738+09:00 run 07_B00 rc=0 stdout=0 stderr=0
+2026-12-07T21:54:01.843+09:00 after B00 input.sql=168
+2026-12-07T21:54:03.112+09:00   t+1 out=282 err=0
+2026-12-07T21:54:04.310+09:00   t+2 out=282 err=0
+2026-12-07T21:54:05.513+09:00   t+3 out=282 err=0
+2026-12-07T21:54:06.718+09:00   t+4 out=282 err=0
+2026-12-07T21:54:07.063+09:00   mysql_exe=1 tail=1
+2026-12-07T21:54:07.416+09:00 run 08_BCHK rc=0 stdout=64 stderr=0
+2026-12-07T21:54:07.828+09:00 run 09_R rc=0 stdout=0 stderr=0
+2026-12-07T21:54:08.030+09:00 before B01 input.sql=168 err=0
+2026-12-07T21:54:08.347+09:00 run 10_B01 rc=0 stdout=0 stderr=0
+2026-12-07T21:54:08.474+09:00 after B01 input.sql=291
+2026-12-07T21:54:09.737+09:00   t+1 out=430 err=0
+2026-12-07T21:54:10.965+09:00   t+2 out=430 err=0
+2026-12-07T21:54:12.153+09:00   t+3 out=430 err=0
+2026-12-07T21:54:13.376+09:00   t+4 out=430 err=0
+2026-12-07T21:54:13.721+09:00   mysql_exe=1 tail=1
+2026-12-07T21:54:14.085+09:00 run 11_BCHK rc=0 stdout=99 stderr=0
+2026-12-07T21:54:14.289+09:00 before B02 input.sql=291 err=0
+2026-12-07T21:54:14.618+09:00 run 12_B02 rc=0 stdout=0 stderr=0
+2026-12-07T21:54:14.721+09:00 after B02 input.sql=397
+2026-12-07T21:54:15.969+09:00   t+1 out=430 err=0
+2026-12-07T21:54:17.188+09:00   t+2 out=430 err=0
+2026-12-07T21:54:18.403+09:00   t+3 out=430 err=0
+2026-12-07T21:54:19.617+09:00   t+4 out=430 err=0
+2026-12-07T21:54:20.868+09:00   t+5 out=575 err=0
+2026-12-07T21:54:22.073+09:00   t+6 out=575 err=0
+2026-12-07T21:54:23.279+09:00   t+7 out=575 err=0
+2026-12-07T21:54:24.484+09:00   t+8 out=575 err=0
+2026-12-07T21:54:25.694+09:00   t+9 out=575 err=0
+2026-12-07T21:54:26.036+09:00   mysql_exe=1 tail=1
+2026-12-07T21:54:26.387+09:00 run 13_BCHK rc=0 stdout=48 stderr=0
+2026-12-07T21:54:26.589+09:00 before B03 input.sql=397 err=0
+2026-12-07T21:54:26.918+09:00 run 14_B03 rc=0 stdout=0 stderr=0
+2026-12-07T21:54:27.022+09:00 after B03 input.sql=463
+2026-12-07T21:54:28.266+09:00   t+1 out=619 err=0
+2026-12-07T21:54:29.476+09:00   t+2 out=619 err=0
+2026-12-07T21:54:30.692+09:00   t+3 out=619 err=0
+2026-12-07T21:54:31.898+09:00   t+4 out=619 err=0
+2026-12-07T21:54:32.248+09:00   mysql_exe=1 tail=1
+2026-12-07T21:54:32.610+09:00 run 15_BCHK rc=0 stdout=62 stderr=0
+2026-12-07T21:54:32.986+09:00 run 16_K rc=0 stdout=0 stderr=0
+2026-12-07T21:54:33.188+09:00 rc_line_after_kill: rc=0 end=2026-12-07T21:54:32+09:00  waited=1s
+2026-12-07T21:54:33.511+09:00 A1 bash wait rc=0 mysql_exe=0 tail=0
+2026-12-07T21:54:33.989+09:00 run 17_H1 rc=0 stdout=0 stderr=0
+2026-12-07T21:54:34.596+09:00 run 18_Z rc=0 stdout=0 stderr=0
+2026-12-07T21:54:34.926+09:00 end real_home_.mysql_history=no mysql_exe=0 tail=0

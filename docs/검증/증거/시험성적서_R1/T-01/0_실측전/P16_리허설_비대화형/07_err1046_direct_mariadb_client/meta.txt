@@ -1,0 +1,7 @@
+client=/c/Program Files/MariaDB 11.4/bin/mysql.exe
+client_version=C:\Program Files\MariaDB 11.4\bin\mysql.exe from 11.4.10-MariaDB, client 15.2 for Win64 (AMD64), source revision 054a893f1645b77e52a329a7fc8cf614eebd1fad
+cmd=MYSQL_PWD=<자리표> "/c/Program Files/MariaDB 11.4/bin/mysql.exe" --host=127.0.0.1 --port=3306 --user=hitpan --default-character-set=utf8mb4 --skip-reconnect -n  < input.sql > out.txt 2> err.txt
+secret=MYSQL_PWD=<자리표> (환경 변수 · 명령줄 · 파일에 없음)
+start=2026-12-07T20:16:07.368+09:00
+end=2026-12-07T20:16:07.630+09:00
+rc=1

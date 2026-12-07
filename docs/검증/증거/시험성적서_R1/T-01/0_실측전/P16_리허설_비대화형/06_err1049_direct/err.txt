@@ -1,0 +1,1 @@
+ERROR 1044 (42000): Access denied for user 'hitpan'@'localhost' to database 'no_such_db_rehearsal'

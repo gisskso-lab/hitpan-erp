@@ -1,0 +1,93 @@
+R-a 00_P0a.sh same(bytes after placeholder put-back)
+R-a 01_P0b.sh same(bytes after placeholder put-back)
+R-a 02_P0c.sh same(bytes after placeholder put-back)
+R-a 03_P0d.sh same(bytes after placeholder put-back)
+R-a 04_H0.sh DIFF inside_ssh_span=yes prefix_same=18 suffix_same=156
+    J-4 middle : ssh -T -o UserKnownHostsFile="<known_hosts 경로>" -o StrictHostKeyChecking=yes root@<주소> 'mysql
+    ran middle : HOME="<시도 폴더>_home" sh -c '"/c/Program Files/MySQL/MySQL Server 8.4/bin/mysql.exe"
+R-a 05_A1.sh DIFF inside_ssh_span=yes prefix_same=121 suffix_same=72
+    J-4 middle : ssh -T -o UserKnownHostsFile="<known_hosts 경로>" -o StrictHostKeyChecking=yes root@<주소> 'mysql --default-character-set=utf8mb4 --skip-reconnect -B -n -v hitpan_backoffice'
+    ran middle : "/c/Program Files/MySQL/MySQL Server 8.4/bin/mysql.exe" --host=127.0.0.1 --port=3306 --user=hitpan --default-character-set=utf8mb4 --skip-reconnect -B -n -v information_schema
+R-a 06_BCHK.sh same(bytes after placeholder put-back)
+R-a 07_B00.sh same(bytes after placeholder put-back)
+R-a 08_BCHK.sh same(bytes after placeholder put-back)
+R-a 09_R.sh same(bytes after placeholder put-back)
+R-a 10_B01.sh same(bytes after placeholder put-back)
+R-a 11_BCHK.sh same(bytes after placeholder put-back)
+R-a 12_B02.sh same(bytes after placeholder put-back)
+R-a 13_BCHK.sh same(bytes after placeholder put-back)
+R-a 14_B03.sh same(bytes after placeholder put-back)
+R-a 15_BCHK.sh same(bytes after placeholder put-back)
+R-a 16_K.sh same(bytes after placeholder put-back)
+R-a 17_H1.sh DIFF inside_ssh_span=yes prefix_same=18 suffix_same=154
+    J-4 middle : ssh -T -o UserKnownHostsFile="<known_hosts 경로>" -o StrictHostKeyChecking=yes root@<주소> 'mysql
+    ran middle : HOME="<시도 폴더>_home" sh -c '"/c/Program Files/MySQL/MySQL Server 8.4/bin/mysql.exe"
+R-a 18_Z.sh same(bytes after placeholder put-back)
+R-b1 00_P0a.sh same(bytes after placeholder put-back)
+R-b1 01_P0b.sh same(bytes after placeholder put-back)
+R-b1 02_P0c.sh same(bytes after placeholder put-back)
+R-b1 03_P0d.sh same(bytes after placeholder put-back)
+R-b1 04_H0.sh DIFF inside_ssh_span=yes prefix_same=18 suffix_same=156
+    J-4 middle : ssh -T -o UserKnownHostsFile="<known_hosts 경로>" -o StrictHostKeyChecking=yes root@<주소> 'mysql
+    ran middle : HOME="<시도 폴더>_home" sh -c '"/c/Program Files/MySQL/MySQL Server 8.4/bin/mysql.exe"
+R-b1 05_A1.sh DIFF inside_ssh_span=yes prefix_same=121 suffix_same=72
+    J-4 middle : ssh -T -o UserKnownHostsFile="<known_hosts 경로>" -o StrictHostKeyChecking=yes root@<주소> 'mysql --default-character-set=utf8mb4 --skip-reconnect -B -n -v hitpan_backoffice'
+    ran middle : "/c/Program Files/MySQL/MySQL Server 8.4/bin/mysql.exe" --host=127.0.0.1 --port=3306 --user=hitpan --default-character-set=utf8mb4 --skip-reconnect -B -n -v information_schema
+R-b1 06_BCHK.sh same(bytes after placeholder put-back)
+R-b1 07_B01.sh same(bytes after placeholder put-back)
+R-b1 08_BCHK.sh same(bytes after placeholder put-back)
+R-b1 09_B02.sh same(bytes after placeholder put-back)
+R-b1 10_K.sh same(bytes after placeholder put-back)
+R-b1 11_H1.sh DIFF inside_ssh_span=yes prefix_same=18 suffix_same=154
+    J-4 middle : ssh -T -o UserKnownHostsFile="<known_hosts 경로>" -o StrictHostKeyChecking=yes root@<주소> 'mysql
+    ran middle : HOME="<시도 폴더>_home" sh -c '"/c/Program Files/MySQL/MySQL Server 8.4/bin/mysql.exe"
+R-b1 12_Z.sh same(bytes after placeholder put-back)
+R-b2 00_P0a.sh same(bytes after placeholder put-back)
+R-b2 01_P0b.sh same(bytes after placeholder put-back)
+R-b2 02_P0c.sh same(bytes after placeholder put-back)
+R-b2 03_P0d.sh same(bytes after placeholder put-back)
+R-b2 04_H0.sh DIFF inside_ssh_span=yes prefix_same=18 suffix_same=156
+    J-4 middle : ssh -T -o UserKnownHostsFile="<known_hosts 경로>" -o StrictHostKeyChecking=yes root@<주소> 'mysql
+    ran middle : HOME="<시도 폴더>_home" sh -c '"/c/Program Files/MySQL/MySQL Server 8.4/bin/mysql.exe"
+R-b2 05_A1.sh DIFF inside_ssh_span=yes prefix_same=121 suffix_same=72
+    J-4 middle : ssh -T -o UserKnownHostsFile="<known_hosts 경로>" -o StrictHostKeyChecking=yes root@<주소> 'mysql --default-character-set=utf8mb4 --skip-reconnect -B -n -v hitpan_backoffice'
+    ran middle : "/c/Program Files/MySQL/MySQL Server 8.4/bin/mysql.exe" --host=127.0.0.1 --port=3306 --user=hitpan --default-character-set=utf8mb4 --skip-reconnect -B -n -v
+R-b2 06_BCHK.sh same(bytes after placeholder put-back)
+R-b2 07_B01.sh same(bytes after placeholder put-back)
+R-b2 08_BCHK.sh same(bytes after placeholder put-back)
+R-b2 09_B02.sh same(bytes after placeholder put-back)
+R-b2 10_K.sh same(bytes after placeholder put-back)
+R-b2 11_H1.sh DIFF inside_ssh_span=yes prefix_same=18 suffix_same=154
+    J-4 middle : ssh -T -o UserKnownHostsFile="<known_hosts 경로>" -o StrictHostKeyChecking=yes root@<주소> 'mysql
+    ran middle : HOME="<시도 폴더>_home" sh -c '"/c/Program Files/MySQL/MySQL Server 8.4/bin/mysql.exe"
+R-b2 12_Z.sh same(bytes after placeholder put-back)
+R-c1 00_P0a.sh same(bytes after placeholder put-back)
+R-c1 01_P0b.sh same(bytes after placeholder put-back)
+R-c1 02_P0c.sh same(bytes after placeholder put-back)
+R-c1 03_P0d.sh same(bytes after placeholder put-back)
+R-c1 04_H0.sh DIFF inside_ssh_span=yes prefix_same=18 suffix_same=156
+    J-4 middle : ssh -T -o UserKnownHostsFile="<known_hosts 경로>" -o StrictHostKeyChecking=yes root@<주소> 'mysql
+    ran middle : HOME="<시도 폴더>_home" sh -c '"/c/Program Files/MySQL/MySQL Server 8.4/bin/mysql.exe"
+R-c1 05_H1.sh DIFF inside_ssh_span=yes prefix_same=18 suffix_same=154
+    J-4 middle : ssh -T -o UserKnownHostsFile="<known_hosts 경로>" -o StrictHostKeyChecking=yes root@<주소> 'mysql
+    ran middle : HOME="<시도 폴더>_home" sh -c '"/c/Program Files/MySQL/MySQL Server 8.4/bin/mysql.exe"
+R-c1 06_Z.sh same(bytes after placeholder put-back)
+R-c2 00_P0a.sh same(bytes after placeholder put-back)
+R-c2 01_P0b.sh same(bytes after placeholder put-back)
+R-c2 02_P0c.sh same(bytes after placeholder put-back)
+R-c2 03_P0d.sh same(bytes after placeholder put-back)
+R-c2 04_H0.sh DIFF inside_ssh_span=yes prefix_same=18 suffix_same=156
+    J-4 middle : ssh -T -o UserKnownHostsFile="<known_hosts 경로>" -o StrictHostKeyChecking=yes root@<주소> 'mysql
+    ran middle : HOME="<시도 폴더>_home" sh -c '"/c/Program Files/MySQL/MySQL Server 8.4/bin/mysql.exe"
+R-c2 05_H1.sh DIFF inside_ssh_span=yes prefix_same=18 suffix_same=154
+    J-4 middle : ssh -T -o UserKnownHostsFile="<known_hosts 경로>" -o StrictHostKeyChecking=yes root@<주소> 'mysql
+    ran middle : HOME="<시도 폴더>_home" sh -c '"/c/Program Files/MySQL/MySQL Server 8.4/bin/mysql.exe"
+R-c2 06_Z.sh same(bytes after placeholder put-back)
+R-d 00_P0a.sh same(bytes after placeholder put-back)
+R-d 01_P0b.sh same(bytes after placeholder put-back)
+R-d 02_P0c.sh same(bytes after placeholder put-back)
+R-d 03_P0d.sh same(bytes after placeholder put-back)
+R-d 04_B00.sh same(bytes after placeholder put-back)
+R-d 05_R.sh same(bytes after placeholder put-back)
+R-d 06_Z.sh same(bytes after placeholder put-back)
+steps=66 same=53 diff=13 diff_outside_ssh_span=0

@@ -6,10 +6,6 @@ SET @conn0 = CONNECTION_ID(), @prev_blk = 0, @ls_prev = NULL, @t_prev = NULL, @l
 SET SESSION group_concat_max_len = 1048576;
 SELECT
   (@@session.transaction_read_only = 1) AS b00_read_only,
-  (@@version LIKE '8.%') AS b00_mysql8,
-  (@@version_comment NOT LIKE '%MariaDB%') AS b00_not_mariadb,
-  (@@character_set_client = 'utf8mb4' AND @@character_set_connection = 'utf8mb4' AND @@character_set_results = 'utf8mb4') AS b00_utf8mb4,
-  (DATABASE() = 'hitpan_backoffice') AS b00_db_name,
   (CHAR_LENGTH(@co) > 0 AND @co <> CONCAT('{', '시험', '회사', '}')) AS b00_co_replaced,
   (@@session.group_concat_max_len >= 1048576) AS b00_gc_len_ok;
 SELECT

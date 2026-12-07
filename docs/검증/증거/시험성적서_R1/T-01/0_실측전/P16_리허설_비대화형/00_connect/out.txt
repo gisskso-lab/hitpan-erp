@@ -1,0 +1,2 @@
+connect_ok	db	ver
+1	NULL	11.4.10-MariaDB

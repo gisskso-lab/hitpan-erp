@@ -1,0 +1,21 @@
+no_db_execution=1 (기계 자르기 · diff 만 · mysql 부르지 않음)
+source=<wt94>/docs/개발문서/06_통합_인수시험/시험성적서_R1_별첨_운영읽기질의.sql
+source_sha256=2d9a45c0d5557110fa9ab1e8a905088f66c3f5613a35ad2c1bb24e4e5f61fc50
+source_cr_bytes=0
+start=2026-12-07T20:16:34+09:00
+cmd B00: sed -n '4s/{시험회사}/리허설시험사/;1,20p' <질의.sql> >> input.sql
+cmd: sed -n '22,78p' <질의.sql> >> input.sql
+cmd: sed -n '80,136p' <질의.sql> >> input.sql
+cmd: sed -n '138,194p' <질의.sql> >> input.sql
+cmd: sed -n '196,252p' <질의.sql> >> input.sql
+cmd: sed -n '254,310p' <질의.sql> >> input.sql
+cmd: sed -n '312,368p' <질의.sql> >> input.sql
+cmd: sed -n '370,426p' <질의.sql> >> input.sql
+cmd: sed -n '428,484p' <질의.sql> >> input.sql
+cmd: sed -n '486,542p' <질의.sql> >> input.sql
+cmd: sed -n '544,600p' <질의.sql> >> input.sql
+cmd: sed -n '602,667p' <질의.sql> >> input.sql
+b00_diff_before_revert_rc=1 lines=4
+cmp_reverted_vs_expect_rc=0
+input_lines=656 expect_lines=656 input_cr=0
+end=2026-12-07T20:16:36+09:00

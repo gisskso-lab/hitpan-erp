@@ -1,0 +1,29 @@
+== C:\Program Files\MySQL\MySQL Server 8.4\bin\mysql.exe  Ver 8.4.8 for Win64 on x86_64 (MySQL Community Server - GPL)
+  -B, --batch         Don't use history file. Disable interactive behavior.
+                      (Enables --silent.)
+--
+  -f, --force         Continue even if we get an SQL error.
+  --histignore=name   A colon-separated list of patterns to keep statements
+--
+  -n, --unbuffered    Flush buffer after each query.
+  --column-names      Write column names in results.
+--
+  --reconnect         Reconnect if the connection is lost. Disable with
+                      --disable-reconnect. This option is enabled by default.
+--
+  -v, --verbose       Write more. (-v -v -v gives the table output format).
+  -V, --version       Output version information and exit.
+== C:\Program Files\MariaDB 11.4\bin\mysql.exe from 11.4.10-MariaDB, client 15.2 for Win64 (AMD64), source revision 054a893f1645b77e52a329a7fc8cf614eebd1fad
+  -B, --batch         Don't use history file. Disable interactive behavior.
+                      (Enables --silent.)
+--
+  -f, --force         Continue even if we get an SQL error. Sets
+                      abort-source-on-error to 0
+--
+  --reconnect         Reconnect if the connection is lost.
+                      (Defaults to on; use --skip-reconnect to disable.)
+--
+  -n, --unbuffered    Flush buffer after each query.
+  -u, --user=name     User for login if not current user.
+  -v, --verbose       Write more. (-v -v -v gives the table output format).
+  -V, --version       Output version information and exit.

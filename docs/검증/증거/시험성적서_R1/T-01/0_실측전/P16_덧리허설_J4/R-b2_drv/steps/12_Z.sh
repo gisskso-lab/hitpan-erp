@@ -1,0 +1,1 @@
+cd "/tmp/claude/s/682724267558/scratchpad/wt94/docs/검증/증거/시험성적서_R1/T-01/0_실측전/P16_덧리허설_J4/R-b2" && for f in input.sql out.txt err.txt; do echo "$f cr=$(tr -dc '\r' < "$f" | wc -c)"; done >> meta.txt && sha256sum input.sql out.txt err.txt meta.txt hist_before.txt hist_after.txt > sha256sums.txt

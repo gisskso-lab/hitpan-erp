@@ -1,0 +1,5 @@
+at=2026-12-07T21:57:42+09:00
+mysql_exe=0
+mysqld_exe_running=2 (로컬 서버 · 손 안 댐 · 참고)
+tail=0
+real_home_.mysql_history=no real_home_.mariadb_history=no

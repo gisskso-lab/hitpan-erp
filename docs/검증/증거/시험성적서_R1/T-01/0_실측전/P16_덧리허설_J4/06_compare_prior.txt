@@ -1,0 +1,10 @@
+## 06 prior rehearsal compare at 2026-12-07T21:57:19+09:00
+-- R-b2/err.txt vs ../P16_리허설_비대화형/05b_err1046_feed_proc/err.txt (cmp):
+cmp=0
+-- CR: R-b2 err=1 05b err=1
+-- echo form: 03_ lines 1-6 (SELECT 1 AS blk1_a) vs R-a lines 15-20 (SELECT 1 AS b01_one) with names normalised:
+diff=0
+-- echo form SLEEP: 03_ lines 7-12 vs R-a lines 25-30:
+diff=0
+-- 05b out (no -v) vs R-b2 out (-B -v) first result rows:
+diff=0

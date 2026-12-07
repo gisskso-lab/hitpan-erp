@@ -1,0 +1,1 @@
+ERROR 1109 (42S02) at line 2: Unknown table 'no_such_tbl_rehearsal' in information_schema

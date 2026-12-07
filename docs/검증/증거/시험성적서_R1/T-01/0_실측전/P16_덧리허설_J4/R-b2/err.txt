@@ -1,0 +1,1 @@
+ERROR 1046 (3D000) at line 2: No database selected

@@ -1,0 +1,2 @@
+## 05_ mutation check (scratchpad copy · J-4 :99 'tail -n 3'->'tail -n 4' in a copy · evidence untouched) at 2026-12-07T21:57:19+09:00
+steps=66 same=44 diff=22 diff_outside_ssh_span=9 (BCHK steps flagged NO = 9)
