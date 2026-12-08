@@ -1,0 +1,13 @@
+﻿start 2026-12-09 01:55:40.267 +09:00 · end 2026-12-09 01:55:40.369 +09:00 · runner PID 23348
+[IN01] JSON 읽힘 = True
+[IN01] 맨 위 객체 = True
+[IN01] 칸 수 = 6 · 기대 밖 칸 수 = 0
+[IN01] email = True
+[IN01] company = True
+[IN01] bizNo = True
+[IN01] domain = True
+[IN01] plan = True
+[IN01] x1Domain = True
+[IN01] x1Domain ≠ domain = False
+[LIC] 파일 수 = 1
+[PIC] 사진 폴더 = True

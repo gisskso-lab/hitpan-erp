@@ -1,0 +1,8 @@
+2026-12-08T01:17:08.641676Z 0 [System] [MY-015015] [Server] MySQL Server - start.
+2026-12-08T01:17:09.031922Z 0 [System] [MY-010116] [Server] C:\Program Files\MySQL\MySQL Server 8.4\bin\mysqld.exe (mysqld 8.4.8) starting as process 8576
+2026-12-08T01:17:09.040530Z 0 [Warning] [MY-010091] [Server] Can't create test file C:\Users\mysqld_tmp_file_case_insensitive_test.lower-test
+2026-12-08T01:17:09.041338Z 0 [Warning] [MY-010091] [Server] Can't create test file C:\Users\mysqld_tmp_file_case_insensitive_test.lower-test
+2026-12-08T01:17:09.610452Z 0 [ERROR] [MY-010187] [Server] Could not open file 'C:\Users\DESKTOP-58D4SDM.err' for error logging: Permission denied
+2026-12-08T01:17:09.615621Z 0 [ERROR] [MY-010119] [Server] Aborting
+2026-12-08T01:17:09.621314Z 0 [System] [MY-010910] [Server] C:\Program Files\MySQL\MySQL Server 8.4\bin\mysqld.exe: Shutdown complete (mysqld 8.4.8)  MySQL Community Server - GPL.
+2026-12-08T01:17:09.621319Z 0 [System] [MY-015016] [Server] MySQL Server - end.

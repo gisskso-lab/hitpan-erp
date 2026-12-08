@@ -1,0 +1,4 @@
+﻿# source = lines 244-246 of draft (blob 07b3d562) · placeholders '<스크래치>'=>'C:\p17b\s3' · '<레포 뿌리>'=>'C:\p17b\g3' · rep = 
+$src = 'C:\R1\hitpan-erp\docs\운영기록\20261204작3_R1_T-01회차1_실측지시문.md' ; $name = 't01_s01_04.js' ; $L = @(Get-Content -Encoding UTF8 -LiteralPath $src) ; $a = [Array]::IndexOf($L, "<!-- 전문 시작: $name -->") ; $b = [Array]::IndexOf($L, "<!-- 전문 끝: $name -->")
+if ($a -lt 0 -or $b -le ($a + 3) -or $L[$a + 1] -ne '```js' -or $L[$b - 1] -ne '```' -or [Array]::LastIndexOf($L, "<!-- 전문 시작: $name -->") -ne $a) { "[PUT] $name 표지 못 찾음 → 멈춤 → PM" ; return } ; if (Test-Path -LiteralPath "C:\R1\pw\$name") { "[PUT] $name 이미 있음 → 멈춤 → PM" ; return }
+[IO.File]::WriteAllText("C:\R1\pw\$name", ((@($L[($a + 2)..($b - 2)]) -join "`n") + "`n"), (New-Object Text.UTF8Encoding $false)) ; "[PUT] $name = 씀"

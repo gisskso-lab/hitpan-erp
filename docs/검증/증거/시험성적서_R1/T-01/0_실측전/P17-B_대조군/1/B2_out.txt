@@ -1,0 +1,19 @@
+시각 2026-12-08 10:16:54 ~ 10:18 +09:00 (mysqld 로그 01:16:54Z ~ 01:17:09Z) · 도구 끝 코드 1
+[B2] 초기화 끝 코드 = 0
+[B2] DB PID = 19544
+[B2] 3319 = 0 · 루프백만 = True · 주인 = 이 PID True
+ERROR 2003 (HY000): Can't connect to MySQL server on '127.0.0.1:3319' (10061)
+[B2] DB 만듦 끝 코드 = 1
+
+--- 멈춤 뒤 읽기만 관찰 (고정 명령 아님 · 읽기 전용 · 원본 = raw_log/)
+PID 19544 살아 있음 = False · 3319 듣는 자리 = 0
+$S\db 자식 수 = 22 (초기화는 $S\db 에 들어감)
+raw_log/db.txt (서버 기동 로그 · stderr) 끝 줄:
+  [MY-010116] mysqld.exe (mysqld 8.4.8) starting as process 8576
+  [Warning] [MY-010091] Can't create test file C:\Users\mysqld_tmp_file_case_insensitive_test.lower-test (2 줄)
+  [ERROR] [MY-010187] Could not open file 'C:\Users\DESKTOP-58D4SDM.err' for error logging: Permission denied
+  [ERROR] [MY-010119] Aborting
+  Shutdown complete (mysqld 8.4.8)
+관찰: 기동 때 서버가 쓰려 한 자리 = C:\Users\ (지정 datadir 은 $S\db · $S 경로에 한글 「소순근」 있음) · 초기화(--initialize-insecure) 때는 $S\db 에 씀 · 원인 미확정(판정 아님)
+C:\Users 에 최근 15분 새 항목 = 0 (쓰기 0)
+Windows 방화벽 · 보안 경고 창 제목 = 0

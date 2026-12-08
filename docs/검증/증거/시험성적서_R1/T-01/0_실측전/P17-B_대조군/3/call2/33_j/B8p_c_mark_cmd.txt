@@ -1,0 +1,2 @@
+﻿# source = lines 532 of draft (blob 07b3d562) · rep = $sv = 's_r'=>$sv = 'c_mark' · placeholders $S = '<스크래치>'=>'C:\p17b\s3b' · $G = '<레포 뿌리>'=>'C:\p17b\g3'
+$S = 'C:\p17b\s3b' ; $G = 'C:\p17b\g3' ; $sv = 'c_mark' ; $pf = "$S\out\short\$sv.ps1.txt" ; if (-not (Test-Path -LiteralPath $pf)) { '[B8p] 사본 없음 → 멈춤 → PM' ; return } ; $tx = [IO.File]::ReadAllText($pf, [Text.Encoding]::UTF8).Replace('<스크래치>', $S).Replace('<레포 뿌리>', $G) ; '[B8p] 키 = ' + $sv + ' · 돌림' ; & ([ScriptBlock]::Create($tx))

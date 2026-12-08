@@ -1,0 +1,3 @@
+﻿start 2026-12-09 02:04:54.156 +09:00 · end 2026-12-09 02:04:54.225 +09:00 · runner PID 21672
+[X1-OK] = True · ① True ② True ③ True ④ True ⑤ True
+[SIG] go_X1 = 씀 · [S4-SUBMIT] 뒤 3.6437304 초

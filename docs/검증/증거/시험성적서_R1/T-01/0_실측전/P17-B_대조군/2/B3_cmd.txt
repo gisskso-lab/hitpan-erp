@@ -1,0 +1,4 @@
+﻿# source = lines 289-291 of draft (blob 51fb0907) · placeholders replaced · rep = 
+$S = 'C:\p17b\s2' ; $G = 'C:\p17b\g2' ; git -C $G worktree add --detach "$S\wt" 2ec2fde5 ; '[B3] worktree 끝 코드 = ' + $LASTEXITCODE + ' · 머리 = ' + (git -C "$S\wt" rev-parse --short=8 HEAD) + ' · 바뀜 = ' + @(git -C "$S\wt" status --porcelain).Count
+dotnet publish "$S\wt\src\HitPan.Backoffice.API\HitPan.Backoffice.API.csproj" -c Release -o "$S\out\api" --nologo -v q ; '[B3] API publish 끝 코드 = ' + $LASTEXITCODE
+dotnet publish "$S\wt\src\HitPan.Landing\HitPan.Landing.csproj" -c Release -o "$S\out\land" --nologo -v q ; '[B3] 랜딩 publish 끝 코드 = ' + $LASTEXITCODE

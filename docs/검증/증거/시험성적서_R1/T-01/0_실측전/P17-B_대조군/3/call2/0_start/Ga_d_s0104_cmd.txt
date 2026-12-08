@@ -1,0 +1,3 @@
+﻿# source = lines 256-257 of R' (blob bfe55f72) · rep = 'C:\R1\pw\t01_s13_14.js'=>'C:\R1\pw\t01_s01_04.js' · placeholders $S = '<스크래치>'=>'C:\p17b\s3b' · $G = '<레포 뿌리>'=>'C:\p17b\g3'
+Set-Location -LiteralPath C:\R1\pw ; $all = @(Get-Content -Encoding UTF8 -LiteralPath 'C:\R1\pw\t01_s01_04.js')
+$s = [Security.Cryptography.SHA256]::Create() ; $h = -join ($s.ComputeHash([Text.Encoding]::UTF8.GetBytes($all -join "`n")) | ForEach-Object { $_.ToString('x2') }) ; "줄 수 = $($all.Count) · sha256 = $h"

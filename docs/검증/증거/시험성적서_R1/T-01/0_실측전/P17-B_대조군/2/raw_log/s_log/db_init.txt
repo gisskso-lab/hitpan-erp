@@ -1,0 +1,6 @@
+2026-12-08T11:51:09.191461Z 0 [System] [MY-015017] [Server] MySQL Server Initialization - start.
+2026-12-08T11:51:09.224611Z 0 [System] [MY-013169] [Server] C:\Program Files\MySQL\MySQL Server 8.4\bin\mysqld.exe (mysqld 8.4.8) initializing of server in progress as process 22356
+2026-12-08T11:51:09.285491Z 1 [System] [MY-013576] [InnoDB] InnoDB initialization has started.
+2026-12-08T11:51:10.399743Z 1 [System] [MY-013577] [InnoDB] InnoDB initialization has ended.
+2026-12-08T11:51:13.303823Z 5 [Warning] [MY-010453] [Server] root@localhost is created with an empty password ! Please consider switching off the --initialize-insecure option.
+2026-12-08T11:51:17.269874Z 0 [System] [MY-015018] [Server] MySQL Server Initialization - end.

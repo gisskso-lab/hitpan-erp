@@ -1,0 +1,16 @@
+﻿start 2026-12-09 01:57:09.878 +09:00 · end 2026-12-09 01:57:10.224 +09:00 · runner PID 15056
+[B5] 물림 지움 · 남은 수 = 0
+[B5] 환경 = 기대 이름과 같음 = True
+[B5] api | ConnectionStrings:Default | 버림 3319 = True
+[B5] api | ConnectionStrings:BackofficeDb | 버림 3319 = True
+[B5] api | BizVerify:NtsApiKey | 로컬·빈 값 = True
+[B5] api | Release:DownloadBaseUrl | 로컬·빈 값 = True
+[B5] api | Release:ManifestUrl | 로컬·빈 값 = True
+[B5] api | Smtp:Host | 로컬·빈 값 = True
+[B5] api | Smtp:User | 로컬·빈 값 = True
+[B5] api | Smtp:Password | 로컬·빈 값 = True
+[B5] land | BackofficeApi:BaseUrl | 로컬·빈 값 = True
+[B5] land | Release:DownloadBaseUrl | 로컬·빈 값 = True
+[B5] 어긋남 = 0
+[B5] AUTO_MIGRATE = True
+[B5] API PID = 21076
