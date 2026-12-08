@@ -1,0 +1,84 @@
+info: HitPan.Backoffice.Startup[0]
+      [BoAccessGuard] 서버 강제 ON ? 전역 필터 3개에 BoAccessGuard·ResellerScopeArgumentFilter 등록 확인(20261007작10 ①사이클). ?? 가드는 통과 시 로그가 0줄이다 ? 이 한 줄이 「붙어 있다」의 유일한 신호다.
+info: HitPan.Backoffice.API.Services.SchemaMigrator[0]
+      [SchemaMigrator] 서버 판 = 8.4.8 → MySQL 호환 보정 경로
+info: HitPan.Backoffice.API.Services.SchemaMigrator[0]
+      [SchemaMigrator] 00_backoffice_core.sql ? MySQL 보정 경로: 문장 30개 실행 · 「이미 있다」 0건
+info: HitPan.Backoffice.API.Services.SchemaMigrator[0]
+      [SchemaMigrator] applied 00_backoffice_core.sql
+info: HitPan.Backoffice.API.Services.SchemaMigrator[0]
+      [SchemaMigrator] 10_backoffice_payment.sql ? MySQL 보정 경로: 문장 3개 실행 · 「이미 있다」 0건
+info: HitPan.Backoffice.API.Services.SchemaMigrator[0]
+      [SchemaMigrator] applied 10_backoffice_payment.sql
+info: HitPan.Backoffice.API.Services.SchemaMigrator[0]
+      [SchemaMigrator] 11_backoffice_payment_z3_approved_at.sql ? MySQL 보정 경로: 문장 3개 실행 · 「이미 있다」 0건
+info: HitPan.Backoffice.API.Services.SchemaMigrator[0]
+      [SchemaMigrator] applied 11_backoffice_payment_z3_approved_at.sql
+info: HitPan.Backoffice.API.Services.SchemaMigrator[0]
+      [SchemaMigrator] 20_backoffice_telemetry.sql ? MySQL 보정 경로: 문장 4개 실행 · 「이미 있다」 0건
+info: HitPan.Backoffice.API.Services.SchemaMigrator[0]
+      [SchemaMigrator] applied 20_backoffice_telemetry.sql
+info: HitPan.Backoffice.API.Services.SchemaMigrator[0]
+      [SchemaMigrator] 30_backoffice_tenants_extra_accounts.sql ? MySQL 보정 경로: 문장 1개 실행 · 「이미 있다」 0건
+info: HitPan.Backoffice.API.Services.SchemaMigrator[0]
+      [SchemaMigrator] applied 30_backoffice_tenants_extra_accounts.sql
+info: HitPan.Backoffice.API.Services.SchemaMigrator[0]
+      [SchemaMigrator] 31_backoffice_z2_landing_signups_tenant_fk.sql ? MySQL 보정 경로: 문장 6개 실행 · 「이미 있다」 0건
+info: HitPan.Backoffice.API.Services.SchemaMigrator[0]
+      [SchemaMigrator] applied 31_backoffice_z2_landing_signups_tenant_fk.sql
+info: HitPan.Backoffice.API.Services.SchemaMigrator[0]
+      [SchemaMigrator] 32_backoffice_s2_owner.sql ? MySQL 보정 경로: 문장 1개 실행 · 「이미 있다」 0건
+info: HitPan.Backoffice.API.Services.SchemaMigrator[0]
+      [SchemaMigrator] applied 32_backoffice_s2_owner.sql
+info: HitPan.Backoffice.API.Services.SchemaMigrator[0]
+      [SchemaMigrator] 40_backoffice_cs.sql ? MySQL 보정 경로: 문장 4개 실행 · 「이미 있다」 0건
+info: HitPan.Backoffice.API.Services.SchemaMigrator[0]
+      [SchemaMigrator] applied 40_backoffice_cs.sql
+info: HitPan.Backoffice.API.Services.SchemaMigrator[0]
+      [SchemaMigrator] 41_backoffice_cs_kb.sql ? MySQL 보정 경로: 문장 4개 실행 · 「이미 있다」 0건
+info: HitPan.Backoffice.API.Services.SchemaMigrator[0]
+      [SchemaMigrator] applied 41_backoffice_cs_kb.sql
+info: HitPan.Backoffice.API.Services.SchemaMigrator[0]
+      [SchemaMigrator] 42_backoffice_cs_stages.sql ? MySQL 보정 경로: 문장 2개 실행 · 「이미 있다」 0건
+info: HitPan.Backoffice.API.Services.SchemaMigrator[0]
+      [SchemaMigrator] applied 42_backoffice_cs_stages.sql
+info: HitPan.Backoffice.API.Services.SchemaMigrator[0]
+      [SchemaMigrator] 43_backoffice_promotion_legacy_align.sql ? MySQL 보정 경로: 문장 2개 실행 · 「이미 있다」 0건
+info: HitPan.Backoffice.API.Services.SchemaMigrator[0]
+      [SchemaMigrator] applied 43_backoffice_promotion_legacy_align.sql
+info: HitPan.Backoffice.API.Services.SchemaMigrator[0]
+      [SchemaMigrator] 44_backoffice_pricing_plan_columns.sql 문장 1/3 ? 이미 적용됨으로 넘어감 (오류 1060)
+info: HitPan.Backoffice.API.Services.SchemaMigrator[0]
+      [SchemaMigrator] 44_backoffice_pricing_plan_columns.sql 문장 2/3 ? 이미 적용됨으로 넘어감 (오류 1060)
+info: HitPan.Backoffice.API.Services.SchemaMigrator[0]
+      [SchemaMigrator] 44_backoffice_pricing_plan_columns.sql 문장 3/3 ? 이미 적용됨으로 넘어감 (오류 1060)
+info: HitPan.Backoffice.API.Services.SchemaMigrator[0]
+      [SchemaMigrator] 44_backoffice_pricing_plan_columns.sql ? MySQL 보정 경로: 문장 3개 실행 · 「이미 있다」 3건
+info: HitPan.Backoffice.API.Services.SchemaMigrator[0]
+      [SchemaMigrator] applied 44_backoffice_pricing_plan_columns.sql
+info: HitPan.Backoffice.API.Services.SchemaMigrator[0]
+      [SchemaMigrator] 45_backoffice_cs_outbound_retention.sql ? MySQL 보정 경로: 문장 6개 실행 · 「이미 있다」 0건
+info: HitPan.Backoffice.API.Services.SchemaMigrator[0]
+      [SchemaMigrator] applied 45_backoffice_cs_outbound_retention.sql
+info: HitPan.Backoffice.API.Services.SchemaMigrator[0]
+      [SchemaMigrator] 46_backoffice_email_send_history.sql ? MySQL 보정 경로: 문장 1개 실행 · 「이미 있다」 0건
+info: HitPan.Backoffice.API.Services.SchemaMigrator[0]
+      [SchemaMigrator] applied 46_backoffice_email_send_history.sql
+info: HitPan.Backoffice.API.Services.SchemaMigrator[0]
+      [SchemaMigrator] 90_seed_permissions.sql ? MySQL 보정 경로: 문장 2개 실행 · 「이미 있다」 0건
+info: HitPan.Backoffice.API.Services.SchemaMigrator[0]
+      [SchemaMigrator] applied 90_seed_permissions.sql
+warn: HitPan.Backoffice.API.Services.SchemaMigrator[0]
+      [SchemaMigrator] 91_seed_admin.sql 건너뜀 ? 환경변수 미설정: HITPAN_BO_SEED_ADMIN_HASH. (값 주입 후 다음 기동 때 자동 적용)
+info: HitPan.Backoffice.API.Services.WebhookDispatcher[0]
+      [WebhookDispatcher] 가동
+info: Microsoft.Hosting.Lifetime[14]
+      Now listening on: http://127.0.0.1:5391
+info: Microsoft.Hosting.Lifetime[0]
+      Application started. Press Ctrl+C to shut down.
+info: Microsoft.Hosting.Lifetime[0]
+      Hosting environment: Production
+info: Microsoft.Hosting.Lifetime[0]
+      Content root path: C:\p17b\s2\out\api
+warn: Microsoft.AspNetCore.HttpsPolicy.HttpsRedirectionMiddleware[3]
+      Failed to determine the https port for redirect.

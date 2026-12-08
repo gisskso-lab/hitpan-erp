@@ -1,0 +1,2 @@
+﻿# source = lines 367-367 of draft (blob 51fb0907) · placeholders replaced · rep = 
+$S = 'C:\p17b\s2' ; $G = 'C:\p17b\g2' ; $M = 'C:\Program Files\MySQL\MySQL Server 8.4\bin' ; foreach ($l in @(Get-Content -LiteralPath "$S\log\pids.txt")) { $n, $id = $l.Split(' ') ; $p = Get-Process -Id ([int]$id) -ErrorAction SilentlyContinue ; if ($n -ne 'mysqld' -and $p -and $p.ProcessName -eq 'dotnet') { Stop-Process -Id ([int]$id) ; '[B9] 멈춤 ' + $n } elseif ($n -ne 'mysqld') { '[B9] 이미 끝 ' + $n } }

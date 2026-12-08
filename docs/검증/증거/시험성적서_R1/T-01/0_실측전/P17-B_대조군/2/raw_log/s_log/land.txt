@@ -1,0 +1,114 @@
+info: Microsoft.Hosting.Lifetime[14]
+      Now listening on: http://127.0.0.1:5392
+info: Microsoft.Hosting.Lifetime[0]
+      Application started. Press Ctrl+C to shut down.
+info: Microsoft.Hosting.Lifetime[0]
+      Hosting environment: Production
+info: Microsoft.Hosting.Lifetime[0]
+      Content root path: C:\p17b\s2\out\land
+warn: Microsoft.AspNetCore.HttpsPolicy.HttpsRedirectionMiddleware[3]
+      Failed to determine the https port for redirect.
+info: System.Net.Http.HttpClient.backoffice.LogicalHandler[100]
+      Start processing HTTP request GET http://127.0.0.1:5391/api/landing/pricing/public
+info: System.Net.Http.HttpClient.backoffice.ClientHandler[100]
+      Sending HTTP request GET http://127.0.0.1:5391/api/landing/pricing/public
+info: System.Net.Http.HttpClient.backoffice.ClientHandler[101]
+      Received HTTP response headers after 248.1164ms - 200
+info: System.Net.Http.HttpClient.backoffice.LogicalHandler[101]
+      End processing HTTP request after 282.0471ms - 200
+info: System.Net.Http.HttpClient.backoffice.LogicalHandler[100]
+      Start processing HTTP request GET http://127.0.0.1:5391/api/landing/pricing/public
+info: System.Net.Http.HttpClient.backoffice.ClientHandler[100]
+      Sending HTTP request GET http://127.0.0.1:5391/api/landing/pricing/public
+info: System.Net.Http.HttpClient.backoffice.ClientHandler[101]
+      Received HTTP response headers after 72.371ms - 200
+info: System.Net.Http.HttpClient.backoffice.LogicalHandler[101]
+      End processing HTTP request after 73.164ms - 200
+info: System.Net.Http.HttpClient.backoffice.LogicalHandler[100]
+      Start processing HTTP request GET http://127.0.0.1:5391/api/landing/pricing/public
+info: System.Net.Http.HttpClient.backoffice.ClientHandler[100]
+      Sending HTTP request GET http://127.0.0.1:5391/api/landing/pricing/public
+info: System.Net.Http.HttpClient.backoffice.ClientHandler[101]
+      Received HTTP response headers after 16.4871ms - 200
+info: System.Net.Http.HttpClient.backoffice.LogicalHandler[101]
+      End processing HTTP request after 18.3796ms - 200
+info: System.Net.Http.HttpClient.backoffice.LogicalHandler[100]
+      Start processing HTTP request POST http://127.0.0.1:5391/api/landing/biz-no/verify
+info: System.Net.Http.HttpClient.backoffice.ClientHandler[100]
+      Sending HTTP request POST http://127.0.0.1:5391/api/landing/biz-no/verify
+info: System.Net.Http.HttpClient.backoffice.ClientHandler[101]
+      Received HTTP response headers after 44.8007ms - 200
+info: System.Net.Http.HttpClient.backoffice.LogicalHandler[101]
+      End processing HTTP request after 44.9992ms - 200
+info: System.Net.Http.HttpClient.backoffice.LogicalHandler[100]
+      Start processing HTTP request GET http://127.0.0.1:5391/api/landing/domain-alias/check?alias=p17bsample1
+info: System.Net.Http.HttpClient.backoffice.ClientHandler[100]
+      Sending HTTP request GET http://127.0.0.1:5391/api/landing/domain-alias/check?alias=p17bsample1
+info: System.Net.Http.HttpClient.backoffice.ClientHandler[101]
+      Received HTTP response headers after 177.1634ms - 200
+info: System.Net.Http.HttpClient.backoffice.LogicalHandler[101]
+      End processing HTTP request after 177.5484ms - 200
+info: System.Net.Http.HttpClient.backoffice.LogicalHandler[100]
+      Start processing HTTP request POST http://127.0.0.1:5391/api/landing/signup
+info: System.Net.Http.HttpClient.backoffice.ClientHandler[100]
+      Sending HTTP request POST http://127.0.0.1:5391/api/landing/signup
+info: System.Net.Http.HttpClient.backoffice.ClientHandler[101]
+      Received HTTP response headers after 837.0055ms - 200
+info: System.Net.Http.HttpClient.backoffice.LogicalHandler[101]
+      End processing HTTP request after 837.6539ms - 200
+info: System.Net.Http.HttpClient.backoffice.LogicalHandler[100]
+      Start processing HTTP request GET http://127.0.0.1:5391/api/landing/pricing/public
+info: System.Net.Http.HttpClient.backoffice.ClientHandler[100]
+      Sending HTTP request GET http://127.0.0.1:5391/api/landing/pricing/public
+info: System.Net.Http.HttpClient.backoffice.ClientHandler[101]
+      Received HTTP response headers after 5.8622ms - 200
+info: System.Net.Http.HttpClient.backoffice.LogicalHandler[101]
+      End processing HTTP request after 6.0203ms - 200
+info: System.Net.Http.HttpClient.backoffice.LogicalHandler[100]
+      Start processing HTTP request GET http://127.0.0.1:5391/api/landing/pricing/public
+info: System.Net.Http.HttpClient.backoffice.ClientHandler[100]
+      Sending HTTP request GET http://127.0.0.1:5391/api/landing/pricing/public
+info: System.Net.Http.HttpClient.backoffice.ClientHandler[101]
+      Received HTTP response headers after 21.8112ms - 200
+info: System.Net.Http.HttpClient.backoffice.LogicalHandler[101]
+      End processing HTTP request after 22.1036ms - 200
+info: System.Net.Http.HttpClient.backoffice.LogicalHandler[100]
+      Start processing HTTP request GET http://127.0.0.1:5391/api/landing/pricing/public
+info: System.Net.Http.HttpClient.backoffice.ClientHandler[100]
+      Sending HTTP request GET http://127.0.0.1:5391/api/landing/pricing/public
+info: System.Net.Http.HttpClient.backoffice.ClientHandler[101]
+      Received HTTP response headers after 12.5939ms - 200
+info: System.Net.Http.HttpClient.backoffice.LogicalHandler[101]
+      End processing HTTP request after 12.7811ms - 200
+info: System.Net.Http.HttpClient.backoffice.LogicalHandler[100]
+      Start processing HTTP request GET http://127.0.0.1:5391/api/landing/pricing/public
+info: System.Net.Http.HttpClient.backoffice.ClientHandler[100]
+      Sending HTTP request GET http://127.0.0.1:5391/api/landing/pricing/public
+info: System.Net.Http.HttpClient.backoffice.ClientHandler[101]
+      Received HTTP response headers after 11.6799ms - 200
+info: System.Net.Http.HttpClient.backoffice.LogicalHandler[101]
+      End processing HTTP request after 11.8873ms - 200
+info: System.Net.Http.HttpClient.backoffice.LogicalHandler[100]
+      Start processing HTTP request POST http://127.0.0.1:5391/api/landing/biz-no/verify
+info: System.Net.Http.HttpClient.backoffice.ClientHandler[100]
+      Sending HTTP request POST http://127.0.0.1:5391/api/landing/biz-no/verify
+info: System.Net.Http.HttpClient.backoffice.ClientHandler[101]
+      Received HTTP response headers after 2.8948ms - 200
+info: System.Net.Http.HttpClient.backoffice.LogicalHandler[101]
+      End processing HTTP request after 3.0438ms - 200
+info: System.Net.Http.HttpClient.backoffice.LogicalHandler[100]
+      Start processing HTTP request GET http://127.0.0.1:5391/api/landing/domain-alias/check?alias=p17bsample2
+info: System.Net.Http.HttpClient.backoffice.ClientHandler[100]
+      Sending HTTP request GET http://127.0.0.1:5391/api/landing/domain-alias/check?alias=p17bsample2
+info: System.Net.Http.HttpClient.backoffice.ClientHandler[101]
+      Received HTTP response headers after 15.3689ms - 200
+info: System.Net.Http.HttpClient.backoffice.LogicalHandler[101]
+      End processing HTTP request after 15.6903ms - 200
+info: System.Net.Http.HttpClient.backoffice.LogicalHandler[100]
+      Start processing HTTP request POST http://127.0.0.1:5391/api/landing/signup
+info: System.Net.Http.HttpClient.backoffice.ClientHandler[100]
+      Sending HTTP request POST http://127.0.0.1:5391/api/landing/signup
+info: System.Net.Http.HttpClient.backoffice.ClientHandler[101]
+      Received HTTP response headers after 26.8612ms - 400
+info: System.Net.Http.HttpClient.backoffice.LogicalHandler[101]
+      End processing HTTP request after 27.0384ms - 400

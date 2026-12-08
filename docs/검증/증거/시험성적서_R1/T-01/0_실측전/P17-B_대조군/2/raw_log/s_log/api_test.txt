@@ -1,0 +1,26 @@
+info: HitPan.Backoffice.Startup[0]
+      [BoAccessGuard] 서버 강제 ON ? 전역 필터 3개에 BoAccessGuard·ResellerScopeArgumentFilter 등록 확인(20261007작10 ①사이클). ?? 가드는 통과 시 로그가 0줄이다 ? 이 한 줄이 「붙어 있다」의 유일한 신호다.
+info: HitPan.Backoffice.API.Services.WebhookDispatcher[0]
+      [WebhookDispatcher] 가동
+info: Microsoft.Hosting.Lifetime[14]
+      Now listening on: http://127.0.0.1:5391
+info: Microsoft.Hosting.Lifetime[0]
+      Application started. Press Ctrl+C to shut down.
+info: Microsoft.Hosting.Lifetime[0]
+      Hosting environment: Production
+info: Microsoft.Hosting.Lifetime[0]
+      Content root path: C:\p17b\s2\out\api
+warn: Microsoft.AspNetCore.HttpsPolicy.HttpsRedirectionMiddleware[3]
+      Failed to determine the https port for redirect.
+info: HitPan.Backoffice.API.Controllers.BizNoVerifyController[0]
+      [BizNoVerify] checksum ok (nts skipped, no api key) bizNo=000**00000
+info: HitPan.Backoffice.API.Controllers.LandingSignupController[0]
+      [LandingSignup] submitted token=sha256:9abea9381285 tenant=T-001 email=p17b-sample@example.invalid plan=basic
+info: HitPan.Backoffice.API.Services.EmailSender[0]
+      [EmailSender] SMTP 미저장 (자격증명 결재 대기). to=p17b-sample@example.invalid subject=[히트판] 가입 신청 접수 완료 attached=-
+warn: HitPan.Backoffice.API.Controllers.LandingSignupController[0]
+      [LandingSignup] 메일 발송 실패 what=가입 신청 접수 완료 to=p17b-sample@example.invalid ? 가입 흐름은 계속한다. 사유는 bo_email_send_history 를 보라.
+info: HitPan.Backoffice.API.Controllers.BizNoVerifyController[0]
+      [BizNoVerify] checksum ok (nts skipped, no api key) bizNo=000**00000
+warn: HitPan.Backoffice.API.Controllers.LandingSignupController[0]
+      [LandingSignup] duplicate within 5min biz_no_hash email=p17b-sample@example.invalid

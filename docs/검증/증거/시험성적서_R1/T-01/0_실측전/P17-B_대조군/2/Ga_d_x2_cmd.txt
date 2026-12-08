@@ -1,0 +1,3 @@
+﻿# source = lines 256-257 of draft (blob 51fb0907) · placeholders replaced · rep = 'C:\R1\pw\t01_s13_14.js' => 'C:\R1\pw\t01_x2.js'
+Set-Location -LiteralPath C:\R1\pw ; $all = @(Get-Content -Encoding UTF8 -LiteralPath 'C:\R1\pw\t01_x2.js')
+$s = [Security.Cryptography.SHA256]::Create() ; $h = -join ($s.ComputeHash([Text.Encoding]::UTF8.GetBytes($all -join "`n")) | ForEach-Object { $_.ToString('x2') }) ; "줄 수 = $($all.Count) · sha256 = $h"
