@@ -1,0 +1,7 @@
+﻿start 2026-12-09 00:17:01.474 +09:00 · end 2026-12-09 00:18:09.102 +09:00 · runner PID 14812
+[B8a] node zip 줄 수 = 1 · SHASUMS256 같음 = True · P17 기록 앞뒤 같음 = True
+[B8a] 폴더 = 6 / 6
+[B8a] node 판 v26.14.0 = True · PATH 에 C:\R1 = False
+[B8a] node.exe 실측 PC 와 같음 = True
+[B8a] t01_land = 씀
+[B8a] playwright 1.65.2 = False
