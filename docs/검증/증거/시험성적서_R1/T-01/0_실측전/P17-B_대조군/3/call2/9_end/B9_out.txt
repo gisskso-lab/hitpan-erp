@@ -1,0 +1,15 @@
+﻿start 2026-12-09 02:26:27.975 +09:00 · end 2026-12-09 02:26:40.312 +09:00 · runner PID 11532
+[B9] 이미 끝 api_ddl
+[B9] 멈춤 api_test
+[B9] 멈춤 land
+[B9] DB 내림 끝 코드 = 0
+[B9] DB 프로세스 남음 = False
+[B9] worktree 지움 끝 코드 = 0
+[B9] 개발 PC C:\R1 있음 = True · B8a 표지 = True · 자식 밖 이름 수 = 0 · 연결 지점·못 읽음 수 = 0 · C:\R1 프로세스·Path 못 읽는 node 수 = 0 · User·Machine Path 에 C:\R1 = False
+[B9] 개발 PC C:\R1 남음 = False
+[B9] ms-playwright 새 자식 수 = 3
+[B9] ms-playwright 새 자식 남음 = 0
+[B9] 남은 것 · ms-playwright 있음 = True · 자식 수 = 7 · .links 안 C:\R1\pw 가리킴 수 = 1
+[B9] 남은 것 · DataProtection-Keys 있음 = True · 스크래치 log 만든 시각 뒤 새 파일 수 = 0
+[B9] 지울 자리 참거짓 = True
+[B9] 스크래치 비었음 = True

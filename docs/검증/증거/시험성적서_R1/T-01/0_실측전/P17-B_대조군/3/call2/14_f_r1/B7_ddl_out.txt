@@ -1,0 +1,7 @@
+﻿start 2026-12-09 01:54:46.236 +09:00 · end 2026-12-09 01:54:46.318 +09:00 · runner PID 18476
+schema	15
+outbox	0
+ls	0
+ls_max	0
+tn	0
+ls_mktg	0

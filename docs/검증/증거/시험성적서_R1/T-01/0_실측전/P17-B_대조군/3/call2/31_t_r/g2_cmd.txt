@@ -1,0 +1,5 @@
+﻿# source = lines 259-262 of draft (blob 07b3d562) · rep =  · placeholders $S = '<스크래치>'=>'C:\p17b\s3b' · $G = '<레포 뿌리>'=>'C:\p17b\g3'
+$o = 'C:\R1\pw\t01a_out.txt' ; $sw = [Diagnostics.Stopwatch]::StartNew() ; $got = 'NONE' ; $ls = @()
+while ($sw.ElapsedMilliseconds -lt 100000) { try { $fs = [IO.File]::Open($o, 'Open', 'Read', 'ReadWrite') ; $sr = New-Object IO.StreamReader($fs, [Text.Encoding]::UTF8) ; $ls = @($sr.ReadToEnd() -split "`r?`n" | Where-Object { $_ -ne '' }) ; $sr.Close() } catch { $ls = @() } ; $t = @($ls | Where-Object { $_.StartsWith('[') }) ; if ($t.Count) { $last = $t[-1] ; if ($last.StartsWith('[END]')) { $got = 'END' ; break } ; if ($last -match '^\[(S2|S3|S4|X1)-WAIT\]') { $got = $Matches[1] + '-WAIT' ; break } } ; Start-Sleep -Milliseconds 1000 }
+$ls ; '[WAIT-READ] 찾음 = ' + $got + ' · 오류 파일 줄 수 = ' + @(Get-Content -LiteralPath 'C:\R1\pw\t01a_err.txt' -Encoding UTF8 -ErrorAction SilentlyContinue).Count
+$s4 = @($ls | Where-Object { $_.StartsWith('[S4-SUBMIT] ') }) ; if ($s4.Count -eq 1) { '[S4-AGO] [S4-SUBMIT] 뒤 ' + ([DateTimeOffset]::Now - [DateTimeOffset]::Parse($s4[0].Substring(12))).TotalSeconds + ' 초' }

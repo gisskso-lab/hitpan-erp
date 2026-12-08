@@ -1,0 +1,2 @@
+﻿# source = lines 272 of draft (blob 07b3d562) · inline span · rep =  · placeholders $S = '<스크래치>'=>'C:\p17b\s3b' · $G = '<레포 뿌리>'=>'C:\p17b\g3'
+$d = @('go_S2', 'go_S3', 'go_S4', 'go_X1', 'stop' | Where-Object { Test-Path -LiteralPath ('C:\R1\pw\' + $_) }) ; $d | ForEach-Object { Remove-Item -LiteralPath ('C:\R1\pw\' + $_) } ; '[DEL] 지움 = ' + $d.Count + ' · 남음 = ' + @('go_S2', 'go_S3', 'go_S4', 'go_X1', 'stop' | Where-Object { Test-Path -LiteralPath ('C:\R1\pw\' + $_) }).Count

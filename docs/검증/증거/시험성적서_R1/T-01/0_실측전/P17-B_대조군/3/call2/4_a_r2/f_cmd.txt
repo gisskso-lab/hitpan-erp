@@ -1,0 +1,5 @@
+﻿# source = lines 252-255 of draft (blob 07b3d562) · rep =  · placeholders $S = '<스크래치>'=>'C:\p17b\s3b' · $G = '<레포 뿌리>'=>'C:\p17b\g3'
+if (-not [string]::IsNullOrEmpty($env:DEBUG)) { 'DEBUG 비어 있지 않음 → 멈춤 → PM' ; return } ; 'DEBUG 빈 값 = True'
+if (-not (Test-Path -LiteralPath 'C:\R1\hitpan-erp\docs\검증\증거\시험성적서_R1\T-01\1' -PathType Container)) { 'T-01\1 폴더 없음 → 멈춤 → PM' ; return } ; 'T-01\1 폴더 = 있음'
+$left = @('go_S2', 'go_S3', 'go_S4', 'go_X1', 'stop', 't01a_out.txt', 't01a_err.txt' | Where-Object { Test-Path -LiteralPath ('C:\R1\pw\' + $_) }) ; if ($left.Count -ne 0) { "[LEFT] 남은 파일 = $($left.Count) ($($left -join ', ')) → 띄우지 않음 → 멈춤 → PM" ; return } ; '[LEFT] 남은 파일 = 0'
+Set-Location -LiteralPath C:\R1\pw ; Start-Process -FilePath 'C:\R1\tools\node-v26.14.0-win-x64\node.exe' -ArgumentList 'C:\R1\pw\t01_s01_04.js' -WorkingDirectory 'C:\R1\pw' -RedirectStandardOutput 'C:\R1\pw\t01a_out.txt' -RedirectStandardError 'C:\R1\pw\t01a_err.txt' -WindowStyle Minimized ; '[BG-START] 띄움 = ' + $? + ' · ' + (Get-Date -Format 'HH:mm:ss')

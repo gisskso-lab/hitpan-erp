@@ -1,0 +1,2 @@
+﻿# source = lines 546 of draft (blob 07b3d562) · rep =  · placeholders $S = '<스크래치>'=>'C:\p17b\s3b' · $G = '<레포 뿌리>'=>'C:\p17b\g3'
+$S = 'C:\p17b\s3b' ; $G = 'C:\p17b\g3' ; $M = 'C:\Program Files\MySQL\MySQL Server 8.4\bin' ; foreach ($l in @(Get-Content -LiteralPath "$S\log\pids.txt")) { $n, $id = $l.Split(' ') ; $p = Get-Process -Id ([int]$id) -ErrorAction SilentlyContinue ; if ($n -ne 'mysqld' -and $p -and $p.ProcessName -eq 'dotnet') { Stop-Process -Id ([int]$id) ; '[B9] 멈춤 ' + $n } elseif ($n -ne 'mysqld') { '[B9] 이미 끝 ' + $n } }

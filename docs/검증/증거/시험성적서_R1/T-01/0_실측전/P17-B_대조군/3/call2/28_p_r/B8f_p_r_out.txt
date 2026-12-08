@@ -1,0 +1,6 @@
+﻿start 2026-12-09 02:10:52.262 +09:00 · end 2026-12-09 02:10:52.451 +09:00 · runner PID 20436
+[B8f] 키 = p_r · 사본 있음 = True · playwright 1.65.2 = True · C:\R1\pw\node_modules 아래 = True
+DEBUG 빈 값 = True
+T-01\1 폴더 = 있음
+[LEFT] 남은 파일 = 0
+[BG-START] 띄움 = True · 02:10:52

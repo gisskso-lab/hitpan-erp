@@ -1,0 +1,7 @@
+﻿start 2026-12-09 01:10:42.216 +09:00 · end 2026-12-09 01:11:28.763 +09:00 · runner PID 22208
+[B8c] 앞 ms-playwright 자식 수 = 7
+[B8c] npm 끝 코드 = 0
+[B8c] 브라우저 GC 끔 = True
+[B8c] 브라우저 받기 끝 코드 = 0
+[B8c] 앞 자식 수 = 7 · 앞 자식 중 사라진 수 = 0
+[B8c] playwright 1.65.2 = True · playwright-core 1.65.2 = True · integrity 실측 PC 와 같음 = True · chromium 1255 = True

@@ -1,0 +1,7 @@
+﻿start 2026-12-09 01:15:22.333 +09:00 · end 2026-12-09 01:15:22.427 +09:00 · runner PID 25348
+schema	15
+outbox	0
+ls	0
+ls_max	0
+tn	0
+ls_mktg	0

@@ -1,0 +1,4 @@
+﻿start 2026-12-09 01:39:22.627 +09:00 · end 2026-12-09 01:39:22.700 +09:00 · runner PID 19496
+[B8p] 키 = s_r · 돌림
+[X1-OK] = True · ① False ② True ③ True ④ True ⑤ True
+[SIG] go_X1 = 씀 · [S4-SUBMIT] 뒤 297.7666616 초

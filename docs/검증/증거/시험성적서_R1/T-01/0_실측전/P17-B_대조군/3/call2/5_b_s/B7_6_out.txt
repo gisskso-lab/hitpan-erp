@@ -1,0 +1,7 @@
+﻿start 2026-12-09 01:26:41.648 +09:00 · end 2026-12-09 01:26:41.770 +09:00 · runner PID 24404
+schema	15
+outbox	0
+ls	1
+ls_max	2
+tn	2
+ls_mktg	1

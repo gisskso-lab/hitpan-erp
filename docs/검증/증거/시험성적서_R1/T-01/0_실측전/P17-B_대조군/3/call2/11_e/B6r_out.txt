@@ -1,0 +1,11 @@
+﻿start 2026-12-09 01:48:43.366 +09:00 · end 2026-12-09 01:48:45.169 +09:00 · runner PID 22532
+[B9] 이미 끝 api_ddl
+[B9] 멈춤 api_test
+[B9] 멈춤 land
+[B9] DB 내림 끝 코드 = 0
+[B9] DB 프로세스 남음 = False
+[B6r] 표지 = True · pids 꼴 = True · 살아 있는 PID 수 = 0 · 지울 자리 참거짓 = True
+[B6r] db 남음 = False
+[B6r] pids 돌림 = True
+[B6r] C:\R1 프로세스·Path 못 읽는 node 수 = 0 · 파일 아님·연결 지점 수 = 0 · 갈 자리 g10 이미 있음 = False · 옮길 자리 참거짓 = True
+[B6r] 갈래 로그 자리 = g10 · 옮김 수 = 12 · 남음 = 0

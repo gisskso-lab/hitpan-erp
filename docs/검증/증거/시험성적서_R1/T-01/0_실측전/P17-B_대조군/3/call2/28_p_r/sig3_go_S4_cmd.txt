@@ -1,0 +1,2 @@
+﻿# source = lines 264 of draft (blob 07b3d562) · inline span · rep = $g = 'go_S2'=>$g = 'go_S4' · placeholders $S = '<스크래치>'=>'C:\p17b\s3b' · $G = '<레포 뿌리>'=>'C:\p17b\g3'
+$g = 'go_S4' ; try { $null = New-Item -ItemType File -Path ('C:\R1\pw\' + $g) -ErrorAction Stop ; '[SIG] ' + $g + ' = 씀' } catch { '[SIG] ' + $g + ' = 못 씀 | ' + $_.Exception.GetType().Name }
