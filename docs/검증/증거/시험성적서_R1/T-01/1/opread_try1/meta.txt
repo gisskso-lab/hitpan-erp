@@ -1,0 +1,11 @@
+cmd=sh -c 'echo $$ > tail.pid; exec tail -n +1 -f input.sql' | ssh -T -o UserKnownHostsFile="<known_hosts 경로>" -o StrictHostKeyChecking=yes root@<주소> 'mysql --default-character-set=utf8mb4 --skip-reconnect -B -n -v hitpan_backoffice' > out.txt 2> err.txt
+query_sha256=2d9a45c0d5557110fa9ab1e8a905088f66c3f5613a35ad2c1bb24e4e5f61fc50
+start=2026-12-09T13:07:01+09:00
+B00 append=2026-12-09T13:07:26+09:00
+b00_revert_cmp=0
+B05 append=2026-12-09T13:08:08+09:00
+kill_tail=2026-12-09T13:23:20+09:00
+rc=0 end=2026-12-09T13:23:20+09:00
+input.sql cr=0
+out.txt cr=0
+err.txt cr=0

@@ -1,0 +1,77 @@
+SET SESSION TRANSACTION READ ONLY;
+START TRANSACTION READ ONLY;
+-- [B00] 세션 열기 — 걸음 4 전(B01) 바로 앞에 한 번. 자리표를 바꾸는 곳은 바로 아래 한 줄뿐이다.
+SET @co = '시험갑';
+SET @conn0 = CONNECTION_ID(), @prev_blk = 0, @ls_prev = NULL, @t_prev = NULL, @lic_prev = NULL, @ls_cur = NULL, @t_cur = NULL, @lic_cur = NULL;
+SET SESSION group_concat_max_len = 1048576;
+SELECT
+  (@@session.transaction_read_only = 1) AS b00_read_only,
+  (CHAR_LENGTH(@co) > 0 AND @co <> CONCAT('{', '시험', '회사', '}')) AS b00_co_replaced,
+  (@@session.group_concat_max_len >= 1048576) AS b00_gc_len_ok;
+SELECT
+  COUNT(CASE WHEN TABLE_NAME = 'landing_signups' AND COLUMN_NAME IN ('signup_id', 'company_name', 'email', 'desired_domain', 'agree_terms', 'agree_privacy', 'status', 'tenant_id') THEN 1 END) AS b00_ls_cols_expect8,
+  COUNT(CASE WHEN TABLE_NAME = 'tenants' AND COLUMN_NAME IN ('tenant_id', 'company_name', 'domain_alias', 'status', 'license_key_hash', 'owner_account_id') THEN 1 END) AS b00_t_cols_expect6,
+  COUNT(CASE WHEN TABLE_NAME = 'bo_email_send_history' AND COLUMN_NAME IN ('to_email', 'result') THEN 1 END) AS b00_m_cols_expect2,
+  COUNT(CASE WHEN TABLE_NAME = 'serial_verify_attempts' AND COLUMN_NAME IN ('tenant_id', 'result') THEN 1 END) AS b00_v_cols_expect2,
+  COUNT(CASE WHEN TABLE_NAME = 'tenants' AND (COLUMN_NAME LIKE '%plain%' OR COLUMN_NAME LIKE '%passw%' OR COLUMN_NAME LIKE '%pwd%') THEN 1 END) AS b00_t_pw_plain_cols_expect0,
+  COUNT(CASE WHEN ((TABLE_NAME = 'landing_signups' AND COLUMN_NAME IN ('company_name', 'email', 'desired_domain')) OR (TABLE_NAME = 'tenants' AND COLUMN_NAME IN ('company_name', 'domain_alias')) OR (TABLE_NAME = 'bo_email_send_history' AND COLUMN_NAME = 'to_email')) AND COLLATION_NAME = 'utf8mb4_unicode_ci' THEN 1 END) AS b00_text_cols_unicode_ci_expect6
+  FROM information_schema.COLUMNS
+ WHERE TABLE_SCHEMA = DATABASE();
+ROLLBACK;
+SET SESSION TRANSACTION READ ONLY;
+START TRANSACTION READ ONLY;
+-- [B05] 걸음 6 전 — 이 블록만 붙여 넣는다 · 결과 = COUNT · 1(참) / 0(거짓) / NULL(미관찰)
+SELECT SHA2(COALESCE(GROUP_CONCAT(signup_id ORDER BY signup_id SEPARATOR ','), ''), 256)
+  FROM landing_signups
+ WHERE company_name = @co COLLATE utf8mb4_unicode_ci
+  INTO @ls_cur;
+SELECT SHA2(COALESCE(GROUP_CONCAT(tenant_id ORDER BY tenant_id SEPARATOR ','), ''), 256),
+       SHA2(COALESCE(GROUP_CONCAT(CONCAT(tenant_id, ':', license_key_hash) ORDER BY tenant_id SEPARATOR ','), ''), 256)
+  FROM tenants
+ WHERE company_name = @co COLLATE utf8mb4_unicode_ci
+  INTO @t_cur, @lic_cur;
+SELECT
+  (CONNECTION_ID() = @conn0) AS b05_same_session,
+  (@co IS NOT NULL) AS b05_co_held,
+  (@@session.transaction_read_only = 1) AS b05_read_only,
+  (@@session.group_concat_max_len >= 1048576) AS b05_gc_len_ok,
+  (@prev_blk = 4) AS b05_prev_blk_ok,
+  ls.n AS b05_ls_n, ls.n_submitted AS b05_ls_submitted, ls.n_approved AS b05_ls_approved, ls.n_agree2 AS b05_ls_agree2, ls.n_tid AS b05_ls_tid_notnull, ls.n_tid_linked AS b05_ls_tid_linked,
+  t.n AS b05_t_n, t.n_pending AS b05_t_pending, t.n_active AS b05_t_active, t.n_dom_match AS b05_t_dom_match, t.n_lic_filled AS b05_t_lic_filled, t.n_owner_set AS b05_t_owner_set,
+  m.n AS b05_m_n, m.n_sent AS b05_m_sent,
+  v.n AS b05_v_n, v.n_bootstrap AS b05_v_bootstrap, v.n_success AS b05_v_success, v.n_other AS b05_v_other,
+  CASE WHEN CONNECTION_ID() = @conn0 AND @ls_prev IS NOT NULL THEN (@ls_cur = @ls_prev) END AS b05_ls_rows_same_prev,
+  CASE WHEN CONNECTION_ID() = @conn0 AND @t_prev IS NOT NULL THEN (@t_cur = @t_prev) END AS b05_t_rows_same_prev,
+  CASE WHEN CONNECTION_ID() = @conn0 AND @lic_prev IS NOT NULL THEN (@lic_cur = @lic_prev) END AS b05_t_lic_same_prev
+  FROM
+  (SELECT COUNT(*) AS n,
+          COUNT(CASE WHEN status = 'submitted' THEN 1 END) AS n_submitted,
+          COUNT(CASE WHEN status = 'approved' THEN 1 END) AS n_approved,
+          COUNT(CASE WHEN agree_terms = 1 AND agree_privacy = 1 THEN 1 END) AS n_agree2,
+          COUNT(CASE WHEN tenant_id IS NOT NULL THEN 1 END) AS n_tid,
+          COUNT(CASE WHEN tenant_id IN (SELECT t2.tenant_id FROM tenants t2 WHERE t2.company_name = @co COLLATE utf8mb4_unicode_ci) THEN 1 END) AS n_tid_linked
+     FROM landing_signups
+    WHERE company_name = @co COLLATE utf8mb4_unicode_ci) AS ls
+  CROSS JOIN
+  (SELECT COUNT(*) AS n,
+          COUNT(CASE WHEN status = 'pending' THEN 1 END) AS n_pending,
+          COUNT(CASE WHEN status = 'active' THEN 1 END) AS n_active,
+          COUNT(CASE WHEN domain_alias IN (SELECT l2.desired_domain FROM landing_signups l2 WHERE l2.company_name = @co COLLATE utf8mb4_unicode_ci) THEN 1 END) AS n_dom_match,
+          COUNT(CASE WHEN license_key_hash IS NOT NULL AND license_key_hash <> '' THEN 1 END) AS n_lic_filled,
+          COUNT(CASE WHEN owner_account_id IS NOT NULL AND owner_account_id <> '' THEN 1 END) AS n_owner_set
+     FROM tenants
+    WHERE company_name = @co COLLATE utf8mb4_unicode_ci) AS t
+  CROSS JOIN
+  (SELECT COUNT(*) AS n,
+          COUNT(CASE WHEN result = 'sent' THEN 1 END) AS n_sent
+     FROM bo_email_send_history
+    WHERE to_email IN (SELECT l3.email FROM landing_signups l3 WHERE l3.company_name = @co COLLATE utf8mb4_unicode_ci)) AS m
+  CROSS JOIN
+  (SELECT COUNT(*) AS n,
+          COUNT(CASE WHEN result = 'installer-bootstrap' THEN 1 END) AS n_bootstrap,
+          COUNT(CASE WHEN result = 'success' THEN 1 END) AS n_success,
+          COUNT(CASE WHEN result NOT IN ('installer-bootstrap', 'success') THEN 1 END) AS n_other
+     FROM serial_verify_attempts
+    WHERE tenant_id IN (SELECT t3.tenant_id FROM tenants t3 WHERE t3.company_name = @co COLLATE utf8mb4_unicode_ci)) AS v;
+SET @ls_prev = @ls_cur, @t_prev = @t_cur, @lic_prev = @lic_cur, @prev_blk = 5;
+ROLLBACK;
