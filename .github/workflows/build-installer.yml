@@ -163,6 +163,21 @@ jobs:
           if ($missing) { throw "번들 누락: $($missing -join ', ')" }
           Write-Host "번들 8종 확인 완료"
 
+      # ★ W-X-17 ⒞ (20261130작 12/6 묶음 · 갈래②): 실출하 경로 ①에 출하 DDL 게이트를 끼운다.
+      #   ■ 왜 필요한가 (급소)
+      #     출하 DDL 게이트(게이트 1~4)는 **로컬 빌드 스크립트**(build-installer-universal.ps1) 안에만 있었다.
+      #     이 워크플로는 정본을 payload 로 복사만 하고 **아무 게이트도 안 거치고** ISCC 로 넘긴다
+      #     ⇒ 고객 PC 로 가는 길에 게이트가 0 개인 경로가 둘 있었다(여기 · deploy-update.yml).
+      #   ■ 🔴 재는 것은 **구운 payload 파일**(installer/payload/hitpan_db.sql)이다 — 복사 **원본**이 아니다.
+      #     원본을 재면 바로 위 Copy-Item 과정에서 섞인 것을 못 잡는다. 실제로 EXE 에 담기는 그 파일을 잰다.
+      #   ■ 게이트 글은 여기 베끼지 않는다(단일 출처) — 입구 스크립트만 부른다.
+      #   ■ 자리: 번들/복사 **뒤** · ISCC 컴파일 **앞**. 게이트가 세우면 EXE 가 만들어지지 않는다.
+      - name: 출하 DDL 게이트 (EXE payload · W-X-17)
+        shell: pwsh
+        run: |
+          & pwsh -File installer/tools/Invoke-ShipDdlGate.ps1 -DdlPath installer/payload/hitpan_db.sql
+          if ($LASTEXITCODE -ne 0) { throw "출하 DDL 게이트 실패 (exit $LASTEXITCODE) — EXE 빌드 중단" }
+
       - name: Install Inno Setup 6
         shell: pwsh
         run: |
