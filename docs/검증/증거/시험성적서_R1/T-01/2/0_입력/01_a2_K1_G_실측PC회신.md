@@ -50,6 +50,41 @@ END_G
 
 실측 PC: 메모장 글 읽음 · 출력 0 · 대표께 메모장 보시도록 안내함 · 「다 봤다」 말씀 · 시각을 회신 예정.
 
+## 2-2. 대표 메모장 보기 · ap 승인 창 회신 원문
+
+- 대표 「다 봤다」(PM 창 · 02:1x) → PM `ap` 보냄.
+- 첫 실행 = 메모장 열림으로 멈춤(쓰기 0 · 창 안 뜸 · 바른 동작):
+
+```
+[RUN] at = 2026-12-11 02:17:00
+[RUN] ap lines = 67 | copy_sha_eq = True
+[AP] notepad_closed = False
+[STOP] AP notepad open -> close notepad -> run ap again
+[RUN] end = 2026-12-11 02:17:00
+```
+
+- 대표 「닫았다」(실측 PC 화면) → 실측 PC 가 같은 덩어리 한 번 다시 실행 · 뒤에 온 PM 「다시」는 버림(두 번 실행 0) · 대표가 승인 창에서 「승인」(대표 PM 창에도 「승인 눌렀다」):
+
+```
+[RUN] at = 2026-12-11 02:19:14
+[RUN] ap lines = 67 | copy_sha_eq = True
+[AP] notepad_closed = True
+[AP] keep = True | gen = True | draft = True | in01_eq_keep = True | approved_absent = True | start_absent = True | pre = True
+[AP] draft json = True | top_object = True | keys = 6 | extra = 0 | key_once = True | six_named_nonempty = True | trimmed = True
+[AP] gen json = True | top_object = True | keys = 6 | extra = 0 | key_once = True | six_named_nonempty = True | trimmed = True
+[AP] keep json = True | top_object = True | keys = 6 | extra = 0 | key_once = True | six_named_nonempty = True | trimmed = True
+[AP] draft co_eq_IN01 = True | form = True | not_round1_ne_domain = True
+[AP] clicked = OK
+[AP] shown_sha_eq_approved_sha = True
+[AP] disk_same_as_shown = True
+[AP] keep = True | gen = True | draft = True | in01_eq_keep = True | approved_absent = True | start_absent = True | pre = True
+[AP] shown_sha_eq_approved_sha = True | approved_sha_eq_written_sha = True | written = True | approved_saved = True | edited_keys = 0 ()
+END_AP
+[RUN] end = 2026-12-11 02:19:21
+```
+
+- 아르고스 Q2 정의 이의 0(7594103097 · 17:13Z) → CTO 판정 §6 「`ap` 전 재판정」 조건 안 걸림.
+
 ## 3. 다음
 
 `np`(메모장 · 쓰기 0) → 대표 메모장 보기(고침 = 저장 · 닫음 · 「다 봤다」) → 아르고스 Q2 정의 이의 확인(CTO 판정 §6 조건) → `ap`(대표 손 · 「10 분 안에 눌러 주십시오」).
