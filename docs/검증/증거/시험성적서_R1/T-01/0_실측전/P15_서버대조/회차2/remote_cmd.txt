@@ -1,0 +1,4 @@
+systemctl show -p WorkingDirectory --value hitpan-backoffice-api
+ls -la --time-style=full-iso /opt/hitpan/backoffice-api /opt/hitpan/backoffice-api/installer/backoffice
+stat -c '%n %s %y' /opt/hitpan/backoffice-api/installer/backoffice/*.sql
+sha256sum /opt/hitpan/backoffice-api/installer/backoffice/*.sql
