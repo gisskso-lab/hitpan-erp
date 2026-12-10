@@ -365,6 +365,9 @@ try {
     $raw = & $mysqlExe "--host=$DbHost" "--port=$DbPort" "--user=$DbUser" @pwArg --batch --skip-column-names "--execute=$cntSql"
     $tableCount = 0
     [int]::TryParse(("$raw").Trim(), [ref]$tableCount) | Out-Null
+    # 🔴 2026-11-30 (W-X-19 ⒜ · 갈래 ③) — 이 숫자(124)는 **출하 하한이 아니다.** 시험 슬롯 import 온전성 셈이다.
+    #   출하 하한은 레포에 한 자리뿐: installer/build-installer-universal.ps1 의 `$minTables`(현재 154 · 대표 결재 §334 「154 이상」).
+    #   숫자 손 0 — 여기를 올리려면 시험 슬롯 DB 를 띄워 실제로 돌려 확인해야 한다(설계 §6 ⑦ 미해소 · 별건 대장).
     if ($tableCount -lt 124) {   # 2026-06-29 schema_migrations 편입 123→124 (고리4 ①)
         Abort "테이블 수 검증 실패: 기대 124, 실제 $tableCount → import 불완전(헌법 #36)."
     }

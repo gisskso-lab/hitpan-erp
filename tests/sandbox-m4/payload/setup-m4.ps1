@@ -67,6 +67,9 @@ if ($LASTEXITCODE -ne 0) { Bad "clean DDL import 실패"; exit 1 }
 $countSql = "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$dbName' AND table_type='BASE TABLE';"
 $tblCount = (& $mysqlExe "--host=$dbHost" "--port=$dbPort" "--user=$dbUser" "--batch" "--skip-column-names" "--execute=$countSql").Trim()
 Say "    import 후 테이블 수: $tblCount"
+# 🔴 2026-11-30 (W-X-19 ⒜ · 갈래 ③) — 이 숫자(124)는 **출하 하한이 아니다.** 샌드박스 import 온전성 셈이다.
+#   출하 하한은 레포에 한 자리뿐: installer/build-installer-universal.ps1 의 `$minTables`(현재 154 · 대표 결재 §334 「154 이상」).
+#   숫자 손 0 — 여기를 올리려면 샌드박스 DB 를 띄워 실제로 돌려 확인해야 한다(설계 §6 ⑦ 미해소 · 별건 대장).
 if ([int]$tblCount -lt 124) { Bad "테이블 수 124 미만($tblCount) — clean DDL 불완전"; exit 1 }
 Good "clean DDL import: $tblCount 테이블"
 
