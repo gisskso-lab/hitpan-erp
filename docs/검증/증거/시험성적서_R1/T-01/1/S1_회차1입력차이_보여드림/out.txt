@@ -1,0 +1,3 @@
+[S1] in01_chars=14 report_chars=3 eq=False
+[S1] popup_launched=True
+END_S1

@@ -1,0 +1,20 @@
+$ErrorActionPreference='Stop'
+$p='C:\R1\secret\in01.json'
+$c=[string](([IO.File]::ReadAllText($p,[Text.Encoding]::UTF8)) | ConvertFrom-Json).company
+$r=-join [char[]](0xC2DC,0xD5D8,0xAC11)
+"[S1] in01_chars=$($c.Length) report_chars=$($r.Length) eq=$($c -ceq $r)"
+$child=@'
+Add-Type -AssemblyName System.Windows.Forms
+$p='C:\R1\secret\in01.json'
+$c=[string](([IO.File]::ReadAllText($p,[Text.Encoding]::UTF8)) | ConvertFrom-Json).company
+$r=-join [char[]](0xC2DC,0xD5D8,0xAC11)
+$n="`r`n"
+$t="회차 1 — 무엇이 달랐나 (읽기만 · 쓰기 0)"+$n+$n+"시험성적서에 정해 둔 회사 이름:"+$n+"   [ "+$r+" ]  ("+$r.Length+"자)"+$n+$n+"회차 1 입력 파일(in01.json)의 회사 이름:"+$n+"   [ "+$c+" ]  ("+$c.Length+"자)"+$n+$n+"같음: "+($c -ceq $r)
+$f=New-Object System.Windows.Forms.Form
+$f.TopMost=$true
+[System.Windows.Forms.MessageBox]::Show($f,$t,'회차 1 입력 차이') | Out-Null
+'@
+$enc=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($child))
+Start-Process powershell -ArgumentList '-NoProfile','-STA','-WindowStyle','Hidden','-EncodedCommand',$enc
+"[S1] popup_launched=True"
+"END_S1"
