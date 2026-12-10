@@ -1,0 +1,2 @@
+src_exists=True dst_exists=True same_hash=True bytes_src=194 bytes_dst=194 dst_readonly=True
+END_G
