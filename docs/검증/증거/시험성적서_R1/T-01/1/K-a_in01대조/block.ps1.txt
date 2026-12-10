@@ -1,0 +1,15 @@
+$ErrorActionPreference='Stop'
+$exIN01='8645c24bcc4d03f45bf669e8dadc8d044bbfdc6d2477bdc03a04f8592079cea7'
+$exPHOTO='<PHOTO_SHA256 · 레포에 안 올림 · 앞 12자 7f41e11f86a0>'
+$sha=[System.Security.Cryptography.SHA256]::Create()
+function Test-Co($label,$p){
+  if(-not (Test-Path -LiteralPath $p)){ "$label exists=False"; return }
+  $raw=[IO.File]::ReadAllText($p,[Text.Encoding]::UTF8)
+  try{ $j=$raw | ConvertFrom-Json; $c=[string]$j.company }catch{ "$label json=False"; return }
+  $b=[Text.Encoding]::UTF8.GetBytes($c)
+  $h=-join ($sha.ComputeHash($b) | ForEach-Object { $_.ToString('x2') })
+  "$label exists=True json=True company_present=$([bool]$c) bytes=$($b.Length) chars=$($c.Length) trim_same=$($c -eq $c.Trim()) eq_IN01=$($h -eq $exIN01) eq_PHOTO=$($h -eq $exPHOTO)"
+}
+Test-Co 'NEW' 'C:\R1\secret\in01.json'
+Test-Co 'OLD' 'C:\R1\secret\in01_1207_old.json'
+"END_K_a"

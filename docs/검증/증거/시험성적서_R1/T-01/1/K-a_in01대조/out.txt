@@ -1,0 +1,3 @@
+NEW exists=True json=True company_present=True bytes=36 chars=14 trim_same=True eq_IN01=False eq_PHOTO=True
+OLD json=False
+END_K_a
