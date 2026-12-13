@@ -1,0 +1,4 @@
+b00_read_only=1 b00_co_replaced=1 b00_gc_len_ok=1 
+b00_ls_cols_expect8=8 b00_t_cols_expect6=6 b00_m_cols_expect2=2 b00_v_cols_expect2=2 b00_t_pw_plain_cols_expect0=0 b00_text_cols_unicode_ci_expect6=6 
+b00x_same_session=1 b00x_read_only=1 b00x_cut_held=1 b00x_tz_session=SYSTEM b00x_tz_global=SYSTEM b00x_tz_system=<non-ascii> ǥ?ؽ b00x_now_minus_utc_s=32400 
+b00x_m_cols_expect5=4 b00x_ls_cols_expect3=3 b00x_sent_at_datetime_expect1=1 b00x_submitted_at_datetime_expect1=1 b00x_attempted_at_datetime_expect1=1 

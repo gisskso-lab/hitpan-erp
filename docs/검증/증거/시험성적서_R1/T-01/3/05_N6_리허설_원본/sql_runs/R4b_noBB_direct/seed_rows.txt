@@ -1,0 +1,7 @@
+caller	result	reason_code	rel_s_exact
+RehCallerA.Submit	sent	ok	-32400.0000
+RehCallerA.Submit	sent	ok	-3600.0000
+RehCallerA.Submit	sent	zz@example.invalid	-1800.0000
+RehCallerA.Submit	sent	ok	-1.0000
+RehCallerA.Submit	sent	ok	0.5000
+RehCallerA.Submit	sent	ok	2.0000

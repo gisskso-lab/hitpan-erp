@@ -1,0 +1,8 @@
+b00_read_only	b00_co_replaced	b00_gc_len_ok
+1	1	1
+b00_ls_cols_expect8	b00_t_cols_expect6	b00_m_cols_expect2	b00_v_cols_expect2	b00_t_pw_plain_cols_expect0	b00_text_cols_unicode_ci_expect6
+8	6	2	2	0	6
+b00x_same_session	b00x_read_only	b00x_cut_held	b00x_tz_session	b00x_tz_global	b00x_tz_system	b00x_now_minus_utc_s
+1	1	1	SYSTEM	SYSTEM	???ѹα? ǥ?ؽ	32400
+b00x_m_cols_expect5	b00x_ls_cols_expect3	b00x_sent_at_datetime_expect1	b00x_submitted_at_datetime_expect1	b00x_attempted_at_datetime_expect1
+4	3	1	1	1
