@@ -1,0 +1,6 @@
+mk/t_kpp_nonew vs MKKpp: 6d5  bashn=0 sha=082674f7aedd4c91
+mk/t_kpp_nosed vs MKKpp: 11c11  bashn=0 sha=cd7639fe427cff11
+mk/t_kpp_r2 vs MKKpp: 7c7  bashn=0 sha=cbf3f1abba6d0250
+mk/t_kpp_r3 vs MKKpp: 11c11  bashn=0 sha=73bac3830e3eac9f
+mkp/t_mp_r vs MKp: 8c8 sha=bbc8dca463b39842
+nosed residue == MKKp residue: 1

@@ -1,0 +1,11 @@
+MK :238-:245 lines=8 cr=0 lastbyte=0a sha=ca419bfddb02f7e12e73a89a837f0a270d886c8119cdb2ce8efbeb08b336f283 bashn_rc=0
+MKKp :527-:538 lines=12 cr=0 lastbyte=0a sha=38c2815695b8fd5954c206ff0906f3fcf5068ad48fb9b92ea338038524c48031 bashn_rc=0
+MKp :560-:568 lines=9 cr=0 lastbyte=0a sha=31dd57fbca2ec89010a61b84e3d6675175a1fa705af4a9cf043a7c5c22953c8e bashn_rc=0
+MKKpp :576-:588 lines=13 cr=0 lastbyte=0a sha=a16bb2a46cb829b843d87384597b280d4d0290241c7d81b1070153753a72b02e bashn_rc=0
+MKKp->MKKpp hunks=5a6 10c11  lt=1 gt=2
+MK->MKp hunks=5c5,6 7c8  lt=2 gt=3
+MKKpp_newline6 == CTO:1942 (cmp 0)
+MKp_newline5 == CTO:1942 MASKK->MASK (cmp 0)
+MKp s= line == MK s= line + a= only
+MKp alive line == MK alive line with $((r+a))
+MKKpp residue line == MKKp residue line + sed pipe only

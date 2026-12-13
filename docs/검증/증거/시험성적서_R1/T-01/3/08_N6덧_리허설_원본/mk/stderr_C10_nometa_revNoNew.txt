@@ -1,0 +1,4 @@
+grep: meta.txt: No such file or directory
+grep: meta.txt: No such file or directory
+grep: meta.txt: No such file or directory
+<R>/mk/c/C10_nometa_revNoNew/run.sh: line 6: [: : integer expression expected
