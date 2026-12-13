@@ -1,0 +1,12 @@
+b00_read_only=1 b00_co_replaced=1 b00_gc_len_ok=1 
+b00_ls_cols_expect8=8 b00_t_cols_expect6=6 b00_m_cols_expect2=2 b00_v_cols_expect2=2 b00_t_pw_plain_cols_expect0=0 b00_text_cols_unicode_ci_expect6=6 
+b01_same_session=1 b01_co_held=1 b01_read_only=1 b01_gc_len_ok=1 b01_prev_blk_ok=1 b01_ls_n=0 b01_ls_submitted=0 b01_ls_approved=0 b01_ls_agree2=0 b01_ls_tid_notnull=0 b01_ls_tid_linked=0 b01_t_n=0 b01_t_pending=0 b01_t_active=0 b01_t_dom_match=0 b01_t_lic_filled=0 b01_t_owner_set=0 b01_m_n=0 b01_m_sent=0 b01_v_n=0 b01_v_bootstrap=0 b01_v_success=0 b01_v_other=0 b01_ls_rows_same_prev=NULL b01_t_rows_same_prev=NULL b01_t_lic_same_prev=NULL 
+n6_wait_marker=0 
+b03_same_session=1 b03_co_held=1 b03_read_only=1 b03_gc_len_ok=1 b03_prev_blk_ok=0 b03_ls_n=1 b03_ls_submitted=1 b03_ls_approved=0 b03_ls_agree2=1 b03_ls_tid_notnull=0 b03_ls_tid_linked=0 b03_t_n=0 b03_t_pending=0 b03_t_active=0 b03_t_dom_match=0 b03_t_lic_filled=0 b03_t_owner_set=0 b03_m_n=3 b03_m_sent=3 b03_v_n=0 b03_v_bootstrap=0 b03_v_success=0 b03_v_other=0 b03_ls_rows_same_prev=0 b03_t_rows_same_prev=1 b03_t_lic_same_prev=1 
+b00x_same_session=1 b00x_read_only=1 b00x_cut_held=1 b00x_tz_session=SYSTEM b00x_tz_global=SYSTEM b00x_tz_system=<non-ascii> ǥ?ؽ b00x_now_minus_utc_s=32400 
+b00x_m_cols_expect5=5 b00x_ls_cols_expect3=3 b00x_sent_at_datetime_expect1=1 b00x_submitted_at_datetime_expect1=1 b00x_attempted_at_datetime_expect1=1 
+bv3_same_session=1 bv3_read_only=1 bv3_ls_n_expect1=1 bv3_anchor_held=1 bv3_cut_held=1 bv3_anchor_age_s=605 bv3_cut_age_s=0 bv3_future_rows_expect0=0 
+bv3_caller=RehCallerA.Submit bv3_result=sent bv3_reason_code=ok bv3_rel_s=-3600 bv3_rel_cut_s=-4205 bv3_part=a 
+bv3_caller=RehCallerA.Submit bv3_result=sent bv3_reason_code=ok bv3_rel_s=-1800 bv3_rel_cut_s=-2405 bv3_part=a 
+bv3_caller=RehCallerA.Submit bv3_result=sent bv3_reason_code=ok bv3_rel_s=2 bv3_rel_cut_s=-603 bv3_part=c 
+bv3_a_n=2 bv3_b_n=0 bv3_c_n=1 bv3_c_sent=1 bv3_c_callers=1 bv3_c_within10s=1 bv3_edge_10s=0 bv3_d_n=0 bv3_d_sent=0 bv3_d_callers=0 bv3_tz9_rows_expect0=0 bv3_rc_other_n=0 

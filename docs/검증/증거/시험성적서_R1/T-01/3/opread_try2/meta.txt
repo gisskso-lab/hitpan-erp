@@ -1,0 +1,23 @@
+cmd=sh -c 'echo $$ > tail.pid; exec tail -n +1 -f input.sql' | ssh -T -F /dev/null -o BatchMode=yes -o PreferredAuthentications=publickey -o IdentitiesOnly=yes -o IdentityAgent=none -i "$PK" -o UserKnownHostsFile="<known_hosts 경로>" -o StrictHostKeyChecking=yes root@<주소> 'mysql --default-character-set=utf8mb4 --skip-reconnect -B -n -v hitpan_backoffice' > out.txt 2> err.txt
+query_sha256=2d9a45c0d5557110fa9ab1e8a905088f66c3f5613a35ad2c1bb24e4e5f61fc50
+28387da611f6ef3e7b24eb6cae2a073a59ac2c1fcd4b1c5b35618976ddf3b0df
+pkg_cert=no pkg_load_rc=0 pkg_pub=no pkg_agent=0 pkg_ssh_usr_bin=yes pkg_ver=10.2p1 pkg_idf=1 pkg_idl=1 pkg_type=-1 pkg_path=yes pkg_net0=1 pkg_px=1 pkg_conn=0 pkg_est=0 pkg_res=0 pkg_auth=0 at=2026-12-14T03:54:19+09:00
+pkg_bind=1
+pkg_ok=1
+start=2026-12-14T03:55:04+09:00
+B00 append=2026-12-14T03:55:19+09:00
+b00_revert_cmp=0
+B00X append=2026-12-14T03:55:50+09:00
+BB append=2026-12-14T03:56:11+09:00
+B05 append=2026-12-14T03:56:36+09:00
+B06 append=2026-12-14T03:58:23+09:00
+B07 append=2026-12-14T04:00:57+09:00
+B08 append=2026-12-14T04:01:23+09:00
+B09 append=2026-12-14T04:03:23+09:00
+BV3 append=2026-12-14T04:03:46+09:00
+kill_tail=2026-12-14T04:04:10+09:00
+rc=0 end=2026-12-14T04:04:10+09:00
+mask_files=0 mask_lines=0
+input.sql cr=0
+out.txt cr=0
+err.txt cr=0

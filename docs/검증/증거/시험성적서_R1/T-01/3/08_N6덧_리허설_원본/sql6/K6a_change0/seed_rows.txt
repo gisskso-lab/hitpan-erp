@@ -1,0 +1,4 @@
+tenant_id	status	lic_len	lic_changed
+n6d-ten-0001	pending	17	0
+ls_n
+1

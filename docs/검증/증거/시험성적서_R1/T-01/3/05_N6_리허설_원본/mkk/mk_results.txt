@@ -1,0 +1,15 @@
+C1_keypath_out tmpl=tmpl.sh C=live folder=opread_try2 rc=1 placeholders_left=1 out=[MASKK=STOP stop=other f=out.txt] stderr_bytes=0
+C1b_keypath_meta tmpl=tmpl.sh C=live folder=opread_try2 rc=0 placeholders_left=1 out=[MASKK=OK files=1 lines=2] stderr_bytes=0
+C2_ipv4 tmpl=tmpl.sh C=live folder=opread_try2 rc=1 placeholders_left=1 out=[MASKK=STOP stop=residue q=1] stderr_bytes=0
+C3_keyname tmpl=tmpl.sh C=live folder=opread_try2 rc=1 placeholders_left=1 out=[MASKK=STOP stop=residue q=1] stderr_bytes=0
+C4_hostfile tmpl=tmpl.sh C=live folder=opread_try2 rc=1 placeholders_left=1 out=[MASKK=STOP stop=residue q=1] stderr_bytes=0
+C5_masked tmpl=tmpl.sh C=live folder=opread_try2 rc=0 placeholders_left=1 out=[MASKK=OK files=0 lines=0] stderr_bytes=0
+C6_distro tmpl=tmpl.sh C=live folder=opread_try2 rc=1 placeholders_left=1 out=[MASKK=STOP stop=residue q=1] stderr_bytes=0
+C7_stopA tmpl=tmpl.sh C=live folder=opread_try2 rc=0 placeholders_left=1 out=[MASKK=OK files=0 lines=0] stderr_bytes=0
+C8_typo tmpl=tmpl.sh C=lvie folder=opread_try2 rc=1 placeholders_left=1 out=[MASKK=STOP stop=basis] stderr_bytes=0
+C8b_orphan0_try2 tmpl=tmpl.sh C=orphan0 folder=opread_try2 rc=1 placeholders_left=1 out=[MASKK=STOP stop=basis] stderr_bytes=0
+C8c_orphan0_try1 tmpl=tmpl.sh C=orphan0 folder=opread_try1 rc=0 placeholders_left=1 out=[MASKK=OK files=0 lines=0] stderr_bytes=0
+C9_knownhosts tmpl=tmpl.sh C=live folder=opread_try2 rc=0 placeholders_left=1 out=[MASKK=OK files=1 lines=1] stderr_bytes=0
+C4_hostfile_rev3 tmpl=tmpl_r3.sh C=live folder=opread_try2 rc=0 placeholders_left=1 out=[MASKK=OK files=0 lines=0] stderr_bytes=0
+C7_stopA_rev2 tmpl=tmpl_r2.sh C=live folder=opread_try2 rc=1 placeholders_left=1 out=[MASKK=STOP stop=alive] stderr_bytes=0
+C10_nometa tmpl=tmpl.sh C=live folder=opread_try2 rc=0 out=[MASKK=OK files=0 lines=0] stderr_bytes=193 (grep meta.txt none x3, line6 integer expression expected)

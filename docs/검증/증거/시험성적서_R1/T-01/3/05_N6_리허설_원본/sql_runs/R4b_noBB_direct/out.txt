@@ -1,0 +1,6 @@
+b00_read_only	b00_co_replaced	b00_gc_len_ok
+1	1	1
+b00_ls_cols_expect8	b00_t_cols_expect6	b00_m_cols_expect2	b00_v_cols_expect2	b00_t_pw_plain_cols_expect0	b00_text_cols_unicode_ci_expect6
+8	6	2	2	0	6
+b05_same_session	b05_co_held	b05_read_only	b05_gc_len_ok	b05_prev_blk_ok	b05_ls_n	b05_ls_submitted	b05_ls_approved	b05_ls_agree2	b05_ls_tid_notnull	b05_ls_tid_linked	b05_t_n	b05_t_pending	b05_t_active	b05_t_dom_match	b05_t_lic_filled	b05_t_owner_set	b05_m_n	b05_m_sent	b05_v_n	b05_v_bootstrap	b05_v_success	b05_v_other	b05_ls_rows_same_prev	b05_t_rows_same_prev	b05_t_lic_same_prev
+1	1	1	1	0	1	1	0	1	0	0	0	0	0	0	0	0	6	6	0	0	0	0	NULL	NULL	NULL

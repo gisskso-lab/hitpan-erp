@@ -1,0 +1,11 @@
+2026-12-13T16:19:22.696350Z 0 [System] [MY-015015] [Server] MySQL Server - start.
+2026-12-13T16:19:23.176186Z 0 [System] [MY-010116] [Server] C:\Program Files\MySQL\MySQL Server 8.4\bin\mysqld.exe (mysqld 8.4.8) starting as process 13704
+2026-12-13T16:19:23.247642Z 1 [System] [MY-013576] [InnoDB] InnoDB initialization has started.
+2026-12-13T16:19:24.748811Z 1 [System] [MY-013577] [InnoDB] InnoDB initialization has ended.
+2026-12-13T16:19:26.372568Z 0 [Warning] [MY-010068] [Server] CA certificate ca.pem is self signed.
+2026-12-13T16:19:26.377635Z 0 [System] [MY-013602] [Server] Channel mysql_main configured to support TLS. Encrypted connections are now supported for this channel.
+2026-12-13T16:19:26.587729Z 0 [System] [MY-010931] [Server] C:\Program Files\MySQL\MySQL Server 8.4\bin\mysqld.exe: ready for connections. Version: '8.4.8'  socket: ''  port: 3399  MySQL Community Server - GPL.
+2026-12-13T16:25:19.906884Z 29 [System] [MY-013172] [Server] Received SHUTDOWN from user root. Shutting down mysqld (Version: 8.4.8).
+2026-12-13T16:25:19.914589Z 0 [System] [MY-013105] [Server] C:\Program Files\MySQL\MySQL Server 8.4\bin\mysqld.exe: Normal shutdown.
+2026-12-13T16:25:22.001640Z 0 [System] [MY-010910] [Server] C:\Program Files\MySQL\MySQL Server 8.4\bin\mysqld.exe: Shutdown complete (mysqld 8.4.8)  MySQL Community Server - GPL.
+2026-12-13T16:25:22.005579Z 0 [System] [MY-015016] [Server] MySQL Server - end.
