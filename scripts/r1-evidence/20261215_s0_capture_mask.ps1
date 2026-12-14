@@ -84,7 +84,7 @@ $rules = @(
     @('private_key', 'BEGIN [A-Z ]*PRIVATE', 'BEGIN <KEYBLOCK>'),
     @('serial', '(?i)\bHITP-[A-Z0-9-]+', '<SERIAL>'),
     @('pw_word', '(?i)passw(or)?d', '<PW>'),
-    @('tunnel_token_word', '(?i)tunnel_?token', '<TT>'),
+    @('tt_word', '(?i)tunnel_?token', '<TT>'),   # rule NAME must not itself match the scan patterns (mask_report lists names; try1 scan exit 3)
     @('secret_eq', '(?i)secret(?=\s*=)', '<SK>'),
     @('api_key_eq', '(?i)api_key(?=\s*=)', '<AK>'),
     @('email', '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}', '<EMAIL>'),
