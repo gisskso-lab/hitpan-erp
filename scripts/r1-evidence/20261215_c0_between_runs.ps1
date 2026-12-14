@@ -9,6 +9,8 @@
 #    B0 is-*.tmp column: the one folder created 2026-12-14 08:21:56 (VS Code updater, not HitPan) is ignored.
 #  -NextStart B0   : C0-7 removes MariaDB (msiserver Manual precondition)
 #  -NextStart B141 : C0-7 skipped (MariaDB stays running)
+#  -NextStart B0A3 : (added 2026-12-15, bundle 2 = sec 9-2 S5) msiserver must be Disabled + DisableMSI absent;
+#                    MariaDB product 0 = skip removal, 1 or more = exit 7. FP msiserver expected Disabled.
 #  Must run ELEVATED. Appends each line to $OutDir\c0.log (outside repo); last line END.
 #  Prints no secret values / file names: names of fixed paths, counts, exit codes, times only.
 #  -DryRun : reads only (no OutDir, no writes).
@@ -20,7 +22,7 @@
 # =====================================================================
 param(
     [Parameter(Mandatory = $true)][string]$OutDir,
-    [Parameter(Mandatory = $true)][ValidateSet('B0', 'B141')][string]$NextStart,
+    [Parameter(Mandatory = $true)][ValidateSet('B0', 'B141', 'B0A3')][string]$NextStart,
     [switch]$DryRun
 )
 $ErrorActionPreference = 'Continue'
@@ -170,6 +172,17 @@ if ($NextStart -eq 'B0') {
         L ("C0-7 maria_dir_after_msi=$mdLeft left_now=" + (Test-Path -LiteralPath $md))
         if (Get-Service -Name MariaDB -ErrorAction SilentlyContinue) { & sc.exe delete MariaDB | Out-Null; L ("C0-7 MariaDB svc delete rc=$LASTEXITCODE") } else { L 'C0-7 MariaDB svc none' }
     }
+} elseif ($NextStart -eq 'B0A3') {
+    # bundle 2 (sec 9-2 S5): msiserver is Disabled on purpose (A3, service only; DisableMSI not used = PM fixed).
+    # msiexec /x cannot run, so no MariaDB removal here: 0 products = skip, 1 or more = stop (exit 7).
+    $msi = Get-Service -Name msiserver -ErrorAction SilentlyContinue
+    $dis = (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Installer' -Name DisableMSI -ErrorAction SilentlyContinue).DisableMSI
+    L ("C0-7 B0A3 msiserver_starttype=" + $msi.StartType + " DisableMSI=" + $(if ($null -eq $dis) { 'absent' } else { $dis }))
+    if ([string]$msi.StartType -ne 'Disabled' -or $null -ne $dis) { Quit 7 'msiserver_precondition_B0A3' }
+    $pcA3 = @(Find-MariaKeys | Where-Object { $_.PSChildName -match '^\{[0-9A-Fa-f-]{36}\}$' })
+    L ("C0-7 B0A3 maria_product_codes=" + $pcA3.Count)
+    if ($pcA3.Count -ge 1) { Quit 7 'maria_product_present_B0A3' }
+    L ("C0-7 B0A3 no MariaDB product (skip) dir_MariaDB11.4=" + (Test-Path 'C:\Program Files\MariaDB 11.4') + " svc_MariaDB=" + [bool](Get-Service -Name MariaDB -ErrorAction SilentlyContinue))
 } else { L 'C0-7 skipped (next start B141: MariaDB stays)' }
 
 # ---------- C0-8 fingerprint (sec 9-3 columns) ----------
