@@ -12,6 +12,12 @@
 #              local web/API status, is-*.tmp count (B0 VS Code one excluded); writes after.txt + SHA256SUMS.txt
 #  Prints no secret values: setup.log is only COUNTED here (it may hold serial / subdomain) - never printed.
 #  ASCII-only source on purpose (PS 5.1 reads BOM-less files as ANSI).
+#  Fix 2026-12-15 (R5_1): the runner line writer was named R = built-in alias r (Invoke-History); aliases win over
+#    functions, so every run.txt write failed silently (hidden window) while exitcode.txt (direct write) was kept.
+#    Writer renamed Write-RunLine. -LegacyRunnerGate lets After accept that one defective run only: runner.ps1 SHA256
+#    must equal the pinned R5_1 runner, exitcode.txt must exist, and no HitPan-ERP-Setup* process may be alive.
+#  After also counts the tunnel warning (WarnTunnelFailure W1 ResultCode: -1 no token, -2 cloudflared not RUNNING,
+#    other = service install retry code) and P0-1 / P0-3 lines - numbers only, no setup.log text printed.
 #  Exit: 0 = ok | 2 = outdir exists / exe missing / SHA mismatch / outdir missing | 3 = run not finished (After)
 #        4 = no wizard window found (Capture)
 # =====================================================================
@@ -21,7 +27,8 @@ param(
     [string]$Exe,
     [string]$ExpectSha,
     [ValidateSet('window', 'silent')][string]$Ui = 'window',
-    [string]$Tag = 'end'
+    [string]$Tag = 'end',
+    [switch]$LegacyRunnerGate
 )
 $ErrorActionPreference = 'Continue'
 $utf8 = New-Object System.Text.UTF8Encoding($false)
@@ -42,17 +49,17 @@ if ($Mode -eq 'Launch') {
 `$ErrorActionPreference = 'Continue'
 `$run = '$OutDir\run.txt'
 `$enc = New-Object System.Text.UTF8Encoding(`$false)
-function R([string]`$s) { [System.IO.File]::AppendAllText(`$run, `$s + "``r``n", `$enc) }
+function Write-RunLine([string]`$s) { [System.IO.File]::AppendAllText(`$run, `$s + "``r``n", `$enc) }
 `$t0 = Get-Date
-R ('start=' + `$t0.ToString('yyyy-MM-dd HH:mm:ss') + ' ui=$Ui')
+Write-RunLine ('start=' + `$t0.ToString('yyyy-MM-dd HH:mm:ss') + ' ui=$Ui')
 try {
     `$p = Start-Process -FilePath '$Exe' -ArgumentList '$($args0 -replace "'", "''")' -Verb RunAs -Wait -PassThru -ErrorAction Stop
     [System.IO.File]::WriteAllText('$OutDir\exitcode.txt', [string]`$p.ExitCode, `$enc)
-    R ('exit=' + `$p.ExitCode)
-} catch { R ('launch_error=' + `$_.Exception.GetType().Name) }
+    Write-RunLine ('exit=' + `$p.ExitCode)
+} catch { Write-RunLine ('launch_error=' + `$_.Exception.GetType().Name) }
 `$t1 = Get-Date
-R ('end=' + `$t1.ToString('yyyy-MM-dd HH:mm:ss') + ' seconds=' + [int](`$t1 - `$t0).TotalSeconds)
-R 'END'
+Write-RunLine ('end=' + `$t1.ToString('yyyy-MM-dd HH:mm:ss') + ' seconds=' + [int](`$t1 - `$t0).TotalSeconds)
+Write-RunLine 'END'
 "@
     [System.IO.File]::WriteAllText((Join-Path $OutDir 'runner.ps1'), $runner, (New-Object System.Text.UTF8Encoding($true)))
     $rp = Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "' + (Join-Path $OutDir 'runner.ps1') + '"')
@@ -94,11 +101,23 @@ public static class W32 {
 
 # ---------- After ----------
 $run = Join-Path $OutDir 'run.txt'
-if (-not ((Test-Path -LiteralPath $run) -and ((Get-Content -LiteralPath $run -Tail 1) -eq 'END'))) { O 'NOT_DONE run.txt has no END'; exit 3 }
+$LEGACY_RUNNER_SHA = '26FE7D8DA2855D3723999899A3DCDDDA1DAB73DABD8B77B6202132B64AAA4AD4'
+$ec = Join-Path $OutDir 'exitcode.txt'
+$gate = $null
+if ((Test-Path -LiteralPath $run) -and ((Get-Content -LiteralPath $run -Tail 1) -eq 'END')) { $gate = 'run_txt_END' }
+elseif ($LegacyRunnerGate) {
+    $rs = Join-Path $OutDir 'runner.ps1'
+    $rsh = if (Test-Path -LiteralPath $rs) { (Get-FileHash -Algorithm SHA256 -LiteralPath $rs).Hash } else { 'none' }
+    $sp = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'HitPan-ERP-Setup*' }).Count
+    O ("legacy_gate runner_sha_match=" + ($rsh -eq $LEGACY_RUNNER_SHA) + " exitcode_file=" + (Test-Path -LiteralPath $ec) + " setup_procs=" + $sp)
+    if (($rsh -eq $LEGACY_RUNNER_SHA) -and (Test-Path -LiteralPath $ec) -and ($sp -eq 0)) { $gate = 'legacy_exitcode_file (runner R-alias defect, run.txt never written)' }
+}
+if (-not $gate) { O 'NOT_DONE run.txt has no END'; exit 3 }
 $out = New-Object System.Collections.Generic.List[string]
 function A([string]$s) { $out.Add($s); O $s }
-foreach ($ln in (Get-Content -LiteralPath $run)) { A ("run " + $ln) }
-$ec = Join-Path $OutDir 'exitcode.txt'
+A ("gate=" + $gate)
+if (Test-Path -LiteralPath $run) { foreach ($ln in (Get-Content -LiteralPath $run)) { A ("run " + $ln) } } else { A 'run.txt missing' }
+A ("exitcode_file_mtime=" + $(if (Test-Path -LiteralPath $ec) { (Get-Item -LiteralPath $ec).LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss') } else { 'n/a' }))
 A ("exitcode_file=" + (Test-Path -LiteralPath $ec) + " value=" + $(if (Test-Path -LiteralPath $ec) { (Get-Content -LiteralPath $ec -Raw).Trim() } else { 'n/a' }))
 $sl = Join-Path $OutDir 'setup.log'
 if (Test-Path -LiteralPath $sl) {
@@ -108,9 +127,12 @@ if (Test-Path -LiteralPath $sl) {
     A ("setup_log lines=" + $lines.Count + " bytes=" + (Get-Item -LiteralPath $sl).Length)
     A ("setup_log FAIL_lines=" + @($lines | Where-Object { $_ -match 'HITPAN-INSTALL-FAIL code=' }).Count + " FOLLOWUP_lines=" + @($lines | Where-Object { $_ -match 'HITPAN-INSTALL-FOLLOWUP' }).Count + " P4_lines=" + @($lines | Where-Object { $_.Contains('[DF-E-370-6 P4]') }).Count + " burn_lines=" + @($lines | Where-Object { $_.Contains($burn) }).Count)
     foreach ($f in @($lines | Where-Object { $_ -match 'HITPAN-INSTALL-FAIL code=' })) { A ("setup_log FAIL " + ($f -replace '^.*(HITPAN-INSTALL-FAIL code=\d+ site=[A-Za-z0-9_-]+).*$', '$1')) }
+    $w1 = @($lines | Where-Object { $_ -match '\[20260714.{1,4} W1\] ' })
+    A ("setup_log tunnel_warn W1_lines=" + $w1.Count + " W1_codes=" + ((@($w1 | ForEach-Object { if ($_ -match 'ResultCode=(-?\d+)') { $Matches[1] } })) -join ',') + " W1-2_lines=" + @($lines | Where-Object { $_ -match '\[20260714.{1,4} W1-2\]' }).Count + " P0-1_lines=" + @($lines | Where-Object { $_ -match '\[20260730.{1,4} P0-1\]' }).Count + " P0-1_running_ok=" + @($lines | Where-Object { $_ -match '\[20260730.{1,4} P0-1\] cloudflared RUNNING' }).Count + " P0-3_lines=" + @($lines | Where-Object { $_ -match '\[20260730.{1,4} P0-3\]' }).Count)
     A ("setup_log observe succeeded_line=" + @($lines | Where-Object { $_ -match 'Installation process succeeded' }).Count + " unhandled_exception_lines=" + @($lines | Where-Object { $_ -match '(?i)exception|access violation|runtime error' }).Count)
 } else { A 'setup_log missing' }
 foreach ($sn in 'MariaDB', 'HitPanWatchdog', 'cloudflared') { $s = Get-Service -Name $sn -ErrorAction SilentlyContinue; A ("svc $sn=" + $(if ($s) { "$($s.Status)/$($s.StartType)" } else { 'none' })) }
+A ("sc_cloudflared " + ((@(sc.exe query cloudflared | Select-String -Pattern 'STATE|WIN32_EXIT_CODE|SERVICE_EXIT_CODE' | ForEach-Object { ($_.Line -replace '\s+', ' ').Trim() })) -join ' | '))
 $tk = @(Get-ScheduledTask -TaskName 'HitPan-ERP-*' -ErrorAction SilentlyContinue)
 A ("tasks_HitPan-ERP=" + $tk.Count + " (non-elevated view)")
 foreach ($t in $tk) { A ("task " + $t.TaskName + " state=" + $t.State) }
