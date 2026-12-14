@@ -1,0 +1,2 @@
+2026-12-15T00:52:55+09:00
+{"total_count":3,"branch_policies":[{"id":66497757,"node_id":"MDE2OkdhdGVCcmFuY2hQb2xpY3k2NjQ5Nzc1Nw==","name":"main","type":"branch"},{"id":66497760,"node_id":"MDE2OkdhdGVCcmFuY2hQb2xpY3k2NjQ5Nzc2MA==","name":"v*.*.*","type":"tag"},{"id":70933691,"node_id":"MDE2OkdhdGVCcmFuY2hQb2xpY3k3MDkzMzY5MQ==","name":"test/r1-df370-6-revert","type":"branch"}]}
