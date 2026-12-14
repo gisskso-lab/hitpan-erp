@@ -1,0 +1,1 @@
+"C:\Users\<USER>\AppData\Local\Programs\Inno Setup 6\ISCC.exe" "/DBundleDir=C:\Users\<USER>\AppData\Local\Temp\claude\s\830372917034\scratchpad\cc6\bundle" "/OC:\Users\<USER>\AppData\Local\Temp\claude\s\830372917034\scratchpad\cc6\out_head" "C:\Users\<USER>\AppData\Local\Temp\claude\s\830372917034\scratchpad\cc6\head\installer\HitPan-Universal.iss"

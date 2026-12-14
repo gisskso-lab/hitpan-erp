@@ -1,0 +1,104 @@
+Inno Setup 6 Command-Line Compiler
+Copyright (C) 1997-2026 Jordan Russell. All rights reserved.
+Portions Copyright (C) 2000-2026 Martijn Laan. All rights reserved.
+Portions Copyright (C) 2001-2004 Alex Yackimoff. All rights reserved.
+https://www.innosetup.com
+
+Compiler engine version: Inno Setup 6.7.3
+Non-commercial use only
+
+Preprocessing
+   Reading file: C:\Users\<USER>\AppData\Local\Programs\Inno Setup 6\ISPPBuiltins.iss
+Parsing [Setup] section, line 77
+Parsing [Setup] section, line 78
+Parsing [Setup] section, line 79
+Parsing [Setup] section, line 80
+Parsing [Setup] section, line 81
+Parsing [Setup] section, line 82
+Parsing [Setup] section, line 83
+Parsing [Setup] section, line 84
+Parsing [Setup] section, line 85
+Parsing [Setup] section, line 86
+Parsing [Setup] section, line 87
+Parsing [Setup] section, line 88
+Parsing [Setup] section, line 89
+Parsing [Setup] section, line 90
+Parsing [Setup] section, line 91
+Parsing [Setup] section, line 92
+Parsing [Setup] section, line 93
+Parsing [Setup] section, line 94
+Parsing [Setup] section, line 95
+Parsing [Setup] section, line 96
+Parsing [Setup] section, line 97
+Parsing [Setup] section, line 98
+Parsing [Setup] section, line 99
+Parsing [Setup] section, line 100
+Parsing [Setup] section, line 101
+Parsing [Setup] section, line 102
+Creating output directory: C:\Users\<USER>\AppData\Local\Temp\claude\s\830372917034\scratchpad\cc6\out_base
+Reading file (WizardImageFile)
+Reading file (WizardSmallImageFile)
+Preparing Setup program executable
+   Verification successful
+   Updating icons (Setup.e32)
+   Updating version info (Setup.e32)
+Determining language code pages
+Parsing [Languages] section, line 105
+   Reading file: C:\Users\<USER>\AppData\Local\Programs\Inno Setup 6\Languages\Korean.isl
+   Messages in script file
+Reading default messages from Default.isl
+Parsing [Languages] section, line 105
+   Reading file: C:\Users\<USER>\AppData\Local\Programs\Inno Setup 6\Languages\Korean.isl
+Parsing [LangOptions], [Messages], and [CustomMessages] sections
+   Messages in script file
+Reading [Code] section
+Parsing [Icons] section, line 150
+Parsing [Icons] section, line 151
+Parsing [UninstallDelete] section, line 166
+Parsing [UninstallDelete] section, line 167
+Parsing [UninstallDelete] section, line 168
+Parsing [UninstallDelete] section, line 169
+Parsing [Run] section, line 157
+Parsing [Run] section, line 158
+Parsing [UninstallRun] section, line 162
+Parsing [UninstallRun] section, line 163
+Parsing [Files] section, line 114
+Parsing [Files] section, line 115
+Parsing [Files] section, line 116
+Parsing [Files] section, line 117
+Parsing [Files] section, line 120
+Parsing [Files] section, line 121
+Parsing [Files] section, line 122
+Parsing [Files] section, line 130
+Parsing [Files] section, line 133
+Parsing [Files] section, line 134
+Parsing [Files] section, line 135
+Parsing [Files] section, line 136
+Parsing [Files] section, line 137
+Parsing [Files] section, line 145
+Compiling [Code] section
+Creating setup files
+   Verification successful
+   Updating icons (Setup.exe)
+   Compressing: C:\Users\<USER>\AppData\Local\Temp\claude\s\830372917034\scratchpad\cc6\bundle\dotnet-hosting.exe
+   Compressing: C:\Users\<USER>\AppData\Local\Temp\claude\s\830372917034\scratchpad\cc6\bundle\mariadb.msi
+   Compressing: C:\Users\<USER>\AppData\Local\Temp\claude\s\830372917034\scratchpad\cc6\bundle\vc_redist.x64.exe
+   Compressing: C:\Users\<USER>\AppData\Local\Temp\claude\s\830372917034\scratchpad\cc6\bundle\cloudflared.exe
+   Compressing: C:\Users\<USER>\AppData\Local\Temp\claude\s\830372917034\scratchpad\cc6\bundle\api\stub.txt
+   Compressing: C:\Users\<USER>\AppData\Local\Temp\claude\s\830372917034\scratchpad\cc6\bundle\web\stub.txt
+   Compressing: C:\Users\<USER>\AppData\Local\Temp\claude\s\830372917034\scratchpad\cc6\bundle\hitpan_db.sql
+   Compressing: C:\Users\<USER>\AppData\Local\Temp\claude\s\830372917034\scratchpad\cc6\bundle\watchdog\stub.txt
+   Compressing: C:\Users\<USER>\AppData\Local\Temp\claude\s\830372917034\scratchpad\cc6\base\installer\hitpan-start.bat
+   Compressing: C:\Users\<USER>\AppData\Local\Temp\claude\s\830372917034\scratchpad\cc6\base\installer\web-server.ps1
+   Compressing: C:\Users\<USER>\AppData\Local\Temp\claude\s\830372917034\scratchpad\cc6\base\installer\scripts\AntivirusExceptions.ps1
+   Compressing: C:\Users\<USER>\AppData\Local\Temp\claude\s\830372917034\scratchpad\cc6\base\installer\scripts\FirewallRules.ps1
+   Compressing: C:\Users\<USER>\AppData\Local\Temp\claude\s\830372917034\scratchpad\cc6\base\installer\scripts\InstallWatchdog.ps1
+   Compressing: C:\Users\<USER>\AppData\Local\Temp\claude\s\830372917034\scratchpad\cc6\base\installer\scripts\force-update.ps1
+   Compressing Setup program executable
+   Updating version info (Setup.exe)
+   Updating manifest (Setup.exe)
+
+Warning: Line 3143, Column 3: [Hint] Variable 'REGISTRYSIZE' never used
+
+Successful compile (6.515 sec). Resulting Setup program filename is:
+C:\Users\<USER>\AppData\Local\Temp\claude\s\830372917034\scratchpad\cc6\out_base\HitPan-ERP-Setup-1.2.40.exe
