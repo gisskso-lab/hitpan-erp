@@ -1,0 +1,12 @@
+# mask report (counts only - values 0) - literals_loaded=3 - rules=27 - captured 2026-12-15 02:52:34
+setuplog_20261214_001.txt | orig_bytes=1735181 | out_bytes=1731276 | masked: userprofile=3828 email=3
+setuplog_20261214_002.txt | orig_bytes=1829967 | out_bytes=1825838 | masked: userprofile=4052 email=3
+setuplog_20261214_003.txt | orig_bytes=2137475 | out_bytes=2134021 | masked: userprofile=3377 email=3
+setuplog_20261214_004.txt | orig_bytes=425976 | out_bytes=425940 | masked: literal2=2 userprofile=11 tt_word=1
+hitpan_dbsetup_diag.log | orig_bytes=418 | out_bytes=535 | masked: none
+app_api_logs_hitpan-20261214.log | orig_bytes=249648 | out_bytes=249660 | masked: tenant_domain=16 ipv4=1
+app_api_logs_hitpan-20261215.log | orig_bytes=44260 | out_bytes=44260 | masked: none
+watchdog_events.txt | orig_bytes=7702918 | out_bytes=7671908 | masked: literal2=6420 opt_value=3 tt_word=3 tenant_domain=8986
+z2_before_state.txt | orig_bytes=2785 | out_bytes=2776 | masked: userprofile=1 ipv4=2
+secret_files_meta.txt | orig_bytes=334 | out_bytes=334 | masked: none
+# note: 4-part version numbers (a.b.c.d <= 255) are masked as <IP> by the ipv4 rule; originals stay in the private folder
