@@ -246,6 +246,102 @@ var
   //   봉합: 한 번 박힌 영역 결정 영역 박혀있으면 영역 다시 박지 않음
   G_SlotAlreadyDetermined: Boolean;
 
+  // DF-E-370-⑹ W1 (2026-12-14 · 작업지시서 docs/설계/20261214_DF-E-370-6_설치기실패처리_설계_작업지시서_초안.md §3-2 P1):
+  //   설치 전체에 하나뿐인 「실패 상태 칸」. 실패를 아는 자리는 HpRecordFail 하나만 부르고,
+  //   끝 화면(CurPageChanged) · 끝 코드(GetCustomSetupExitCode) 는 이 칸만 본다.
+  //   처음 적힌 실패만 남긴다 — 뒤 결과가 첫 원인을 덮지 않는다(R2).
+  //   G_HpFailGuide 에는 고객 안내 글만 담는다(비번 · 키 · 토큰 글자 0).
+  G_HpFailed: Boolean;
+  G_HpFailCode: Integer;     // 사유 번호(Inno 예약 끝 코드 1 ~ 8 피함 · 101 · 110 · 120 · 130 · 131 · 140 · 141 · 142 · 199)
+  G_HpFailSite: String;      // 실패 자리 이름(로그용)
+  G_HpFailGuide: String;     // 고객 안내 글(확인 창 · 끝 화면 공용)
+  // DF-E-370-⑹ [3-V] V1 (PM 덧 2026-12-14): 「지금 자리」 칸. W2 받는 울은 사유 번호를 예외 글이 아니라 이 칸으로 고른다.
+  //   사유 번호 표(㉡1 ~ ㉡7) 자리는 예외 앞에서 이미 번호를 적으므로, 이 칸의 번호는 표 밖 예외용 기본 번호 199 뿐이다.
+  //   자리 이름은 단계마다 HpSetStage 로 바꿔 로그 site 에 쓴다(예외 글이 바뀌어도 번호 · 자리가 흔들리지 않음).
+  G_HpStageCode: Integer;
+  G_HpStageSite: String;
+
+// ============================================================
+// DF-E-370-⑹ W1 — P2 실패 적기 절차 (모든 실패 자리가 이것 하나만 부른다)
+// ============================================================
+// 사유 번호별 첫 줄 — 고객 안내 글(§3-3 · PM 결재 §9 ⑥ 문안 그대로 채택).
+//   101 첫 줄은 설계 문안 그대로, 나머지 번호는 §3-3 표의 사유 이름을 고객 말로 옮긴 것이다(개발 용어 0).
+function HpFailFirstLine(Code: Integer): String;
+begin
+  case Code of
+    101: Result := '데이터 보관 프로그램을 설치하지 못했습니다.';
+    110: Result := '데이터 보관 공간을 준비하지 못했습니다.';
+    120: Result := '프로그램 설정을 마치지 못했습니다.';
+    130: Result := '만들어진 대표 계정으로 로그인 확인을 하지 못했습니다.';
+    131: Result := '대표 계정을 만들지 못했습니다.';
+    140: Result := '설치 파일의 내부 설정값이 올바르지 않습니다.';
+    141: Result := '이미 설치된 데이터 보관 프로그램의 관리자 비밀번호를 확인하지 못했습니다.';
+    142: Result := '설치 파일의 내부 설정값이 올바르지 않습니다.';
+  else
+    // 199(표 밖 기본 번호) 등: 새 문구를 만들지 않는다(PM 덧 V1) — 첫 줄 없이 초안의 일반 실패 문구만 쓴다.
+    Result := '';
+  end;
+end;
+
+function HpFailGuideText(Code: Integer): String;
+begin
+  Result := '';
+  if HpFailFirstLine(Code) <> '' then
+    Result := HpFailFirstLine(Code) + #13#10#13#10;
+  Result := Result +
+    '프로그램 설치 중 문제가 생겨 설치가 끝나지 않았습니다. ' +
+    '이 컴퓨터를 다시 시작한 뒤 설치 파일을 한 번 더 실행해 주세요. ' +
+    '그래도 같으면 고객센터에 연락해 주시고, 화면에 보이는 번호(예: 101)를 알려 주세요.' + #13#10#13#10 +
+    '번호: ' + IntToStr(Code);
+end;
+
+// Code   : 사유 번호(위 표)
+// Site   : 실패 자리 이름(로그용 · 영문 짧은 이름)
+// Detail : 로그에만 남길 덧 글(끝 코드 숫자 · 받은 예외 글). 🔴 비번 · 키 · 토큰 글자를 넘기지 않는다.
+procedure HpRecordFail(Code: Integer; const Site, Detail: String);
+begin
+  if G_HpFailed then begin
+    // 첫 실패만 남긴다(R2) — 뒤따른 실패는 다른 머리말로 로그에만 남긴다(「HITPAN-INSTALL-FAIL code=」 줄은 설치당 1 줄).
+    Log('HITPAN-INSTALL-FOLLOWUP code=' + IntToStr(Code) + ' site=' + Site +
+        ' (첫 실패 유지 code=' + IntToStr(G_HpFailCode) + ' site=' + G_HpFailSite + ')');
+    if Detail <> '' then
+      Log('[HITPAN-INSTALL-FOLLOWUP detail] ' + Detail);
+    Exit;
+  end;
+  G_HpFailed := True;
+  G_HpFailCode := Code;
+  G_HpFailSite := Site;
+  G_HpFailGuide := HpFailGuideText(Code);
+  Log('HITPAN-INSTALL-FAIL code=' + IntToStr(Code) + ' site=' + Site);
+  if Detail <> '' then
+    Log('[HITPAN-INSTALL-FAIL detail] ' + Detail);
+  // 고객 안내 창 한 번 — 무인 설치(/SUPPRESSMSGBOXES)면 창 없이 지나간다(Inno 기본 뜻).
+  SuppressibleMsgBox(G_HpFailGuide, mbCriticalError, MB_OK, IDOK);
+end;
+
+// DF-E-370-⑹ V1 — 「지금 자리」 칸 바꾸기. 로그 한 줄만 남기고 실패 상태 칸은 건드리지 않는다.
+procedure HpSetStage(Code: Integer; const Site: String);
+begin
+  G_HpStageCode := Code;
+  G_HpStageSite := Site;
+  Log('[DF-E-370-6 자리] ' + Site);
+end;
+
+// DF-E-370-⑹ W6 — 비번 든 {tmp} 보조 파일 하나를 덮어쓰고 지운다(성공 · 실패 두 길 공통 · CurStepChanged 의 finally 에서 부름).
+//   정상 길은 기존 소각 줄이 이미 지웠으므로 여기서는 「남은 것」만 지운다(파일 없으면 아무것도 안 함).
+//   소각 실패는 실패 상태를 바꾸지 않고 로그 한 줄만 남긴다(#15). 파일 이름만 적고 내용은 적지 않는다.
+procedure HpBurnSecretTemp(const F: String);
+begin
+  if F = '' then Exit;
+  if not FileExists(F) then Exit;
+  if not SaveStringToFile(F, StringOfChar(' ', 1024), False) then
+    Log('[DF-E-370-6 소각] 덮어쓰기 실패: ' + ExtractFileName(F));
+  if DeleteFile(F) then
+    Log('[DF-E-370-6 소각] 남은 보조 파일 지움: ' + ExtractFileName(F))
+  else
+    Log('[DF-E-370-6 소각] 지우기 실패: ' + ExtractFileName(F));
+end;
+
 // ============================================================
 // 의존성 감지
 // ============================================================
@@ -1301,6 +1397,8 @@ begin
     // ★ 봉합 20260707작2 (W2-1) 유지: 실패를 Log 만 남기고 통과하면 잘못된 주소가 잔존해
     //   로그인이 남의 서버로 샌다 — 실패를 설치 실패로 승격한다(헌법 #15·#19).
     Log('[FixupBlazor] 정정 실패(exit=' + IntToStr(ResultCode) + ', ' + Outcome + '): ' + AppSettingsPath);
+    // DF-E-370-⑹ ㉡2 (사유 120): 아래 예외 줄은 그대로 둔다(#1) — 사유 번호를 먼저 실패 상태 칸에 적는다.
+    HpRecordFail(120, 'appsettings-fixup', 'exit=' + IntToStr(ResultCode) + ' ' + Outcome + ' file=' + ExtractFileName(AppSettingsPath));
     RaiseException('설정 파일(appsettings.json) 갱신에 실패했습니다. 설치를 다시 실행해 주세요: ' + AppSettingsPath);
   end;
 
@@ -1958,6 +2056,20 @@ begin
     Exit;
   end;
   if CurStep <> ssPostInstall then Exit;
+  // DF-E-370-⑹ W2 (P3 받는 울) — 아래 ssPostInstall 본문 전체를 두 겹으로 감싼다(본문 줄은 지우지도 들여쓰지도 않음 · #1).
+  //   안 겹 try … except  : 본문에서 나온 예외(RaiseException · Abort 모두)를 받아 실패 상태 칸에 적는다.
+  //                         Inno 본체로 내보내지 않으므로 「Runtime error」 창 · 개발 글이 고객에게 보이지 않는다.
+  //   바깥 겹 try … finally: 비번 든 {tmp} 보조 파일 소각을 성공 · 실패 두 길 모두에서 돌린다(W6 · R4).
+  //   닫는 자리 = 이 프로시저 맨 끝(「DF-E-370-⑹ W2 닫음」 주석).
+  //   ※ 소각 대상 변수는 Pascal Script 가 빈 글로 시작하지만, 앞에서 빠지는 길(Abort · Exit)을 위해 여기서 한 번 더 비워 둔다.
+  BatchFile := '';
+  UserSqlFile := '';
+  ProbeCnfFile := '';
+  ProbeSqlFile := '';
+  try
+  try
+  // DF-E-370-⑹ V1: 「지금 자리」 칸 — 아래 단계 머리마다 HpSetStage 한 줄(번호는 모두 표 밖 기본 199).
+  HpSetStage(199, 'postinstall-start');
   // 사장님 헌법 #20·#25 정합 (2026-06-11): 시리얼 무관 ERP 본체·DB·바로가기는 설치 진행
   // G_BootstrapOk = false 일 때도 MariaDB·DB·hitpan-keys.conf·bootstrap.conf 생성
   // cloudflared 터널만 G_TunnelToken 영역 조건부
@@ -2008,9 +2120,13 @@ begin
     MsgBox('설치를 진행할 수 없습니다.' + #13#10#13#10 +
            '내부 설정값이 올바르지 않습니다. 본사에 문의해 주세요. (코드: DBPW-ROOT)',
            mbCriticalError, MB_OK);
+    // DF-E-370-⑹ ㉡5 (사유 140): 아래 Abort() 는 그대로 둔다(#1) — ssPostInstall 의 Abort 는 설치를 끝내지 못하므로
+    //   사유 번호를 먼저 적고, Abort 는 W2 받는 울이 받는다.
+    HpRecordFail(140, 'root-pw-format', 'DBPW-ROOT');
     Abort();
   end;
 
+  HpSetStage(199, 'keys-conf');  // DF-E-370-⑹ V1 지금 자리
   // 2. hitpan-keys.conf — 관리자만 읽기
   ConfFile := ExpandConstant('{app}\hitpan-keys.conf');
   KeysContent := TStringList.Create;
@@ -2027,6 +2143,7 @@ begin
        '/C icacls "' + ConfFile + '" /inheritance:r /grant:r "Administrators:F" /grant:r "SYSTEM:F"',
        '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 
+  HpSetStage(199, 'bootstrap-conf');  // DF-E-370-⑹ V1 지금 자리
   // 3. bootstrap.conf — tenant 정보 + 부트스트랩 토큰
   BootstrapFile := ExpandConstant('{app}\bootstrap.conf');
   BootstrapContent := TStringList.Create;
@@ -2049,6 +2166,7 @@ begin
        '/C icacls "' + BootstrapFile + '" /inheritance:r /grant:r "Administrators:F" /grant:r "SYSTEM:F"',
        '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 
+  HpSetStage(199, 'mariadb-engine');  // DF-E-370-⑹ V1 지금 자리
   // 4. MariaDB silent install — 사고 #17 봉합 (root 비번 평문 인자 영역)
   //    봉합 영역: ProcessMonitor·Event Log 영역에서 비번 영역 잡힘 영역 차단
   //    .iss Exec 영역은 인자 분리 0건 박힘 → 임시 응답 파일 영역으로 PASSWORD 박음
@@ -2059,6 +2177,15 @@ begin
     Exec('msiexec.exe',
          Format('/i "%s\mariadb.msi" /quiet SERVICENAME=MariaDB PASSWORD="%s"', [ExpandConstant('{tmp}'), MariaRootPw]),
          '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    // DF-E-370-⑹ W3 ㉠1 (사유 101): 엔진 설치 끝 코드를 본다 — 종전엔 버리고 10초 쉰 뒤 DB 셋업으로 갔다.
+    //   성공 = 0 · 3010(재시작이 필요한 성공) 둘뿐. Exec 가 실행 자체에 실패하면(반환 거짓) Inno 규격상
+    //   ResultCode 에 시스템 오류 번호(0 아님)가 들어오므로 같은 판정에 걸린다(위 Exec 줄은 그대로 둠 · #1).
+    //   실패면 실패 상태 칸에 적고 DB 셋업으로 가지 않는다(Exit → 바깥 finally 소각만 돈다).
+    //   로그에는 끝 코드 숫자만 남긴다 — 응답 인자의 비번은 적지 않는다.
+    if (ResultCode <> 0) and (ResultCode <> 3010) then begin
+      HpRecordFail(101, 'mariadb-msiexec', 'msiexec 끝 코드=' + IntToStr(ResultCode));
+      Exit;
+    end;
     Sleep(10000);
   end
   else begin
@@ -2107,17 +2234,23 @@ begin
       //     SuppressibleMsgBox 는 /SUPPRESSMSGBOXES 일 때 기본값을 쓰고 그냥 지나간다.
       //     ⇒ 화면 있는 설치는 종전대로 안내를 보고, 무인설치는 멈추지 않고
       //        아래 Abort() 로 **실패 코드를 남기며 끝난다**(#20 — 끊기더라도 침묵하지 않는다).
+      //   ⬛ DF-E-370-⑹ W5 (2026-12-14 덧 · 위 줄 지움 0): 위 「실패 코드를 남기며 끝난다」 는 Inno 규격과 어긋난다 —
+      //        ssPostInstall 안의 Abort() 는 설치기를 끝내지 못하고 지금 길만 멈춰 끝 화면 「설치 완료」 · 끝 코드 0 으로 갔다
+      //        (도움말 Abort · 설계 §2 ②). 이제 Abort 앞에서 사유 141 을 실패 상태 칸에 적고, Abort 는 W2 받는 울이 받는다.
       if not RootOk then begin
         SuppressibleMsgBox('설치를 계속할 수 없습니다.' + #13#10#13#10 +
                '이 컴퓨터에 이미 설치된 데이터베이스의 관리자 비밀번호를' + #13#10 +
                '확인하지 못했습니다. 비밀번호를 확인하신 뒤 설치를 다시' + #13#10 +
                '실행해 주세요. (코드: DB-ROOT-AUTH)',
                mbCriticalError, MB_OK, IDOK);
+        // DF-E-370-⑹ ㉡6 (사유 141): 아래 Abort() 는 그대로 둔다(#1).
+        HpRecordFail(141, 'root-pw-auth-3x', 'DB-ROOT-AUTH');
         Abort();
       end;
     end;
   end;
 
+  HpSetStage(199, 'db-setup');  // DF-E-370-⑹ V1 지금 자리
   // 5. DB 셋업 (사고 #18 봉합 — 회사별 DB·user·비번 영역 분리)
   //    봉합: 예전엔 전 고객 공통 고정 계정·비번을 그대로 적어두었는데, 사고 #18 정합 → 회사별 분리
   //    (20260731 시크릿스캔 봉합: 이 주석에 남아 있던 옛 비번 문자열 자체를 제거.
@@ -2192,6 +2325,8 @@ begin
            mbCriticalError, MB_OK);
     // 값 자체는 로그에 남기지 않는다 — 로그는 CS 가 열어보는 파일이다.
     Log('[20260811] DB 비번 형식 위반 — 영문·숫자 외 문자 포함. DB 셋업 중단.');
+    // DF-E-370-⑹ W4 ㉡7 (사유 142): 종전엔 이 Exit 뒤 끝 화면이 「설치 완료」 였다. Exit 는 그대로 두고 앞에서 실패를 적는다.
+    HpRecordFail(142, 'db-pw-format', 'DBPW-FMT');
     Exit;  // CurStepChanged 는 procedure — Result 가 없다. 여기서 빠져나가면 DB 셋업을 하지 않는다.
   end;
 
@@ -2397,6 +2532,9 @@ begin
     // 실패한 bat은 평문 비번 포함 → 즉시 덮어쓰고 삭제 후 중단
     SaveStringToFile(BatchFile, StringOfChar(' ', 1024), False);
     DeleteFile(BatchFile);
+    // DF-E-370-⑹ ㉡1 (사유 110): 아래 예외 줄은 그대로 둔다(#1) — 사유 번호를 먼저 적고, 예외는 W2 받는 울이 받는다.
+    //   남은 비번 든 보조 파일(hitpan_user.sql · hitpan_probe.cnf · hitpan_probe.sql)은 W2 바깥 finally 가 소각한다(W6).
+    HpRecordFail(110, 'db-setup-bat', 'db-setup 끝 코드=' + IntToStr(ResultCode));
     RaiseException('데이터베이스 초기화에 실패했습니다 (코드 ' + IntToStr(ResultCode) +
       '). 스키마가 완전히 설치되지 않았습니다. 설치를 다시 실행하시거나 고객센터에 문의해 주세요.');
   end;
@@ -2419,6 +2557,7 @@ begin
   end;
   DeleteFile(ProbeSqlFile);
 
+  HpSetStage(199, 'db-conf');  // DF-E-370-⑹ V1 지금 자리
   // 5-1. db.conf 영역 DB 정보 박음 (사고 #46 봉합 — TenantConfigReader 정합)
   //   사장님 결재 2026-06-12: 환경변수 영역 폐기 + db.conf 영역 직접 영역
   //   ERP 본체 영역 TenantConfigReader 영역 자기 폴더 영역 db.conf 영역만 박힘 → 회사별 완전 분리
@@ -2494,6 +2633,7 @@ begin
        '/C icacls "' + ExpandConstant('{app}\db.conf') + '" /inheritance:r /grant:r "Administrators:F" /grant:r "SYSTEM:F"',
        '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 
+  HpSetStage(199, 'seed-parent');  // DF-E-370-⑹ V1 지금 자리
   // 5-0. 부모계정 오프라인 생성 — seed-parent (작업지시서 20260707작1 ③단계 P0-3, 사장님 결재 2026-07-07).
   //   ★ 순서: DB 초기화(위 db-setup.bat, users 테이블 실존 검증 통과) + db.conf(DB 자격증명·
   //     HITPAN_BOOTSTRAP_TOKEN_KEY) 기록·ACL 완료 직후 = seed-parent 가 필요로 하는 전제(MariaDB·db.conf)가
@@ -2510,6 +2650,11 @@ begin
       //   임시 입력파일은 RunSeedParent 내부에서 이미 소각됨(비번 잔존 0).
       //   ★ 봉합 20260707작2 (W1-6): exit 6 = 계정 생성 후 로그인 스모크 검증 실패(설치 환경 문제) —
       //     시리얼·증표 문제가 아니므로 별도 안내(고객이 헛되이 시리얼 재입력을 반복하는 함정 차단).
+      // DF-E-370-⑹ ㉡3 · ㉡4 (사유 130 · 131): 아래 예외 줄 둘은 그대로 둔다(#1) — 같은 갈림으로 사유 번호를 먼저 적는다.
+      if G_SeedParentExitCode = 6 then
+        HpRecordFail(130, 'seed-parent-login-smoke', 'seed-parent 끝 코드=' + IntToStr(G_SeedParentExitCode))
+      else
+        HpRecordFail(131, 'seed-parent', 'seed-parent 끝 코드=' + IntToStr(G_SeedParentExitCode));
       if G_SeedParentExitCode = 6 then
         RaiseException('생성된 계정의 로그인 검증에 실패했습니다(설치 환경 문제). 고객센터에 문의해 주세요.')
       else
@@ -2528,6 +2673,7 @@ begin
   end else
     Log('[SeedParent] 증표 미취득 — 부모계정 자동 생성 건너뜀(폴백 기능 미구현 — 로그인 불가 상태로 설치됨, 20260707작2 정정).');
 
+  HpSetStage(199, 'appsettings-fixup');  // DF-E-370-⑹ V1 지금 자리
   // 5-1-A. 봉합 2026-06-17 (1.2.13, P0): Blazor WASM appsettings.json ApiBaseUrl 정정
   //   1.2.12까지 api-demo.hitpan.kr 가도 → CORS preflight 차단 사고.
   //   LOCAL 모드(G_PrimaryDomain = 'localhost:5234')에서도 정정 가도.
@@ -2537,6 +2683,7 @@ begin
   //   런타임 DbConfReader 가 db.conf 로 동적 구성하나, 파일에 demo 값이 남지 않게 설치 시점에도 정정(이중 안전).
   FixupWatchdogAppSettings();
 
+  HpSetStage(199, 'registry-json');  // DF-E-370-⑹ V1 지금 자리
   // 5-2. registry.json 영역 박음 (사고 #21·#30 봉합)
   //   사고 #27 봉합 (WS-20260612-01): JSON 따옴표 escape 영역 박음
   //   사고 #30 봉합 (설계팀장 발견 2026-06-12): LOCAL 모드 영역 registry.json 영역 박지 0건
@@ -2610,6 +2757,7 @@ begin
   DeleteFile(ExpandConstant('{tmp}\tenant-input.txt'));
   end; // 사고 #30 봉합 — LOCAL 모드 영역 registry.json 영역 박지 0건 분기 영역 종료
 
+  HpSetStage(199, 'cloudflared-tunnel');  // DF-E-370-⑹ V1 지금 자리
   // 6. cloudflared 터널 등록 + 시작 + 헬스체크 (v1.2.6 봉합 WS-20260612-01)
   //    사고 #11 봉합: service install 박기 전 좀비 서비스 영역 stop·delete
   //    사고 #12 봉합: 시작 후 30~60초 polling 검증 박음 (헌법 #27 정합)
@@ -2918,6 +3066,7 @@ begin
       WarnTunnelFailure('터널 토큰 미수령 — 외부 접속 미구성', -1);
   end;
 
+  HpSetStage(199, 'av-firewall');  // DF-E-370-⑹ V1 지금 자리
   // 7. 백신 예외 + 방화벽 (헌법 #31 정합) — 사고 #4 봉합: -InstallPath 통일
   if FileExists(ExpandConstant('{app}\scripts\AntivirusExceptions.ps1')) then
     Exec('powershell.exe',
@@ -2929,6 +3078,7 @@ begin
          '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{app}\scripts\FirewallRules.ps1') + '"',
          '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 
+  HpSetStage(199, 'watchdog-service');  // DF-E-370-⑹ V1 지금 자리
   // 8. 워치독 서비스 등록 — 사고 #4 봉합: -InstallPath 통일
   // ★ 봉합 (2026-07-14, Sandbox 실측 적발): 결과코드 미검사로 서비스 미등록이 침묵 통과되던 것을
   //   W2-2 패턴(Log + 경고 MsgBox 1회, 비차단)으로 가시화. InstallWatchdog.ps1 도 EXE 부재 시
@@ -2972,6 +3122,7 @@ begin
       WarnStartupRegistrationFailure('워치독 서비스 등록(InstallWatchdog.ps1)', ResultCode);
   end;
 
+  HpSetStage(199, 'api-schtasks');  // DF-E-370-⑹ V1 지금 자리
   // 9. ERP API 자동 시작 (사고 #22·#29·#41·#42·#39 봉합 WS-20260612-01)
   //    봉합 v1.2.6: schtasks SYSTEM·ONSTART 영역 등록 + 회사별 포트 영역 박음
   //    슬롯 1=5257, 슬롯 2=5357, ... → 싱글 각각 설치 영역 정합
@@ -3006,6 +3157,7 @@ begin
       WarnStartupRegistrationFailure('API schtasks /Run(재시도)', ResultCode);
   end;
 
+  HpSetStage(199, 'api-keepalive');  // DF-E-370-⑹ V1 지금 자리
   // 9-B. ERP API keepalive (봉합 2026-06-25, C — OS 레벨 2중 안전망):
   //   종전엔 ONSTART(부팅 시 1회) 작업뿐이라, ERP 가 떠 있다 죽으면(예외·메모리·업데이트) OS 가
   //   자동 재실행하지 않았다(2026-06-25 demo 502 사고). 워치독(A)이 1분 주기로 살리지만, 워치독
@@ -3023,6 +3175,7 @@ begin
   else
     Log('[2026-06-25 C] ERP API keepalive 작업 생성(1분 주기, OS 레벨 2중 안전망)');
 
+  HpSetStage(199, 'web-schtasks');  // DF-E-370-⑹ V1 지금 자리
   // 9-C. ERP Web 정적서버(5234) 자동 시작 (봉합 2026-06-25, 배포 전수조사 P0-1):
   //   진범: 종전엔 web-server.ps1 을 [Files]로 복사만 하고(자동시작·감시 0), ERP API(5257)만 schtasks
   //   자동시작했다. demo.hitpan.kr 은 5234(Web)를 보므로 Web 이 안 뜨면 502 — 2026-06-25 사고의 절반이
@@ -3041,6 +3194,7 @@ begin
   Exec(ExpandConstant('{cmd}'), '/C schtasks /Run /TN "HitPan-ERP-WEB-tenant-' + IntToStr(G_SlotIndex) + '"',
        '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 
+  HpSetStage(199, 'web-keepalive');  // DF-E-370-⑹ V1 지금 자리
   // 9-D. ERP Web keepalive (봉합 2026-06-25, C — OS 레벨 2중 안전망, API 와 대칭):
   //   1분마다 Web ONSTART 작업을 schtasks /Run. 살아있으면 단일 인스턴스라 무해, 죽었으면 부활.
   Exec(ExpandConstant('{cmd}'),
@@ -3053,6 +3207,7 @@ begin
   else
     Log('[2026-06-25 C] ERP Web keepalive 작업 생성(1분 주기)');
 
+  HpSetStage(199, 'healthcheck');  // DF-E-370-⑹ V1 지금 자리
   // 10. 헬스체크 영역 polling (사고 #12·#13·#14 봉합 — 헌법 #27 정합)
   //     ERP API 시작 영역 + cloudflared 터널 활성화 영역 = 평균 30~60초
   //     최대 5분 영역 polling, 200 OK 박힐 때까지 대기
@@ -3117,6 +3272,50 @@ begin
     Sleep(5000);
     ShellExec('open', 'http://localhost:5234', '', '', SW_SHOW, ewNoWait, ResultCode);
   end;
+  // DF-E-370-⑹ W2 닫음 — 안 겹(except): 본문에서 나온 예외를 받는다. 빈 받기 0(#15) — 받은 예외 글은 로그에만 남기고
+  //   고객에게는 사유 번호로 고른 정해진 안내 글만 보인다. 이미 사유 번호가 적혔으면(㉡1 ~ ㉡6) 첫 실패가 그대로 남고
+  //   이 줄은 「뒤따름」 로그만 남긴다. 사유 번호 없이 들어온 예외는 199(설치 마무리 단계 · 자리 미상)로 적는다.
+  //   ⬛ [3-V] V1 반영(PM 덧): 번호 · 자리는 예외 글이 아니라 「지금 자리」 칸(G_HpStageCode · G_HpStageSite)으로 고른다.
+  //      표 밖 예외(SaveToFile 등)는 기본 번호 199 + 그 단계 이름으로 적힌다. 칸이 비었으면(0) 199 로 둔다.
+  except
+    if G_HpStageCode = 0 then
+      HpSetStage(199, 'ssPostInstall-unknown');
+    HpRecordFail(G_HpStageCode, G_HpStageSite, '받은 예외: ' + GetExceptionMessage);
+  end;
+  // 바깥 겹(finally): 성공 · 실패 두 길 모두 비번 든 {tmp} 보조 파일 4 종 소각(W6 · R4). 정상 길은 기존 소각 줄이 이미 지워 여기는 할 일 0.
+  finally
+    HpBurnSecretTemp(BatchFile);
+    HpBurnSecretTemp(UserSqlFile);
+    HpBurnSecretTemp(ProbeCnfFile);
+    HpBurnSecretTemp(ProbeSqlFile);
+  end;
+end;
+
+// ============================================================
+// DF-E-370-⑹ W7 — P4 끝 화면 글 · P5 끝 코드 (실패 상태 칸만 본다)
+// ============================================================
+// P4: 실패면 끝 화면 머리 글 · 본문 글을 실패 안내로 바꾼다. 성공이면 아무것도 바꾸지 않는다([Messages] FinishedLabel 그대로).
+//   끝 화면 「바로 실행」 류 확인란은 지금 0([Run] 에 postinstall 0 · 설계 §7 ④) — 글만 바꾼다.
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if (CurPageID = wpFinished) and G_HpFailed then begin
+    WizardForm.FinishedHeadingLabel.Caption := '설치를 끝내지 못했습니다';
+    WizardForm.FinishedLabel.Caption := G_HpFailGuide;
+    WizardForm.AdjustLabelHeight(WizardForm.FinishedLabel);
+    Log('[DF-E-370-6 P4] 끝 화면을 실패 안내로 바꿈 code=' + IntToStr(G_HpFailCode));
+  end;
+end;
+
+// P5: Inno 는 설치가 끝까지 돌아 끝 코드가 0 이 될 때만 이 함수를 부른다(도움말 GetCustomSetupExitCode · 설계 §2 ③-b).
+//   실패면 사유 번호를 끝 코드로 돌려준다(Inno 예약 1 ~ 8 피함). 성공이면 0 그대로(R5).
+function GetCustomSetupExitCode: Integer;
+begin
+  if G_HpFailed then begin
+    Result := G_HpFailCode;
+    Log('[DF-E-370-6 P5] 끝 코드 = ' + IntToStr(G_HpFailCode) + ' (site=' + G_HpFailSite + ')');
+  end
+  else
+    Result := 0;
 end;
 
 function InitializeSetup(): Boolean;
