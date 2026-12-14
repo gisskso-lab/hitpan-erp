@@ -1,0 +1,7 @@
+﻿00_파일목록.txt
+u1x_list.txt
+걸음08_파일.txt
+실행전상태\00_요약.md
+실행전상태\raw_probe.txt
+실행전상태\SHA256SUMS.txt
+요청줄.txt
