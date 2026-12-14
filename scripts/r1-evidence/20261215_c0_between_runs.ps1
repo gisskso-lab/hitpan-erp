@@ -11,6 +11,8 @@
 #  -NextStart B141 : C0-7 skipped (MariaDB stays running)
 #  -NextStart B0A3 : (added 2026-12-15, bundle 2 = sec 9-2 S5) msiserver must be Disabled + DisableMSI absent;
 #                    MariaDB product 0 = skip removal, 1 or more = exit 7. FP msiserver expected Disabled.
+#                    -A3Method Policy (added 06:1x, A3' = DisableMSI=2; sc config was access denied for admin):
+#                    msiserver must be Manual + DisableMSI = 2. FP expected msiserver=Manual DisableMSI=2.
 #  Must run ELEVATED. Appends each line to $OutDir\c0.log (outside repo); last line END.
 #  Prints no secret values / file names: names of fixed paths, counts, exit codes, times only.
 #  -DryRun : reads only (no OutDir, no writes).
@@ -23,6 +25,7 @@
 param(
     [Parameter(Mandatory = $true)][string]$OutDir,
     [Parameter(Mandatory = $true)][ValidateSet('B0', 'B141', 'B0A3')][string]$NextStart,
+    [ValidateSet('Service', 'Policy')][string]$A3Method = 'Service',
     [switch]$DryRun
 )
 $ErrorActionPreference = 'Continue'
@@ -178,7 +181,10 @@ if ($NextStart -eq 'B0') {
     $msi = Get-Service -Name msiserver -ErrorAction SilentlyContinue
     $dis = (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Installer' -Name DisableMSI -ErrorAction SilentlyContinue).DisableMSI
     L ("C0-7 B0A3 msiserver_starttype=" + $msi.StartType + " DisableMSI=" + $(if ($null -eq $dis) { 'absent' } else { $dis }))
-    if ([string]$msi.StartType -ne 'Disabled' -or $null -ne $dis) { Quit 7 'msiserver_precondition_B0A3' }
+    if ($A3Method -eq 'Policy') {
+        # A3' (owner approved 06:1x): msiserver stays Manual, DisableMSI = 2
+        if ([string]$msi.StartType -ne 'Manual' -or [string]$dis -ne '2') { Quit 7 'msiserver_precondition_B0A3_policy' }
+    } elseif ([string]$msi.StartType -ne 'Disabled' -or $null -ne $dis) { Quit 7 'msiserver_precondition_B0A3' }
     $pcA3 = @(Find-MariaKeys | Where-Object { $_.PSChildName -match '^\{[0-9A-Fa-f-]{36}\}$' })
     L ("C0-7 B0A3 maria_product_codes=" + $pcA3.Count)
     if ($pcA3.Count -ge 1) { Quit 7 'maria_product_present_B0A3' }
