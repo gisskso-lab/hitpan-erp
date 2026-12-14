@@ -1,0 +1,4 @@
+admin=True
+x64=True
+list_ok=True hit=0
+list_ok=True hit=0
