@@ -1,0 +1,3 @@
+2026-12-15T00:51:38+09:00
+{"total_count":2,"branch_policies":[{"id":66497757,"node_id":"MDE2OkdhdGVCcmFuY2hQb2xpY3k2NjQ5Nzc1Nw==","name":"main","type":"branch"},{"id":66497760,"node_id":"MDE2OkdhdGVCcmFuY2hQb2xpY3k2NjQ5Nzc2MA==","name":"v*.*.*","type":"tag"}]}
+rc=0
