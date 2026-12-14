@@ -68,7 +68,8 @@ if ($app) {
         $t0 = Get-Date
         L ("O1 unins_start=" + $t0.ToString('HH:mm:ss'))
         $p = Start-Process -FilePath $exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -PassThru
-        $p.WaitForExit(); L ("C0-1 unins000_exit=" + $p.ExitCode)
+        # no unbounded WaitForExit here: on 2026-12-15 Z2 (blob ef6ab10a) unins000 itself never exited while the
+        # uninstall watchdog hung, so the 3-min branch below was never reached. unins000 is counted in Unins-Alive.
         $deadline = $t0.AddSeconds(180)
         while ((Unins-Alive) -gt 0 -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 5 }
         if ((Unins-Alive) -gt 0) {
@@ -82,6 +83,7 @@ if ($app) {
             if ((Unins-Alive) -gt 0) { Quit 5 'still_running_3min_after_kill' }
         } else { L 'C0-1 watchdog_killed=0' }
         $t1 = Get-Date
+        L ("C0-1 unins000_exited=" + $p.HasExited + " exit=" + $(if ($p.HasExited) { $p.ExitCode } else { 'n/a' }))
         L ("O1 unins_end=" + $t1.ToString('HH:mm:ss') + " seconds=" + [int]($t1 - $t0).TotalSeconds)
         L ("C0-1 app_key_after=" + [bool](Find-AppKey))
     }
