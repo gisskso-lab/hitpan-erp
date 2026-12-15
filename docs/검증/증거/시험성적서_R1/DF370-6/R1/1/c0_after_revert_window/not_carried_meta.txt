@@ -1,0 +1,3 @@
+# files NOT carried (DC-682 photos / registry exports / binary): name | bytes | sha256 - originals stay in the private folder
+system_env.reg | bytes=6154 | sha256=d506a441e8423dfb95faabfcb02f952f69fc62f13e7ecc82dc939c6c2ad61ac3 | registry export (may hold secret values) | not carried
+uninstall_app.reg | bytes=1884 | sha256=3648fb563f6a2dc228c9382193d581ddeab47e0c8bbcbe17f7095b4eda7b19e6 | registry export (may hold secret values) | not carried

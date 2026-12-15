@@ -1,0 +1,7 @@
+06:00:46 log ready (appended line by line; last line END = finished)
+06:00:46 BEFORE msiserver StartType=Manual Status=Stopped DisableMSI=absent
+06:00:46 BEFORE sc_qc START_TYPE : 3 DEMAND_START
+06:00:46 BEFORE msiexec_procs=0
+06:00:46 SET sc_config_disabled rc=5
+06:00:46 EXIT=8 sc_config_failed
+END

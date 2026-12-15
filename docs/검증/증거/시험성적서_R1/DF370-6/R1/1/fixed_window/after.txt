@@ -1,0 +1,22 @@
+gate=run_txt_END
+run start=2026-12-15 06:13:02 ui=window
+run exit=101
+run end=2026-12-15 08:25:24 seconds=7941
+run END
+exitcode_file_mtime=2026-12-15 08:25:24
+exitcode_file=True value=101
+setup_log lines=6036 bytes=416610
+setup_log FAIL_lines=1 FOLLOWUP_lines=0 P4_lines=1 burn_lines=0
+setup_log FAIL HITPAN-INSTALL-FAIL code=101 site=mariadb-msiexec
+setup_log tunnel_warn W1_lines=0 W1_codes= W1-2_lines=0 P0-1_lines=0 P0-1_running_ok=0 P0-3_lines=0
+setup_log observe succeeded_line=1 unhandled_exception_lines=1
+svc MariaDB=none
+svc HitPanWatchdog=none
+svc cloudflared=none
+sc_cloudflared 
+tasks_HitPan-ERP=0 (non-elevated view)
+web http://localhost:5234/ status=200 bytes=12891 title_has_ERP=True
+web http://localhost:5257/ status=none err=WebException
+dir ProgramFiles\HitPan=True db.conf=False registry.json=False MariaDB11.4=False
+temp is-*.tmp(excl B0 one)=0 dbsetup_diag=False
+fw_HitPan=0
