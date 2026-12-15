@@ -85,7 +85,7 @@ $rules = @(
     @('serial', '(?i)\bHITP-[A-Z0-9-]+', '<SERIAL>'),
     @('bizno', '(?<!\d)\d{3}-\d{2}-\d{5}(?!\d)|(?<![\d.])\d{10}(?![\d.])', '<BIZNO>'),
     @('pw_word', '(?i)passw(or)?d', '<PW>'),
-    @('tunnel_token_word', '(?i)tunnel_?token', '<TT>'),
+    @('tt_word', '(?i)tunnel_?token', '<TT>'),
     @('secret_eq', '(?i)secret(?=\s*=)', '<SK>'),
     @('api_key_eq', '(?i)api_key(?=\s*=)', '<AK>'),
     @('email', '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}', '<EMAIL>'),
