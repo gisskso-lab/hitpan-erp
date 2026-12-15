@@ -1,0 +1,19 @@
+R1_4 fixed EXE window mode - capture text (written by measurement-PC window from the PNGs, 2026-12-15)
+
+[capture_fail.png] 11:03:06 KST  sha256=E9B9CC3AF6BCD7D6EDE8918EDE7DB72C05D6D27FD9F60F185F7EBB52B02647F0
+behind: wizard page "설치 중 / 컴퓨터에 HitPan ERP을(를) 설치하는 동안 잠시 기다려 주세요." (progress bar)
+dialog title: 설치
+데이터 보관 프로그램을 설치하지 못했습니다.
+프로그램 설치 중 문제가 생겨 설치가 끝나지 않았습니다. 이 컴퓨터를 다시 시작한 뒤 설치 파일을 한 번 더 실행해 주세요. 그래도 같으면 고객센터에 연락해 주시고, 화면에 보이는 번호(예: 101)를 알려 주세요.
+번호: 101
+button: 확인
+
+[capture_end.png] 11:05:21 KST  sha256=E8F6C874AF91DE001C6357E85D15D788901EDDCD9C5BA2FC3A57C142A1E0C0DE
+window title: 설치 - HitPan ERP
+설치를 끝내지 못했습니다
+데이터 보관 프로그램을 설치하지 못했습니다.
+프로그램 설치 중 문제가 생겨 설치가 끝나지 않았습니다. 이 컴퓨터를 다시 시작한 뒤 설치 파일을 한 번 더 실행해 주세요. 그래도 같으면 고객센터에 연락해 주시고, 화면에 보이는 번호(예: 101)를 알려 주세요.
+번호: 101
+button: 마침(F)
+
+note: owner pressed 확인 on the fail dialog after capture_fail (11:04:29 the dialog was still open; pressed after). mid capture: none.

@@ -1,0 +1,2 @@
+capture_login.png 무효 — 앞 창이 VS Code · private\void 로 옮김 · sha256=AFA8EEB69B0BFEA2CF8C0CF828E1A1D58701068DCAB6921FE97E3A27DA5014C9 · 운반 금지
+P4 생략: 바로가기 대상이 실행 파일(.bat)이라 PM 지시대로 다시 캡처하지 않음

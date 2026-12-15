@@ -1,0 +1,26 @@
+B3 S5 extra - visible text of three earlier captures (read only; original folders untouched). Written by measurement-PC window, 2026-12-15.
+
+[R5_1_fixed\capture_end.png] sha256=A326E8137A432402CE8C413E8BFFF273EF01A9B1A612C29E6F6EFF67511065F3
+window title: 설치 - HitPan ERP
+HitPan ERP 설치 마법사 완료
+히트판 ERP가 설치되었습니다.
+바탕화면의 [HitPan ERP] 아이콘을 더블클릭하여 시작하세요.
+시리얼 키와 회사 정보는 자동으로 박혔습니다.
+설치를 종료하려면 마침을 클릭하세요.
+button: 마침(F)
+
+[R1_3_revert_window\capture_mid1.png] sha256=F95E96B0C1DAD3DC042037A4BC989EF6CE6101203128F26E2BE07055AEEB8FCB
+window title: 설치 - HitPan ERP (behind: 설치 중 / 컴퓨터에 HitPan ERP을(를) 설치하는 동안 잠시 기다려 주세요.)
+dialog title: 설치
+Runtime error (at 113:19347):
+데이터베이스 초기화에 실패했습니다 (코드 1). 스키마가 완전히 설치되지 않았습니다. 설치를 다시 실행하시거나 고객센터에 문의해 주세요.
+button: 확인
+
+[R1_3_revert_window\capture_end.png] sha256=4F0EFAEBA8F387968E5D14EE932BA9A339325B245BD46EC3B6480A2900C44B6B
+window title: 설치 - HitPan ERP
+HitPan ERP 설치 마법사 완료
+히트판 ERP가 설치되었습니다.
+바탕화면의 [HitPan ERP] 아이콘을 더블클릭하여 시작하세요.
+시리얼 키와 회사 정보는 자동으로 박혔습니다.
+설치를 종료하려면 마침을 클릭하세요.
+button: 마침(F)

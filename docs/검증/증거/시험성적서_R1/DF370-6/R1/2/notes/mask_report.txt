@@ -1,0 +1,4 @@
+# mask report (counts only - values 0) - literals_loaded=0 - rules=28 - carried 2026-12-15 11:10:58
+capture_text_R5R1_1.txt | orig_bytes=1499 | out_bytes=1499 | masked: none
+exe_sha_rerun.txt | orig_bytes=330 | out_bytes=327 | masked: none
+# note: 4-part version numbers (a.b.c.d <= 255) are masked as <IP>; 10-digit runs as <BIZNO>; originals stay in the private folder

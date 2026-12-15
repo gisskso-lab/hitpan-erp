@@ -1,0 +1,4 @@
+start=2026-12-15 09:45:15 ui=window
+exit=0
+end=2026-12-15 09:51:58 seconds=402
+END

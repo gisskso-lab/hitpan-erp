@@ -1,0 +1,5 @@
+# files NOT carried (DC-682 photos / registry exports / binary): name | bytes | sha256 - originals stay in the private folder
+system_env.reg | bytes=6154 | sha256=d506a441e8423dfb95faabfcb02f952f69fc62f13e7ecc82dc939c6c2ad61ac3 | registry export (may hold secret values) | not carried
+uninstall_app.reg | bytes=1884 | sha256=d25916bff9c9dbd5c571efafb1cd6c0ebadfa9eb33c83e5af0412f25bde633d9 | registry export (may hold secret values) | not carried
+uninstall_maria1.reg | bytes=820 | sha256=b9501b34898d94a75f09c9cc82f258fab3e35efea36df7c1802df36a39e21a3e | registry export (may hold secret values) | not carried
+uninstall_maria2.reg | bytes=3022 | sha256=3505f50895cf25d241e176098ac9e1acc3e6eb3acbbebfdfb35a0623411735b3 | registry export (may hold secret values) | not carried
