@@ -1,0 +1,11 @@
+10:19:39 log ready (appended line by line; last line END = finished)
+10:19:39 BEFORE msiserver StartType=Manual Status=Running DisableMSI=absent
+10:19:39 BEFORE sc_qc START_TYPE : 3 DEMAND_START
+10:19:39 BEFORE msiexec_procs=1
+10:19:39 POLICY method=Policy key_existed=False
+10:19:39 POLICY key created
+10:19:39 POLICY DisableMSI=2 written
+10:19:39 AFTER msiserver StartType=Manual Status=Running DisableMSI=2
+10:19:39 AFTER sc_qc START_TYPE : 3 DEMAND_START
+10:19:39 EXIT=0 done_PolicySet
+END
