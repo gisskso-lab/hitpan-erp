@@ -1,0 +1,55 @@
+05:35:50 log ready (appended line by line; last line END = finished)
+05:35:50 C0-0 app_key=True maria_keys=2
+05:35:50 C0-0 export uninstall_app.reg rc=0
+05:35:50 C0-0 export uninstall_maria1.reg rc=0
+05:35:50 C0-0 export uninstall_maria2.reg rc=0
+05:35:50 C0-0 export system_env.reg rc=0
+05:35:50 C0-0 exported_files=4
+05:35:50 C0-1 before svc HitPanWatchdog=Running/Automatic cloudflared=Running/Automatic MariaDB=Running/Automatic pf_procs=3
+05:35:50 C0-1 uninstaller_exists=True name=unins000.exe
+05:35:50 C0-1 unins_start=05:35:50
+05:38:51 C0-1 not_done_at_3min unins_alive=2 watchdog_uninstall_count=1
+05:38:51 C0-1 watchdog_killed=1 at 05:38:51
+05:38:56 C0-1 unins000_exited=True exit=0
+05:38:56 C0-1 unins_end=05:38:56 seconds=185
+05:38:56 C0-1 app_key_after=False
+05:38:56 C0-1 after svc HitPanWatchdog=Running/Automatic cloudflared=Running/Automatic MariaDB=Running/Automatic pf_procs=3
+05:38:56 C0-2 HitPanWatchdog delete rc=0
+05:38:56 C0-2 cloudflared delete rc=0
+05:38:57 C0-3 tasks=4 running=1
+05:38:58 C0-3 tasks_left=0
+05:38:58 C0-3 pf_procs_left=0 names=
+05:38:58 C0-4 HITPAN_SUBDOMAIN present_before=False present_after=False
+05:38:58 C0-4 DB_<PW> present_before=False present_after=False
+05:38:58 C0-4 JWT_SECRET present_before=False present_after=False
+05:38:59 C0-5 fw_rules=9
+05:38:59 C0-5 fw_left=0
+05:38:59 C0-6 C:\Program Files\HitPan existed=True left=False
+05:38:59 C0-6 C:\ProgramData\HitPan existed=True left=False
+05:38:59 C0-6 <USERPROFILE>\.cloudflared existed=False left=False
+05:38:59 C0-6 C:\Windows\System32\config\systemprofile\.cloudflared existed=False left=False
+05:38:59 C0-6 <USERPROFILE>\AppData\Local\Temp\hitpan_dbsetup_diag.log existed=True left=False
+05:38:59 C0-6 C:\Users\Public\Desktop\HitPan ERP.lnk existed=False left=False
+05:38:59 C0-6 C:\ProgramData\Microsoft\Windows\Start Menu\Programs\HitPan ERP existed=False left=False
+05:38:59 C0-6 TEMP\is-*.tmp existed=True left=False
+05:38:59 C0-6 app_key_before=False after=False
+05:38:59 C0-7 msiserver_starttype=Manual DisableMSI=absent
+05:38:59 C0-7 maria_product_codes=1
+05:39:02 C0-7 msiexec_x_exit=0 seconds=2
+05:39:02 C0-7 maria_dir_after_msi=False left_now=False
+05:39:02 C0-7 MariaDB svc none
+05:39:02 FP mysql_exe_3paths=0
+05:39:02 FP svc MariaDB=none HitPanWatchdog=none cloudflared=none
+05:39:02 FP tasks_HitPan-ERP=0 pf_procs=0
+05:39:02 FP env present HITPAN_SUBDOMAIN=False <KEY>=<SECRET> <KEY>=<SECRET>
+05:39:02 FP dir ProgramFiles\HitPan=False ProgramData\HitPan=False registry.json=False app_key=False
+05:39:02 FP msiserver=Manual DisableMSI=absent
+05:39:02 FP dotnet sharedhost=True aspnetcore8_shared_dirs=1 vc_x64_Installed=1
+05:39:03 FP fw_HitPan=0
+05:39:03 FP cloudflared_cfg_files=0
+05:39:03 FP dir MariaDB11.4=False
+05:39:03 FP temp is-*.tmp(excl B0 one)=0 dbsetup_diag=False desktop_lnk=False startmenu=False
+05:39:03 FP maria_uninstall_keys_left=0
+05:39:03 FP reboot_pending=False
+05:39:03 EXIT=0 done
+END

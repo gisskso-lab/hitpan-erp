@@ -1,0 +1,21 @@
+gate=run_txt_END
+run start=2026-12-15 08:57:49 ui=window
+run exit=0
+run end=2026-12-15 09:08:28 seconds=640
+run END
+exitcode_file_mtime=2026-12-15 09:08:28
+exitcode_file=True value=0
+setup_log lines=6039 bytes=416676
+setup_log FAIL_lines=0 FOLLOWUP_lines=0 P4_lines=0 burn_lines=0
+setup_log tunnel_warn W1_lines=0 W1_codes= W1-2_lines=0 P0-1_lines=0 P0-1_running_ok=0 P0-3_lines=0
+setup_log observe succeeded_line=1 unhandled_exception_lines=4
+svc MariaDB=none
+svc HitPanWatchdog=none
+svc cloudflared=none
+sc_cloudflared 
+tasks_HitPan-ERP=0 (non-elevated view)
+web http://localhost:5234/ status=200 bytes=12891 title_has_ERP=True
+web http://localhost:5257/ status=none err=WebException
+dir ProgramFiles\HitPan=True db.conf=False registry.json=False MariaDB11.4=False
+temp is-*.tmp(excl B0 one)=0 dbsetup_diag=True
+fw_HitPan=0

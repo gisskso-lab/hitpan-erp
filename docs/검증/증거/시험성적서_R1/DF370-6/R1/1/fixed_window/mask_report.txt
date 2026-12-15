@@ -1,0 +1,8 @@
+# mask report (counts only - values 0) - literals_loaded=0 - rules=28 - carried 2026-12-15 09:23:15
+after.txt | orig_bytes=919 | out_bytes=919 | masked: none
+exitcode.txt | orig_bytes=3 | out_bytes=3 | masked: none
+run.txt | orig_bytes=90 | out_bytes=90 | masked: none
+runner.ps1 | orig_bytes=893 | out_bytes=890 | masked: none
+setup.log | orig_bytes=416610 | out_bytes=416605 | masked: userprofile=2
+src_SHA256SUMS.txt | orig_bytes=387 | out_bytes=381 | masked: bizno=2
+# note: 4-part version numbers (a.b.c.d <= 255) are masked as <IP>; 10-digit runs as <BIZNO>; originals stay in the private folder
