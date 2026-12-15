@@ -73,7 +73,7 @@ $up = $env:USERPROFILE
 $rules = @(
     @('userprofile', ('(?i)' + [regex]::Escape($up)), '<USERPROFILE>'),
     @('userprofile_fwd', ('(?i)' + [regex]::Escape($up.Replace('\', '/'))), '<USERPROFILE>'),
-    @('key_value', '(?i)[\w.\-]*(password|passwd|pwd|secret|token|apikey|api_key)[\w.\-]*\s*[=:]\s*("[^"]*"|''[^'']*''|[^\s;,&]+)', '<KEY>=<SECRET>'),
+    @('key_value', '(?i)[\w.\-]*(password|passwd|pwd|secret|token|apikey|api_key)[\w.\-]*\s*[=:]\s*(?!(?:True|False)\b)("[^"]*"|''[^'']*''|[^\s;,&]+)', '<KEY>=<SECRET>'),
     @('opt_value', '(?i)--(password|token)(\s+|=)\S+', '--<OPT> <SECRET>'),
     @('opt_bare', '(?i)--(password|token)\b', '--<OPT>'),
     @('jwt', 'eyJ[A-Za-z0-9_-]{5,}(\.[A-Za-z0-9_-]+)*', '<JWT>'),
@@ -83,7 +83,7 @@ $rules = @(
     @('akia', '\bAKIA[0-9A-Z]{16}\b', '<SECRET>'),
     @('private_key', 'BEGIN [A-Z ]*PRIVATE', 'BEGIN <KEYBLOCK>'),
     @('serial', '(?i)\bHITP-[A-Z0-9-]+', '<SERIAL>'),
-    @('bizno', '(?<!\d)\d{3}-\d{2}-\d{5}(?!\d)|(?<![\d.])\d{10}(?![\d.])', '<BIZNO>'),
+    @('bizno', '(?<![0-9A-Fa-f])\d{3}-\d{2}-\d{5}(?![0-9A-Fa-f])|(?<![0-9A-Fa-f.])\d{10}(?![0-9A-Fa-f.])', '<BIZNO>'),
     @('pw_word', '(?i)passw(or)?d', '<PW>'),
     @('tt_word', '(?i)tunnel_?token', '<TT>'),
     @('secret_eq', '(?i)secret(?=\s*=)', '<SK>'),
