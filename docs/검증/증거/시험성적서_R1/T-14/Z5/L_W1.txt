@@ -1,0 +1,13 @@
+# L 관리자 판 회신 (18:10Z · 실측 창 · 대표 UAC 예)
+L z5admin sha_match=True
+L launched=True mode=runas
+L log_exists=True
+2026-12-16T18:10:02Z A0 start is_admin=True
+# W 1회차 회신
+W now=2026-12-16T18:11:11.4420407Z active=z5admin_log.txt waited_sec=30
+W file=z5admin_log.txt lines=2 poll_lines=0
+2026-12-16T18:10:02Z A0 start is_admin=True
+2026-12-16T18:11:04Z END stop_at=S1
+W file=z5admin_err.txt lines=0 poll_lines=0
+W file=z5obs9_log.txt none
+W file=z5obs9_err.txt none
