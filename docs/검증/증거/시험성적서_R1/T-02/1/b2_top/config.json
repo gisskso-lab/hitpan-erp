@@ -1,0 +1,31 @@
+{
+  "_설명": "입력값만 둔다 — 기대값을 넣지 않는다(기대값 = 검증팀 문서). 값은 원천 통합시험_ERP.md §2 · §3 의 「자료」 줄에서 옮겨 실측자가 확인한다. 공급처 · 품목 · 창고 이름은 실측 PC 의 시험 회사에 미리 등록된 이름으로 바꾼다.",
+  "partner": "P1",
+  "item": "A",
+  "itemB": "B",
+  "warehouse": "W1",
+  "accounts": ["50100", "17600", "23200", "10300"],
+  "t02": {
+    "qty": 20,
+    "price": 6000,
+    "setWarehouse": false,
+    "payAmount": 132000,
+    "payMethod": "계좌이체",
+    "splitFirstQty": 12,
+    "overQty": 25,
+    "avg1": { "qty": 10, "price": 100 },
+    "avg2": { "qty": 10, "price": 200 },
+    "closedMonthDate": "",
+    "unassignedPay": 50000
+  },
+  "t03": {
+    "qty": 5,
+    "overQty": 25,
+    "ex4ReceiptNo": "",
+    "ex4Qty": 5,
+    "ex5ReceiptNo": "",
+    "ex7ReceiptNo": "",
+    "ex8DraftReturnId": "",
+    "ex8ConfirmedReturnId": ""
+  }
+}

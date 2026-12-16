@@ -1,0 +1,12 @@
+﻿0_실행전\로컬DB_L4.txt
+00_파일목록.txt
+b2_top\config.json
+b2_top\mask_report.txt
+b2_top\not_carried_meta.txt
+b2_top\pid.txt
+b2_top\run_err.txt
+b2_top\run_out.txt
+b2_top\SHA256SUMS.txt
+r1_top\_sha256_1_2026-12-16T02-28-50-883Z.txt
+r1_top\mask_report.txt
+r1_top\SHA256SUMS.txt

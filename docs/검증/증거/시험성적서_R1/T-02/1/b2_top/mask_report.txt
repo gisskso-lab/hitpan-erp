@@ -1,0 +1,6 @@
+# mask report (counts only - values 0) - literals_loaded=0 - rules=28 - carried 2026-12-16 11:40:18
+config.json | orig_bytes=988 | out_bytes=988 | masked: none
+pid.txt | orig_bytes=7 | out_bytes=7 | masked: none
+run_err.txt | orig_bytes=111 | out_bytes=111 | masked: none
+run_out.txt | orig_bytes=266 | out_bytes=266 | masked: none
+# note: 4-part version numbers (a.b.c.d <= 255) are masked as <IP>; 10-digit runs as <BIZNO>; originals stay in the private folder

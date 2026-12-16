@@ -1,0 +1,3 @@
+# mask report (counts only - values 0) - literals_loaded=0 - rules=28 - carried 2026-12-16 11:40:18
+_sha256_1_2026-12-16T02-28-50-883Z.txt | orig_bytes=446 | out_bytes=446 | masked: none
+# note: 4-part version numbers (a.b.c.d <= 255) are masked as <IP>; 10-digit runs as <BIZNO>; originals stay in the private folder
