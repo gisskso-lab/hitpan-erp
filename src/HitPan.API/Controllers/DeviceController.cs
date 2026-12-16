@@ -140,6 +140,9 @@ public sealed class DeviceController : ControllerBase
     /// ⚠️ 로그인은 했으므로 인증은 있다. 남의 기기는 물을 수 없다 —
     ///   tenant_id 는 JWT 클레임에서만 온다(헌법 #2).
     /// </summary>
+    // ⬛ [낡은 줄 · 2026-12-16 PL-206 DF-E-382] 사유: 승인제 라우트 — 대표 PL-206 「자료관리PC등록만 있어야지」 · DC-055(승인제 폐기) · CTO K12.
+    //   [NonAction] — 서버 라우트에 등록하지 않는다(11-28 W-S-03 mobile-* 와 같은 꼴 · 처리기 본문 · 서비스 메서드 손 0 · #1).
+    [NonAction]
     [HttpGet("gate-status")]
     public async Task<IActionResult> GateStatus([FromQuery] string? deviceId, CancellationToken ct)
     {
@@ -190,6 +193,9 @@ public sealed class DeviceController : ControllerBase
     }
 
     /// <summary>기기 폐기 — TenantAdmin만.</summary>
+    // ⬛ [낡은 줄 · 2026-12-16 PL-206 DF-E-382] 사유: 기기 쪽 쓰기 라우트 — 10/5 작4 「조회 기능만」 · DC-055 · CTO K12(revoke 포함 여섯).
+    //   [NonAction] — 서버 라우트에 등록하지 않는다(처리기 본문 · 서비스 메서드 손 0 · #1 · 메인PC 바꾸기 = mainpc-* 길 무접촉).
+    [NonAction]
     [HttpPost("revoke/{id}")]
     public async Task<IActionResult> Revoke(string id, [FromBody] RevokeDeviceRequest? body, CancellationToken ct)
     {
@@ -219,6 +225,9 @@ public sealed class DeviceController : ControllerBase
     /// 기기 승인 — 대표계정(tenant_admin)만 (20260811작1 (B)).
     /// 사장님 설계: "승인대기. 대표에게 기기승인의 권한을 주기"
     /// </summary>
+    // ⬛ [낡은 줄 · 2026-12-16 PL-206 DF-E-382] 사유: 승인제 라우트 — 대표 PL-206 「자료관리PC등록만 있어야지」 · DC-055(승인제 폐기) · CTO K12.
+    //   [NonAction] — 서버 라우트에 등록하지 않는다(11-28 W-S-03 mobile-* 와 같은 꼴 · 처리기 본문 · 서비스 메서드 손 0 · #1).
+    [NonAction]
     [HttpPost("approve/{id}")]
     public async Task<IActionResult> Approve(string id, [FromBody] ApproveDeviceRequest? body, CancellationToken ct)
     {
@@ -262,6 +271,9 @@ public sealed class DeviceController : ControllerBase
     }
 
     /// <summary>기기 승인 거부 — 대표계정만 (20260811작1 (B)).</summary>
+    // ⬛ [낡은 줄 · 2026-12-16 PL-206 DF-E-382] 사유: 승인제 라우트 — 대표 PL-206 「자료관리PC등록만 있어야지」 · DC-055(승인제 폐기) · CTO K12.
+    //   [NonAction] — 서버 라우트에 등록하지 않는다(11-28 W-S-03 mobile-* 와 같은 꼴 · 처리기 본문 · 서비스 메서드 손 0 · #1).
+    [NonAction]
     [HttpPost("reject/{id}")]
     public async Task<IActionResult> Reject(string id, [FromBody] RevokeDeviceRequest? body, CancellationToken ct)
     {
@@ -379,6 +391,9 @@ public sealed class DeviceController : ControllerBase
     /// 🔴 이 방식이 "그게 직원인지 해커인지" 를 푼다 — 키를 **아는 사람만** 넣을 수 있고,
     ///    그 키는 **대표가 직접 건넨 것**이다. 서버가 추측할 일이 없다.
     /// </summary>
+    // ⬛ [낡은 줄 · 2026-12-16 PL-206 DF-E-382] 사유: 승인제 라우트 — 대표 PL-206 「자료관리PC등록만 있어야지」 · DC-055(승인제 폐기) · CTO K12.
+    //   [NonAction] — 서버 라우트에 등록하지 않는다(11-28 W-S-03 mobile-* 와 같은 꼴 · 처리기 본문 · 서비스 메서드 손 0 · #1).
+    [NonAction]
     [HttpPost("verify-key")]
     public async Task<IActionResult> VerifyKey([FromBody] VerifyKeyRequest? body, CancellationToken ct)
     {
@@ -440,6 +455,9 @@ public sealed class DeviceController : ControllerBase
     /// <para>⚠️ 새 키는 <b>응답에 한 번만</b> 실린다. 화면이 대표에게 보여주고 끝이다 —
     /// 알림·메일·문자에 싣지 않는다(사장님 8/16 오더 <i>"옆에서 보면 샌다"</i>).</para>
     /// </summary>
+    // ⬛ [낡은 줄 · 2026-12-16 PL-206 DF-E-382] 사유: 승인제 라우트 — 대표 PL-206 「자료관리PC등록만 있어야지」 · DC-055(승인제 폐기) · CTO K12.
+    //   [NonAction] — 서버 라우트에 등록하지 않는다(11-28 W-S-03 mobile-* 와 같은 꼴 · 처리기 본문 · 서비스 메서드 손 0 · #1).
+    [NonAction]
     [HttpPost("reissue-key/{id}")]
     public async Task<IActionResult> ReissueKey(string id, CancellationToken ct)
     {
