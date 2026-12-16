@@ -1,0 +1,5 @@
+[STOP] 걸음 13 ~ 14 멈춤 | TimeoutError
+[STOP] 로그아웃 못 함 | TimeoutError
+컨텍스트 닫음
+브라우저 닫음
+[END] 09:33:10 | 끝
