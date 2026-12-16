@@ -81,6 +81,7 @@ class Runner {
         this.state = fs.existsSync(this.statePath) ? JSON.parse(fs.readFileSync(this.statePath, 'utf8')) : {};
         this.stepDirs = [];
         this.summary = [];
+        setLoginStopContext(opts.out, opts.round);   // 🆕 20261216작3 L1 — login() 실패 자리 기록의 출력 뿌리 · 회차(인자 불변)
     }
 
     saveState() { fs.writeFileSync(this.statePath, JSON.stringify(this.state, null, 2), 'utf8'); }
@@ -266,10 +267,118 @@ async function login(page, base, creds) {
     await pwBox.click();
     await pwBox.fill(creds.p);
     await page.keyboard.press('Tab');
+    const loginResp = watchLoginResponse(page);   // 🆕 20261216작3 L2 ④ — 로그인 API 상태 코드만 듣는다(기다림 0)
     await page.getByRole('button', { name: '로그인', exact: true }).first().click({ timeout: 20000 });
     await page.waitForURL(u => !/\/login/i.test(u.pathname), { timeout: 60000 }).catch(() => { });
     await page.waitForLoadState('networkidle', { timeout: 30000 }).catch(() => { });
+    if (/\/login/i.test(new URL(page.url()).pathname)) await recordLoginStop(page, loginResp);   // 🆕 20261216작3 L1 · L2 — 아래 throw 바로 앞 기록(원래 오류 그대로)
     if (/\/login/i.test(new URL(page.url()).pathname)) throw new Error('로그인 뒤에도 로그인 화면에 머묾(계정 · 기기 승인 · 약관 동의 확인)');
+    loginResp.off();   // 🆕 20261216작3 L2 ④ — 성공 길은 듣기만 걷음
+}
+
+// ───────────────────────── 🆕 20261216작3 L1 · L2 — login() 실패 자리 멈춤 기록(덧만) ─────────────────────────
+//
+// 근거: docs/운영기록/20261216작3_R1_T-11스크립트_끝읽기_작업지시서.md §3 L1 · L2 · §6 V7-L ·
+//       docs/검증/병렬이슈/20261216_R1_작3_K-a~K-l_CTO판정.md 고칠 것 ⑧
+// 🔴 판정 0 · 기대값 0 — 보이는 글자 · 응답 상태 코드만 적는다(본문 · 머리 0).
+// 🔴 계정 값은 쓰지 않는다 — 환경 변수 값 → 라벨, 주소 · IP · 메일 꼴 → 라벨(maskLoginText).
+// 🔴 이 덧 안의 예외는 콘솔 한 줄 뒤 삼킨다 — 원래 오류(login() 의 throw)를 가리지 않게.
+
+const LOGIN_API_PATH = '/api/auth/login';   // AuthController.cs [Route("api/auth")] + [HttpPost("login")]
+let loginStopCtx = null;                    // { out, round } — Runner 가 한 번 넘김
+
+function setLoginStopContext(out, round) {
+    loginStopCtx = { out: String(out), round: String(round) };
+}
+
+function maskLoginText(s) {
+    let t = String(s == null ? '' : s);
+    const keys = Object.keys(process.env).filter(k => /^HITPAN_R1_(USER|PASS)\d*$/.test(k));
+    const pairs = keys.map(k => ({ v: process.env[k], label: /_USER/.test(k) ? '[계정 아이디]' : '[계정 비밀값]' }))
+        .filter(x => x.v && x.v.length >= 2)
+        .sort((a, b) => b.v.length - a.v.length);
+    for (const x of pairs) t = t.split(x.v).join(x.label);
+    t = t.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[메일]');
+    t = t.replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]+/gi, '[주소]');
+    t = t.replace(/\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b/g, '[IP]');
+    t = t.replace(/\b(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?::\d+)?\b/gi, '[주소]');
+    return t;
+}
+
+function watchLoginResponse(page) {
+    const r = { status: null, off: () => { } };
+    const onResp = resp => {
+        try {
+            if (resp.request().method() === 'POST' && new URL(resp.url()).pathname.replace(/\/+$/, '').toLowerCase() === LOGIN_API_PATH) r.status = resp.status();
+        } catch (e) { console.log(`  [LOGIN-STOP] 응답 듣기 예외(무시): ${maskLoginText(String(e)).slice(0, 120)}`); }
+    };
+    page.on('response', onResp);
+    r.off = () => { try { page.off('response', onResp); } catch (e) { console.log(`  [LOGIN-STOP] 듣기 걷기 예외(무시): ${maskLoginText(String(e)).slice(0, 120)}`); } };
+    return r;
+}
+
+async function recordLoginStop(page, loginResp) {
+    try {
+        if (loginResp) loginResp.off();
+        if (!loginStopCtx) { console.log('  [LOGIN-STOP] 출력 자리 없음(Runner 밖 호출) — 기록 건너뜀'); return; }
+        const dir = path.join(loginStopCtx.out, '_login_stop', loginStopCtx.round);
+        fs.mkdirSync(dir, { recursive: true });
+        const t = nowIso();
+        // 같은 자리에 파일이 있으면 덮지 않는다 — 이름 끝에 시각
+        const clash = fs.existsSync(path.join(dir, 'stop_login.png')) || fs.existsSync(path.join(dir, 'stop_login.txt'));
+        const stem = clash ? `stop_login_${t.replace(/[:.]/g, '-')}` : 'stop_login';
+        const lines = [];
+        const add = (label, value) => {
+            const line = `${label}: ${maskLoginText(value)}`;
+            lines.push(line);
+            console.log(`  [LOGIN-STOP] ${line.slice(0, 200)}`);
+        };
+        let pathname = '(읽지 못함)';
+        try { pathname = new URL(page.url()).pathname; } catch (e) { console.log(`  [LOGIN-STOP] 쪽 경로 읽기 예외: ${maskLoginText(String(e)).slice(0, 120)}`); }
+        const heads = await page.locator('h1, h2, h3, h4, h5, h6, .mud-typography-h5').allInnerTexts().catch(() => []);
+        const head = (heads.map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean)[0] || '(없음)').slice(0, 80);
+        const notices = await page.locator('.mud-alert, .mud-snackbar, .mud-input-helper-text.mud-input-error, .mud-input-error')
+            .allInnerTexts().catch(() => []);
+        const noticeLines = notices.map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean).map(x => x.slice(0, 120));
+        const body = await page.evaluate(() => (document.body && document.body.innerText) || '').catch(() => '');
+        const errAlerts = await page.locator('.mud-alert[class*="error"]').count().catch(() => 0);
+        const agreeBtn = await page.getByRole('button', { name: '동의하고 계속' }).count().catch(() => 0);
+        // 대화창(.mud-dialog) — 「기기 등록 안내」 창(Login.razor :597 ~ :621 ConfirmDialog)이 로그인 화면 위에 떠 클릭을 기다리는 길(PM 덧 · 검증팀 ④)
+        const dialogs = await page.locator('.mud-dialog').evaluateAll(els => els.map(el => {
+            const pick = sel => { const x = el.querySelector(sel); return x ? (x.innerText || x.textContent || '') : ''; };
+            return { title: pick('.mud-dialog-title'), content: pick('.mud-dialog-content'), all: el.innerText || el.textContent || '' };
+        })).catch(() => []);
+        const dialogLines = dialogs.map(d => {
+            const one = x => String(x || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+            const title = one(d.title);
+            const content = one(d.content) || one(d.all);
+            return { title: title || '(제목 칸 없음)', content: content || '(본문 없음)' };
+        });
+        const noticeJoined = noticeLines.join(' ') + ' ' + dialogLines.map(d => `${d.title} ${d.content}`).join(' ');
+        // 사진 — 아이디 · 비밀번호 칸만 가린다(그 둘 말고 가림 0)
+        await page.screenshot({
+            path: path.join(dir, `${stem}.png`), fullPage: true,
+            mask: [page.getByLabel('아이디', { exact: true }), page.locator('input[type=password]')]
+        }).catch(e => add('사진 실패', String(e).slice(0, 120)));
+        add('① 쪽 경로', pathname);
+        add('② 머리글', head);
+        add('③ 로그인 오류 글(.mud-alert 오류)', errAlerts > 0 ? `있음(${errAlerts})` : '없음');
+        add('④ 「다른 PC에서 사용 중」 글자', /다른\s*PC에서\s*사용\s*중/.test(body) ? '있음' : '없음');
+        add('⑤ 「동의하고 계속」 단추', agreeBtn > 0 ? '있음' : '없음');
+        add('⑥ 시각', t);
+        add('기기 승인 글자(알림 글 · 대화창 안 「승인」 · 「기기」)',/승인|기기/.test(noticeJoined) ? '있음' : '없음');
+        add('기기 승인 글자(화면 전체 「승인」 · 「기기」)', /승인|기기/.test(body) ? '있음' : '없음');
+        add(`로그인 API 응답 상태 코드(POST ${LOGIN_API_PATH})`, loginResp && loginResp.status != null ? String(loginResp.status) : '응답 없음');
+        add('알림 · 오류 글 줄 수', String(noticeLines.length));
+        noticeLines.forEach((x, i) => add(`알림 글 ${i + 1}`, x));
+        add('대화창 수(.mud-dialog)', String(dialogLines.length));
+        dialogLines.forEach((d, i) => { add(`대화창 ${i + 1} 제목`, d.title); add(`대화창 ${i + 1} 본문`, d.content); });
+        const headTxt = [`# login() 실패 자리 멈춤 기록 — 회차 ${loginStopCtx.round} · 판정 아님(검증팀) · 값 마스크`, `# 사진: ${stem}.png`, ''];
+        fs.writeFileSync(path.join(dir, `${stem}.txt`), '﻿' + headTxt.concat(lines).join('\r\n') + '\r\n', 'utf8');
+        console.log(`  [LOGIN-STOP] 기록: ${path.join(dir, stem)}.png · .txt`);
+    } catch (e) {
+        console.log(`  [LOGIN-STOP] 기록 중 예외(삼킴 · 원래 오류는 그대로 던짐): ${maskLoginText(String(e)).slice(0, 160)}`);
+    }
 }
 
 async function logout(page) {
@@ -395,3 +504,5 @@ module.exports = {
     parseArgs, usageAndExit, loadConfig, Runner, go, settle, btn, buttonState, dialogAnswer, snackbars,
     fillAutocomplete, selectMud, gridType, gridCell, rowsWith, bodyLinesWith, openFromList, safeFolder, nowIso
 };
+// 🆕 20261216작3 L — 시험(test/v7l-login-stop.js)이 마스크를 따로 볼 수 있게 덧 내보냄(기존 내보냄 불변)
+Object.assign(module.exports, { maskLoginText, setLoginStopContext });
