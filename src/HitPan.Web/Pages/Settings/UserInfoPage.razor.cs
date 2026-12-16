@@ -78,15 +78,23 @@ public partial class UserInfoPage : ComponentBase, IDisposable
     private DotNetObjectReference<UserInfoPage>? _dotNetRef;
 
     // 기기 등록 상태 (사장님 결재 2026-06-08 - 네이버·넷플릭스 방식)
-    private bool _deviceRegistered;
+    // ⬛ [낡은 줄 · 2026-12-16 PL-206 DF-E-382] 사유: 값을 넣던 곳(RegisterDeviceAsync)을 걷어 「한 번도 대입 안 됨」 경고(#19)가 나므로 초기값을 적은 줄로 바꿈
+    // private bool _deviceRegistered;
+    private bool _deviceRegistered = false;
     private bool _deviceDialogShown;
     // ⚠️ "등록 중..." 표시용이었으나 화면에서 그 버튼을 뺐다(2026-08-11).
     //   등록 본체(RegisterDeviceAsync)는 아래 주석대로 보존하되, 화면에 안 쓰이는 이 값은
     //   빌드 경고(헌법 #19 — 경고 0)를 남기므로 지운다. 되살릴 때 한 줄 다시 넣으면 된다.
-    private bool _deviceSuccess;
+    // ⬛ [낡은 줄 · 2026-12-16 PL-206 DF-E-382] 사유: 값을 넣던 곳(RegisterDeviceAsync)을 걷어 「한 번도 대입 안 됨」 경고(#19)가 나므로 초기값을 적은 줄로 바꿈
+    // private bool _deviceSuccess;
+    private bool _deviceSuccess = false;
     private string _deviceMessage = "";
-    private int _deviceCount;
-    private int _deviceLimit;
+    // ⬛ [낡은 줄 · 2026-12-16 PL-206 DF-E-382] 사유: 값을 넣던 곳(RegisterDeviceAsync)을 걷어 「한 번도 대입 안 됨」 경고(#19)가 나므로 초기값을 적은 줄로 바꿈
+    // private int _deviceCount;
+    private int _deviceCount = 0;
+    // ⬛ [낡은 줄 · 2026-12-16 PL-206 DF-E-382] 사유: 값을 넣던 곳(RegisterDeviceAsync)을 걷어 「한 번도 대입 안 됨」 경고(#19)가 나므로 초기값을 적은 줄로 바꿈
+    // private int _deviceLimit;
+    private int _deviceLimit = 0;
 
     // 🔴 시리얼 인증 제거 (사장님 지적 2026-08-09 — "설치시 진행하기에 사실상 필요 없음").
     //   시리얼 확인은 설치마법사가 맡으므로 이 화면의 입력란·검증 호출을 걷어냈다.
@@ -97,94 +105,97 @@ public partial class UserInfoPage : ComponentBase, IDisposable
     //      그 결과 등록 버튼은 안내만 내보내고 실제 등록까지 가지 않는다.
     //      기기 등록을 어디서 할지(설치마법사·로그인 화면 등)는 별도 결재 사항이므로,
     //      되살릴 근거가 사라지지 않도록 등록 본체는 그대로 보존한다.
-    private string _lastVerifiedLicenseKey = "";
+    // ⬛ [낡은 줄 · 2026-12-16 PL-206 DF-E-382] 사유: 백오피스 기기 등록 호출(RegisterDeviceAsync) 전용 칸 — 그 메서드와 함께 걷음
+    // private string _lastVerifiedLicenseKey = "";
 
-    private async Task RegisterDeviceAsync()
-    {
-        if (string.IsNullOrWhiteSpace(_lastVerifiedLicenseKey))
-        {
-            // 이 화면에는 더 이상 시리얼 입력이 없어 지금은 항상 이 갈래로 온다.
-            _deviceSuccess = false;
-            _deviceMessage = "이 컴퓨터 등록은 설치 과정에서 함께 진행됩니다. 등록이 필요하면 고객지원으로 문의해주세요.";
-            return;
-        }
-
-        // (진행중 표시 제거 — 위 주석 참조)
-        _deviceMessage = "";
-        try
-        {
-            var http = HttpFactory.CreateClient("BackofficeApi");
-            var fingerprint = await JSRuntime.InvokeAsync<string>("eval",
-                "(navigator.userAgent + '|' + screen.width + 'x' + screen.height + '|' + Intl.DateTimeFormat().resolvedOptions().timeZone)");
-            var userAgent = await JSRuntime.InvokeAsync<string>("eval", "navigator.userAgent");
-            var osInfo = await JSRuntime.InvokeAsync<string>("eval", "navigator.platform || navigator.userAgentData?.platform || ''");
-
-            var resp = await http.PostAsJsonAsync("api/landing/device/register", new
-            {
-                licenseKey = _lastVerifiedLicenseKey,
-                fingerprint,
-                // 🔴 2026-08-16 B-1 최종 판정 — **지금은 도달하지 않는 줄이다.**
-                //   `_lastVerifiedLicenseKey` 는 :99 에서 "" 로 시작해 **어디서도 대입되지 않는다**
-                //   (실측: 이 파일 4곳이 전부이고 대입은 :143 의 초기화뿐).
-                //   ⇒ :103 의 조기 return 에 **항상** 걸려 이 요청 자체가 나가지 않는다.
-                //   그래서 이 "pc" 는 요금을 틀리게 하지 않는다(폰이 PC 칸을 먹는 일은 없다).
-                //
-                //   ⚠️ 다만 **되살리는 순간 결함이 된다.** 이 화면에 시리얼 입력을 다시 넣으면
-                //     휴대기기에서 등록해도 컴퓨터 칸으로 간다. 되살릴 때
-                //     `hitpanDevice.getDeviceType()` 으로 바꿔야 한다(다른 경로는 전부 그렇게 한다).
-                deviceType = "pc",
-                deviceName = $"PC ({DateTime.Now:MMdd-HHmm})",
-                userAgent,
-                osInfo
-            });
-            var result = await resp.Content.ReadFromJsonAsync<DeviceRegisterResp>();
-
-            if (resp.IsSuccessStatusCode && result?.Success == true && !string.IsNullOrEmpty(result.DeviceToken))
-            {
-                // device_token 로컬 저장 (브라우저 localStorage - 추후 DPAPI 대체)
-                await JSRuntime.InvokeVoidAsync("localStorage.setItem", "hitpan_device_token", result.DeviceToken);
-                await JSRuntime.InvokeVoidAsync("localStorage.setItem", "hitpan_device_id", result.DeviceId ?? "");
-
-                _deviceRegistered = true;
-                _deviceSuccess = true;
-                _deviceCount = result.CurrentCount;
-                _deviceLimit = result.DeviceLimit;
-                _deviceMessage = "기기 등록 완료 - 인증서가 보안 저장소에 저장되었습니다.";
-                _lastVerifiedLicenseKey = "";  // 메모리에서 즉시 제거
-                Snackbar.Add($"기기 등록 완료 ({_deviceCount}/{_deviceLimit} 대)", Severity.Success);
-            }
-            else if (result?.AlreadyRegistered == true)
-            {
-                _deviceRegistered = true;
-                _deviceMessage = "이미 등록된 기기입니다.";
-            }
-            else if (result?.LimitExceeded == true)
-            {
-                _deviceDialogShown = true;
-                _deviceSuccess = false;
-                _deviceCount = result.CurrentCount;
-                _deviceLimit = result.DeviceLimit;
-                _deviceMessage = result.Message ?? "기기 한도 초과";
-                Snackbar.Add(_deviceMessage, Severity.Warning);
-            }
-            else
-            {
-                _deviceSuccess = false;
-                _deviceMessage = result?.Message ?? "기기 등록 실패";
-                Snackbar.Add(_deviceMessage, Severity.Error);
-            }
-        }
-        catch (Exception ex)
-        {
-            _deviceMessage = $"등록 처리 중 오류: {ex.Message}";
-            Snackbar.Add(_deviceMessage, Severity.Error);
-        }
-        finally
-        {
-            // (진행중 표시 제거 — 위 주석 참조)
-            StateHasChanged();
-        }
-    }
+    // ⬛ [낡은 줄 · 2026-12-16 PL-206 DF-E-382] 사유: 백오피스 `api/landing/device/register`(슬롯 한도 · 본사 기기 표) 호출 — 부르는 곳 0(레포 전체 확장자 필터 없는 grep ·
+    //   개발명세서) · 대표 PL-206 「자료관리PC등록만 있어야지」 · DC-055(슬롯 폐기) · 백오피스 쪽은 손 0(K10 별 갈래).
+    // private async Task RegisterDeviceAsync()
+    // {
+    //     if (string.IsNullOrWhiteSpace(_lastVerifiedLicenseKey))
+    //     {
+    //         // 이 화면에는 더 이상 시리얼 입력이 없어 지금은 항상 이 갈래로 온다.
+    //         _deviceSuccess = false;
+    //         _deviceMessage = "이 컴퓨터 등록은 설치 과정에서 함께 진행됩니다. 등록이 필요하면 고객지원으로 문의해주세요.";
+    //         return;
+    //     }
+    //
+    //     // (진행중 표시 제거 — 위 주석 참조)
+    //     _deviceMessage = "";
+    //     try
+    //     {
+    //         var http = HttpFactory.CreateClient("BackofficeApi");
+    //         var fingerprint = await JSRuntime.InvokeAsync<string>("eval",
+    //             "(navigator.userAgent + '|' + screen.width + 'x' + screen.height + '|' + Intl.DateTimeFormat().resolvedOptions().timeZone)");
+    //         var userAgent = await JSRuntime.InvokeAsync<string>("eval", "navigator.userAgent");
+    //         var osInfo = await JSRuntime.InvokeAsync<string>("eval", "navigator.platform || navigator.userAgentData?.platform || ''");
+    //
+    //         var resp = await http.PostAsJsonAsync("api/landing/device/register", new
+    //         {
+    //             licenseKey = _lastVerifiedLicenseKey,
+    //             fingerprint,
+    //             // 🔴 2026-08-16 B-1 최종 판정 — **지금은 도달하지 않는 줄이다.**
+    //             //   `_lastVerifiedLicenseKey` 는 :99 에서 "" 로 시작해 **어디서도 대입되지 않는다**
+    //             //   (실측: 이 파일 4곳이 전부이고 대입은 :143 의 초기화뿐).
+    //             //   ⇒ :103 의 조기 return 에 **항상** 걸려 이 요청 자체가 나가지 않는다.
+    //             //   그래서 이 "pc" 는 요금을 틀리게 하지 않는다(폰이 PC 칸을 먹는 일은 없다).
+    //             //
+    //             //   ⚠️ 다만 **되살리는 순간 결함이 된다.** 이 화면에 시리얼 입력을 다시 넣으면
+    //             //     휴대기기에서 등록해도 컴퓨터 칸으로 간다. 되살릴 때
+    //             //     `hitpanDevice.getDeviceType()` 으로 바꿔야 한다(다른 경로는 전부 그렇게 한다).
+    //             deviceType = "pc",
+    //             deviceName = $"PC ({DateTime.Now:MMdd-HHmm})",
+    //             userAgent,
+    //             osInfo
+    //         });
+    //         var result = await resp.Content.ReadFromJsonAsync<DeviceRegisterResp>();
+    //
+    //         if (resp.IsSuccessStatusCode && result?.Success == true && !string.IsNullOrEmpty(result.DeviceToken))
+    //         {
+    //             // device_token 로컬 저장 (브라우저 localStorage - 추후 DPAPI 대체)
+    //             await JSRuntime.InvokeVoidAsync("localStorage.setItem", "hitpan_device_token", result.DeviceToken);
+    //             await JSRuntime.InvokeVoidAsync("localStorage.setItem", "hitpan_device_id", result.DeviceId ?? "");
+    //
+    //             _deviceRegistered = true;
+    //             _deviceSuccess = true;
+    //             _deviceCount = result.CurrentCount;
+    //             _deviceLimit = result.DeviceLimit;
+    //             _deviceMessage = "기기 등록 완료 - 인증서가 보안 저장소에 저장되었습니다.";
+    //             _lastVerifiedLicenseKey = "";  // 메모리에서 즉시 제거
+    //             Snackbar.Add($"기기 등록 완료 ({_deviceCount}/{_deviceLimit} 대)", Severity.Success);
+    //         }
+    //         else if (result?.AlreadyRegistered == true)
+    //         {
+    //             _deviceRegistered = true;
+    //             _deviceMessage = "이미 등록된 기기입니다.";
+    //         }
+    //         else if (result?.LimitExceeded == true)
+    //         {
+    //             _deviceDialogShown = true;
+    //             _deviceSuccess = false;
+    //             _deviceCount = result.CurrentCount;
+    //             _deviceLimit = result.DeviceLimit;
+    //             _deviceMessage = result.Message ?? "기기 한도 초과";
+    //             Snackbar.Add(_deviceMessage, Severity.Warning);
+    //         }
+    //         else
+    //         {
+    //             _deviceSuccess = false;
+    //             _deviceMessage = result?.Message ?? "기기 등록 실패";
+    //             Snackbar.Add(_deviceMessage, Severity.Error);
+    //         }
+    //     }
+    //     catch (Exception ex)
+    //     {
+    //         _deviceMessage = $"등록 처리 중 오류: {ex.Message}";
+    //         Snackbar.Add(_deviceMessage, Severity.Error);
+    //     }
+    //     finally
+    //     {
+    //         // (진행중 표시 제거 — 위 주석 참조)
+    //         StateHasChanged();
+    //     }
+    // }
 
     private class DeviceRegisterResp
     {

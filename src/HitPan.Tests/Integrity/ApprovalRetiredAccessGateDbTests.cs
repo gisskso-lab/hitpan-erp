@@ -323,7 +323,8 @@ public sealed partial class ApprovalRetiredAccessGateDbTests : IDisposable
 
     // ══ G-AR3 — 예전에 폐기·거부된 컴퓨터 ══
 
-    [Fact(DisplayName = "G-AR3 🔴 revoked·rejected 직원 줄 — 로그인 허용 · 사유 비움 · 줄은 안쪽 규칙대로 pending 으로 돌아감(표시용) · 대조군(옛 판정 막힘)")]
+    // ⬛ [낡은 줄 · 2026-12-16 PL-206 DF-E-382 V9] [Fact(DisplayName = "G-AR3 🔴 revoked·rejected 직원 줄 — 로그인 허용 · 사유 비움 · 줄은 안쪽 규칙대로 pending 으로 돌아감(표시용) · 대조군(옛 판정 막힘)")]
+    [Fact(DisplayName = "G-AR3 🔴 revoked·rejected 직원 줄 — 로그인 허용 · 사유 비움 · 줄 상태 그대로(DF-E-382 · 로그인은 상태를 바꾸지 않음) · 대조군(옛 판정 막힘)")]
     public async Task AR3_Revoked_And_Rejected_Rows_Allowed()
     {
         if (!Ready("G-AR3")) return;
@@ -345,9 +346,14 @@ public sealed partial class ApprovalRetiredAccessGateDbTests : IDisposable
         Assert.Equal(revId, rv.deviceId);
         Assert.Equal(rejId, rj.deviceId);
 
-        // 안쪽(옛 :458·:538) 규칙은 무접촉 — 둘 다 pending 으로 돌아가 있다. 대조군: 옛 승인 판정은 둘 다 막는다
-        Assert.Equal("pending", (await RowAsync(db, revId)).status);
-        Assert.Equal("pending", (await RowAsync(db, rejId)).status);
+        // ⬛ [낡은 줄 · 2026-12-16 PL-206 DF-E-382 V9] 사유: 로그인이 줄 상태를 pending 으로 바꾸던 승인제 잔재를 걷음(W7 · W8) —
+        //   새 기대값 근거 A = 대표 PL-206 · DC-055(지금 구현 D 아님) · 「로그인은 기기 줄 상태를 바꾸지 않는다」.
+        // // 안쪽(옛 :458·:538) 규칙은 무접촉 — 둘 다 pending 으로 돌아가 있다. 대조군: 옛 승인 판정은 둘 다 막는다
+        // Assert.Equal("pending", (await RowAsync(db, revId)).status);
+        // Assert.Equal("pending", (await RowAsync(db, rejId)).status);
+        // 🔴 2026-12-16 DF-E-382 V9 — 줄 상태 그대로(revoked · rejected). W7 · W8 을 되돌리면 빨강. 대조군: 옛 승인 판정은 둘 다 막는다
+        Assert.Equal("revoked", (await RowAsync(db, revId)).status);
+        Assert.Equal("rejected", (await RowAsync(db, rejId)).status);
         Assert.False(await svc.IsDeviceApprovedAsync(revId, _tenantA));
         Assert.False(await svc.IsDeviceApprovedAsync(rejId, _tenantA));
         // 줄이 늘지 않았다(새 기기로 잡지 않았다)

@@ -1011,9 +1011,14 @@ public sealed class DeviceTypeQrGateTests : IDisposable
             }, "127.0.0.1");
 
         var (_, status, _, _) = await ReadRowAsync(db, normalId);
-        Assert.True(status == "pending",
-            $"거부된 일반 기기가 '{status}' 가 됐다 — 대표가 거부한 기기가 스스로 되살아나면 "
-            + "승인제가 통째로 무의미해진다. 'pending' 으로 돌아가 다시 판단받아야 한다.");
+        // ⬛ [낡은 줄 · 2026-12-16 PL-206 DF-E-382 V9] 사유: 거절 줄 pending 회귀는 승인제 전제(DC-540) → DC-055 · PL-206 으로 대체(CTO K15).
+        // Assert.True(status == "pending",
+        //     $"거부된 일반 기기가 '{status}' 가 됐다 — 대표가 거부한 기기가 스스로 되살아나면 "
+        //     + "승인제가 통째로 무의미해진다. 'pending' 으로 돌아가 다시 판단받아야 한다.");
+        // 🔴 2026-12-16 DF-E-382 V9 — 거절 줄 그대로(rejected) · 「자동승인 가짜 방지」 뜻은 approved 아님으로 지킨다. W8 을 되돌리면 빨강.
+        Assert.True(status == "rejected",
+            $"거부된 일반 기기가 '{status}' 가 됐다 — 로그인은 기기 줄 상태를 바꾸지 않는다(PL-206 DF-E-382 W8).");
+        Assert.True(status != "approved", "거부된 일반 기기가 스스로 approved 가 됐다 — 자동승인 가짜.");
     }
 
     // ══════════════════════════════════════════════════════════════
