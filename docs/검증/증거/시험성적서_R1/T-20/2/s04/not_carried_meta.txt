@@ -1,0 +1,9 @@
+# files NOT carried (DC-682 photos / registry exports / binary): name | bytes | sha256 - originals stay in the private folder
+page_admin_commission.full | bytes=820 | sha256=3263d937379ceeb8041f9ee3be286da5935aab58fbf83d661fd2e82e356dd72a | binary / not text | not carried
+page_platform_commission.full | bytes=820 | sha256=3263d937379ceeb8041f9ee3be286da5935aab58fbf83d661fd2e82e356dd72a | binary / not text | not carried
+page_platform_dashboard.full | bytes=901 | sha256=56862046e89edb54bb60a60bae6661c111ddcf88d2c4dec39b0b3d7acfee339e | binary / not text | not carried
+page_platform_promotions.full | bytes=1047 | sha256=adde0e58e728e81e8283e0f7a254f08f0544e8f2ba134e143b2936d2787c5c42 | binary / not text | not carried
+page_platform_resellers.full | bytes=961 | sha256=13d2781132132f1c103a83379bbdafda5e833dade67187991a39df9ae6de7cf8 | binary / not text | not carried
+page_platform_revenue.full | bytes=1140 | sha256=0f752bd8d1bb0f1d6b919ceb326ee44f4f5403460bc0c96e0f25bb935e0b5134 | binary / not text | not carried
+page_platform_tenants.full | bytes=1479 | sha256=3f2d6f331dfa0f2c604e13ec9740a5c4acef27c3a477863d5d354f5a2d851703 | binary / not text | not carried
+page_reseller_payout.full | bytes=699 | sha256=f32875582ea25307dad8c930664ebcb390826a4692613089ea63d735d95ee1a5 | binary / not text | not carried

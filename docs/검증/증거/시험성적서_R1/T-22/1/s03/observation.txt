@@ -1,0 +1,5 @@
+2026-12-16T17:17:13.028Z | step_start T-22_걸음3
+2026-12-16T17:17:16.081Z | tenants | final=https://back.hitpan.kr/admin/tenants | title=고객사 관리 — 히트판 백오피스 | pw_inputs=0 | open=https://back.hitpan.kr/admin/tenants | status=200 | head=고객사 관리
+2026-12-16T17:17:18.625Z | detail | final=https://back.hitpan.kr/admin/tenants/<id> | title=<not_recorded> | pw_inputs=0 | target=first_row(전체)
+2026-12-16T17:17:18.635Z | non_get=POST /_blazor/disconnect, POST /_blazor/negotiate
+2026-12-16T17:17:18.636Z | step_end T-22_걸음3

@@ -1,0 +1,6 @@
+2026-12-16T17:17:27.871Z | step_start T-25_걸음7
+2026-12-16T17:17:30.932Z | kb | final=https://back.hitpan.kr/admin/kb | title=고객지원처리조회 — 히트판 백오피스 | pw_inputs=0 | open=https://back.hitpan.kr/admin/kb | status=200 | head=고객지원처리조회
+2026-12-16T17:17:30.945Z | kb_rows=0 | export_button=1
+2026-12-16T17:17:34.969Z | dialog=0 | snackbar=승인된 문서가 아직 없습니다 — 미러로 나갈 것이 없습니다.
+2026-12-16T17:17:34.977Z | non_get=POST /_blazor/disconnect, POST /_blazor/negotiate
+2026-12-16T17:17:34.977Z | step_end T-25_걸음7

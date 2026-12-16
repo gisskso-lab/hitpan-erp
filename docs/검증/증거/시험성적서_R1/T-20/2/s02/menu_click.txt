@@ -1,0 +1,11 @@
+0 | store 대리점 목록 | /admin/resellers | final=https://back.hitpan.kr/admin/resellers | title=고객사 관리 — 히트판 백오피스 | pw_inputs=0 | head=대리점 관리
+1 | how_to_reg 대리점 신청 | /admin/reseller-applications | final=https://back.hitpan.kr/admin/reseller-applications | title=고객사 관리 — 히트판 백오피스 | pw_inputs=0 | head=대리점 가입 신청
+2 | qr_code 대리점 시리얼 | /admin/reseller-serials | final=https://back.hitpan.kr/admin/reseller-serials | title=고객사 관리 — 히트판 백오피스 | pw_inputs=0 | head=대리점 시리얼
+3 | monetization_on 대리점 정산 | /admin/reseller-settlements | final=https://back.hitpan.kr/admin/reseller-settlements | title=고객사 관리 — 히트판 백오피스 | pw_inputs=0 | head=대리점 정산
+4 | business 고객 목록 | /admin/tenants | final=https://back.hitpan.kr/admin/tenants | title=고객사 관리 — 히트판 백오피스 | pw_inputs=0 | head=고객사 관리
+5 | person_add 고객 신청 | /admin/signups | final=https://back.hitpan.kr/admin/signups | title=고객사 관리 — 히트판 백오피스 | pw_inputs=0 | head=가입 신청 관리
+6 | support_agent 고객A/S창구 | /admin/cs | final=https://back.hitpan.kr/admin/cs | title=고객사 관리 — 히트판 백오피스 | pw_inputs=0 | head=고객A/S창구
+7 | campaign 히트판공지 전송 | /admin/cs/notice | final=https://back.hitpan.kr/admin/cs/notice | title=고객사 관리 — 히트판 백오피스 | pw_inputs=0 | head=히트판공지 전송
+8 | menu_book 고객지원처리조회 | /admin/kb | final=https://back.hitpan.kr/admin/kb | title=고객사 관리 — 히트판 백오피스 | pw_inputs=0 | head=고객지원처리조회
+9 | payments 요금제 | /admin/pricing | final=https://back.hitpan.kr/admin/pricing | title=고객사 관리 — 히트판 백오피스 | pw_inputs=0 | head=요금제 가격 관리
+10 | campaign 프로모션 관리 | /admin/promotions | final=https://back.hitpan.kr/admin/promotions | title=고객사 관리 — 히트판 백오피스 | pw_inputs=0 | head=프로모션 관리

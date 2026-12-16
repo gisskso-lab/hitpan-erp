@@ -1,0 +1,6 @@
+2026-12-16T17:17:34.978Z | step_start T-25_예-5
+2026-12-16T17:17:38.034Z | notice | final=https://back.hitpan.kr/admin/cs/notice | title=히트판공지 전송 — 히트판 백오피스 | pw_inputs=0 | open=https://back.hitpan.kr/admin/cs/notice | status=200 | head=히트판공지 전송
+2026-12-16T17:17:38.047Z | buttons=공지 쓰기 / 보관기한 / 새로고침 / 조회 | prepare_visible=0 | compose=0
+2026-12-16T17:17:38.057Z | compose=0 -> dialog not_opened (PM 판단)
+2026-12-16T17:17:38.057Z | non_get=POST /_blazor/disconnect, POST /_blazor/negotiate
+2026-12-16T17:17:38.057Z | step_end T-25_예-5

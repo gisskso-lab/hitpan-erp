@@ -1,0 +1,5 @@
+GET https://back.hitpan.kr/platform/revenue
+status=302
+location=http://back.hitpan.kr/admin/billing
+content-type=text/html; charset=utf-8
+date=Wed, 16 Dec 2026 17:16:40 GMT

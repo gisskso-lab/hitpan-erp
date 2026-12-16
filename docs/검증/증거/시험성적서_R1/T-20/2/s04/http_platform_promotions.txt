@@ -1,0 +1,5 @@
+GET https://back.hitpan.kr/platform/promotions
+status=302
+location=http://back.hitpan.kr/admin/promotions
+content-type=text/html; charset=utf-8
+date=Wed, 16 Dec 2026 17:16:37 GMT
