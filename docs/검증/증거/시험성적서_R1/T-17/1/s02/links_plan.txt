@@ -1,0 +1,3 @@
+베이직5플랜 시작하기 -> /signup?plan=BASIC5
+엔터프라이즈 시작하기 -> /signup?plan=ENTERPRICE
+프로10플랜 시작하기 -> /signup?plan=PRO

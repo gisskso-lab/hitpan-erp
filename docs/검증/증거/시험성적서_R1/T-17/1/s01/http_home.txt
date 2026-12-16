@@ -1,0 +1,52 @@
+GET https://landing.hitpan.kr/
+status=200
+location=
+content-type=text/html; charset=utf-8
+last-modified=
+date=Wed, 16 Dec 2026 03:47:09 GMT
+---- body head 2000 ----
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <base href="/">
+    <link rel="stylesheet" href="lib/bootstrap/dist/css/bootstrap.min.css">
+    <link rel="stylesheet" href="css/landing-v2.css">
+    <link rel="stylesheet" href="app.css">
+    <link rel="stylesheet" href="HitPan.Landing.styles.css">
+    <link rel="icon" type="image/png" href="favicon.png">
+    <title>히트판 ERP — 처음 쓰는 사람도 그냥 되는 ERP</title></head>
+
+<body><div class="landing-shell"><header class="landing-header"><div class="landing-container"><a href="/" class="landing-logo">히트판 ERP</a>
+            <nav class="landing-nav"><a href="/pricing">요금제</a>
+                <a href="/signup" class="cta">무료 체험</a></nav></div></header>
+
+    <main>
+
+<section class="lv2-hero"><div class="lv2-hero-inner"><span class="lv2-hero-badge">&#xBCA0;&#xD0C0; &#xC2E0;&#xCCAD; &#xC9C4;&#xD589; &#xC911;</span>
+
+        <h1 class="lv2-hero-h1">
+            처음 쓰는 사람도 <span class="hl-green">3분 안에</span><br>
+            <span class="hl-orange">그냥 되는</span> ERP
+        </h1>
+
+        <p class="lv2-hero-sub">
+            매뉴얼 없이 쓰는 가장 쉬운 ERP. 사장님 PC에 1클릭 설치, 데이터는 사장님 것.
+            오늘 가입하고 오늘 시작하세요.
+        </p>
+
+        <div class="lv2-hero-cta"><a href="/signup" class="lv2-btn lv2-btn-primary" aria-label="무료로 시작하기">
+                무료로 시작하기
+            </a>
+            <a href="/pricing" class="lv2-btn lv2-btn-secondary" aria-label="요금제 보기">
+                요금제 보기
+            </a></div>
+
+        <div class="lv2-hero-trust" role="list" aria-label="신뢰 뱃지"><span class="lv2-trust" role="listitem"><span class="lv2-trust-dot green"></span>
+                메이크빌 기술협력
+            </span>
+            <span class="lv2-trust" role="listitem"><span class="lv2-trust-dot navy"></span>
+                바른 법무자문
+            </span>
+            <span class="lv2-trust" role="listitem"><span class="lv2-trust-dot orange"></span>
+                KISA ISMS 준비
+           

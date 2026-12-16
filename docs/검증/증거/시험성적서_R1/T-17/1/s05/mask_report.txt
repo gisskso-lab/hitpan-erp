@@ -1,0 +1,13 @@
+# mask report (counts only - values 0) - literals_loaded=0 - rules=28 - carried 2026-12-16 13:00:03
+http_legal_data-ownership.txt | orig_bytes=2820 | out_bytes=2820 | masked: none
+http_legal_marketing.txt | orig_bytes=2841 | out_bytes=2841 | masked: none
+http_legal_privacy.txt | orig_bytes=2860 | out_bytes=2850 | masked: email=1
+http_legal_service.txt | orig_bytes=3293 | out_bytes=3283 | masked: email=1
+http_legal_subscription.txt | orig_bytes=2906 | out_bytes=2906 | masked: none
+observation.txt | orig_bytes=1315 | out_bytes=1315 | masked: none
+page_legal_data-ownership.txt | orig_bytes=3392 | out_bytes=3392 | masked: none
+page_legal_marketing.txt | orig_bytes=1015 | out_bytes=1015 | masked: none
+page_legal_privacy.txt | orig_bytes=2465 | out_bytes=2435 | masked: email=3
+page_legal_service.txt | orig_bytes=4031 | out_bytes=4021 | masked: email=1
+page_legal_subscription.txt | orig_bytes=2244 | out_bytes=2244 | masked: none
+# note: 4-part version numbers (a.b.c.d <= 255) are masked as <IP>; 10-digit runs as <BIZNO>; originals stay in the private folder

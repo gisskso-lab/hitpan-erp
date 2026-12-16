@@ -1,0 +1,18 @@
+0 | 히트판 ERP | / | 
+1 | 요금제 | /pricing | 
+2 | 무료 체험 | /signup | 
+3 | 요금제 | /pricing | 
+4 | 무료 체험 | /signup | 
+5 | 다운로드 | /download | 
+6 | 계정 복구 | /recover | 
+7 | CS 센터 | /cs | 
+8 | 자주 묻는 질문 | /cs/faq | 
+9 | 사용 매뉴얼 | /cs/manual | 
+10 | <EMAIL> | mailto:<EMAIL> | 
+11 | 이용약관 | /legal/service.html | 
+12 | 개인정보처리방침 | /legal/privacy.html | 
+13 | 데이터 소유권 | /legal/data-ownership.html | 
+14 | 청소년 보호정책 | /legal/youth.html | 
+15 | 이용약관 | /legal/service.html | 
+16 | 개인정보처리방침 | /legal/privacy.html | 
+17 | 데이터 소유권 | /legal/data-ownership.html | 
