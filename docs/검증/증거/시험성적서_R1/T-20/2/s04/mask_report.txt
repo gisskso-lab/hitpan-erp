@@ -1,0 +1,11 @@
+# mask report (counts only - values 0) - literals_loaded=0 - rules=28 - carried 2026-12-17 02:22:01
+http_admin_commission.txt | orig_bytes=186 | out_bytes=186 | masked: none
+http_platform_commission.txt | orig_bytes=189 | out_bytes=189 | masked: none
+http_platform_dashboard.txt | orig_bytes=177 | out_bytes=177 | masked: none
+http_platform_promotions.txt | orig_bytes=179 | out_bytes=179 | masked: none
+http_platform_resellers.txt | orig_bytes=177 | out_bytes=177 | masked: none
+http_platform_revenue.txt | orig_bytes=173 | out_bytes=173 | masked: none
+http_platform_tenants.txt | orig_bytes=173 | out_bytes=173 | masked: none
+http_reseller_payout.txt | orig_bytes=178 | out_bytes=178 | masked: none
+observation.txt | orig_bytes=2528 | out_bytes=2528 | masked: none
+# note: 4-part version numbers (a.b.c.d <= 255) are masked as <IP>; 10-digit runs as <BIZNO>; originals stay in the private folder

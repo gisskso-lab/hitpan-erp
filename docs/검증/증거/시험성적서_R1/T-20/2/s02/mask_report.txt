@@ -1,0 +1,6 @@
+# mask report (counts only - values 0) - literals_loaded=0 - rules=28 - carried 2026-12-17 02:22:01
+menu_all.txt | orig_bytes=735 | out_bytes=735 | masked: none
+menu_click.txt | orig_bytes=2125 | out_bytes=2125 | masked: none
+menu_sections.txt | orig_bytes=75 | out_bytes=75 | masked: none
+observation.txt | orig_bytes=137 | out_bytes=137 | masked: none
+# note: 4-part version numbers (a.b.c.d <= 255) are masked as <IP>; 10-digit runs as <BIZNO>; originals stay in the private folder

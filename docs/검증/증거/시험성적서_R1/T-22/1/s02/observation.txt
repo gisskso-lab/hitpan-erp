@@ -1,0 +1,5 @@
+2026-12-16T17:16:52.928Z | step_start T-22_걸음2
+2026-12-16T17:16:52.931Z | filter_group=1 | buttons=전체,대기,활성,정지,체험
+2026-12-16T17:17:13.025Z | search not_done | term_len=0 | input=1 | button=1
+2026-12-16T17:17:13.027Z | non_get=0
+2026-12-16T17:17:13.027Z | step_end T-22_걸음2
