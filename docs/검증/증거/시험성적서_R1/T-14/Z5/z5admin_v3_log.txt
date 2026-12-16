@@ -1,0 +1,144 @@
+2026-12-16T23:26:28Z A0 start is_admin=True
+2026-12-16T23:26:29Z A0 api_port_is_5257=True slot=1 appsettings_url_eq_dbconf=True start_at=S3
+2026-12-16T23:27:30Z S3 base ok sec=61 cf=Running db=Running wd=Running ext=200 api=200 web=200
+2026-12-16T23:27:30Z S3 act start
+2026-12-16T23:27:31Z S3 act done sec=1 api_gone=True
+2026-12-16T23:27:44Z S3 p=1 sec=11 api=0@15 ext=502@15
+2026-12-16T23:27:52Z S3 p=2 sec=21 api=0@23 ext=502@23
+2026-12-16T23:28:02Z S3 p=3 sec=31 api=200@33 ext=200@33
+2026-12-16T23:28:10Z S3 p=4 sec=41 api=200@41 ext=200@41
+2026-12-16T23:28:20Z S3 p=5 sec=51 api=200@51 ext=200@51
+2026-12-16T23:28:30Z S3 p=6 sec=61 api=200@61 ext=200@61
+2026-12-16T23:28:40Z S3 p=7 sec=71 api=200@71 ext=200@71
+2026-12-16T23:28:50Z S3 p=8 sec=81 api=200@81 ext=200@81
+2026-12-16T23:29:00Z S3 p=9 sec=91 api=200@91 ext=200@91
+2026-12-16T23:29:10Z S3 p=10 sec=101 api=200@101 ext=200@101
+2026-12-16T23:29:20Z S3 p=11 sec=111 api=200@111 ext=200@111
+2026-12-16T23:29:30Z S3 p=12 sec=121 api=200@121 ext=200@121
+2026-12-16T23:29:40Z S3 p=13 sec=131 api=200@131 ext=200@131
+2026-12-16T23:29:50Z S3 p=14 sec=141 api=200@141 ext=200@141
+2026-12-16T23:30:00Z S3 p=15 sec=151 api=200@151 ext=200@151
+2026-12-16T23:30:10Z S3 p=16 sec=161 api=200@161 ext=200@161
+2026-12-16T23:30:20Z S3 p=17 sec=171 api=200@171 ext=200@171
+2026-12-16T23:30:30Z S3 p=18 sec=181 api=200@181 ext=200@181
+2026-12-16T23:30:40Z S3 p=19 sec=191 api=200@191 ext=200@191
+2026-12-16T23:30:50Z S3 p=20 sec=201 api=200@201 ext=200@201
+2026-12-16T23:31:00Z S3 p=21 sec=211 api=200@211 ext=200@211
+2026-12-16T23:31:10Z S3 p=22 sec=221 api=200@221 ext=200@221
+2026-12-16T23:31:20Z S3 p=23 sec=231 api=200@231 ext=200@231
+2026-12-16T23:31:30Z S3 p=24 sec=241 api=200@241 ext=200@241
+2026-12-16T23:31:40Z S3 p=25 sec=251 api=200@251 ext=200@251
+2026-12-16T23:31:50Z S3 p=26 sec=261 api=200@261 ext=200@261
+2026-12-16T23:32:00Z S3 p=27 sec=271 api=200@271 ext=200@271
+2026-12-16T23:32:10Z S3 p=28 sec=281 api=200@281 ext=200@281
+2026-12-16T23:32:20Z S3 p=29 sec=291 api=200@291 ext=200@291
+2026-12-16T23:32:30Z S3 p=30 sec=301 api=200@301 ext=200@301
+2026-12-16T23:32:30Z S3 result need_ok_le300=True first_ok_sec/bad_polls: api=33/2 ext=33/2 cf_missing_polls=0 cf_pid_changed=False
+2026-12-16T23:32:30Z S3 ev wd_n=75 d=0 d_ok=0 e=0 e_full=0 i=0 f_cool=0 emerg=0 reissue=0 scm7045_cf=0 guardian28008=0
+2026-12-16T23:33:31Z S5 base ok sec=60 cf=Running db=Running wd=Running ext=200 api=200 web=200
+2026-12-16T23:33:31Z S5 act start
+2026-12-16T23:33:32Z S5 act done sec=1 web_gone=True
+2026-12-16T23:33:45Z S5 p=1 sec=11 web=0@15 extroot=200@15 ext=200@15
+2026-12-16T23:33:53Z S5 p=2 sec=21 web=0@23 extroot=200@23 ext=200@23
+2026-12-16T23:34:02Z S5 p=3 sec=31 web=200@31 extroot=200@31 ext=200@31
+2026-12-16T23:34:11Z S5 p=4 sec=41 web=200@41 extroot=200@41 ext=200@41
+2026-12-16T23:34:21Z S5 p=5 sec=51 web=200@51 extroot=200@51 ext=200@51
+2026-12-16T23:34:31Z S5 p=6 sec=61 web=200@61 extroot=200@61 ext=200@61
+2026-12-16T23:34:41Z S5 p=7 sec=71 web=200@71 extroot=200@71 ext=200@71
+2026-12-16T23:34:51Z S5 p=8 sec=81 web=200@81 extroot=200@81 ext=200@81
+2026-12-16T23:35:01Z S5 p=9 sec=91 web=200@91 extroot=200@91 ext=200@91
+2026-12-16T23:35:11Z S5 p=10 sec=101 web=200@101 extroot=200@101 ext=200@101
+2026-12-16T23:35:21Z S5 p=11 sec=111 web=200@111 extroot=200@111 ext=200@111
+2026-12-16T23:35:31Z S5 p=12 sec=121 web=200@121 extroot=200@121 ext=200@121
+2026-12-16T23:35:41Z S5 p=13 sec=131 web=200@131 extroot=200@131 ext=200@131
+2026-12-16T23:35:51Z S5 p=14 sec=141 web=200@141 extroot=200@141 ext=200@141
+2026-12-16T23:36:01Z S5 p=15 sec=151 web=200@151 extroot=200@151 ext=200@151
+2026-12-16T23:36:11Z S5 p=16 sec=161 web=200@161 extroot=200@161 ext=200@161
+2026-12-16T23:36:21Z S5 p=17 sec=171 web=200@171 extroot=200@171 ext=200@171
+2026-12-16T23:36:31Z S5 p=18 sec=181 web=200@181 extroot=200@181 ext=200@181
+2026-12-16T23:36:41Z S5 p=19 sec=191 web=200@191 extroot=200@191 ext=200@191
+2026-12-16T23:36:51Z S5 p=20 sec=201 web=200@201 extroot=200@201 ext=200@201
+2026-12-16T23:37:01Z S5 p=21 sec=211 web=200@211 extroot=200@211 ext=200@211
+2026-12-16T23:37:11Z S5 p=22 sec=221 web=200@221 extroot=200@221 ext=200@221
+2026-12-16T23:37:21Z S5 p=23 sec=231 web=200@231 extroot=200@231 ext=200@231
+2026-12-16T23:37:31Z S5 p=24 sec=241 web=200@241 extroot=200@241 ext=200@241
+2026-12-16T23:37:41Z S5 p=25 sec=251 web=200@251 extroot=200@251 ext=200@251
+2026-12-16T23:37:51Z S5 p=26 sec=261 web=200@261 extroot=200@261 ext=200@261
+2026-12-16T23:38:01Z S5 p=27 sec=271 web=200@271 extroot=200@271 ext=200@271
+2026-12-16T23:38:11Z S5 p=28 sec=281 web=200@281 extroot=200@281 ext=200@281
+2026-12-16T23:38:21Z S5 p=29 sec=291 web=200@291 extroot=200@291 ext=200@291
+2026-12-16T23:38:31Z S5 p=30 sec=301 web=200@301 extroot=200@301 ext=200@301
+2026-12-16T23:38:32Z S5 result need_ok_le300=True first_ok_sec/bad_polls: web=31/2 extroot=15/0 ext=15/0 cf_missing_polls=0 cf_pid_changed=False
+2026-12-16T23:38:32Z S5 ev wd_n=75 d=0 d_ok=0 e=0 e_full=0 i=0 f_cool=0 emerg=0 reissue=0 scm7045_cf=0 guardian28008=0
+2026-12-16T23:39:32Z S6 base ok sec=60 cf=Running db=Running wd=Running ext=200 api=200 web=200
+2026-12-16T23:39:33Z S6 act start
+2026-12-16T23:39:33Z S6 act done sec=0 guardian_next_run_sec=67 wd=Stopped
+2026-12-16T23:39:43Z S6 p=1 sec=11 wd=Stopped@11
+2026-12-16T23:39:53Z S6 p=2 sec=21 wd=Stopped@21
+2026-12-16T23:40:03Z S6 p=3 sec=31 wd=Running@31
+2026-12-16T23:40:13Z S6 p=4 sec=41 wd=Running@41
+2026-12-16T23:40:23Z S6 p=5 sec=51 wd=Running@51
+2026-12-16T23:40:33Z S6 p=6 sec=61 wd=Running@61
+2026-12-16T23:40:43Z S6 p=7 sec=71 wd=Running@71
+2026-12-16T23:40:53Z S6 p=8 sec=81 wd=Running@81
+2026-12-16T23:41:03Z S6 p=9 sec=91 wd=Running@91
+2026-12-16T23:41:13Z S6 p=10 sec=100 wd=Running@100
+2026-12-16T23:41:23Z S6 p=11 sec=111 wd=Running@111
+2026-12-16T23:41:33Z S6 p=12 sec=120 wd=Running@120
+2026-12-16T23:41:43Z S6 p=13 sec=131 wd=Running@131
+2026-12-16T23:41:53Z S6 p=14 sec=140 wd=Running@141
+2026-12-16T23:42:03Z S6 p=15 sec=151 wd=Running@151
+2026-12-16T23:42:13Z S6 p=16 sec=161 wd=Running@161
+2026-12-16T23:42:23Z S6 p=17 sec=171 wd=Running@171
+2026-12-16T23:42:33Z S6 p=18 sec=181 wd=Running@181
+2026-12-16T23:42:43Z S6 p=19 sec=191 wd=Running@191
+2026-12-16T23:42:53Z S6 p=20 sec=200 wd=Running@200
+2026-12-16T23:43:03Z S6 p=21 sec=211 wd=Running@211
+2026-12-16T23:43:13Z S6 p=22 sec=221 wd=Running@221
+2026-12-16T23:43:23Z S6 p=23 sec=231 wd=Running@231
+2026-12-16T23:43:33Z S6 p=24 sec=241 wd=Running@241
+2026-12-16T23:43:43Z S6 p=25 sec=251 wd=Running@251
+2026-12-16T23:43:53Z S6 p=26 sec=261 wd=Running@261
+2026-12-16T23:44:03Z S6 p=27 sec=271 wd=Running@271
+2026-12-16T23:44:13Z S6 p=28 sec=281 wd=Running@281
+2026-12-16T23:44:23Z S6 p=29 sec=291 wd=Running@291
+2026-12-16T23:44:33Z S6 p=30 sec=301 wd=Running@301
+2026-12-16T23:44:33Z S6 result need_ok_le300=True first_ok_sec/bad_polls: wd=31/2 cf_missing_polls=0 cf_pid_changed=False
+2026-12-16T23:44:33Z S6 ev wd_n=78 d=0 d_ok=0 e=0 e_full=0 i=0 f_cool=0 emerg=0 reissue=0 scm7045_cf=0 guardian28008=1
+2026-12-16T23:45:34Z S7 base ok sec=61 cf=Running db=Running wd=Running ext=200 api=200 web=200
+2026-12-16T23:45:34Z S7 act start
+2026-12-16T23:45:36Z S7 act done sec=2 api_gone=True web_gone=True cf=Stopped db=Stopped
+2026-12-16T23:45:52Z S7 p=1 sec=11 ext=530@11 api=0@15 web=0@19 cf=Stopped@19 db=Stopped@19
+2026-12-16T23:45:58Z S7 p=2 sec=21 ext=530@21 api=0@23 web=0@25 cf=Stopped@25 db=Stopped@25
+2026-12-16T23:46:06Z S7 p=3 sec=31 ext=530@31 api=0@33 web=200@33 cf=Stopped@33 db=Stopped@33
+2026-12-16T23:46:14Z S7 p=4 sec=41 ext=200@41 api=200@41 web=200@41 cf=Running@41 db=Running@41
+2026-12-16T23:46:24Z S7 p=5 sec=51 ext=200@51 api=200@51 web=200@51 cf=Running@51 db=Running@51
+2026-12-16T23:46:34Z S7 p=6 sec=61 ext=200@61 api=200@61 web=200@61 cf=Running@61 db=Running@61
+2026-12-16T23:46:44Z S7 p=7 sec=71 ext=200@71 api=200@71 web=200@71 cf=Running@71 db=Running@71
+2026-12-16T23:46:54Z S7 p=8 sec=81 ext=200@81 api=200@81 web=200@81 cf=Running@81 db=Running@81
+2026-12-16T23:47:04Z S7 p=9 sec=91 ext=200@91 api=200@91 web=200@91 cf=Running@91 db=Running@91
+2026-12-16T23:47:14Z S7 p=10 sec=101 ext=200@101 api=200@101 web=200@101 cf=Running@101 db=Running@101
+2026-12-16T23:47:24Z S7 p=11 sec=111 ext=200@111 api=200@111 web=200@111 cf=Running@111 db=Running@111
+2026-12-16T23:47:34Z S7 p=12 sec=121 ext=200@121 api=200@121 web=200@121 cf=Running@121 db=Running@121
+2026-12-16T23:47:44Z S7 p=13 sec=131 ext=200@131 api=200@131 web=200@131 cf=Running@131 db=Running@131
+2026-12-16T23:47:54Z S7 p=14 sec=141 ext=200@141 api=200@141 web=200@141 cf=Running@141 db=Running@141
+2026-12-16T23:48:04Z S7 p=15 sec=151 ext=200@151 api=200@151 web=200@151 cf=Running@151 db=Running@151
+2026-12-16T23:48:14Z S7 p=16 sec=161 ext=200@161 api=200@161 web=200@161 cf=Running@161 db=Running@161
+2026-12-16T23:48:24Z S7 p=17 sec=170 ext=200@171 api=200@171 web=200@171 cf=Running@171 db=Running@171
+2026-12-16T23:48:34Z S7 p=18 sec=181 ext=200@181 api=200@181 web=200@181 cf=Running@181 db=Running@181
+2026-12-16T23:48:44Z S7 p=19 sec=191 ext=200@191 api=200@191 web=200@191 cf=Running@191 db=Running@191
+2026-12-16T23:48:54Z S7 p=20 sec=201 ext=200@201 api=200@201 web=200@201 cf=Running@201 db=Running@201
+2026-12-16T23:49:04Z S7 p=21 sec=211 ext=200@211 api=200@211 web=200@211 cf=Running@211 db=Running@211
+2026-12-16T23:49:14Z S7 p=22 sec=221 ext=200@221 api=200@221 web=200@221 cf=Running@221 db=Running@221
+2026-12-16T23:49:24Z S7 p=23 sec=231 ext=200@231 api=200@231 web=200@231 cf=Running@231 db=Running@231
+2026-12-16T23:49:34Z S7 p=24 sec=241 ext=200@241 api=200@241 web=200@241 cf=Running@241 db=Running@241
+2026-12-16T23:49:44Z S7 p=25 sec=251 ext=200@251 api=200@251 web=200@251 cf=Running@251 db=Running@251
+2026-12-16T23:49:54Z S7 p=26 sec=261 ext=200@261 api=200@261 web=200@261 cf=Running@261 db=Running@261
+2026-12-16T23:50:04Z S7 p=27 sec=271 ext=200@271 api=200@271 web=200@271 cf=Running@271 db=Running@271
+2026-12-16T23:50:14Z S7 p=28 sec=281 ext=200@281 api=200@281 web=200@281 cf=Running@281 db=Running@281
+2026-12-16T23:50:24Z S7 p=29 sec=291 ext=200@291 api=200@291 web=200@291 cf=Running@291 db=Running@291
+2026-12-16T23:50:34Z S7 p=30 sec=301 ext=200@301 api=200@301 web=200@301 cf=Running@301 db=Running@301
+2026-12-16T23:50:34Z S7 result need_ok_le300=True first_ok_sec/bad_polls: ext=41/3 api=41/3 web=33/2 cf=41/3 db=41/3 cf_missing_polls=0 cf_pid_changed=True
+2026-12-16T23:50:35Z S7 ev wd_n=81 d=0 d_ok=0 e=1 e_full=0 i=4 f_cool=0 emerg=0 reissue=0 scm7045_cf=0 guardian28008=0
+2026-12-16T23:51:35Z S7after base ok sec=61 cf=Running db=Running wd=Running ext=200 api=200 web=200
+2026-12-16T23:51:35Z END all_steps_done
