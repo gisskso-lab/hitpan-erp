@@ -1,0 +1,41 @@
+W0 chunk_sha256=58b8235b6889191c174d45d03a32c5fbd6c4558d7fedfa252a1f3564db941fca expect=58b8235b6889191c174d45d03a32c5fbd6c4558d7fedfa252a1f3564db941fca match=True
+== R1-Z5-READ start 2026-12-16T16:54:48.9616402Z
+R0 c_r1_exists=True
+R0 is_admin=True
+R2 svc_count=3
+R2 svc cloudflared status=Running start=Automatic
+R2 svc HitPanWatchdog status=Running start=Automatic
+R2 svc MariaDB status=Running start=Automatic
+R2 local http://127.0.0.1:5257/health code=200
+R2 local http://127.0.0.1:5234/ code=200
+R3 dbconf readable=True key_count=16
+R3 TUNNEL_TOKEN field=True nonempty=True
+R6 key SLOT_INDEX present=True nonempty=True
+R6 key API_PORT present=True nonempty=True
+R6 key PRIMARY_DOMAIN present=True nonempty=True
+R6 key BACKOFFICE_URL present=False nonempty=False
+R1 domain_form=fqdn
+R1 resolve_count=4 any_loopback_or_private=False
+R1 external_health code=200 body_len=152
+R4 svc_count=1
+R4 svc cloudflared has_token_flag=True has_logfile_flag=False
+R5 log system result=ItemNotFoundException
+R5 log user result=ItemNotFoundException
+R7 watchdog file=1.3.69.0 product=1.3.69+e8a3cfa7fca3ab329881449501f34149d2c3b0f9
+R8 events_24h=14731
+R8 WS-28-D=6
+R8 WS-28-E=7
+R8 self_reissue=0
+R9 adapter_up media=802.3 physical=802.3 virtual=False
+R10 docs_uncommitted=19 exit=0
+R10 all_uncommitted=19 exit=0
+R10 head_branch_is_main=True exit=0
+P1 sparse_checkout= exit=1
+P2 dir src present=True
+P2 dir tests present=True
+P2 dir installer present=True
+P2 dir scripts present=True
+P2 dir .github present=True
+P2 dir docs present=True
+P3 origin_github=True has_at_sign=False exit=0
+== R1-Z5-READ end 2026-12-16T16:54:53.9304705Z
