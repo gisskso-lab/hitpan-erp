@@ -1,0 +1,7 @@
+2026-12-16T03:54:56.628Z | step_start T-17_걸음5
+2026-12-16T03:54:58.666Z | legal_service | open=https://landing.hitpan.kr/legal/service.html | status=200 | final=https://landing.hitpan.kr/legal/service.html | title=서비스 이용 약관 v2.0.0 — 히트판 ERP | pw_inputs=0
+2026-12-16T03:55:00.813Z | legal_privacy | open=https://landing.hitpan.kr/legal/privacy.html | status=200 | final=https://landing.hitpan.kr/legal/privacy.html | title=개인정보 처리 방침 v2.0.0 — 히트판 ERP | pw_inputs=0
+2026-12-16T03:55:02.914Z | legal_data-ownership | open=https://landing.hitpan.kr/legal/data-ownership.html | status=200 | final=https://landing.hitpan.kr/legal/data-ownership.html | title=데이터 주권·책임 분산 약관 v2.0.0 — 히트판 ERP | pw_inputs=0
+2026-12-16T03:55:05.025Z | legal_marketing | open=https://landing.hitpan.kr/legal/marketing.html | status=200 | final=https://landing.hitpan.kr/legal/marketing.html | title=마케팅 정보 수신 동의 — 히트판 ERP | pw_inputs=0
+2026-12-16T03:55:07.131Z | legal_subscription | open=https://landing.hitpan.kr/legal/subscription.html | status=200 | final=https://landing.hitpan.kr/legal/subscription.html | title=유료 구독·환불 약관 v2.0.0 — 히트판 ERP | pw_inputs=0
+2026-12-16T03:55:07.211Z | step_end T-17_걸음5

@@ -1,0 +1,4 @@
+2026-12-16T03:47:26.305Z | step_start T-17_걸음3
+2026-12-16T03:47:42.841Z | home | open=https://landing.hitpan.kr/ | status=200 | final=https://landing.hitpan.kr/ | title=히트판 ERP — 처음 쓰는 사람도 그냥 되는 ERP | pw_inputs=0
+2026-12-16T03:47:59.574Z | click=요금제 | final=https://landing.hitpan.kr/pricing
+2026-12-16T03:47:59.628Z | step_end T-17_걸음3

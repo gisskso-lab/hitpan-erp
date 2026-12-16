@@ -1,0 +1,4 @@
+# mask report (counts only - values 0) - literals_loaded=0 - rules=28 - carried 2026-12-16 13:00:03
+_browser.txt | orig_bytes=260 | out_bytes=260 | masked: none
+_end.txt | orig_bytes=31 | out_bytes=31 | masked: none
+# note: 4-part version numbers (a.b.c.d <= 255) are masked as <IP>; 10-digit runs as <BIZNO>; originals stay in the private folder
