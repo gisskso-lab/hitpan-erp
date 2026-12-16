@@ -1,0 +1,18 @@
+# R1 T-14 Z5D — 떠돌이 파일 지움 회신 원문(실측 창 · 2026-12-16T23:11Z · 12-17 08:11 KST)
+# 덩어리 = docs/운영기록/20261217작11_R1_T-14_Z5_떠돌이파일_지움_덩어리.md (cd18498b · sha_A fd6c9bb0… · sha_B 5fd3167e…)
+# 결재 = 오더 대장 PL-235 ② (대표 D2 예) · UAC 1 = 대표 손 · 판독 = 검증팀 Z5D 점검 문서 §5 R-1
+# 이름 · 키 값 · 이름 길이 0 (PM 확인)
+L0 ps=5.1.22621.6133 proc64=True is_admin=False now=2026-12-16T23:11:35.6299610Z
+L1 admin_bytes=6403 non_ascii=0 sha8=fd6c9bb0 sha_ok=True
+L2 elevated=True exit=0
+D0 ps=5.1.22621.6133 is64=True is_admin=True now=2026-12-16T23:11:40.9656291Z
+D1 sys_exists=True wide_files=1 cand_wide=1 cand_full=1 scan_ed=0
+D2 kind=BOOTSTRAP_KEY val_empty=False conf_read=True name_eq_lastline=True name_eq_trimend=True len_ok=True lines_ok=True lwt_ok=True
+D3 gate=True del_call=True after_exists=False deleted=True del_err=none
+D4 rescan wide_files=0 cand_wide=0 cand_full=0 ed=0
+D9 err_cap_hit=False
+END z5d done errors=0
+L3 out_lines=7 dropped=0
+L4 nonadmin_rescan wide_files=0 cand_wide=0 ed=0
+L9 launcher done
+# 실측 창 덧: exit 0 · 덩어리 밖 명령 0 · 다시 돌림 0
