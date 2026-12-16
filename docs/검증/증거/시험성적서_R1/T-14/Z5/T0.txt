@@ -1,0 +1,25 @@
+T0 branch_is_main=False exit=0
+T0 ahead=1 exit=0
+T0 tracked_changes=0 exit=0
+T0 docs_uncommitted=19 exit=0
+T0 f st=?? size=1326 path=docs/검증/증거/시험성적서_R1/T-01/1/00_회차머리.md
+T0 f st=?? size=0 path=docs/검증/증거/시험성적서_R1/T-01/1/시도1_걸음1_TimeoutError/t01a_err.txt
+T0 f st=?? size=147 path=docs/검증/증거/시험성적서_R1/T-01/1/시도1_걸음1_TimeoutError/t01a_out.txt
+T0 f st=?? size=709 path=docs/검증/증거/시험성적서_R1/T-01/1/시도1_걸음1_TimeoutError/요청줄.txt
+T0 f st=?? size=5322 path=docs/검증/증거/시험성적서_R1/T-01/1/실행전상태/00_요약.md
+T0 f st=?? size=161 path=docs/검증/증거/시험성적서_R1/T-01/1/실행전상태/SHA256SUMS.txt
+T0 f st=?? size=5394 path=docs/검증/증거/시험성적서_R1/T-01/1/실행전상태/raw_probe.txt
+T0 f st=?? size=8527 path=docs/검증/증거/시험성적서_R1/T-01/1/요청줄.txt
+T0 f st=?? size=7195 path=docs/검증/증거/시험성적서_R1/T-01/1/치우기전_B1s목록.csv
+T0 f st=?? size=16 path=docs/검증/증거/시험성적서_R1/T-01/1/치우기전_B1s있음.txt
+T0 f st=?? size=525 path=docs/검증/증거/시험성적서_R1/T-01/2/cause_S/00_meta.txt
+T0 f st=?? size=2121 path=docs/검증/증거/시험성적서_R1/T-01/2/cause_S/mask_pc.pl
+T0 f st=?? size=7882 path=docs/검증/증거/시험성적서_R1/T-01/2/cause_S/na_script.sh
+T0 f st=?? size=62 path=docs/검증/증거/시험성적서_R1/T-01/2/u1x_list.txt
+T0 f st=?? size=5322 path=docs/검증/증거/시험성적서_R1/T-01/2/실행전상태/00_요약.md
+T0 f st=?? size=161 path=docs/검증/증거/시험성적서_R1/T-01/2/실행전상태/SHA256SUMS.txt
+T0 f st=?? size=5394 path=docs/검증/증거/시험성적서_R1/T-01/2/실행전상태/raw_probe.txt
+T0 f st=?? size=3 path=docs/검증/증거/시험성적서_R1/T-01/2/치우기전_B1s목록.csv
+T0 f st=?? size=17 path=docs/검증/증거/시험성적서_R1/T-01/2/치우기전_B1s있음.txt
+T0 carry_branch_remote=0 exit=0 local=0
+T0 private_z5=z5admin.ps1:8983,z5admin_err.txt:0,z5admin_log.txt:82,z5admin_v3.ps1:9138,z5admin_v3_err.txt:0,z5admin_v3_log.txt:10847,z5read.ps1:6477,z5read_out.txt:2992
