@@ -1,0 +1,7 @@
+# mask report (counts only - values 0) - literals_loaded=0 - rules=28 - carried 2026-12-16 13:00:03
+http_notfound.txt | orig_bytes=2190 | out_bytes=2190 | masked: none
+http_root.txt | orig_bytes=2163 | out_bytes=2163 | masked: none
+observation.txt | orig_bytes=420 | out_bytes=420 | masked: none
+page_notfound.txt | orig_bytes=38 | out_bytes=38 | masked: none
+page_root.txt | orig_bytes=81 | out_bytes=81 | masked: none
+# note: 4-part version numbers (a.b.c.d <= 255) are masked as <IP>; 10-digit runs as <BIZNO>; originals stay in the private folder

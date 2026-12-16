@@ -1,0 +1,36 @@
+GET https://back.hitpan.kr/
+status=200
+location=
+content-type=text/html; charset=utf-8
+last-modified=
+date=Wed, 16 Dec 2026 03:55:54 GMT
+---- body head 2000 ----
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <base href="/">
+    <link rel="stylesheet" href="lib/bootstrap/dist/css/bootstrap.min.css">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/icon?family=Material+Icons">
+    <link rel="stylesheet" href="_content/MudBlazor/MudBlazor.min.css">
+    <link rel="stylesheet" href="css/backoffice-v2.css">
+    <link rel="stylesheet" href="css/backoffice-dashboard.css">
+    <link rel="stylesheet" href="app.css">
+    <link rel="stylesheet" href="HitPan.Backoffice.styles.css">
+    <link rel="icon" type="image/png" href="favicon.png">
+    </head>
+
+<body><!--Blazor:{"type":"server","prerenderId":"1f0b47b6c9594ea492ba1c23e4aa437f","key":{"locationHash":"5DF042F819B64A2DEBA0E86E1EB0575B406C5178D2B68198625E63003760166F:8","formattedComponentKey":""},"sequence":0,"descriptor":"CfDJ8NQBlkJcySxJptYpuf3ZFp8Hombp54yZc159z/p1nDYb/prh8eJ18QpEVXx62tgi6nzNTIbjkebFIi8I5\u002BOOMfKH2dvcw5MdNCIEsQI61aF2ZbNG9KuXgkeBKRk2lfvhIvLdn\u002B4SikMlv1P0XsJzKurWxJ\u002B8IKf10qU0KLGXNBd4ZzsTF\u002BXoHQXTfVFOCYJyRQ3AF8y1nq5G1RUcIKuNGqnhamW3LzdyugG1I1w3JglpYOhqrI5E4z6NuoVb5/npSOviAsXnTkvlp6OcHMO881Jpr1jpk7VzWhPyfvbg\u002B4g513xKsNbQ9Gb\u002BiJrsIESQt0aMat7tVDHU\u002B7EHpm23Fi9GPugFKecFX\u002BZObXiUgyJfYMevLjG4fdCa9ZMOB8iwxGWYnA4rvc\u002Be2Dan2gUI8zHF6DsDQQmdRWvoRuWDMqBLXsy\u002BISeLLXCp9CJrzbrFHenkpz8aA7d0mStIl939vCCRVYhXEiKQHHVPrZAF1onuJ9Bt6BxSmRsmK96NebHYA3lC4xKHwgnBca\u002Bfre4ESBWhXTXb3EPy7PDGpW3GRFdp"}--><style>
+::-webkit-scrollbar {width: 8px;height: 8px;z-index: 1;}
+::-webkit-scrollbar-track {background: transparent;}
+::-webkit-scrollbar-thumb {background: #c4c4c4;border-radius: 1px;}
+::-webkit-scrollbar-thumb:hover {background: #a6a6a6;}
+html, body * {scrollbar-color: #c4c4c4 transparent;scrollbar-width: thin;}
+</style>
+<style>
+    .mud-chart-serie:hover {
+        filter: url(#lighten);
+    }
+
+    .mud-chart-serie-hovered 
+    {
+        filter: url(#

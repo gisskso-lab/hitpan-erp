@@ -1,0 +1,10 @@
+2026-12-16T03:55:56.885Z | step_start T-20_걸음4
+2026-12-16T03:55:58.973Z | platform_dashboard | open=https://back.hitpan.kr/platform/dashboard | status=200 | final=https://back.hitpan.kr/backoffice/login?ReturnUrl=%2Fadmin%2Fdashboard | title=백오피스 로그인 — 히트판 | pw_inputs=1
+2026-12-16T03:56:01.139Z | platform_tenants | open=https://back.hitpan.kr/platform/tenants | status=200 | final=https://back.hitpan.kr/backoffice/login?ReturnUrl=%2Fadmin%2Ftenants | title=백오피스 로그인 — 히트판 | pw_inputs=1
+2026-12-16T03:56:03.308Z | platform_resellers | open=https://back.hitpan.kr/platform/resellers | status=200 | final=https://back.hitpan.kr/backoffice/login?ReturnUrl=%2Fadmin%2Fresellers | title=백오피스 로그인 — 히트판 | pw_inputs=1
+2026-12-16T03:56:05.472Z | platform_promotions | open=https://back.hitpan.kr/platform/promotions | status=200 | final=https://back.hitpan.kr/backoffice/login?ReturnUrl=%2Fadmin%2Fpromotions | title=백오피스 로그인 — 히트판 | pw_inputs=1
+2026-12-16T03:56:07.639Z | platform_revenue | open=https://back.hitpan.kr/platform/revenue | status=200 | final=https://back.hitpan.kr/backoffice/login?ReturnUrl=%2Fadmin%2Fbilling | title=백오피스 로그인 — 히트판 | pw_inputs=1
+2026-12-16T03:56:09.807Z | platform_commission | open=https://back.hitpan.kr/platform/commission | status=200 | final=https://back.hitpan.kr/backoffice/login?ReturnUrl=%2Fadmin%2Freseller-settlements | title=백오피스 로그인 — 히트판 | pw_inputs=1
+2026-12-16T03:56:11.963Z | admin_commission | open=https://back.hitpan.kr/admin/commission | status=200 | final=https://back.hitpan.kr/backoffice/login?ReturnUrl=%2Fadmin%2Freseller-settlements | title=백오피스 로그인 — 히트판 | pw_inputs=1
+2026-12-16T03:56:14.125Z | reseller_payout | open=https://back.hitpan.kr/reseller/payout | status=200 | final=https://back.hitpan.kr/backoffice/login?ReturnUrl=%2Freseller%2Fsettlement | title=백오피스 로그인 — 히트판 | pw_inputs=1
+2026-12-16T03:56:14.216Z | step_end T-20_걸음4

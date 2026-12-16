@@ -1,0 +1,19 @@
+# mask report (counts only - values 0) - literals_loaded=0 - rules=28 - carried 2026-12-16 13:00:03
+http_admin_commission.txt | orig_bytes=824 | out_bytes=824 | masked: none
+http_platform_commission.txt | orig_bytes=827 | out_bytes=827 | masked: none
+http_platform_dashboard.txt | orig_bytes=815 | out_bytes=815 | masked: none
+http_platform_promotions.txt | orig_bytes=817 | out_bytes=817 | masked: none
+http_platform_resellers.txt | orig_bytes=815 | out_bytes=815 | masked: none
+http_platform_revenue.txt | orig_bytes=811 | out_bytes=811 | masked: none
+http_platform_tenants.txt | orig_bytes=811 | out_bytes=811 | masked: none
+http_reseller_payout.txt | orig_bytes=816 | out_bytes=816 | masked: none
+observation.txt | orig_bytes=2077 | out_bytes=2077 | masked: none
+page_admin_commission.txt | orig_bytes=331 | out_bytes=331 | masked: none
+page_platform_commission.txt | orig_bytes=331 | out_bytes=331 | masked: none
+page_platform_dashboard.txt | orig_bytes=331 | out_bytes=331 | masked: none
+page_platform_promotions.txt | orig_bytes=331 | out_bytes=331 | masked: none
+page_platform_resellers.txt | orig_bytes=331 | out_bytes=331 | masked: none
+page_platform_revenue.txt | orig_bytes=331 | out_bytes=331 | masked: none
+page_platform_tenants.txt | orig_bytes=331 | out_bytes=331 | masked: none
+page_reseller_payout.txt | orig_bytes=331 | out_bytes=331 | masked: none
+# note: 4-part version numbers (a.b.c.d <= 255) are masked as <IP>; 10-digit runs as <BIZNO>; originals stay in the private folder
