@@ -1,0 +1,8 @@
+GET https://back.hitpan.kr/platform/promotions
+status=302
+location=http://back.hitpan.kr/admin/promotions
+content-type=text/html; charset=utf-8
+last-modified=
+date=Wed, 16 Dec 2026 03:56:05 GMT
+---- body head 2000 ----
+<!--Blazor-Server-Component-State:CfDJ8NQBlkJcySxJptYpuf3ZFp9YDiMTdomOJezV4jBdnqC1TkZmbM2YcOFv6841bYWyrmO+Pdr5Htu/FYj8PCURbzq9rit3Ebb+KkV1LspXJ4GXYfpNAL6c3o1Q3EcrUUQ6srQxJupaX1aBflZhimEUagrTXT7Sf5YODphOLgoqUNlntSuwYSjT2FQskLvkXJfUcLSQ+NsnisD0nI9P7ciRD0BXn9AyZrcNORwYZ6voPyISFWKgF7C6TaNMVaeoo/3Y39oF1QOHhXT/q2EYZCfBy0HUb18TlifIMIEFa3Av0HbNx6YlaeoDwoKiCpu0qyUlq3iI5JbPDUlJyh+013u3UHp3VRxh7is+96NPZNoDpWLhcFn+EOZl4xH+jaj//LFlHUh3XP7gW7ItMq8NdsLbn18qaENTLaxvM4kMTtkt4bCxS2EUD3prHyzv5PxUf4pLewRkP1XQf16kWQWAiahjXyusqVR3hLMKZu170tssjnUnYTNKmA+40eNgkMRKd2Gu7lCgwx9cWlrUlQsKKLINnn15iTgbaqF8FqAyx4mbVTTq-->

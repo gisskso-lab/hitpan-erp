@@ -1,0 +1,5 @@
+2026-12-16T03:56:14.217Z | step_start T-20_예-2
+2026-12-16T03:56:16.268Z | root | open=https://back.hitpan.kr/ | status=200 | final=https://back.hitpan.kr/ | title= | pw_inputs=0
+2026-12-16T03:56:17.847Z | login_form final=https://back.hitpan.kr/backoffice/login | pw_inputs=1 | submit=1
+2026-12-16T03:56:20.877Z | submit_empty | final=https://back.hitpan.kr/backoffice/login | non_get=0
+2026-12-16T03:56:20.958Z | step_end T-20_예-2

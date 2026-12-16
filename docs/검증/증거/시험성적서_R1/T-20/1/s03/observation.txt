@@ -1,0 +1,4 @@
+2026-12-16T03:55:52.438Z | step_start T-20_걸음3
+2026-12-16T03:55:54.707Z | root | open=https://back.hitpan.kr/ | status=200 | final=https://back.hitpan.kr/ | title= | pw_inputs=0
+2026-12-16T03:55:56.849Z | notfound | open=https://back.hitpan.kr/r1-s4-no-such-page-20261216 | status=404 | final=https://back.hitpan.kr/r1-s4-no-such-page-20261216 | title= | pw_inputs=0
+2026-12-16T03:55:56.884Z | step_end T-20_걸음3

@@ -1,0 +1,3 @@
+2026-12-16T03:55:35.827Z | step_start T-19_걸음2
+2026-12-16T03:55:52.371Z | download | open=https://landing.hitpan.kr/download | status=200 | final=https://landing.hitpan.kr/download | title=다운로드 — 히트판 ERP | pw_inputs=0
+2026-12-16T03:55:52.437Z | step_end T-19_걸음2

@@ -1,0 +1,2 @@
+# files NOT carried (DC-682 photos / registry exports / binary): name | bytes | sha256 - originals stay in the private folder
+shot_download.png | bytes=49741 | sha256=87a240be3f9178a5a514257a06e6a69b8abed30338d252ee46e17da8124a3568 | photo (DC-682) | not carried

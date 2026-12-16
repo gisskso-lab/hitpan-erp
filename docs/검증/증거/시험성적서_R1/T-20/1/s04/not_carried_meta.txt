@@ -1,0 +1,9 @@
+# files NOT carried (DC-682 photos / registry exports / binary): name | bytes | sha256 - originals stay in the private folder
+shot_admin_commission.png | bytes=198800 | sha256=b4fa28ca713b309e8c95be0752ce961ba464e337563fc54ecfea1e664bed3cba | photo (DC-682) | not carried
+shot_platform_commission.png | bytes=198800 | sha256=b4fa28ca713b309e8c95be0752ce961ba464e337563fc54ecfea1e664bed3cba | photo (DC-682) | not carried
+shot_platform_dashboard.png | bytes=198800 | sha256=b4fa28ca713b309e8c95be0752ce961ba464e337563fc54ecfea1e664bed3cba | photo (DC-682) | not carried
+shot_platform_promotions.png | bytes=198800 | sha256=b4fa28ca713b309e8c95be0752ce961ba464e337563fc54ecfea1e664bed3cba | photo (DC-682) | not carried
+shot_platform_resellers.png | bytes=198800 | sha256=b4fa28ca713b309e8c95be0752ce961ba464e337563fc54ecfea1e664bed3cba | photo (DC-682) | not carried
+shot_platform_revenue.png | bytes=198800 | sha256=b4fa28ca713b309e8c95be0752ce961ba464e337563fc54ecfea1e664bed3cba | photo (DC-682) | not carried
+shot_platform_tenants.png | bytes=198800 | sha256=b4fa28ca713b309e8c95be0752ce961ba464e337563fc54ecfea1e664bed3cba | photo (DC-682) | not carried
+shot_reseller_payout.png | bytes=198800 | sha256=b4fa28ca713b309e8c95be0752ce961ba464e337563fc54ecfea1e664bed3cba | photo (DC-682) | not carried

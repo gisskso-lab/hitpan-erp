@@ -1,0 +1,11 @@
+﻿00_파일목록.txt
+s01\mask_report.txt
+s01\not_carried_meta.txt
+s01\observation.txt
+s01\page_download.txt
+s01\SHA256SUMS.txt
+s02\mask_report.txt
+s02\not_carried_meta.txt
+s02\observation.txt
+s02\page_download.txt
+s02\SHA256SUMS.txt
