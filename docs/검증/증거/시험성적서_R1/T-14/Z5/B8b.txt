@@ -1,0 +1,25 @@
+# 작9 §7 B8b 실측 창 회신 원문 (받음 2026-12-17 02:32Z 무렵 · sha256(LF) 820d4f0b…e37e 일치 · 18 줄 · 비관리자 1 회 · 다시 시작 뒤 이어 연 같은 창)
+B8b pc_now=2026-12-17T02:32:07.1460281Z boot=2026-12-17T02:14:35.5000000Z uptime_sec=1052
+B8b proc cloudflared.exe n=1 start_off=13
+B8b proc HitPan.Watchdog.exe n=1 start_off=13
+B8b proc mariadbd.exe n=0 start_off=
+B8b proc mysqld.exe n=1 start_off=13
+B8b proc HitPan.API.exe n=1 start_off=12
+B8b svc cloudflared status=Running
+B8b svc MariaDB status=Running
+B8b svc HitPanWatchdog status=Running
+B8b local http://127.0.0.1:5257/health code=200
+B8b local http://127.0.0.1:5234/ code=200
+B8b external_health code=200
+B8b wd_rows=269 first_off=13 rows_0_300=77 rows_300_600=75
+B8b row off=15 kind=E-streak lvl=3
+B8b emerg=0 update_rows=19 first_off=14 null_msg=0
+B8b sys1074_30m_before_boot=1 src=User32 exe=RuntimeBroker.exe
+B8b scm7045_cf=0 guardian28008=0
+(덩어리 밖 실행 0. 대기합니다.)
+
+## PM 메모 (사실만 · 판정 = 검증팀 ④)
+- 송신 경위: 첫 송신(02:22Z 무렵)은 창이 끊긴 동안 감 · 창이 받아 sha 대조 → 어긋남 → 실행 0. 원인 = 전송 길이 12 번째 줄의 ASCII 이스케이프 5 개(`\uC790 \uB825 …`)를 한글 5 자로 풀어 버림(412 자 ↔ 정본 437 자 · 나머지 17 줄 줄별 sha 일치).
+  PM 이 그 줄을 글자 하나씩 풀어 적어 보냄 → 창이 정본으로 되돌려 12 줄 437 자 · 줄 sha 앞 12 `45a64c5f8899` · 4370 바이트 · 파일 sha 일치 확인 뒤 1 회 실행. 덩어리 글자 = 작9 §7 정본 그대로.
+- B8a boot = 2026-12-13T23:20:24Z → B8b boot = 2026-12-17T02:14:35Z = 다시 시작 1 번 섬. 1074 출처 = User32 · RuntimeBroker.exe(사람 「다시 시작」 · Windows 업데이트 아님 = 작9 K5).
+- B8b 는 부팅 뒤 1052 초에 돎(창 다시 붙기까지 걸림) — 관찰값은 부팅 시각 기준 오프셋이라 늦게 읽어도 값은 그대로.

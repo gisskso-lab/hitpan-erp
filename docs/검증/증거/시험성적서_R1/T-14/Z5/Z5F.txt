@@ -1,0 +1,21 @@
+# Z5F 읽기만 확인 회신 (12-16 19:09Z · 새 실측 창 · 비관리자 · 해시 da327e10…1228 일치 · 실행 1회 · 덩어리 밖 명령 0 · 지우기 0)
+R0 ps=5.1.22621.6133 proc64=True is_admin=False now=2026-12-16T19:09:49.1999626Z
+R1 conf_exists=True conf_open_nonadmin=False err=UnauthorizedAccessException conf_bytes_read=0
+F1 exists=True wide_files=1 big_skipped=0 hits_wide=1 hits_tight=1 ed=0
+F1 hit1 kind=BOOTSTRAP_KEY val_empty=False len=268 lines=4 lwt=2026-12-16T18:11:04.7298771Z tight=True in_repo=False git=na allow_lines=4 other_lines=0
+F1 hit1 line| 2026-12-16T18:10:03Z A0 api_port_is_5257=True slot=1 appsettings_url_eq_dbconf=True
+F1 hit1 line| 2026-12-16T18:11:04Z S1 base ok sec=61 cf=Running db=Running wd=Running ext=200 api=200 web=200
+F1 hit1 line| 2026-12-16T18:11:04Z S1 act start
+F1 hit1 line| 2026-12-16T18:11:04Z S1 act done sec=0 cf=Stopped
+F2 exists=True wide_files=0 big_skipped=0 hits_wide=0 hits_tight=0 ed=0
+F3 exists=False
+F4 exists=True wide_files=0 big_skipped=0 hits_wide=0 hits_tight=0 ed=0
+F5 exists=True wide_files=0 big_skipped=0 hits_wide=0 hits_tight=0 ed=0
+F6 exists=True wide_files=3 big_skipped=0 hits_wide=0 hits_tight=0 ed=0
+F6 z5_files=5 known_present=5 unknown_files=0 dirs=0
+F7 exists=True wide_files=0 big_skipped=0 hits_wide=0 hits_tight=0 ed=0
+F8 exists=True wide_files=0 big_skipped=0 hits_wide=0 hits_tight=0 ed=0
+F9 dup_of=F7
+R2 folders=9 hits_wide_total=1 hits_tight_total=1 code=HIT
+R9 err_cap_hit=False
+END readonly_check done errors=1

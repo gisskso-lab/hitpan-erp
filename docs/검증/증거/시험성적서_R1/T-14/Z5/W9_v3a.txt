@@ -1,0 +1,38 @@
+W now=2026-12-17T01:18:35.3734603Z active=z5obs9_log.txt waited_sec=0
+W file=z5admin_v3_log.txt lines=144 poll_lines=120
+2026-12-16T23:26:28Z A0 start is_admin=True
+2026-12-16T23:26:29Z A0 api_port_is_5257=True slot=1 appsettings_url_eq_dbconf=True start_at=S3
+2026-12-16T23:27:30Z S3 base ok sec=61 cf=Running db=Running wd=Running ext=200 api=200 web=200
+2026-12-16T23:27:30Z S3 act start
+2026-12-16T23:27:31Z S3 act done sec=1 api_gone=True
+2026-12-16T23:32:30Z S3 result need_ok_le300=True first_ok_sec/bad_polls: api=33/2 ext=33/2 cf_missing_polls=0 cf_pid_changed=False
+2026-12-16T23:32:30Z S3 ev wd_n=75 d=0 d_ok=0 e=0 e_full=0 i=0 f_cool=0 emerg=0 reissue=0 scm7045_cf=0 guardian28008=0
+2026-12-16T23:33:31Z S5 base ok sec=60 cf=Running db=Running wd=Running ext=200 api=200 web=200
+2026-12-16T23:33:31Z S5 act start
+2026-12-16T23:33:32Z S5 act done sec=1 web_gone=True
+2026-12-16T23:38:32Z S5 result need_ok_le300=True first_ok_sec/bad_polls: web=31/2 extroot=15/0 ext=15/0 cf_missing_polls=0 cf_pid_changed=False
+2026-12-16T23:38:32Z S5 ev wd_n=75 d=0 d_ok=0 e=0 e_full=0 i=0 f_cool=0 emerg=0 reissue=0 scm7045_cf=0 guardian28008=0
+2026-12-16T23:39:32Z S6 base ok sec=60 cf=Running db=Running wd=Running ext=200 api=200 web=200
+2026-12-16T23:39:33Z S6 act start
+2026-12-16T23:39:33Z S6 act done sec=0 guardian_next_run_sec=67 wd=Stopped
+2026-12-16T23:44:33Z S6 result need_ok_le300=True first_ok_sec/bad_polls: wd=31/2 cf_missing_polls=0 cf_pid_changed=False
+2026-12-16T23:44:33Z S6 ev wd_n=78 d=0 d_ok=0 e=0 e_full=0 i=0 f_cool=0 emerg=0 reissue=0 scm7045_cf=0 guardian28008=1
+2026-12-16T23:45:34Z S7 base ok sec=61 cf=Running db=Running wd=Running ext=200 api=200 web=200
+2026-12-16T23:45:34Z S7 act start
+2026-12-16T23:45:36Z S7 act done sec=2 api_gone=True web_gone=True cf=Stopped db=Stopped
+2026-12-16T23:50:34Z S7 result need_ok_le300=True first_ok_sec/bad_polls: ext=41/3 api=41/3 web=33/2 cf=41/3 db=41/3 cf_missing_polls=0 cf_pid_changed=True
+2026-12-16T23:50:35Z S7 ev wd_n=81 d=0 d_ok=0 e=1 e_full=0 i=4 f_cool=0 emerg=0 reissue=0 scm7045_cf=0 guardian28008=0
+2026-12-16T23:51:35Z S7after base ok sec=61 cf=Running db=Running wd=Running ext=200 api=200 web=200
+2026-12-16T23:51:35Z END all_steps_done
+W file=z5admin_v3_err.txt lines=0 poll_lines=0
+W file=z5obs9_log.txt lines=2 poll_lines=0
+2026-12-16T23:59:55Z O9 start is_admin=False wired_up=1 ext=200 cf=Running
+2026-12-17T00:14:57Z END STOP no_unplug_900s
+W file=z5obs9_err.txt lines=0 poll_lines=0
+
+---
+PM 메모(브라운킴 · 2026-12-17 · 위 회신 원문 = 실측 창 교차 세션 회신 01:18Z · 바꿈 0):
+- 관찰기 3 판 1 차(z5obs9) = `END STOP no_unplug_900s` — 900 초 안 유선 Down 0. 대표 선 뽑기 = KST 10:15 경(01:15Z) · 관찰기 기다림 끝 00:14:57Z 의 약 1 시간 뒤.
+- 원인 = 사람 손 차례 어긋남(PM 이 기다림 한도 15 분 · 마감 시각을 대표께 먼저 분명히 알리지 못함). 도구 탓(덩어리 글자 · 띄우기 · 읽기) 아님 · 제품 관찰값 아님 → 작12 §5 「ㄷ 4 판 없음」 밖.
+- 관리자 기록 24 줄 = W_v3.txt 의 비폴 줄과 같음(PM diff 0 · 줄 수 144 · 폴 120 · 끝 END all_steps_done) — 바뀜 0.
+- 다음 = 작13(관찰기 1 차 기록 이름 바꿔 남김 → 같은 L 관찰기 3 판 다시).

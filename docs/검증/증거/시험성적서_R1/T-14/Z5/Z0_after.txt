@@ -1,0 +1,38 @@
+== Z0 start 2026-12-16T18:14:04.9079154Z is_admin=False
+Z0 svc cloudflared status=Running
+Z0 svc MariaDB status=Running
+Z0 svc HitPanWatchdog status=Running
+Z0 local http://127.0.0.1:5257/health code=200
+Z0 local http://127.0.0.1:5234/ code=200
+Z0 appsettings readable=True url_form_ok=True
+Z0 external_health code=200
+Z0 wired_up=1 any_up=1 stop_file=False admin_log=True obs9_log=False
+R8b now=2026-12-16T18:14:08Z events_36h=15920 first=2026-12-16T00:25:10Z
+R8b null_msg=0 hangul_msg=2133
+R8b wd_start t=2026-12-16T00:25:11Z
+R8b row t=2026-12-16T00:25:12Z kind=D-exit lvl=2
+R8b row t=2026-12-16T00:25:12Z kind=D-try1 lvl=3
+R8b row t=2026-12-16T00:25:12Z kind=D-exit lvl=2
+R8b row t=2026-12-16T00:25:14Z kind=D-exit lvl=2
+R8b row t=2026-12-16T00:25:14Z kind=D-try2 lvl=3
+R8b row t=2026-12-16T00:25:14Z kind=D-ok lvl=3
+R8b row t=2026-12-16T00:25:15Z kind=E-streak lvl=3 s=1
+R8b row t=2026-12-16T11:49:13Z kind=E-exc lvl=3
+R8b row t=2026-12-16T11:49:13Z kind=E-streak lvl=3 s=1
+R8b row t=2026-12-16T12:48:54Z kind=E-exc lvl=3
+R8b row t=2026-12-16T12:48:54Z kind=E-streak lvl=3 s=1
+R8b row t=2026-12-16T15:02:27Z kind=E-exc lvl=3
+R8b row t=2026-12-16T15:02:27Z kind=E-streak lvl=3 s=1
+R8b row t=2026-12-16T18:12:03Z kind=E-streak lvl=3 s=1
+R8b F key=ServiceReinstall n=1 last=2026-12-16T00:25:12Z
+R8b F key=FullRecovery n=0 last=none
+R8b F key=TunnelSecret n=0 last=none
+R8b F key=svc:cloudflared n=2 last=2026-12-16T18:12:03Z
+R8b F key=svc:MariaDB n=0 last=none
+R8b F key=http:HitPan.API n=0 last=none
+R8b F key=http:HitPan.Web n=0 last=none
+R8b F key=PostReboot:TunnelSecret n=0 last=none
+R8b F key=PostReboot:ServiceReinstall n=0 last=none
+R8b F cooldown_exceeded=0
+R8b I svc_restarted=1 restarttask_unset=0
+== Z0 end 2026-12-16T18:14:10.2520641Z
