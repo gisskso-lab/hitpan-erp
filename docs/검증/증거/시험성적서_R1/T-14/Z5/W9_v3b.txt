@@ -1,0 +1,69 @@
+W now=2026-12-17T01:36:49.7894311Z active=z5obs9_log.txt waited_sec=270
+W file=z5admin_v3_log.txt lines=144 poll_lines=120
+2026-12-16T23:26:28Z A0 start is_admin=True
+2026-12-16T23:26:29Z A0 api_port_is_5257=True slot=1 appsettings_url_eq_dbconf=True start_at=S3
+2026-12-16T23:27:30Z S3 base ok sec=61 cf=Running db=Running wd=Running ext=200 api=200 web=200
+2026-12-16T23:27:30Z S3 act start
+2026-12-16T23:27:31Z S3 act done sec=1 api_gone=True
+2026-12-16T23:32:30Z S3 result need_ok_le300=True first_ok_sec/bad_polls: api=33/2 ext=33/2 cf_missing_polls=0 cf_pid_changed=False
+2026-12-16T23:32:30Z S3 ev wd_n=75 d=0 d_ok=0 e=0 e_full=0 i=0 f_cool=0 emerg=0 reissue=0 scm7045_cf=0 guardian28008=0
+2026-12-16T23:33:31Z S5 base ok sec=60 cf=Running db=Running wd=Running ext=200 api=200 web=200
+2026-12-16T23:33:31Z S5 act start
+2026-12-16T23:33:32Z S5 act done sec=1 web_gone=True
+2026-12-16T23:38:32Z S5 result need_ok_le300=True first_ok_sec/bad_polls: web=31/2 extroot=15/0 ext=15/0 cf_missing_polls=0 cf_pid_changed=False
+2026-12-16T23:38:32Z S5 ev wd_n=75 d=0 d_ok=0 e=0 e_full=0 i=0 f_cool=0 emerg=0 reissue=0 scm7045_cf=0 guardian28008=0
+2026-12-16T23:39:32Z S6 base ok sec=60 cf=Running db=Running wd=Running ext=200 api=200 web=200
+2026-12-16T23:39:33Z S6 act start
+2026-12-16T23:39:33Z S6 act done sec=0 guardian_next_run_sec=67 wd=Stopped
+2026-12-16T23:44:33Z S6 result need_ok_le300=True first_ok_sec/bad_polls: wd=31/2 cf_missing_polls=0 cf_pid_changed=False
+2026-12-16T23:44:33Z S6 ev wd_n=78 d=0 d_ok=0 e=0 e_full=0 i=0 f_cool=0 emerg=0 reissue=0 scm7045_cf=0 guardian28008=1
+2026-12-16T23:45:34Z S7 base ok sec=61 cf=Running db=Running wd=Running ext=200 api=200 web=200
+2026-12-16T23:45:34Z S7 act start
+2026-12-16T23:45:36Z S7 act done sec=2 api_gone=True web_gone=True cf=Stopped db=Stopped
+2026-12-16T23:50:34Z S7 result need_ok_le300=True first_ok_sec/bad_polls: ext=41/3 api=41/3 web=33/2 cf=41/3 db=41/3 cf_missing_polls=0 cf_pid_changed=True
+2026-12-16T23:50:35Z S7 ev wd_n=81 d=0 d_ok=0 e=1 e_full=0 i=4 f_cool=0 emerg=0 reissue=0 scm7045_cf=0 guardian28008=0
+2026-12-16T23:51:35Z S7after base ok sec=61 cf=Running db=Running wd=Running ext=200 api=200 web=200
+2026-12-16T23:51:35Z END all_steps_done
+W file=z5admin_v3_err.txt lines=0 poll_lines=0
+W file=z5obs9_log.txt lines=37 poll_lines=30
+2026-12-17T01:27:46Z O9 start is_admin=False wired_up=1 ext=200 cf=Running
+2026-12-17T01:28:29Z O9 unplugged wait_sec=42
+2026-12-17T01:31:42Z O9 replugged down_sec=191 detect_gap_sec=3
+2026-12-17T01:31:42Z O9 down_check ext_tries=3 ext_ok=0 any_up_max=0 control_ok=True
+2026-12-17T01:31:50Z O9 p=1 sec=11 ext=530 cf=none wired_up=1
+2026-12-17T01:32:00Z O9 p=2 sec=21 ext=530 cf=none wired_up=1
+2026-12-17T01:32:10Z O9 p=3 sec=31 ext=530 cf=none wired_up=1
+2026-12-17T01:32:20Z O9 p=4 sec=41 ext=530 cf=none wired_up=1
+2026-12-17T01:32:30Z O9 p=5 sec=51 ext=530 cf=none wired_up=1
+2026-12-17T01:32:40Z O9 p=6 sec=61 ext=530 cf=none wired_up=1
+2026-12-17T01:32:50Z O9 p=7 sec=71 ext=200 cf=Running wired_up=1
+2026-12-17T01:33:00Z O9 p=8 sec=81 ext=200 cf=Running wired_up=1
+2026-12-17T01:33:10Z O9 p=9 sec=91 ext=200 cf=Running wired_up=1
+2026-12-17T01:33:20Z O9 p=10 sec=101 ext=200 cf=Running wired_up=1
+2026-12-17T01:33:30Z O9 p=11 sec=111 ext=200 cf=Running wired_up=1
+2026-12-17T01:33:40Z O9 p=12 sec=121 ext=200 cf=Running wired_up=1
+2026-12-17T01:33:50Z O9 p=13 sec=131 ext=200 cf=Running wired_up=1
+2026-12-17T01:34:00Z O9 p=14 sec=141 ext=200 cf=Running wired_up=1
+2026-12-17T01:34:10Z O9 p=15 sec=151 ext=200 cf=Running wired_up=1
+2026-12-17T01:34:20Z O9 p=16 sec=161 ext=200 cf=Running wired_up=1
+2026-12-17T01:34:30Z O9 p=17 sec=171 ext=200 cf=Running wired_up=1
+2026-12-17T01:34:40Z O9 p=18 sec=181 ext=200 cf=Running wired_up=1
+2026-12-17T01:34:50Z O9 p=19 sec=191 ext=200 cf=Running wired_up=1
+2026-12-17T01:35:00Z O9 p=20 sec=201 ext=200 cf=Running wired_up=1
+2026-12-17T01:35:10Z O9 p=21 sec=211 ext=200 cf=Running wired_up=1
+2026-12-17T01:35:20Z O9 p=22 sec=221 ext=200 cf=Running wired_up=1
+2026-12-17T01:35:30Z O9 p=23 sec=231 ext=200 cf=Running wired_up=1
+2026-12-17T01:35:40Z O9 p=24 sec=241 ext=200 cf=Running wired_up=1
+2026-12-17T01:35:50Z O9 p=25 sec=251 ext=200 cf=Running wired_up=1
+2026-12-17T01:36:00Z O9 p=26 sec=261 ext=200 cf=Running wired_up=1
+2026-12-17T01:36:10Z O9 p=27 sec=271 ext=200 cf=Running wired_up=1
+2026-12-17T01:36:20Z O9 p=28 sec=281 ext=200 cf=Running wired_up=1
+2026-12-17T01:36:30Z O9 p=29 sec=291 ext=200 cf=Running wired_up=1
+2026-12-17T01:36:40Z O9 p=30 sec=301 ext=200 cf=Running wired_up=1
+2026-12-17T01:36:40Z O9 result ext_ok_le300=True first_ok_sec=71 bad_polls=6 last_ext=200
+2026-12-17T01:36:40Z O9 ev wd_n=130 d=14 d_ok=1 e=10 e_full=2 i=2 f_cool=0 emerg=0 reissue=0 scm7045_cf=3 guardian28008=0
+2026-12-17T01:36:40Z END done
+W file=z5obs9_err.txt lines=0 poll_lines=0
+
+---
+PM 메모(브라운킴 · 2026-12-17 · 위 = 실측 창 교차 세션 회신 01:36:49Z 원문 · 바꿈 0): 관찰기 3 판 2 차(작13) = END done · 관리자 기록 24 줄 = W_v3.txt 비폴 줄과 diff 0. 판정 = 검증팀 ④(판정기준표 :80).
