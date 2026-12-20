@@ -1,0 +1,14 @@
+2026-12-20T18:46:28.576Z | step_start T-22_s4
+2026-12-20T18:46:31.157Z | z1 list_ok=true | eq=1 | like=1 | code=T-008 | code_same=true
+2026-12-20T18:46:33.200Z | z1 detail=/admin/tenants/<id> | detail_has_code=true
+2026-12-20T18:46:35.230Z | z1_open clicked | snack=none
+2026-12-20T18:46:35.237Z | z1 dialogs=1 | dialog_len=131 | dialog_has_code=true | dialog_has_name=true
+2026-12-20T18:46:37.269Z | z1_confirm clicked | snack=고객사 영역 + DNS 영역 정리 완료
+2026-12-20T18:46:37.274Z | z1_confirm snack_wait=고객사 영역 + DNS 영역 정리 완료 | at=/admin/tenants
+2026-12-20T18:46:37.276Z | z1 after_url=/admin/tenants | dialogs_after=0
+2026-12-20T18:46:39.835Z | z1 old_detail=/admin/tenants/<id> | not_found_text=1
+2026-12-20T18:46:44.991Z | z1_after tenant_rows=5 | signup_rows=4
+2026-12-20T18:46:44.992Z | z1_after role_B tenant_eq=0 | tenant_like=0 | signup_eq=0 | signup_like=0 | tenant_status=row_none | signup_status=row_none
+2026-12-20T18:46:44.992Z | z1_after role_A tenant_eq=1 | tenant_like=1 | signup_eq=1 | signup_like=1 | tenant_status=대기 | signup_status=신청
+2026-12-20T18:46:44.992Z | non_get=POST /_blazor/disconnect x4, POST /_blazor/negotiate x4
+2026-12-20T18:46:44.992Z | step_end T-22_s4

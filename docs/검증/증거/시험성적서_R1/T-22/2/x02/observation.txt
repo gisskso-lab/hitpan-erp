@@ -1,0 +1,4 @@
+2026-12-20T18:46:28.575Z | step_start T-22_x-2
+2026-12-20T18:46:28.576Z | no_role_W -> not_done | blocked=prior_data_none | basis=PL-240 | restore_cap=0
+2026-12-20T18:46:28.576Z | non_get=0
+2026-12-20T18:46:28.576Z | step_end T-22_x-2
