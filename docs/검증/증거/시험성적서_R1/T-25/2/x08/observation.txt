@@ -1,0 +1,21 @@
+2026-12-20T17:21:12.605Z | step_start T-25_x-8
+2026-12-20T17:21:15.195Z | search typed_len=5
+2026-12-20T17:21:19.197Z | query clicked | snack=none
+2026-12-20T17:21:52.233Z | detail=1 | handle_panel=1 | handle_open=true
+2026-12-20T17:22:22.237Z | result_rows=3 | role_rows=1 | other_rows=2 | key_found=true
+2026-12-20T17:22:24.923Z | search typed_len=5
+2026-12-20T17:22:26.954Z | query clicked | snack=none
+2026-12-20T17:22:59.006Z | detail=1 | handle_panel=1 | handle_open=true
+2026-12-20T17:23:29.008Z | result_rows=3 | role_rows=1 | other_rows=2 | key_found=true
+2026-12-20T17:23:32.633Z | p1_pick picked=접수
+2026-12-20T17:23:34.077Z | p2_pick picked=접수
+2026-12-20T17:23:34.078Z | p1_btn=1 | p2_btn=1
+2026-12-20T17:23:39.901Z | p1_snack=상태를 「접수」로 바꿨습니다. | p2_snack=상태를 「접수」로 바꿨습니다.
+2026-12-20T17:23:42.501Z | search typed_len=5
+2026-12-20T17:23:44.528Z | query clicked | snack=none
+2026-12-20T17:24:16.589Z | detail=1 | handle_panel=1 | handle_open=true
+2026-12-20T17:24:46.599Z | result_rows=3 | role_rows=1 | other_rows=2 | key_found=true
+2026-12-20T17:24:48.064Z | restore_pick picked=완료
+2026-12-20T17:24:50.093Z | restore_done clicked | snack=상태를 「완료」로 바꿨습니다.
+2026-12-20T17:24:50.102Z | non_get=POST /_blazor/disconnect x2, POST /_blazor/negotiate x3
+2026-12-20T17:24:50.102Z | step_end T-25_x-8

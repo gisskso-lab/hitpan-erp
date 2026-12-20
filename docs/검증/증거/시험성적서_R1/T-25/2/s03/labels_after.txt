@@ -1,0 +1,39 @@
+line_len=12 | has_mark=false
+line_len=2 | has_mark=false
+line_len=2 | has_mark=false
+line_len=12 | has_mark=false
+line_len=9 | has_mark=false
+label_len=39 | value_len=2 | time_like=true
+line_len=43 | has_mark=true
+line_len=59 | has_mark=false
+line_len=4 | has_mark=false
+line_len=45 | has_mark=false
+line_len=9 | has_mark=false
+line_len=9 | has_mark=false
+line_len=10 | has_mark=false
+line_len=9 | has_mark=false
+label=12-21 02 | value_len=2 | time_like=true
+line_len=14 | has_mark=false
+label=12-21 11 | value_len=2 | time_like=true
+line_len=11 | has_mark=false
+label=12-21 11 | value_len=2 | time_like=true
+line_len=15 | has_mark=false
+label=12-21 11 | value_len=2 | time_like=true
+line_len=19 | has_mark=false
+label=12-21 11 | value_len=2 | time_like=true
+line_len=25 | has_mark=false
+line_len=2 | has_mark=false
+line_len=2 | has_mark=false
+line_len=5 | has_mark=false
+line_len=2 | has_mark=false
+line_len=5 | has_mark=false
+line_len=2 | has_mark=false
+line_len=5 | has_mark=false
+line_len=5 | has_mark=false
+line_len=27 | has_mark=false
+line_len=5 | has_mark=false
+line_len=7 | has_mark=false
+line_len=11 | has_mark=false
+label=12-22 02 | value_len=12 | time_like=true
+line_len=7 | has_mark=false
+line_len=2 | has_mark=false

@@ -1,0 +1,15 @@
+2026-12-20T17:16:08.853Z | step_start T-25_s1
+2026-12-20T17:16:13.430Z | s1_open clicked | snack=none
+2026-12-20T17:16:14.962Z | s1 tenant_exact=1
+2026-12-20T17:16:15.797Z | s1 code_match=true
+2026-12-20T17:16:17.262Z | s1_cat picked=사용
+2026-12-20T17:16:18.720Z | s1_area picked=견적·수주·판매
+2026-12-20T17:16:20.190Z | s1_ch picked=전화
+2026-12-20T17:16:20.201Z | s1_body typed_len=43
+2026-12-20T17:16:22.221Z | s1_submit clicked | snack=A/S 로 접수했습니다 — 목록 맨 위에 있습니다.
+2026-12-20T17:16:25.369Z | search typed_len=5
+2026-12-20T17:16:27.399Z | query clicked | snack=none
+2026-12-20T17:16:59.447Z | detail=1 | handle_panel=1 | handle_open=true
+2026-12-20T17:17:29.461Z | result_rows=3 | role_rows=1 | other_rows=2 | key_found=true
+2026-12-20T17:17:29.469Z | non_get=POST /_blazor/disconnect x2, POST /_blazor/negotiate x2
+2026-12-20T17:17:29.469Z | step_end T-25_s1

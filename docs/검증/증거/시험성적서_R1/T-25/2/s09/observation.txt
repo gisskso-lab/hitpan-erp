@@ -1,0 +1,25 @@
+2026-12-20T17:35:24.190Z | step_start T-25_s9
+2026-12-20T17:35:28.799Z | h6_before_open clicked | snack=none
+2026-12-20T17:35:34.828Z | h6_before read1=1 | read2=1 | load_error=false
+2026-12-20T17:35:34.837Z | h6_set typed=3650 | shown=3650
+2026-12-20T17:35:36.860Z | h6_set_save clicked | snack=3650일로 저장했습니다 — 기한이 지나도 저절로 지워지지 않고 「폐기 후보」로만 보입니다.
+2026-12-20T17:35:41.463Z | h6_after_set_open clicked | snack=none
+2026-12-20T17:35:47.491Z | h6_after_set read1=3650 | read2=3650 | load_error=false
+2026-12-20T17:35:47.499Z | x7r_0 typed=0 | shown=0
+2026-12-20T17:35:49.520Z | x7r_0_save clicked | snack=1일로 저장했습니다 — 기한이 지나도 저절로 지워지지 않고 「폐기 후보」로만 보입니다.
+2026-12-20T17:35:54.120Z | x7r_after_0_open clicked | snack=none
+2026-12-20T17:36:00.138Z | x7r_after_0 read1=1 | read2=1 | load_error=false
+2026-12-20T17:36:00.147Z | x7r_3651 typed=3651 | shown=3651
+2026-12-20T17:36:02.186Z | x7r_3651_save clicked | snack=3650일로 저장했습니다 — 기한이 지나도 저절로 지워지지 않고 「폐기 후보」로만 보입니다.
+2026-12-20T17:36:06.797Z | x7r_after_3651_open clicked | snack=none
+2026-12-20T17:36:12.819Z | x7r_after_3651 read1=3650 | read2=3650 | load_error=false
+2026-12-20T17:36:17.429Z | h6_revert_open_open clicked | snack=none
+2026-12-20T17:36:23.463Z | h6_revert_open read1=3650 | read2=3650 | load_error=false
+2026-12-20T17:36:23.471Z | h6_revert typed=1 | shown=1
+2026-12-20T17:36:25.493Z | h6_revert_save clicked | snack=1일로 저장했습니다 — 기한이 지나도 저절로 지워지지 않고 「폐기 후보」로만 보입니다.
+2026-12-20T17:36:30.106Z | h6_revert_check_open clicked | snack=none
+2026-12-20T17:36:36.138Z | h6_revert_check read1=1 | read2=1 | load_error=false
+2026-12-20T17:36:38.175Z | close clicked | snack=none
+2026-12-20T17:36:38.178Z | revert_ok=true
+2026-12-20T17:36:38.179Z | non_get=POST /_blazor/disconnect x6, POST /_blazor/negotiate x6
+2026-12-20T17:36:38.179Z | step_end T-25_s9

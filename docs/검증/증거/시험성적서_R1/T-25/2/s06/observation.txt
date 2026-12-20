@@ -1,0 +1,7 @@
+2026-12-20T17:28:29.117Z | step_start T-25_s6
+2026-12-20T17:28:31.699Z | kb_title_rows=1
+2026-12-20T17:28:33.722Z | kb_detail=1
+2026-12-20T17:28:35.764Z | approve_v1 clicked | snack=새 판을 승인으로 저장했습니다 — 옛 판은 그대로 남습니다.
+2026-12-20T17:28:37.808Z | approve_v2 clicked | snack=새 판을 승인으로 저장했습니다 — 옛 판은 그대로 남습니다.
+2026-12-20T17:28:37.816Z | non_get=POST /_blazor/disconnect x1, POST /_blazor/negotiate x1
+2026-12-20T17:28:37.816Z | step_end T-25_s6

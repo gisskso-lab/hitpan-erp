@@ -1,0 +1,9 @@
+2026-12-20T17:28:37.817Z | step_start T-25_x-3
+2026-12-20T17:28:40.378Z | kb_title_rows=1
+2026-12-20T17:28:42.405Z | kb_detail=1
+2026-12-20T17:28:44.451Z | save_fake clicked | snack=본문에 식별정보 모양이 있습니다 — 그 줄을 지워 주세요
+2026-12-20T17:28:47.024Z | kb_title_rows=1
+2026-12-20T17:28:49.047Z | kb_detail=1
+2026-12-20T17:28:49.048Z | raw_in_detail=false
+2026-12-20T17:28:49.050Z | non_get=POST /_blazor/disconnect x2, POST /_blazor/negotiate x2
+2026-12-20T17:28:49.051Z | step_end T-25_x-3

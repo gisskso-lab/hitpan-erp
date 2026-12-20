@@ -1,0 +1,15 @@
+2026-12-20T17:15:32.874Z | step_start T-25_x-2
+2026-12-20T17:15:37.458Z | x2_open clicked | snack=none
+2026-12-20T17:15:38.990Z | x2 tenant_exact=1
+2026-12-20T17:15:39.823Z | x2 code_match=true
+2026-12-20T17:15:41.293Z | x2_cat picked=사용
+2026-12-20T17:15:42.761Z | x2_area picked=견적·수주·판매
+2026-12-20T17:15:44.221Z | x2_ch picked=전화
+2026-12-20T17:15:44.233Z | x2_body typed_len=24
+2026-12-20T17:15:46.265Z | x2_submit clicked | snack=적으신 내용에 식별정보 모양이 있습니다 — 그 줄을 지워 주세요
+2026-12-20T17:15:48.852Z | search typed_len=5
+2026-12-20T17:15:50.881Z | query clicked | snack=none
+2026-12-20T17:15:50.890Z | result_rows=0 | role_rows=0 | other_rows=0 | key_found=false
+2026-12-20T17:15:50.890Z | found=false | raw_in_detail=none
+2026-12-20T17:15:50.891Z | non_get=POST /_blazor/disconnect x2, POST /_blazor/negotiate x2
+2026-12-20T17:15:50.891Z | step_end T-25_x-2

@@ -1,0 +1,11 @@
+2026-12-20T17:15:08.404Z | step_start T-25_s0
+2026-12-20T17:15:13.008Z | tenant_search clicked | snack=none
+2026-12-20T17:15:13.027Z | tenant_rows=3 | pager=0 | role_B_exact=1 | role_B_like=1
+2026-12-20T17:15:15.056Z | role_B_code=T-008 | detail=/admin/tenants/<id> | tenant_before bar=1 | label_is_all=false | label_len=10 | items=읽지 않은 CS 0 건 / 처리되지 않은 CS 0 건 / 처리 완료 0 건 / CS평가 완료 0 건
+2026-12-20T17:15:17.624Z | bar=1 | label_is_all=true | label_len=2 | items=읽지 않은 CS 0 건 / 처리되지 않은 CS 0 건 / 처리 완료 2 건 / CS평가 완료 2 건 | list_count=4 | rows_page=6
+2026-12-20T17:15:20.197Z | kb_rows_before=0 | kb_empty_card=1
+2026-12-20T17:15:24.807Z | retention_before_open clicked | snack=none
+2026-12-20T17:15:30.835Z | retention_before read1=1 | read2=1 | load_error=false
+2026-12-20T17:15:32.868Z | retention_close clicked | snack=none
+2026-12-20T17:15:32.874Z | non_get=POST /_blazor/disconnect x4, POST /_blazor/negotiate x4
+2026-12-20T17:15:32.874Z | step_end T-25_s0
