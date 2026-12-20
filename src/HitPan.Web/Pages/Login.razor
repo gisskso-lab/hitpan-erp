@@ -594,39 +594,40 @@
             // ⬛ [낡은 분기 · 2026-10-05 슬롯 폐기(작4 A-6)] 승인 대기면 관문 표시 후 첫 화면으로 — 사유: 서버가 더는 대기를 주지 않는다(늘 허용).
             // ⬛ if (result.Data?.DeviceAwaitingApproval == true)             // ⬛ {             // ⬛     DeviceAuthState.MarkAwaitingApproval();             // ⬛     Navigation.NavigateTo("/", forceLoad: true);             // ⬛     return;             // ⬛ }
 
-            if (result.Data?.DeviceNewlyRegistered == true)
-            {
-                try
-                {
-                    // 🔴 20261128작 갈래 A 고침 1 (§8-2 A-①) — 사용자가 알림을 닫을 때까지 다시 만들어진 화면의 안전망 시계를 멈춘다.
-                    //   끝은 아래 finally(닫힘 · 실패 모두). 갈 곳 · 흐름 손 0.
-                    s_inFlightSafetyNet.BeginWaitingForInput();
-                    var notice = string.IsNullOrWhiteSpace(result.Data?.DeviceNotice)
-                        ? "이 기기가 새 기기로 등록되었습니다."
-                        : result.Data!.DeviceNotice!;
-                    // 통지 성격(자동 등록 후 알림)이라 확인/닫기 둘 다 "인지" 의미. 공용 ConfirmDialog는
-                    //   취소 버튼을 항상 렌더링하므로 빈 문자열 대신 "닫기"로 둔다(빈 버튼 UX 방지).
-                    await ConfirmDialog.ShowAsync(
-                        DialogService,
-                        title: "기기 등록 안내",
-                        message: notice,
-                        confirmText: "확인",
-                        cancelText: "닫기",
-                        severity: Severity.Info);
-                }
-                // ⬛ [낡은 줄 · 갈래 A 고침 1 전 · #15 빈 catch] catch { /* 통지 실패해도 로그인 진행 */ }
-                // 🔴 고침 1 (§8-2 A-③) — 통지 실패해도 로그인 진행(그대로) · 흔적 1줄만 남긴다(이 화면의 기록 방식 그대로).
-                catch (Exception ex)
-                {
-                    // ⬛ [낡은 줄 · D13] Console.Error.WriteLine("[Login] 새 기기 안내 창 띄우기 실패: " + ex.Message);
-                    Logger.LogWarning(ex, "[Login] 새 기기 안내 창 띄우기 실패");
-                }
-                finally
-                {
-                    // 🔴 고침 1 (§8-2 A-①) — 알림이 끝났다. 이 시각부터 안전망 시계가 다시 15초.
-                    s_inFlightSafetyNet.EndWaitingForInput(Environment.TickCount64);
-                }
-            }
+            // ⬛ [낡은 분기 · DF-E-382 (PL-206 · PL-247)] 새 기기면 「기기 등록 안내」 창을 띄우고 누를 때까지 머묾 — 사유: 「새 기기로 등록되었습니다」 = 장애(PL-206). 서버도 늘 false 를 준다. 갈 곳 식(아래) 손 0.
+            // ⬛ if (result.Data?.DeviceNewlyRegistered == true)
+            // ⬛ {
+                // ⬛ try
+                // ⬛ {
+                    // ⬛ // 🔴 20261128작 갈래 A 고침 1 (§8-2 A-①) — 사용자가 알림을 닫을 때까지 다시 만들어진 화면의 안전망 시계를 멈춘다.
+                    // ⬛ //   끝은 아래 finally(닫힘 · 실패 모두). 갈 곳 · 흐름 손 0.
+                    // ⬛ s_inFlightSafetyNet.BeginWaitingForInput();
+                    // ⬛ var notice = string.IsNullOrWhiteSpace(result.Data?.DeviceNotice)
+                        // ⬛ ? "이 기기가 새 기기로 등록되었습니다."
+                        // ⬛ : result.Data!.DeviceNotice!;
+                    // ⬛ // 통지 성격(자동 등록 후 알림)이라 확인/닫기 둘 다 "인지" 의미. 공용 ConfirmDialog는
+                    // ⬛ //   취소 버튼을 항상 렌더링하므로 빈 문자열 대신 "닫기"로 둔다(빈 버튼 UX 방지).
+                    // ⬛ await ConfirmDialog.ShowAsync(
+                        // ⬛ DialogService,
+                        // ⬛ title: "기기 등록 안내",
+                        // ⬛ message: notice,
+                        // ⬛ confirmText: "확인",
+                        // ⬛ cancelText: "닫기",
+                        // ⬛ severity: Severity.Info);
+                // ⬛ }
+                // ⬛ // ⬛ [낡은 줄 · 갈래 A 고침 1 전 · #15 빈 catch] catch { /* 통지 실패해도 로그인 진행 */ }
+                // ⬛ // 🔴 고침 1 (§8-2 A-③) — 통지 실패해도 로그인 진행(그대로) · 흔적 1줄만 남긴다(이 화면의 기록 방식 그대로).
+                // ⬛ catch (Exception ex)
+                // ⬛ {
+                    // ⬛ // ⬛ [낡은 줄 · D13] Console.Error.WriteLine("[Login] 새 기기 안내 창 띄우기 실패: " + ex.Message);
+                    // ⬛ Logger.LogWarning(ex, "[Login] 새 기기 안내 창 띄우기 실패");
+                // ⬛ }
+                // ⬛ finally
+                // ⬛ {
+                    // ⬛ // 🔴 고침 1 (§8-2 A-①) — 알림이 끝났다. 이 시각부터 안전망 시계가 다시 15초.
+                    // ⬛ s_inFlightSafetyNet.EndWaitingForInput(Environment.TickCount64);
+                // ⬛ }
+            // ⬛ }
 
             // ⬛ [낡은 분기 · 2026-11-28 W-S-03(작업지시서 20261128작 §2 · 설계 §2-2 ②)] 첫 로그인이면 환영 화면, 아니면 첫 화면(또는 수동 업데이트 화면).
             //   사유: 17·S18 환영 화면을 지금 판에서 닫았다 — 갈 곳은 BetaClosedRoutes.AfterLoginPath 한 곳이 같은 닫힌 주소 목록을 보고 정한다.

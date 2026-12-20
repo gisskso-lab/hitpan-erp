@@ -379,7 +379,9 @@ const WHAT = {
   termsSlow: '약관 미동의 직원 로그인 · 로그인 누른 뒤 문서 요청만 20초 늦춤(시험 장치) → 끝 = 약관 화면 /terms · 문서 이동 정확히 1건 /terms=200(안전망이 앞 이동을 덮어쓰지 않음)',
   relogin: '기존 직원 재로그인(첫 로그인 지남 · 약관 동의됨) → 문서 이동 정확히 1건 /=200 · 본 화면 /',
   loginDirect: '로그인한 채 주소창에 /login 직접 → 본 화면 / 로 감(기존 동작 보존) · 마지막 문서 /=200',
-  dialog: '새 기기 꼴 창 + [최신버젼업데이트] → 새 기기 알림 20초 열어 둠(그동안 알림 보임 · 문서 이동 0) → [확인] → 문서 이동 정확히 1건 /data/update=200 · 흰 띠 0 · 앱 표준오류 꼴 0',
+  // 🔴 DF-E-382 (PL-206 · PL-247 · PM 결재 4 「창 0 기대」) — 옛 설명 줄은 아래 ⬛ 로 남김
+  dialog: '새 기기 꼴 창 로그인 → 「기기 등록 안내」 창 0(10초 지켜봄) · 로그인 응답 새 기기=false · 문서 이동 정확히 1건 /=200 · 본 화면 / · 흰 띠 0 · 앱 표준오류 꼴 0 · 403 0 · 메인PC 확인 표 요청 0 (DF-E-382)',
+  // ⬛ [낡은 줄 · DF-E-382] dialog: '새 기기 꼴 창 + [최신버젼업데이트] → 새 기기 알림 20초 열어 둠(그동안 알림 보임 · 문서 이동 0) → [확인] →문서 이동 정확히 1건 /data/update=200 · 흰 띠 0 · 앱 표준오류 꼴 0',
   owner: '대표 화면 로그인 첫 화면 → 판매·재무 카드 전부 보임(큰 카드 · 보조 3) · 안내 한 장 0 · 흰 띠 0(+3초 · +10초) · 앱 표준오류 꼴 0 · 「권한 설정 필요」 안내는 기록만',
   owner503: '대표 첫 화면 다시 열기 · 대시보드 조회만 503(시험 장치 가로챔 · 앱 손 0) → 쉬운 알림 보임 · 흰 띠 0 · 경고 기록 [Dashboard.LoadDashboardAsync] 1 이상 · 앱 표준오류 꼴 0 · 알림 글 예외 꼴 0',
   sales: '판매 역할 직원(사원 역할 sales_user · 시험 DB) 로그인 → 출입증 역할 sales_user · 판매·재무 카드 보임 · 판매·재무 403 0 · 안내 한 장 0',
@@ -876,8 +878,12 @@ const JUDGE = Object.freeze({
   // ⬛ [낡은 줄 · B2 고침 1 이전] dialog: (o) => o.dialogShown === true && o.lostAtMs === null && o.heldMs >= HOLD_MS && o.docsDuringHold === 0 && o.clicked === true
   // ⬛ [낡은 줄 · B2 고침 1 이전]   && o.where === 'main' && o.path === UPDATE_PATH && oneDoc(o.docs, UPDATE_PATH) && cleanScreen(o) && no403(o),
   //   🔴 B2 고침 1 ①(N1) — 직원 메인PC 확인 표 요청 0
-  dialog: (o) => o.dialogShown === true && o.lostAtMs === null && o.heldMs >= HOLD_MS && o.docsDuringHold === 0 && o.clicked === true
-    && o.where === 'main' && o.path === UPDATE_PATH && oneDoc(o.docs, UPDATE_PATH) && cleanScreen(o) && no403(o) && noMc(o),
+  // ⬛ [낡은 줄 · DF-E-382 (PL-206 · PL-247)] dialog: (o) => o.dialogShown === true && o.lostAtMs === null && o.heldMs >= HOLD_MS && o.docsDuringHold === 0 && o.clicked === true
+  // ⬛ [낡은 줄 · DF-E-382 (PL-206 · PL-247)]   && o.where === 'main' && o.path === UPDATE_PATH && oneDoc(o.docs, UPDATE_PATH) && cleanScreen(o) && no403(o) && noMc(o),
+  //   🔴 DF-E-382 (PM 결재 4) — 「창 0 기대」: 새 기기 꼴 로그인에서 안내 창이 안 뜨고 · 응답 새 기기=false · 본 화면 / 로 바로 감.
+  //     되돌리면(Login.razor 창 블록 · AuthController 새 기기 표시를 살리면) 창이 뜨거나 새 기기=true ⇒ 빨강
+  dialog: (o) => o.dialogShown === false && o.deviceNew === false && o.clicked === false
+    && o.where === 'main' && o.path === HOME_PATH && oneDoc(o.docs, HOME_PATH) && cleanScreen(o) && no403(o) && noMc(o),
   // G8 · G8+ — 카드 전부(큰 카드 1 이상 · 보조 3) · 안내 한 장 0 · 흰 띠 0 · 앱 표준오류 꼴 0(「권한 설정 필요」 는 기록만)
   // ⬛ [낡은 줄 · B2 고침 1 이전] owner: (o) => o.where === 'main' && o.path === HOME_PATH && o.hero >= 1 && o.labels === OWNER_LABELS.length && o.notice === false
   // ⬛ [낡은 줄 · B2 고침 1 이전]   && bandsOff(o) && o.appErr === 0,
@@ -1736,38 +1742,58 @@ async function sceneDialog(st) {
     await page.getByLabel('아이디', { exact: true }).fill(ID.fresh, { timeout: 60000 });
     await page.getByLabel('비밀번호', { exact: true }).fill(st.freshPw);
     await page.getByLabel('비밀번호', { exact: true }).press('Tab');
-    await page.getByRole('button', { name: UPDATE_BTN }).first().click({ timeout: 60000 });
-    if (!(await seen(page, UPDATE_NOTICE, 10000))) throw new K.KitStepError('[최신버젼업데이트] 누름 안내가 안 뜸(단추가 안 눌림)');
+    // ⬛ [낡은 줄 · DF-E-382 (PL-206 · PL-247)] 「창 0 기대」로 바뀌어 [최신버젼업데이트] 갈 곳(/data/update) 꼴을 쓰지 않는다 — 착지 = 본 화면 /(설계 §3 C 시험)
+    // ⬛ await page.getByRole('button', { name: UPDATE_BTN }).first().click({ timeout: 60000 });
+    // ⬛ if (!(await seen(page, UPDATE_NOTICE, 10000))) throw new K.KitStepError('[최신버젼업데이트] 누름 안내가 안 뜸(단추가 안 눌림)');
     kb.navs.length = 0;
     kb.dx.docs.length = 0; kb.dx.fails.length = 0; kb.dx.failCount = 0; kb.dx.unhandled.length = 0;
     gtReset(kb);
-    step.now = '로그인 누름 · 새 기기 알림 기다림';
+    // ⬛ [낡은 줄 · DF-E-382] step.now = '로그인 누름 · 새 기기 알림 기다림';
+    step.now = '로그인 누름 · 새 기기 알림이 안 뜨는지 지켜봄(DF-E-382)';
     await page.getByRole('button', { name: '로그인', exact: true }).click();
     const dlg = page.locator('.mud-dialog', { hasText: DEVICE_NOTICE_TITLE }).first();
-    const shown = await dlg.waitFor({ state: 'visible', timeout: TEXT_MS }).then(() => true, () => false);
+    // ⬛ [낡은 줄 · DF-E-382] const shown = await dlg.waitFor({ state: 'visible', timeout: TEXT_MS }).then(() => true, () => false);
+    // 🔴 DF-E-382 — 지켜보는 시간 10초(옛 창은 로그인 응답 직후 떴다) · 그동안 한 번이라도 보이면 「보임」
+    let shown = false;
+    const wend = Date.now() + 10000;
+    while (Date.now() < wend) {
+      if (await dlg.isVisible().catch(() => false)) { shown = true; break; }
+      await K.sleep(250);
+    }
     const lend = Date.now() + 10000;
     while (kb.login.seen === 0 && Date.now() < lend) await K.sleep(250);
     await K.waitMasked(kb.tok);
-    if (!shown && kb.login.deviceNew !== true) {
-      throw new K.KitStepError(`못 만듦 — 새 기기 꼴 아님(로그인 응답 ${kb.login.seen}회 · 새 기기=${kb.login.deviceNew} · status=${kb.login.status})`);
+    // ⬛ [낡은 줄 · DF-E-382] if (!shown && kb.login.deviceNew !== true) {
+    // ⬛ [낡은 줄 · DF-E-382]   throw new K.KitStepError(`못 만듦 — 새 기기 꼴 아님(로그인 응답 ${kb.login.seen}회 · 새 기기=${kb.login.deviceNew} · status=${kb.login.status})`);
+    // ⬛ [낡은 줄 · DF-E-382] }
+    // 🔴 DF-E-382 — 로그인 응답을 못 봤으면 판정 재료가 없다(못 만듦) · 새 기기=true 는 판정에서 빨강(못 만듦 아님)
+    if (kb.login.seen === 0) {
+      throw new K.KitStepError(`못 만듦 — 로그인 응답을 못 봄(status=${kb.login.status})`);
     }
-    step.now = '알림 20초 열어 둠';
-    const t0 = Date.now();
-    let lostAtMs = shown ? null : 0;
-    let docsDuringHold = 0;
-    while (shown && Date.now() - t0 < HOLD_MS) {
-      await K.sleep(500);
-      const vis = await dlg.isVisible().catch(() => false);
-      if (!vis && lostAtMs === null) lostAtMs = Date.now() - t0;
-      docsDuringHold = Math.max(docsDuringHold, kb.dx.docs.length);
-    }
-    const heldMs = shown ? Date.now() - t0 : 0;
-    step.now = '알림 [확인]';
-    let clicked = false;
-    if (shown && lostAtMs === null) {
-      await dlg.getByRole('button', { name: '확인', exact: true }).click({ timeout: 10000 });
-      clicked = true;
-    }
+    // ⬛ [낡은 줄 · DF-E-382] 알림 20초 열어 둠 · [확인] 누름 — 창 0 기대라 열어 둘 창이 없다. 칸 값만 같은 이름으로 남긴다(기록 꼴 유지).
+    // ⬛ step.now = '알림 20초 열어 둠';
+    // ⬛ const t0 = Date.now();
+    // ⬛ let lostAtMs = shown ? null : 0;
+    // ⬛ let docsDuringHold = 0;
+    // ⬛ while (shown && Date.now() - t0 < HOLD_MS) {
+    // ⬛   await K.sleep(500);
+    // ⬛   const vis = await dlg.isVisible().catch(() => false);
+    // ⬛   if (!vis && lostAtMs === null) lostAtMs = Date.now() - t0;
+    // ⬛   docsDuringHold = Math.max(docsDuringHold, kb.dx.docs.length);
+    // ⬛ }
+    // ⬛ const heldMs = shown ? Date.now() - t0 : 0;
+    // ⬛ step.now = '알림 [확인]';
+    // ⬛ let clicked = false;
+    // ⬛ if (shown && lostAtMs === null) {
+    // ⬛   await dlg.getByRole('button', { name: '확인', exact: true }).click({ timeout: 10000 });
+    // ⬛   clicked = true;
+    // ⬛ }
+    const lostAtMs = null;
+    const heldMs = 0;
+    const docsDuringHold = 0;
+    const clicked = false;
+    // 🔴 DF-E-382 — 창이 떴으면(되돌림 꼴) 자리 잡기 전에 기록만 남긴다 · 누르지 않는다(누르면 「창 0」 판정이 흐려진다)
+    if (shown) console.log('K 닫힌문 장면 device-dialog-20s 「기기 등록 안내」 창이 떴다 — DF-E-382 되돌림 꼴(빨강)');
     const s = await DC.settleScreen(page, 90000);
     const lk = await landLook(kb, Date.now());
     const docs = await docsNow(kb);

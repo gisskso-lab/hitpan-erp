@@ -323,7 +323,9 @@ public sealed partial class ApprovalRetiredAccessGateDbTests : IDisposable
 
     // ══ G-AR3 — 예전에 폐기·거부된 컴퓨터 ══
 
-    [Fact(DisplayName = "G-AR3 🔴 revoked·rejected 직원 줄 — 로그인 허용 · 사유 비움 · 줄은 안쪽 규칙대로 pending 으로 돌아감(표시용) · 대조군(옛 판정 막힘)")]
+    // ⬛ [낡은 줄 · DF-E-382 (PL-206 · PL-247)] [Fact(DisplayName = "G-AR3 🔴 revoked·rejected 직원 줄 — 로그인 허용 · 사유 비움 · 줄은 안쪽 규칙대로 pending 으로 돌아감(표시용) · 대조군(옛 판정 막힘)")]
+    // 🔴 DF-E-382 — 안쪽이 더는 pending 으로 되돌려 쓰지 않는다(상태 그대로). 기대만 새 꼴로 · 나머지 단언 그대로.
+    [Fact(DisplayName = "G-AR3 🔴 revoked·rejected 직원 줄 — 로그인 허용 · 사유 비움 · 줄 상태 그대로(revoked·rejected · DF-E-382) · 대조군(옛 판정 막힘)")]
     public async Task AR3_Revoked_And_Rejected_Rows_Allowed()
     {
         if (!Ready("G-AR3")) return;
@@ -345,9 +347,12 @@ public sealed partial class ApprovalRetiredAccessGateDbTests : IDisposable
         Assert.Equal(revId, rv.deviceId);
         Assert.Equal(rejId, rj.deviceId);
 
-        // 안쪽(옛 :458·:538) 규칙은 무접촉 — 둘 다 pending 으로 돌아가 있다. 대조군: 옛 승인 판정은 둘 다 막는다
-        Assert.Equal("pending", (await RowAsync(db, revId)).status);
-        Assert.Equal("pending", (await RowAsync(db, rejId)).status);
+        // ⬛ [낡은 줄 · DF-E-382 (PL-206 · PL-247)] 안쪽(옛 :458·:538) 규칙은 무접촉 — 둘 다 pending 으로 돌아가 있다. 대조군: 옛 승인 판정은 둘 다 막는다
+        // ⬛ Assert.Equal("pending", (await RowAsync(db, revId)).status);
+        // ⬛ Assert.Equal("pending", (await RowAsync(db, rejId)).status);
+        // 🔴 DF-E-382 — 안쪽은 상태를 바꾸지 않는다(승인 대기 줄 0). 대조군: 옛 승인 판정은 둘 다 막는다(표시는 폐기 · 거절 그대로)
+        Assert.Equal("revoked", (await RowAsync(db, revId)).status);
+        Assert.Equal("rejected", (await RowAsync(db, rejId)).status);
         Assert.False(await svc.IsDeviceApprovedAsync(revId, _tenantA));
         Assert.False(await svc.IsDeviceApprovedAsync(rejId, _tenantA));
         // 줄이 늘지 않았다(새 기기로 잡지 않았다)
