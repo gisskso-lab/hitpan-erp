@@ -1,0 +1,14 @@
+2026-12-20T13:44:06.270Z | tabL_open | tab=L | open=/backoffice/login | status=200 | pw_inputs=1
+2026-12-20T13:44:09.373Z | login1_open | tab=A | open=/backoffice/login | status=200 | pw_inputs=1
+2026-12-20T13:44:09.373Z | login1_wait | tab=A | path=/backoffice/login | hand=owner_only
+2026-12-20T13:44:34.508Z | login1_done | path=/admin/tenants | nav_links=11
+2026-12-20T13:45:01.985Z | wrongpw_open | tab=A | open=/backoffice/login | status=200 | pw_inputs=1
+2026-12-20T13:45:01.986Z | wrongpw_wait | tab=A | path=/backoffice/login | hand=owner_only
+2026-12-20T13:46:10.785Z | wrongpw_error | path=/backoffice/login | text=이메일 또는 비밀번호가 올바르지 않습니다 | retry=0
+2026-12-20T13:46:13.838Z | none_account_open | tab=A | open=/backoffice/login | status=200 | pw_inputs=1
+2026-12-20T13:46:19.997Z | empty_open | tab=A | open=/backoffice/login | status=200 | pw_inputs=1
+2026-12-20T13:46:28.096Z | login2_open | tab=A | open=/backoffice/login | status=200 | pw_inputs=1
+2026-12-20T13:46:28.097Z | login2_wait | tab=A | path=/backoffice/login | hand=owner_only
+2026-12-20T13:47:52.904Z | login2_done | path=/admin/tenants | nav_links=11
+2026-12-20T14:44:06.285Z | login3_wait | tab=L | path=/backoffice/login | hand=owner_only
+2026-12-20T14:44:19.045Z | login3_error | path=/backoffice/login | text=보안 세션이 만료되었습니다. 다시 로그인해 주세요. | retry=0
