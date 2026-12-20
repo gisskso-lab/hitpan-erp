@@ -1,0 +1,7 @@
+# files NOT carried (DC-682 photos / registry exports / binary): name | bytes | sha256 - originals stay in the private folder
+T-20_s3\ | subdir | not carried
+T-20_s7\ | subdir | not carried
+T-20_x-1\ | subdir | not carried
+T-20_x-2\ | subdir | not carried
+T-20_x-3\ | subdir | not carried
+T-20_x-4\ | subdir | not carried

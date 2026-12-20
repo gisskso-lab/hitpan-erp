@@ -1,0 +1,2 @@
+# files NOT carried (DC-682 photos / registry exports / binary): name | bytes | sha256 - originals stay in the private folder
+page_after_idle_click.full | bytes=1638 | sha256=2944a4bf22e06ccffa09fa6f295835f6362ce22fe40ea6166b27967c49f28d0d | binary / not text | not carried
