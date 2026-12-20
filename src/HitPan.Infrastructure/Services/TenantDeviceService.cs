@@ -457,20 +457,38 @@ public sealed class TenantDeviceService : ITenantDeviceService
             // ══════════════════════════════════════════════════════════════
             if (status == "revoked" && !isMainPc)
             {
+                // ⬛ [낡은 줄 · 2026-12-16 PL-206 DF-E-382] 사유: 로그인이 기기 줄 상태를 `pending` 으로 바꿔 쓰던 승인제 잔재 —
+                //   대표 PL-206 「자료관리PC등록만 있어야지」 · DC-055(승인제 폐기) · 로그인은 기기 줄 상태를 바꾸지 않는다.
+                //   (8/20 「기기 등록 전 상태로 회귀」 = DC-549 · 승인제 전제 → DC-055 · DC-607 · PL-206 으로 대체)
+                // await _db.ExecuteAsync(new CommandDefinition(
+                //     """
+                //     UPDATE tenant_devices
+                //     SET status = 'pending',
+                //         revoked_at = NULL,
+                //         revoked_reason = NULL,
+                //         last_seen_at = NOW(6),
+                //         ip_address = @Ip
+                //     WHERE device_id = @Id AND tenant_id = @TenantId
+                //     """,
+                //     new { Id = id, TenantId = tenantId, Ip = ipAddress }, cancellationToken: ct));
+                //
+                // await _audit.LogAsync("device_reapply_after_revoke", "device", id,
+                //     reason: "폐기된 기기의 재신청 — 등록 전 상태로 회귀 (20260820작3)", ct: ct);
+
+                // 🔴 2026-12-16 PL-206 DF-E-382 W7 — 접속 기록만 남긴다(상태 · 폐기 기록 그대로 · 「재신청」 감사 0).
+                //   조건문(`&& !isMainPc` · 8/11 P0 구제 겸함)과 아래 `return` 꼴은 그대로 — 바깥이 늘 허용으로 받는다.
                 await _db.ExecuteAsync(new CommandDefinition(
                     """
                     UPDATE tenant_devices
-                    SET status = 'pending',
-                        revoked_at = NULL,
-                        revoked_reason = NULL,
-                        last_seen_at = NOW(6),
+                    SET last_seen_at = NOW(6),
                         ip_address = @Ip
                     WHERE device_id = @Id AND tenant_id = @TenantId
                     """,
                     new { Id = id, TenantId = tenantId, Ip = ipAddress }, cancellationToken: ct));
 
-                await _audit.LogAsync("device_reapply_after_revoke", "device", id,
-                    reason: "폐기된 기기의 재신청 — 등록 전 상태로 회귀 (20260820작3)", ct: ct);
+                _logger.LogInformation(
+                    "[TenantDeviceService] 폐기 이름표 기기 줄 로그인 — 상태는 바꾸지 않는다(PL-206). tenant={TenantId} device={DeviceId}",
+                    tenantId, id);
 
                 // 🔴 사장님 문구 (2026-08-20): *"폐기된 기기입니다. 관리자의 재승인이 필요합니다."*
                 //   ⚠️ 폐기였다는 사실을 **숨기지 않는다** — 그냥 대기와 구분되어야 직원이 상황을 안다.
@@ -537,20 +555,38 @@ public sealed class TenantDeviceService : ITenantDeviceService
             //   ⚠️ `revoked` 는 여기로 오지 않는다(위에서 이미 갈렸다). 폐기는 폐기로 남는다.
             if (status == "rejected")
             {
+                // ⬛ [낡은 줄 · 2026-12-16 PL-206 DF-E-382] 사유: 로그인이 거절 줄을 `pending` 으로 바꿔 쓰던 승인제 잔재 —
+                //   대표 PL-206 「자료관리PC등록만 있어야지」 · DC-055(승인제 폐기) · 로그인은 기기 줄 상태를 바꾸지 않는다.
+                //   (8/18 「거절하면 첫 화면 회귀」 = DC-540 · 승인제 전제 → DC-055 · DC-607 · PL-206 으로 대체)
+                // await _db.ExecuteAsync(new CommandDefinition(
+                //     """
+                //     UPDATE tenant_devices
+                //     SET status = 'pending',
+                //         revoked_at = NULL,
+                //         revoked_reason = NULL,
+                //         last_seen_at = NOW(6),
+                //         ip_address = @Ip
+                //     WHERE device_id = @Id AND tenant_id = @TenantId
+                //     """,
+                //     new { Id = id, TenantId = tenantId, Ip = ipAddress }, cancellationToken: ct));
+                //
+                // await _audit.LogAsync("device_reapply", "device", id,
+                //     reason: "거절된 기기의 재신청", ct: ct);
+
+                // 🔴 2026-12-16 PL-206 DF-E-382 W8 — 접속 기록만 남긴다(상태 그대로 · 「재신청」 감사 0).
+                //   메인PC `rejected` 자가회복(바로 위 갈래 · DP-2 · 8/16 P0)은 손 0 — 거기서 `approved` 가 돼 여기 오지 않는다.
                 await _db.ExecuteAsync(new CommandDefinition(
                     """
                     UPDATE tenant_devices
-                    SET status = 'pending',
-                        revoked_at = NULL,
-                        revoked_reason = NULL,
-                        last_seen_at = NOW(6),
+                    SET last_seen_at = NOW(6),
                         ip_address = @Ip
                     WHERE device_id = @Id AND tenant_id = @TenantId
                     """,
                     new { Id = id, TenantId = tenantId, Ip = ipAddress }, cancellationToken: ct));
 
-                await _audit.LogAsync("device_reapply", "device", id,
-                    reason: "거절된 기기의 재신청", ct: ct);
+                _logger.LogInformation(
+                    "[TenantDeviceService] 거절 이름표 기기 줄 로그인 — 상태는 바꾸지 않는다(PL-206). tenant={TenantId} device={DeviceId}",
+                    tenantId, id);
 
                 return (false, "기기 승인 대기 중입니다.", id, false);
             }

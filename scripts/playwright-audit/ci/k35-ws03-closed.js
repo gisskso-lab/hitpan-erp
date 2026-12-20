@@ -379,7 +379,8 @@ const WHAT = {
   termsSlow: '약관 미동의 직원 로그인 · 로그인 누른 뒤 문서 요청만 20초 늦춤(시험 장치) → 끝 = 약관 화면 /terms · 문서 이동 정확히 1건 /terms=200(안전망이 앞 이동을 덮어쓰지 않음)',
   relogin: '기존 직원 재로그인(첫 로그인 지남 · 약관 동의됨) → 문서 이동 정확히 1건 /=200 · 본 화면 /',
   loginDirect: '로그인한 채 주소창에 /login 직접 → 본 화면 / 로 감(기존 동작 보존) · 마지막 문서 /=200',
-  dialog: '새 기기 꼴 창 + [최신버젼업데이트] → 새 기기 알림 20초 열어 둠(그동안 알림 보임 · 문서 이동 0) → [확인] → 문서 이동 정확히 1건 /data/update=200 · 흰 띠 0 · 앱 표준오류 꼴 0',
+  // ⬛ [낡은 줄 · 2026-12-16 PL-206 DF-E-382 W6] dialog: '새 기기 꼴 창 + [최신버젼업데이트] → 새 기기 알림 20초 열어 둠(그동안 알림 보임 · 문서 이동 0) → [확인] → 문서 이동 정확히 1건 /data/update=200 · 흰 띠 0 · 앱 표준오류 꼴 0',
+  dialog: '약관 동의된 직원 · 새 기기(런마다 새 hitpan_fp_id · 이 런 다른 창에 없던 장비넘버가 로그인 응답에 옴) + [최신버젼업데이트] → 「기기 등록 안내」 창 0(20초 지켜봄) · 응답 새 기기 거짓 · 문서 이동 정확히 1건 /data/update=200 · 흰 띠 0 · 앱 표준오류 꼴 0(DF-E-382)',
   owner: '대표 화면 로그인 첫 화면 → 판매·재무 카드 전부 보임(큰 카드 · 보조 3) · 안내 한 장 0 · 흰 띠 0(+3초 · +10초) · 앱 표준오류 꼴 0 · 「권한 설정 필요」 안내는 기록만',
   owner503: '대표 첫 화면 다시 열기 · 대시보드 조회만 503(시험 장치 가로챔 · 앱 손 0) → 쉬운 알림 보임 · 흰 띠 0 · 경고 기록 [Dashboard.LoadDashboardAsync] 1 이상 · 앱 표준오류 꼴 0 · 알림 글 예외 꼴 0',
   sales: '판매 역할 직원(사원 역할 sales_user · 시험 DB) 로그인 → 출입증 역할 sales_user · 판매·재무 카드 보임 · 판매·재무 403 0 · 안내 한 장 0',
@@ -396,7 +397,8 @@ const WHAT = {
   //   (MainLayout.razor:2 [Authorize] · :106 ~ :108 NotAuthorized → RedirectToLogin)을 써서 로그인 없으면 /login 으로 간다(main 과 같음).
   //   ⇒ 로그인 없음 = /login 착지 · 로그인한 휴대폰 = 안내 — 둘 다 잰다(키 그대로 · 약하게 하지 않음).
   phone: '휴대폰 화면 크기 · /m/device-register(옛 QR 주소) — 로그인 없음 → /login 착지(MainLayout 문 · 화면 손 0) · 로그인한 휴대폰 → 「등록 없이 로그인」 안내 · 두 번 다 옛 등록 물음 0 · 옛 등록 요청 0 · 흰 띠 0',
-  gate: '기기 관문 · 메인PC 확인 길 그대로 — 새 직원 브라우저 세션으로 GET api/devices/gate-status · is-main-pc 둘 다 200',
+  // ⬛ [낡은 줄 · 2026-12-16 PL-206 DF-E-382 W9] gate: '기기 관문 · 메인PC 확인 길 그대로 — 새 직원 브라우저 세션으로 GET api/devices/gate-status · is-main-pc 둘 다 200',
+  gate: '승인제 관문 닫힘 · 메인PC 확인 길 그대로 — 새 직원 브라우저 세션으로 GET api/devices/gate-status 200 JSON 아님(처리기 도달 0 · DF-E-382 W9) · is-main-pc 200',
   token: '닫힌 문 POST api/devices/mobile-token(대표 세션) → 처리기 도달 0(등록 토큰 표 · 기기 표 행 변화 0 · 처리기 글 0) · 상태 숫자 · 본문 꼴은 기록만',
   register: '닫힌 문 POST api/devices/mobile-register(대표 세션 · 시험 DB 에 심은 쓸 수 있는 토큰) → 처리기 도달 0(심은 토큰 안 쓰임 · 기기 표 행 변화 0 · 처리기 글 0) · 로그인 없는 호출 숫자도 기록만',
 };
@@ -876,7 +878,11 @@ const JUDGE = Object.freeze({
   // ⬛ [낡은 줄 · B2 고침 1 이전] dialog: (o) => o.dialogShown === true && o.lostAtMs === null && o.heldMs >= HOLD_MS && o.docsDuringHold === 0 && o.clicked === true
   // ⬛ [낡은 줄 · B2 고침 1 이전]   && o.where === 'main' && o.path === UPDATE_PATH && oneDoc(o.docs, UPDATE_PATH) && cleanScreen(o) && no403(o),
   //   🔴 B2 고침 1 ①(N1) — 직원 메인PC 확인 표 요청 0
-  dialog: (o) => o.dialogShown === true && o.lostAtMs === null && o.heldMs >= HOLD_MS && o.docsDuringHold === 0 && o.clicked === true
+  // ⬛ [낡은 줄 · 2026-12-16 PL-206 DF-E-382 W6] 사유: 새 기기 알림 창이 뜨는 것을 합격으로 보던 판정 — 대표 PL-206 「기기등록을 왜해??」 · 창을 걷음(W1 · W5)
+  // ⬛ dialog: (o) => o.dialogShown === true && o.lostAtMs === null && o.heldMs >= HOLD_MS && o.docsDuringHold === 0 && o.clicked === true
+  // ⬛   && o.where === 'main' && o.path === UPDATE_PATH && oneDoc(o.docs, UPDATE_PATH) && cleanScreen(o) && no403(o) && noMc(o),
+  //   🔴 2026-12-16 DF-E-382 W6 — 새 기기(런마다 새 hitpan_fp_id · 서버가 새 장비넘버를 냄) 로그인 → 창 0(20초 지켜봄) · 응답 새 기기 거짓 · 업무 화면 착지 · 문서 이동 1건 · 403 알림 0 세 겹
+  dialog: (o) => o.dialogShown === false && o.everShown === false && o.deviceNew === false && o.watchedMs >= HOLD_MS
     && o.where === 'main' && o.path === UPDATE_PATH && oneDoc(o.docs, UPDATE_PATH) && cleanScreen(o) && no403(o) && noMc(o),
   // G8 · G8+ — 카드 전부(큰 카드 1 이상 · 보조 3) · 안내 한 장 0 · 흰 띠 0 · 앱 표준오류 꼴 0(「권한 설정 필요」 는 기록만)
   // ⬛ [낡은 줄 · B2 고침 1 이전] owner: (o) => o.where === 'main' && o.path === HOME_PATH && o.hero >= 1 && o.labels === OWNER_LABELS.length && o.notice === false
@@ -1128,7 +1134,10 @@ async function sceneHome(st) {
     const g = await K.apiCall('GET', '/api/devices/gate-status', { sess });
     const m = await K.apiCall('GET', '/api/devices/is-main-pc', { sess });
     const isMain = m.json && typeof m.json === 'object' ? (m.json.isMainPc ?? m.json.IsMainPc ?? null) : null;
-    const pass = g.status === 200 && !!g.json && m.status === 200 && typeof isMain === 'boolean';
+    // ⬛ [낡은 줄 · 2026-12-16 PL-206 DF-E-382 W9] 사유: gate-status 는 승인제 라우트라 [NonAction] 으로 닫힘(CTO K12) — 200 JSON 이면 이제 빨강
+    // ⬛ const pass = g.status === 200 && !!g.json && m.status === 200 && typeof isMain === 'boolean';
+    //   🔴 2026-12-16 DF-E-382 W9 — gate-status 처리기 도달 0(200 JSON 아님 · 설치본 fallback 의 HTML 200 은 JSON 아님) · 자료관리PC 길 is-main-pc 는 그대로 200
+    const pass = !(g.status === 200 && !!g.json) && m.status === 200 && typeof isMain === 'boolean';
     rec(st, 'gate', { pass, got: { gateStatus: g.status, gateBody: g.json ? 'JSON' : '없음', isMainPcStatus: m.status, isMainPc: isMain } });
   } catch (e) {
     dev(st, 'gate', step3, e);
@@ -1731,6 +1740,15 @@ async function sceneDialog(st) {
     if (!st.prepOk) throw new K.KitStepError(`준비 실패 — ${st.prepWhy}`);
     step.now = '새 기기 꼴 창 열기 · [최신버젼업데이트]';
     kb = await openCtx(st, 'S3DLG', D1_CTX);
+    // 🔴 2026-12-16 DF-E-382 W6 · CTO R1(P1) — 런마다 새 지문. 없으면 HFPv2-+환경 해시라 같은 런 앞 창이 만든 줄과 겹쳐 되돌린 판에서도 창 0(거짓 초록).
+    const fpRun = `HFPv2-ci382-${Date.now().toString(36)}-${Math.random().toString(16).slice(2, 12)}`;
+    await kb.context.addInitScript((v) => {
+      try {
+        if (!window.localStorage.getItem('hitpan_fp_id')) window.localStorage.setItem('hitpan_fp_id', v);
+      } catch (e) {
+        console.warn('[K35-S3-7] hitpan_fp_id 넣기 실패 — 아래 「못 만듦」 조건이 잡는다', String(e && e.name));
+      }
+    }, fpRun);
     const page = kb.page;
     await page.goto(`${K.BASE}${LOGIN_PATH}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
     await page.getByLabel('아이디', { exact: true }).fill(ID.fresh, { timeout: 60000 });
@@ -1744,42 +1762,68 @@ async function sceneDialog(st) {
     step.now = '로그인 누름 · 새 기기 알림 기다림';
     await page.getByRole('button', { name: '로그인', exact: true }).click();
     const dlg = page.locator('.mud-dialog', { hasText: DEVICE_NOTICE_TITLE }).first();
-    const shown = await dlg.waitFor({ state: 'visible', timeout: TEXT_MS }).then(() => true, () => false);
+    // ⬛ [낡은 줄 · 2026-12-16 PL-206 DF-E-382 W6] 사유: 창이 뜨기를 기다려 20초 열어 두고 [확인] 을 누르던 흐름 — 창을 걷음(W1 · W5) · 아래 새 흐름이 20초 지켜본다
+    // ⬛ const shown = await dlg.waitFor({ state: 'visible', timeout: TEXT_MS }).then(() => true, () => false);
+    // ⬛ const lend = Date.now() + 10000;
+    // ⬛ while (kb.login.seen === 0 && Date.now() < lend) await K.sleep(250);
+    // ⬛ await K.waitMasked(kb.tok);
+    // ⬛ if (!shown && kb.login.deviceNew !== true) {
+    // ⬛   throw new K.KitStepError(`못 만듦 — 새 기기 꼴 아님(로그인 응답 ${kb.login.seen}회 · 새 기기=${kb.login.deviceNew} · status=${kb.login.status})`);
+    // ⬛ }
+    // ⬛ step.now = '알림 20초 열어 둠';
+    // ⬛ const t0 = Date.now();
+    // ⬛ let lostAtMs = shown ? null : 0;
+    // ⬛ let docsDuringHold = 0;
+    // ⬛ while (shown && Date.now() - t0 < HOLD_MS) { await K.sleep(500); const vis = await dlg.isVisible().catch(() => false);
+    // ⬛   if (!vis && lostAtMs === null) lostAtMs = Date.now() - t0; docsDuringHold = Math.max(docsDuringHold, kb.dx.docs.length); }
+    // ⬛ const heldMs = shown ? Date.now() - t0 : 0;
+    // ⬛ step.now = '알림 [확인]';
+    // ⬛ let clicked = false;
+    // ⬛ if (shown && lostAtMs === null) { await dlg.getByRole('button', { name: '확인', exact: true }).click({ timeout: 10000 }); clicked = true; }
+    // 🔴 2026-12-16 DF-E-382 W6 — 로그인 누른 때부터 20초 지켜봄 · 창이 한 번이라도 보이면 빨강(보였을 때 [확인] 은 눌러 착지 판정은 이어 감)
+    step.now = '로그인 누름 · 20초 창 0 지켜봄';
+    const t0 = Date.now();
+    let everShown = false;
+    let firstShownMs = null;
+    let clicked = false;
+    while (Date.now() - t0 < HOLD_MS) {
+      await K.sleep(500);
+      const vis = await dlg.isVisible().catch(() => false);
+      if (vis && !everShown) { everShown = true; firstShownMs = Date.now() - t0; }
+      if (vis && !clicked) {
+        clicked = await dlg.getByRole('button', { name: '확인', exact: true }).click({ timeout: 5000 }).then(() => true, () => false);
+      }
+    }
+    const watchedMs = Date.now() - t0;
+    const shown = await dlg.isVisible().catch(() => false);
     const lend = Date.now() + 10000;
     while (kb.login.seen === 0 && Date.now() < lend) await K.sleep(250);
     await K.waitMasked(kb.tok);
-    if (!shown && kb.login.deviceNew !== true) {
-      throw new K.KitStepError(`못 만듦 — 새 기기 꼴 아님(로그인 응답 ${kb.login.seen}회 · 새 기기=${kb.login.deviceNew} · status=${kb.login.status})`);
+    // 「못 만듦」 셋 — 로그인 응답 없음 · 약관 필요 계정(/terms 로 먼저 가 창이 원래 안 뜸 · F25) · 새 장비넘버 아님(CTO R1)
+    if (kb.login.seen === 0 || kb.login.terms !== false) {
+      throw new K.KitStepError(`못 만듦 — 약관 동의된 로그인 아님(로그인 응답 ${kb.login.seen}회 · 약관 필요=${kb.login.terms} · status=${kb.login.status})`);
     }
-    step.now = '알림 20초 열어 둠';
-    const t0 = Date.now();
-    let lostAtMs = shown ? null : 0;
-    let docsDuringHold = 0;
-    while (shown && Date.now() - t0 < HOLD_MS) {
-      await K.sleep(500);
-      const vis = await dlg.isVisible().catch(() => false);
-      if (!vis && lostAtMs === null) lostAtMs = Date.now() - t0;
-      docsDuringHold = Math.max(docsDuringHold, kb.dx.docs.length);
+    const otherDevs = new Set(st.kbs.filter((x) => x !== kb).map((x) => x.tok && x.tok.deviceId).filter(Boolean));
+    if (!kb.tok.deviceId || otherDevs.has(kb.tok.deviceId)) {
+      throw new K.KitStepError(`못 만듦 — 새 기기 꼴 아님(응답 장비넘버 ${kb.tok.deviceId ? '이 런 다른 창과 같음' : '없음'} · 새 지문 넣음 ${fpRun.length > 0})`);
     }
-    const heldMs = shown ? Date.now() - t0 : 0;
-    step.now = '알림 [확인]';
-    let clicked = false;
-    if (shown && lostAtMs === null) {
-      await dlg.getByRole('button', { name: '확인', exact: true }).click({ timeout: 10000 });
-      clicked = true;
-    }
+    const lostAtMs = null;
+    const heldMs = 0;
+    const docsDuringHold = 0;
     const s = await DC.settleScreen(page, 90000);
     const lk = await landLook(kb, Date.now());
     const docs = await docsNow(kb);
     // ⬛ [낡은 줄 · 갈래 B2 이전] const o = gather(kb, s, lk, docs, { dialogShown: shown, lostAtMs, heldMs, docsDuringHold, clicked, deviceNew: kb.login.deviceNew });
     const sn = snackTally(await seenSnacks(kb.page)); // 🔴 갈래 B2(D17 ⓒ)
-    const o = gather(kb, s, lk, docs, { dialogShown: shown, lostAtMs, heldMs, docsDuringHold, clicked, deviceNew: kb.login.deviceNew, ...sn });
+    // ⬛ [낡은 줄 · 2026-12-16 DF-E-382 W6] const o = gather(kb, s, lk, docs, { dialogShown: shown, lostAtMs, heldMs, docsDuringHold, clicked, deviceNew: kb.login.deviceNew, ...sn });
+    const o = gather(kb, s, lk, docs, { dialogShown: shown, lostAtMs, heldMs, docsDuringHold, clicked, deviceNew: kb.login.deviceNew, everShown, firstShownMs, watchedMs, ...sn });
     const pass = JUDGE.dialog(o);
     sceneLog(kb, 'device-dialog-20s', { ...o, pass });
     console.log(`K 닫힌문 장면 device-dialog-20s 알림 보임=${shown} · 사라짐 ${lostAtMs === null ? '없음' : `+${lostAtMs}ms`} · 열어 둔 ${heldMs}ms · 그동안 문서 ${docsDuringHold} · [확인] ${clicked}`);
     // ⬛ [낡은 줄 · 갈래 B2 이전] const got = gotOf(o, ['dialogShown', 'lostAtMs', 'heldMs', 'docsDuringHold', 'clicked', 'where', 'path', 'docs', 'band3', 'band10', 'appErr']);
     // ⬛ [낡은 줄 · B2 고침 1 이전] const got = gotOf(o, ['dialogShown', 'lostAtMs', 'heldMs', 'docsDuringHold', 'clicked', 'where', 'path', 'docs', 'band3', 'band10', 'appErr', 'f403n', 'h403', 'forbidSeen', 'f403list']);
-    const got = gotOf(o, ['dialogShown', 'lostAtMs', 'heldMs', 'docsDuringHold', 'clicked', 'where', 'path', 'docs', 'band3', 'band10', 'appErr', 'f403n', 'h403', 'forbidSeen', 'seenErr', 'mcReq', 'f403list']);
+    // ⬛ [낡은 줄 · 2026-12-16 DF-E-382 W6] const got = gotOf(o, ['dialogShown', 'lostAtMs', 'heldMs', 'docsDuringHold', 'clicked', 'where', 'path', 'docs', 'band3', 'band10', 'appErr', 'f403n', 'h403', 'forbidSeen', 'seenErr', 'mcReq', 'f403list']);
+    const got = gotOf(o, ['dialogShown', 'everShown', 'firstShownMs', 'watchedMs', 'deviceNew', 'clicked', 'where', 'path', 'docs', 'band3', 'band10', 'appErr', 'f403n', 'h403', 'forbidSeen', 'seenErr', 'mcReq', 'f403list']);
     rec(st, 'dialog', { pass, got: pass ? got : { ...got, dx: diag(kb) } });
   } catch (e) {
     dev(st, 'dialog', step, e);

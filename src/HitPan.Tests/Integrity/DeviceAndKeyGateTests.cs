@@ -706,10 +706,15 @@ public sealed class DeviceAndKeyGateTests : IDisposable
         var statusNow = await db.ExecuteScalarAsync<string>(
             "SELECT status FROM tenant_devices WHERE device_id = @Id", new { Id = deviceId });
 
+        // ⬛ [낡은 줄 · 2026-12-16 PL-206 DF-E-382 V9] 사유: 「거절하면 첫 화면 회귀」(8/18 · DC-540)는 승인제 전제 → DC-055 · DC-607 · PL-206 으로 대체(CTO K15).
+        // Assert.True(
+        //     statusNow == "pending",
+        //     $"다시 신청했는데 상태가 대기(pending)로 돌아오지 않았다(지금: {statusNow}). " +
+        //     "대표 화면의 승인 대기 목록에 다시 뜨지 않으면 대표는 승인할 기회조차 없다.");
+        // 🔴 2026-12-16 DF-E-382 V9 — 로그인은 기기 줄 상태를 바꾸지 않는다(근거 A · PL-206). W8 을 되돌리면 pending 이 되어 빨강.
         Assert.True(
-            statusNow == "pending",
-            $"다시 신청했는데 상태가 대기(pending)로 돌아오지 않았다(지금: {statusNow}). " +
-            "대표 화면의 승인 대기 목록에 다시 뜨지 않으면 대표는 승인할 기회조차 없다.");
+            statusNow == "rejected",
+            $"로그인이 거절 줄 상태를 바꿨다(지금: {statusNow}) — 로그인은 기기 줄 상태를 바꾸지 않는다(PL-206 DF-E-382 W8).");
     }
 
     /// <summary>
@@ -760,9 +765,11 @@ public sealed class DeviceAndKeyGateTests : IDisposable
         //     사장님 오더로 폐기 기기는 이제 **로그인은 통과하고 대기(pending)로 회귀**한다
         //     (*"관리자에게 문의하세요" 로 끝나면 문의해도 대표가 손쓸 자리가 없다* — 실측).
         //     ⇒ 판정을 **표의 status** 로 옮긴다. 값이 더 정확해질 뿐 **막는 사실은 그대로**다.
-        Assert.False(allowed,
-            "🔴 폐기된 기기가 **바로 통과**했다 — 대표가 '못 쓰게 해' 라고 누른 것이 무효가 됐다. " +
-            "회귀는 대기(pending)까지다. 승인은 대표가 누른다.");
+        // ⬛ [낡은 줄 · 2026-12-16 PL-206 DF-E-382 V9] 사유: 10/5 「늘 허용」(DC-055)과 이미 어긋나 있던 단언 — 폐기 뜻은 아래 status != approved 로 지킨다.
+        // Assert.False(allowed,
+        //     "🔴 폐기된 기기가 **바로 통과**했다 — 대표가 '못 쓰게 해' 라고 누른 것이 무효가 됐다. " +
+        //     "회귀는 대기(pending)까지다. 승인은 대표가 누른다.");
+        Assert.True(allowed, "폐기 이름표 기기 로그인이 막혔다 — 기기 상태로 로그인을 막지 않는다(DC-055 · PL-206 DF-E-382).");
 
         var statusAfter = await db.ExecuteScalarAsync<string>(
             "SELECT status FROM tenant_devices WHERE device_id = @Id", new { Id = deviceId });
@@ -832,13 +839,19 @@ public sealed class DeviceAndKeyGateTests : IDisposable
         // ② 표가 대기로 회귀했는가 — 대표의 승인 대기 목록에 다시 떠야 한다.
         var statusNow = await db.ExecuteScalarAsync<string>(
             "SELECT status FROM tenant_devices WHERE device_id = @Id", new { Id = deviceId });
-        Assert.True(statusNow == "pending",
-            $"폐기 기기가 대기로 회귀하지 않았다(지금: {statusNow}). " +
-            "대표 화면 승인 대기 목록에 뜨지 않으면 대표는 승인할 기회조차 없다.");
-
-        // ③ 🔴 그러나 통과는 아니다 — 폐기의 뜻이 남는 자리.
-        Assert.False(allowed,
-            "🔴 폐기된 기기가 **그대로 통과**했다 — 재접속만으로 폐기가 풀리면 안 된다.");
+        // ⬛ [낡은 줄 · 2026-12-16 PL-206 DF-E-382 V9] 사유: 「기기 등록 전 상태로 회귀」(8/20 · DC-549)는 승인제 전제 → DC-055 · DC-607 · PL-206 으로 대체(CTO K15)
+        //   · ③ 「통과 아님」은 10/5 「늘 허용」(DC-055)과 이미 어긋나 있던 단언.
+        // Assert.True(statusNow == "pending",
+        //     $"폐기 기기가 대기로 회귀하지 않았다(지금: {statusNow}). " +
+        //     "대표 화면 승인 대기 목록에 뜨지 않으면 대표는 승인할 기회조차 없다.");
+        //
+        // // ③ 🔴 그러나 통과는 아니다 — 폐기의 뜻이 남는 자리.
+        // Assert.False(allowed,
+        //     "🔴 폐기된 기기가 **그대로 통과**했다 — 재접속만으로 폐기가 풀리면 안 된다.");
+        // 🔴 2026-12-16 DF-E-382 V9 — 줄 상태 그대로(revoked) · 로그인 허용(10/5 · DC-055). W7 을 되돌리면 pending 이 되어 빨강.
+        Assert.True(statusNow == "revoked",
+            $"로그인이 폐기 줄 상태를 바꿨다(지금: {statusNow}) — 로그인은 기기 줄 상태를 바꾸지 않는다(PL-206 DF-E-382 W7).");
+        Assert.True(allowed, "폐기 이름표 기기 로그인이 막혔다 — 기기 상태로 로그인을 막지 않는다(DC-055 · PL-206).");
 
         // ④ 🔴 옛 인증키는 죽은 채다 — 회귀가 열쇠를 되살리지 않는다(G-DP1 무회귀).
         var (hashNow, _) = await ReadRowAsync(db, deviceId);
