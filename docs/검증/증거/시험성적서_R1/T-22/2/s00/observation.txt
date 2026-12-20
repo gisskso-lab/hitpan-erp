@@ -1,0 +1,7 @@
+2026-12-20T18:46:23.408Z | step_start T-22_s0
+2026-12-20T18:46:28.574Z | tenant_rows=6 | tenant_pager=0 | tenant_more=none | signup_rows=5 | signup_pager=0 | signup_more=none
+2026-12-20T18:46:28.574Z | role_B tenant_eq=1 | tenant_like=1 | signup_eq=1 | signup_like=1 | expect=1/1/1/1 | code=T-008 | tenant_status=대기 | signup_status=신청 | signup_code_same=true
+2026-12-20T18:46:28.574Z | role_A tenant_eq=1 | tenant_like=1 | signup_eq=1 | signup_like=1 | expect=1/1/1/1 | code=T-009 | tenant_status=대기 | signup_status=신청 | signup_code_same=true
+2026-12-20T18:46:28.574Z | cap approve=1 | del=2 | restore=0 | guard=true
+2026-12-20T18:46:28.575Z | non_get=POST /_blazor/disconnect x2, POST /_blazor/negotiate x2
+2026-12-20T18:46:28.575Z | step_end T-22_s0

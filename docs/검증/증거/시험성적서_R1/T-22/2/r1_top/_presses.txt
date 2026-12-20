@@ -1,0 +1,4 @@
+2026-12-20T18:46:35.240Z | press kind=del | tag=z1_confirm | used=1 | cap=2
+2026-12-20T18:46:47.562Z | press kind=approve | tag=z4_approve | used=1 | cap=1
+2026-12-20T18:47:05.411Z | press kind=del | tag=z3_confirm | used=2 | cap=2
+2026-12-20T18:47:15.166Z | summary | approve=1/1 | del=2/2 | restore=0/0 | why=done

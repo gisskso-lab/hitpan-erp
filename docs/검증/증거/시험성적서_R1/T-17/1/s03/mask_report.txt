@@ -1,0 +1,5 @@
+# mask report (counts only - values 0) - literals_loaded=0 - rules=28 - carried 2026-12-16 13:00:03
+observation.txt | orig_bytes=381 | out_bytes=381 | masked: none
+page_home.txt | orig_bytes=2095 | out_bytes=2083 | masked: bizno=1 email=1
+page_pricing.txt | orig_bytes=784 | out_bytes=784 | masked: none
+# note: 4-part version numbers (a.b.c.d <= 255) are masked as <IP>; 10-digit runs as <BIZNO>; originals stay in the private folder

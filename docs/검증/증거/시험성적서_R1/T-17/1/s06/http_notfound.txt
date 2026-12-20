@@ -1,0 +1,39 @@
+GET https://landing.hitpan.kr/r1-s4-no-such-page-20261216
+status=404
+location=
+content-type=text/html; charset=utf-8
+last-modified=
+date=Wed, 16 Dec 2026 03:55:09 GMT
+---- body head 2000 ----
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <base href="/">
+    <link rel="stylesheet" href="lib/bootstrap/dist/css/bootstrap.min.css">
+    <link rel="stylesheet" href="css/landing-v2.css">
+    <link rel="stylesheet" href="app.css">
+    <link rel="stylesheet" href="HitPan.Landing.styles.css">
+    <link rel="icon" type="image/png" href="favicon.png">
+    </head>
+
+<body><div class="page" b-0kgwfsvhif><div class="sidebar" b-0kgwfsvhif><div class="top-row ps-3 navbar navbar-dark" b-dcojcr0nay><div class="container-fluid" b-dcojcr0nay><a class="navbar-brand" href b-dcojcr0nay>HitPan.Landing</a></div></div>
+
+<input type="checkbox" title="Navigation menu" class="navbar-toggler" b-dcojcr0nay>
+
+<div class="nav-scrollable" onclick="document.querySelector(&#x27;.navbar-toggler&#x27;).click()" b-dcojcr0nay><nav class="nav flex-column" b-dcojcr0nay><div class="nav-item px-3" b-dcojcr0nay><a href="" class="nav-link"><span class="bi bi-house-door-fill-nav-menu" aria-hidden="true" b-dcojcr0nay></span> Home
+            </a></div>
+
+        <div class="nav-item px-3" b-dcojcr0nay><a href="counter" class="nav-link"><span class="bi bi-plus-square-fill-nav-menu" aria-hidden="true" b-dcojcr0nay></span> Counter
+            </a></div>
+
+        <div class="nav-item px-3" b-dcojcr0nay><a href="weather" class="nav-link"><span class="bi bi-list-nested-nav-menu" aria-hidden="true" b-dcojcr0nay></span> Weather
+            </a></div></nav></div></div>
+
+    <main b-0kgwfsvhif><div class="top-row px-4" b-0kgwfsvhif><a href="https://learn.microsoft.com/aspnet/core/" target="_blank" b-0kgwfsvhif>About</a></div>
+
+        <article class="content px-4" b-0kgwfsvhif><h3>Not Found</h3>
+<p>Sorry, the content you are looking for does not exist.</p></article></main></div>
+
+<div id="blazor-error-ui" data-nosnippet b-0kgwfsvhif>
+    An unhandled error has occurred.
+    <a href="." class="reload" b-0kgwfsvhif>Reload</

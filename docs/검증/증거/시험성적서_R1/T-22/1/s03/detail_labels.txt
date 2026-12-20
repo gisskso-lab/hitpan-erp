@@ -1,0 +1,14 @@
+buttons=정지 / 삭제
+고객사 코드 | value=yes | email_shape=false
+회사명 | value=yes | email_shape=false
+연락처 | value=yes | email_shape=false
+상태 | value=yes | email_shape=false
+ERP 설치 | value=yes | email_shape=false
+가입일 | value=yes | email_shape=false
+라이선스 해시(앞 12자) | value=yes | email_shape=false
+구독 등급 | value=yes | email_shape=false
+AI 모드 | value=yes | email_shape=false
+AI 토큰 한도 | value=yes | email_shape=false
+기기 슬롯 | value=yes | email_shape=false
+대리점 | value=yes | email_shape=false
+가입서 연결 | value=yes | email_shape=false

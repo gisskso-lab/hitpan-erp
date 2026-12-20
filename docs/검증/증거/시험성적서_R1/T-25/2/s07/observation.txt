@@ -1,0 +1,6 @@
+2026-12-20T17:28:49.051Z | step_start T-25_s7
+2026-12-20T17:28:53.654Z | mirror clicked | snack=none
+2026-12-20T17:28:53.664Z | dialog_len=162 | has_role_name=false | has_rev=false | has_mark=false
+2026-12-20T17:28:55.701Z | mirror_close clicked | snack=none
+2026-12-20T17:28:55.706Z | non_get=POST /_blazor/disconnect x1, POST /_blazor/negotiate x1
+2026-12-20T17:28:55.707Z | step_end T-25_s7

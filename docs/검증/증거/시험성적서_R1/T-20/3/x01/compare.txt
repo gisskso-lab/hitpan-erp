@@ -1,0 +1,4 @@
+owner_wrong_text=이메일 또는 비밀번호가 올바르지 않습니다
+none_account_text=이메일 또는 비밀번호가 올바르지 않습니다
+same=true
+disabled_account=not_measured (needs operational write)

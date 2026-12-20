@@ -1,0 +1,12 @@
+# files NOT carried (DC-682 photos / registry exports / binary): name | bytes | sha256 - originals stay in the private folder
+page_menu_00.full | bytes=961 | sha256=13d2781132132f1c103a83379bbdafda5e833dade67187991a39df9ae6de7cf8 | binary / not text | not carried
+page_menu_01.full | bytes=816 | sha256=eb6106b550e780f163cc6c7d35f2742deee21123084c9e311b0592b529a4c9f9 | binary / not text | not carried
+page_menu_02.full | bytes=839 | sha256=aec8fb0ea8ca89408a39fd3670f4f790ab0519bed402aa12850075b933d5e37a | binary / not text | not carried
+page_menu_03.full | bytes=820 | sha256=3263d937379ceeb8041f9ee3be286da5935aab58fbf83d661fd2e82e356dd72a | binary / not text | not carried
+page_menu_04.full | bytes=1479 | sha256=3f2d6f331dfa0f2c604e13ec9740a5c4acef27c3a477863d5d354f5a2d851703 | binary / not text | not carried
+page_menu_05.full | bytes=1312 | sha256=f68047e7989142b76c11c8eef61bfb6987d52f8cd2ea009577f91f87cd0c3ad5 | binary / not text | not carried
+page_menu_06.full | bytes=1638 | sha256=2944a4bf22e06ccffa09fa6f295835f6362ce22fe40ea6166b27967c49f28d0d | binary / not text | not carried
+page_menu_07.full | bytes=2557 | sha256=f763659e44561c1ab0694fb10b6201168bf16690fec071cf2a82b207479ff286 | binary / not text | not carried
+page_menu_08.full | bytes=1237 | sha256=a30363e0cf1888ed1a5664ef9f3965c318349b546f31044fd34c9056a5f5b3d6 | binary / not text | not carried
+page_menu_09.full | bytes=2543 | sha256=c715e604fe5bc83f7387e59bebf920cfeb418c24cd5d7e905c1b56d29d493a2c | binary / not text | not carried
+page_menu_10.full | bytes=1047 | sha256=adde0e58e728e81e8283e0f7a254f08f0544e8f2ba134e143b2936d2787c5c42 | binary / not text | not carried

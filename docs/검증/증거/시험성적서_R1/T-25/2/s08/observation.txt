@@ -1,0 +1,16 @@
+2026-12-20T17:28:55.707Z | step_start T-25_s8
+2026-12-20T17:28:58.298Z | pre_rows=0
+2026-12-20T17:29:00.332Z | compose clicked | snack=none
+2026-12-20T17:29:00.344Z | scope_all_checked=0 | scope_one_checked=1
+2026-12-20T17:29:01.864Z | tenant_exact=1
+2026-12-20T17:29:02.685Z | code_match=true
+2026-12-20T17:29:04.159Z | purpose picked=업데이트공지사항
+2026-12-20T17:29:04.170Z | title typed_len=9
+2026-12-20T17:29:04.176Z | body typed_len=46
+2026-12-20T17:29:06.203Z | enqueue_one clicked | snack=전달 대기함에 넣었습니다 — ERP 수신 통로가 열리면 자동으로 나갑니다
+2026-12-20T17:29:08.783Z | my_rows=1
+2026-12-20T17:29:10.806Z | cancel_btn=1
+2026-12-20T17:29:12.843Z | cancel clicked | snack=보내기를 취소했습니다 — 이 공지는 고객사에 나가지 않습니다.
+2026-12-20T17:29:15.435Z | row_status=취소됨 | cancel_ok=true
+2026-12-20T17:29:15.436Z | non_get=POST /_blazor/disconnect x3, POST /_blazor/negotiate x3
+2026-12-20T17:29:15.436Z | step_end T-25_s8

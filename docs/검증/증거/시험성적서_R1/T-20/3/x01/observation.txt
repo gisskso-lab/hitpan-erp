@@ -1,0 +1,5 @@
+2026-12-20T13:44:58.939Z | step_start T-20_x-1
+2026-12-20T13:46:10.787Z | owner_wrong | tab=A | final=https://back.hitpan.kr/backoffice/login?error=%EC%9D%B4%EB%A9%94%EC%9D%BC%20%EB%98%90%EB%8A%94%20%EB%B9%84%EB%B0%80%EB%B2%88%ED%98%B8%EA%B0%80%20%EC%98%AC%EB%B0%94%EB%A5%B4%EC%A7%80%20%EC%95%8A%EC%8A%B5%EB%8B%88%EB%8B%A4 | title=백오피스 로그인 — 히트판 | head=히트판 백오피스 | pw_inputs=1 | nav_links=0 | login_error=이메일 또는 비밀번호가 올바르지 않습니다 | owner_try=error | account=owner_hq | values_recorded=0
+2026-12-20T13:46:16.936Z | none_account | tab=A | final=https://back.hitpan.kr/backoffice/login?error=%EC%9D%B4%EB%A9%94%EC%9D%BC%20%EB%98%90%EB%8A%94%20%EB%B9%84%EB%B0%80%EB%B2%88%ED%98%B8%EA%B0%80%20%EC%98%AC%EB%B0%94%EB%A5%B4%EC%A7%80%20%EC%95%8A%EC%8A%B5%EB%8B%88%EB%8B%A4 | title=백오피스 로그인 — 히트판 | head=히트판 백오피스 | pw_inputs=1 | nav_links=0 | login_error=이메일 또는 비밀번호가 올바르지 않습니다 | none_try=1 | account=none_account | values_recorded=0
+2026-12-20T13:46:16.946Z | non_get=POST /_blazor/disconnect x4, POST /_blazor/negotiate x4, POST /backoffice/auth/signin x2
+2026-12-20T13:46:16.946Z | step_end T-20_x-1

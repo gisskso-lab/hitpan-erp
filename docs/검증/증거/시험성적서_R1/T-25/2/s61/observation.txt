@@ -1,0 +1,10 @@
+2026-12-20T17:35:01.638Z | step_start T-25_s61
+2026-12-20T17:35:04.229Z | round=0 | mark_rows=3 | not_discarded=true
+2026-12-20T17:35:08.278Z | kb_discard_0 clicked | snack=새 판을 폐기으로 저장했습니다 — 옛 판은 그대로 남습니다.
+2026-12-20T17:35:10.876Z | round=1 | mark_rows=3 | not_discarded=true
+2026-12-20T17:35:14.933Z | kb_discard_1 clicked | snack=새 판을 폐기으로 저장했습니다 — 옛 판은 그대로 남습니다.
+2026-12-20T17:35:17.530Z | round=2 | mark_rows=3 | not_discarded=true
+2026-12-20T17:35:21.593Z | kb_discard_2 clicked | snack=새 판을 폐기으로 저장했습니다 — 옛 판은 그대로 남습니다.
+2026-12-20T17:35:24.189Z | round=3 | mark_rows=3 | not_discarded=false
+2026-12-20T17:35:24.189Z | non_get=POST /_blazor/disconnect x4, POST /_blazor/negotiate x4
+2026-12-20T17:35:24.189Z | step_end T-25_s61

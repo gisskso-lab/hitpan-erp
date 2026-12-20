@@ -1,0 +1,9 @@
+start=2026-12-20T13:44:06.285Z
+browser=chromium 148.0.7778.96
+headless=false
+userAgent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/<IP> Safari/537.36
+viewport=window
+locale=ko-KR
+trace=0 | photo=0 | storage_state_saved=0
+tabs=L(opened first, untouched until login3) + A
+none_account=script_typed | values_recorded=0

@@ -1,0 +1,11 @@
+2026-12-20T17:19:58.954Z | step_start T-25_s3
+2026-12-20T17:20:01.532Z | search typed_len=5
+2026-12-20T17:20:03.556Z | query clicked | snack=none
+2026-12-20T17:20:35.603Z | detail=1 | handle_panel=1 | handle_open=true
+2026-12-20T17:21:05.605Z | result_rows=3 | role_rows=1 | other_rows=2 | key_found=true
+2026-12-20T17:21:07.070Z | via picked=전화
+2026-12-20T17:21:09.110Z | via_save clicked | snack=응대 유형을 저장했습니다.
+2026-12-20T17:21:10.568Z | status picked=완료
+2026-12-20T17:21:12.597Z | status_change clicked | snack=응대 유형을 저장했습니다. / 상태를 「완료」로 바꿨습니다.
+2026-12-20T17:21:12.605Z | non_get=POST /_blazor/disconnect x1, POST /_blazor/negotiate x1
+2026-12-20T17:21:12.605Z | step_end T-25_s3

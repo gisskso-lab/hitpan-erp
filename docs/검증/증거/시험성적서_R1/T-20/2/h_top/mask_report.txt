@@ -1,0 +1,5 @@
+# mask report (counts only - values 0) - literals_loaded=0 - rules=28 - carried 2026-12-17 02:22:01
+pid.txt | orig_bytes=7 | out_bytes=7 | masked: none
+run_err.txt | orig_bytes=0 | out_bytes=0 | masked: none
+run_out.txt | orig_bytes=0 | out_bytes=0 | masked: none
+# note: 4-part version numbers (a.b.c.d <= 255) are masked as <IP>; 10-digit runs as <BIZNO>; originals stay in the private folder

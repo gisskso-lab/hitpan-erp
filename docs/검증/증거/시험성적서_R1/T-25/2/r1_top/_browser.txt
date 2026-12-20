@@ -1,0 +1,7 @@
+start=2026-12-20T17:14:21.329Z
+browser=chromium 148.0.7778.96
+headless=false
+trace=0 | photo=0 | storage_state_saved=0
+role_B=set
+fake_id_len=14 | fake_n13_len=13
+flag_ex7r=1

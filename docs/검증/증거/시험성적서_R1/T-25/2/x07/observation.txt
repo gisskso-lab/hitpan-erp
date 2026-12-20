@@ -1,0 +1,10 @@
+2026-12-20T17:29:15.436Z | step_start T-25_x-7
+2026-12-20T17:29:18.022Z | search typed_len=5
+2026-12-20T17:29:20.064Z | query clicked | snack=none
+2026-12-20T17:29:52.121Z | detail=1 | handle_panel=1 | handle_open=true
+2026-12-20T17:30:22.128Z | result_rows=3 | role_rows=1 | other_rows=2 | key_found=true
+2026-12-20T17:30:24.163Z | arm clicked | snack=none
+2026-12-20T17:30:24.168Z | confirm_count=1 | confirm_enabled_empty_reason=true
+2026-12-20T17:30:26.199Z | confirm_empty clicked | snack=폐기 사유를 적어 주세요 — 기록으로 남습니다.
+2026-12-20T17:30:26.204Z | non_get=POST /_blazor/disconnect x1, POST /_blazor/negotiate x1
+2026-12-20T17:30:26.205Z | step_end T-25_x-7

@@ -1,0 +1,7 @@
+2026-12-20T13:47:52.905Z | step_start T-20_x-3
+2026-12-20T13:47:52.906Z | before_idle | tab=A | final=https://back.hitpan.kr/admin/tenants | title=고객사 관리 — 히트판 백오피스 | head=고객사 관리 | pw_inputs=0 | nav_links=11 | login_error=none
+2026-12-20T13:47:52.918Z | idle_start | target=/admin/cs | owner_hand=0 | script_requests=0
+2026-12-20T14:18:52.920Z | idle_end | idle_ms=1860002 | path=/admin/tenants
+2026-12-20T14:18:55.469Z | after_idle_click | tab=A | final=https://back.hitpan.kr/admin/cs | title=고객사 관리 — 히트판 백오피스 | head=고객A/S창구 | pw_inputs=0 | nav_links=11 | login_error=none | clicked=/admin/cs
+2026-12-20T14:18:55.477Z | non_get=0
+2026-12-20T14:18:55.477Z | step_end T-20_x-3

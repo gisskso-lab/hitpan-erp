@@ -1,0 +1,2 @@
+2026-12-20T18:45:18.666Z | login_wait | hand=owner_only
+2026-12-20T18:46:23.407Z | login_done | path=/admin/tenants | nav_links=11

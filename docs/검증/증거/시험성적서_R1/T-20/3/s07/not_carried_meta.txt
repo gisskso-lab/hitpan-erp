@@ -1,0 +1,5 @@
+# files NOT carried (DC-682 photos / registry exports / binary): name | bytes | sha256 - originals stay in the private folder
+page_after_logout.full | bytes=330 | sha256=a1900180b25069ab715d1520a42daa2a7be9b8b254a87ccb74ad57badbebf49e | binary / not text | not carried
+page_back.full | bytes=1479 | sha256=3f2d6f331dfa0f2c604e13ec9740a5c4acef27c3a477863d5d354f5a2d851703 | binary / not text | not carried
+page_before.full | bytes=1479 | sha256=3f2d6f331dfa0f2c604e13ec9740a5c4acef27c3a477863d5d354f5a2d851703 | binary / not text | not carried
+page_old_url.full | bytes=1479 | sha256=3f2d6f331dfa0f2c604e13ec9740a5c4acef27c3a477863d5d354f5a2d851703 | binary / not text | not carried

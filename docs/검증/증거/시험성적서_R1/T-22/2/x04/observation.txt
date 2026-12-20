@@ -1,0 +1,19 @@
+2026-12-20T18:46:44.993Z | step_start T-22_x-4
+2026-12-20T18:46:47.558Z | list_ok=true | signup_eq=1 | signup_like=1 | signup_status=신청 | approvable=true
+2026-12-20T18:46:49.577Z | z4_approve clicked | snack=none
+2026-12-20T18:46:53.597Z | z4_approve snack_wait=승인 완료 — ERP 동기화 webhook 발송 | at=/admin/signups
+2026-12-20T18:46:53.598Z | approve_dialogs=0
+2026-12-20T18:46:58.747Z | signup_status_after=승인 | tenant_status_after=활성 | active=true
+2026-12-20T18:47:01.330Z | z3 list_ok=true | eq=1 | like=1 | code=T-009 | code_same=true
+2026-12-20T18:47:03.362Z | z3 detail=/admin/tenants/<id> | detail_has_code=true
+2026-12-20T18:47:05.402Z | z3_open clicked | snack=none
+2026-12-20T18:47:05.409Z | z3 dialogs=1 | dialog_len=132 | dialog_has_code=true | dialog_has_name=true
+2026-12-20T18:47:07.437Z | z3_confirm clicked | snack=고객사 영역 + DNS 영역 정리 완료
+2026-12-20T18:47:07.443Z | z3_confirm snack_wait=고객사 영역 + DNS 영역 정리 완료 | at=/admin/tenants
+2026-12-20T18:47:07.444Z | z3 after_url=/admin/tenants | dialogs_after=0
+2026-12-20T18:47:10.000Z | z3 old_detail=/admin/tenants/<id> | not_found_text=1
+2026-12-20T18:47:15.163Z | z3_after tenant_rows=4 | signup_rows=3
+2026-12-20T18:47:15.164Z | z3_after role_B tenant_eq=0 | tenant_like=0 | signup_eq=0 | signup_like=0 | tenant_status=row_none | signup_status=row_none
+2026-12-20T18:47:15.164Z | z3_after role_A tenant_eq=0 | tenant_like=0 | signup_eq=0 | signup_like=0 | tenant_status=row_none | signup_status=row_none
+2026-12-20T18:47:15.164Z | non_get=POST /_blazor/disconnect x7, POST /_blazor/negotiate x7
+2026-12-20T18:47:15.164Z | step_end T-22_x-4

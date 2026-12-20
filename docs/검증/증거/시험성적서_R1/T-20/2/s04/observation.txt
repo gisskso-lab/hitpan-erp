@@ -1,0 +1,11 @@
+2026-12-16T17:16:25.115Z | step_start T-20_걸음4
+2026-12-16T17:16:28.206Z | platform_dashboard | final=https://back.hitpan.kr/admin/dashboard | title=본사 대시보드 — 히트판 백오피스 | pw_inputs=0 | open=https://back.hitpan.kr/platform/dashboard | status=200 | head=본사 대시보드 준비 중
+2026-12-16T17:16:31.325Z | platform_tenants | final=https://back.hitpan.kr/admin/tenants | title=고객사 관리 — 히트판 백오피스 | pw_inputs=0 | open=https://back.hitpan.kr/platform/tenants | status=200 | head=고객사 관리
+2026-12-16T17:16:34.403Z | platform_resellers | final=https://back.hitpan.kr/admin/resellers | title=대리점 관리 — 히트판 백오피스 | pw_inputs=0 | open=https://back.hitpan.kr/platform/resellers | status=200 | head=대리점 관리
+2026-12-16T17:16:37.489Z | platform_promotions | final=https://back.hitpan.kr/admin/promotions | title=프로모션 관리 — 히트판 백오피스 | pw_inputs=0 | open=https://back.hitpan.kr/platform/promotions | status=200 | head=프로모션 관리
+2026-12-16T17:16:40.586Z | platform_revenue | final=https://back.hitpan.kr/admin/billing | title=결제·환불 — 히트판 백오피스 | pw_inputs=0 | open=https://back.hitpan.kr/platform/revenue | status=200 | head=결제·환불 처리
+2026-12-16T17:16:43.670Z | platform_commission | final=https://back.hitpan.kr/admin/reseller-settlements | title=대리점 정산 — 히트판 백오피스 | pw_inputs=0 | open=https://back.hitpan.kr/platform/commission | status=200 | head=대리점 정산
+2026-12-16T17:16:46.755Z | admin_commission | final=https://back.hitpan.kr/admin/reseller-settlements | title=대리점 정산 — 히트판 백오피스 | pw_inputs=0 | open=https://back.hitpan.kr/admin/commission | status=200 | head=대리점 정산
+2026-12-16T17:16:49.838Z | reseller_payout | final=https://back.hitpan.kr/reseller/settlement | title=정산 내역 — 히트판 대리점 | pw_inputs=0 | open=https://back.hitpan.kr/reseller/payout | status=200 | head=정산 내역
+2026-12-16T17:16:49.858Z | non_get=POST /_blazor/disconnect, POST /_blazor/negotiate, POST /_blazor/disconnect, POST /_blazor/negotiate, POST /_blazor/disconnect, POST /_blazor/negotiate, POST /_blazor/disconnect, POST /_blazor/negotiate, POST /_blazor/disconnect, POST /_blazor/negotiate, POST /_blazor/disconnect, POST /_blazor/negotiate, POST /_blazor/disconnect, POST /_blazor/negotiate, POST /_blazor/disconnect, POST /_blazor/negotiate
+2026-12-16T17:16:49.858Z | step_end T-20_걸음4

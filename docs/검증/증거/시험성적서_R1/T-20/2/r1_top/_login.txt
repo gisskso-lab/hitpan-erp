@@ -1,0 +1,2 @@
+2026-12-16T17:10:56.847Z | login_wait | open=https://back.hitpan.kr/backoffice/login | status=200 | pw_inputs=1 | hand=owner_only
+2026-12-16T17:15:57.197Z | login_done | path=/admin/tenants

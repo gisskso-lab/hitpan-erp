@@ -1,0 +1,6 @@
+# files NOT carried (DC-682 photos / registry exports / binary): name | bytes | sha256 - originals stay in the private folder
+shot_legal_data-ownership.png | bytes=211593 | sha256=a10167aa9b5ee33e16e542a929c688a4888854a9848e417f1e3edec246549d9f | photo (DC-682) | not carried
+shot_legal_marketing.png | bytes=47582 | sha256=d200e96104e2052b996be699527c6a0e88476ea0187dfe7b615eeda4c9661379 | photo (DC-682) | not carried
+shot_legal_privacy.png | bytes=171376 | sha256=164f2f323f0f13b779b13ae0e10f6e685fc626febd479a4ee1dd5e0c56d43426 | photo (DC-682) | not carried
+shot_legal_service.png | bytes=262804 | sha256=ef0b4949256c6a96e2d72b1b5ccb67ac2475b0fea59e6d4853ba71972dadc67c | photo (DC-682) | not carried
+shot_legal_subscription.png | bytes=148175 | sha256=2006dc7b718d969bedb6e089b6917f17328816c50bf7d59379e6b211425443c7 | photo (DC-682) | not carried
