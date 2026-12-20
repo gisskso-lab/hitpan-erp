@@ -1,0 +1,6 @@
+start=2026-12-20T18:45:18.326Z
+browser=chromium 148.0.7778.96
+headless=false
+trace=0 | photo=0 | storage_state_saved=0 | page_full=0
+role_B=set | role_A=set | role_other_keys=0
+cap_approve=1 | cap_del=2 | cap_restore=0
