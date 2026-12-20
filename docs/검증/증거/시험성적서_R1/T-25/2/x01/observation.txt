@@ -1,0 +1,9 @@
+2026-12-20T17:18:48.825Z | step_start T-25_x-1
+2026-12-20T17:18:51.399Z | search typed_len=5
+2026-12-20T17:18:53.422Z | query clicked | snack=none
+2026-12-20T17:19:25.474Z | detail=1 | handle_panel=1 | handle_open=true
+2026-12-20T17:19:55.483Z | result_rows=3 | role_rows=1 | other_rows=2 | key_found=true
+2026-12-20T17:19:56.933Z | status picked=완료
+2026-12-20T17:19:58.949Z | status_change_no_via clicked | snack=어떻게 응대했는지 먼저 골라 주세요
+2026-12-20T17:19:58.954Z | non_get=POST /_blazor/disconnect x1, POST /_blazor/negotiate x1
+2026-12-20T17:19:58.954Z | step_end T-25_x-1

@@ -1,0 +1,9 @@
+2026-12-20T17:33:50.347Z | step_start T-25_x-71
+2026-12-20T17:33:52.941Z | search typed_len=5
+2026-12-20T17:33:54.962Z | query clicked | snack=none
+2026-12-20T17:34:27.014Z | detail=1 | handle_panel=1 | handle_open=true
+2026-12-20T17:34:57.020Z | result_rows=3 | role_rows=1 | other_rows=2 | key_found=true
+2026-12-20T17:34:57.021Z | arm_count=0
+2026-12-20T17:34:57.026Z | arm2 count=0 -> not_clicked
+2026-12-20T17:34:57.026Z | non_get=POST /_blazor/disconnect x1, POST /_blazor/negotiate x1
+2026-12-20T17:34:57.027Z | step_end T-25_x-71

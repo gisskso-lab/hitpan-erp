@@ -1,0 +1,10 @@
+2026-12-20T17:24:50.102Z | step_start T-25_s5
+2026-12-20T17:24:52.683Z | search typed_len=5
+2026-12-20T17:24:54.720Z | query clicked | snack=none
+2026-12-20T17:25:26.782Z | detail=1 | handle_panel=1 | handle_open=true
+2026-12-20T17:25:56.783Z | result_rows=3 | role_rows=1 | other_rows=2 | key_found=true
+2026-12-20T17:25:58.815Z | promote clicked | snack=none
+2026-12-20T17:25:58.829Z | title typed_len=9
+2026-12-20T17:26:00.858Z | draft_save clicked | snack=고객지원처리조회에 초안으로 등재했습니다 — USE-1
+2026-12-20T17:26:00.862Z | non_get=POST /_blazor/disconnect x1, POST /_blazor/negotiate x1
+2026-12-20T17:26:00.863Z | step_end T-25_s5

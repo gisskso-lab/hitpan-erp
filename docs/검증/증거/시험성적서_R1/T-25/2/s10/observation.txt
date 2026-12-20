@@ -1,0 +1,18 @@
+2026-12-20T17:30:26.205Z | step_start T-25_s10
+2026-12-20T17:30:28.792Z | search typed_len=5
+2026-12-20T17:30:30.816Z | query clicked | snack=none
+2026-12-20T17:31:02.878Z | detail=1 | handle_panel=1 | handle_open=true
+2026-12-20T17:31:32.882Z | result_rows=3 | role_rows=1 | other_rows=2 | key_found=true
+2026-12-20T17:31:34.929Z | arm clicked | snack=none
+2026-12-20T17:31:34.944Z | reason typed_len=26
+2026-12-20T17:31:36.970Z | purge clicked | snack=폐기했습니다 — 내용은 지워졌고, 지웠다는 기록은 남습니다.
+2026-12-20T17:31:39.558Z | search typed_len=5
+2026-12-20T17:31:41.589Z | query clicked | snack=none
+2026-12-20T17:32:43.643Z | result_rows=3 | role_rows=1 | other_rows=2 | key_found=false
+2026-12-20T17:32:43.644Z | mark_after=false
+2026-12-20T17:32:46.241Z | search typed_len=5
+2026-12-20T17:32:48.279Z | query clicked | snack=none
+2026-12-20T17:33:20.334Z | detail=1 | handle_panel=1 | handle_open=true
+2026-12-20T17:33:50.340Z | result_rows=3 | role_rows=1 | other_rows=2 | key_found=true
+2026-12-20T17:33:50.347Z | non_get=POST /_blazor/disconnect x3, POST /_blazor/negotiate x3
+2026-12-20T17:33:50.347Z | step_end T-25_s10

@@ -1,0 +1,18 @@
+2026-12-20T17:26:00.863Z | step_start T-25_x-9
+2026-12-20T17:26:03.451Z | search typed_len=5
+2026-12-20T17:26:07.450Z | query clicked | snack=none
+2026-12-20T17:26:40.493Z | detail=1 | handle_panel=1 | handle_open=true
+2026-12-20T17:27:10.499Z | result_rows=3 | role_rows=1 | other_rows=2 | key_found=true
+2026-12-20T17:27:13.196Z | search typed_len=5
+2026-12-20T17:27:15.224Z | query clicked | snack=none
+2026-12-20T17:27:47.289Z | detail=1 | handle_panel=1 | handle_open=true
+2026-12-20T17:28:17.303Z | result_rows=3 | role_rows=1 | other_rows=2 | key_found=true
+2026-12-20T17:28:20.328Z | p1_promote clicked | snack=none
+2026-12-20T17:28:22.352Z | p2_promote clicked | snack=none
+2026-12-20T17:28:22.361Z | p1_title typed_len=12
+2026-12-20T17:28:22.368Z | p2_title typed_len=12
+2026-12-20T17:28:22.368Z | p1_btn=1 | p2_btn=1
+2026-12-20T17:28:26.507Z | p1_snack=고객지원처리조회에 승인으로 등재했습니다 — USE-3 | p2_snack=고객지원처리조회에 승인으로 등재했습니다 — USE-2
+2026-12-20T17:28:29.105Z | kb_mark_rows=3
+2026-12-20T17:28:29.116Z | non_get=POST /_blazor/disconnect x2, POST /_blazor/negotiate x3
+2026-12-20T17:28:29.117Z | step_end T-25_x-9
