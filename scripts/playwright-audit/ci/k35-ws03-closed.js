@@ -814,6 +814,11 @@ async function closeKb(st, kb) {
     console.log(`K 닫힌문 ${kb.who} 로그아웃 ${lo.got}`);
     if (!lo.ok) st.logoutFail += 1;
   }
+  // 🔴 DF-E-382 v2 [4] 반려(12-21) — 저장소 출입증을 거절해 출입증이 없으면 로그아웃을 못 해 세션이 남는다 → 초록 0 · 로그아웃 실패 1(값 출력 0 · 자체시험 K-C382c)
+  if (!kb.tok.access && kb.tok.storeRejected) {
+    st.logoutFail += 1;
+    console.log(`K 닫힌문 ${kb.who} 로그아웃 못 함 — 저장소 출입증 거절(${kb.tok.storeRejected}) · 세션 안 닫힘 = 로그아웃 실패 1(값 출력 0)`);
+  }
   await kb.context.close().catch((e) => console.log(`K 닫힌문 컨텍스트 닫기 실패 ${L.errorName(e)}`));
 }
 // 흰 띠(화면 아래 오류 띠 #blazor-error-ui) 보임 여부
@@ -1429,6 +1434,7 @@ async function tokFromStore(kb) {
       kb.tok.access = d.tok;
       console.log(`K 닫힌문 ${kb.who} 출입증 = 화면 저장소에서(응답 본문 못 읽음 · 꼴 ${d.form})`);
     } else {
+      kb.tok.storeRejected = d.why; // 🔴 [4] 반려(12-21) — 거절 표지(사유 이름만 · 값 글자 0) → closeKb 가 로그아웃 실패 1
       console.log(`K 닫힌문 ${kb.who} 저장소 출입증 꼴 거절 — ${d.why}(값 출력 0 · 로그아웃 출입증 없음)`);
     }
   }
@@ -2354,3 +2360,5 @@ module.exports = { KEY, HANDLER_WORDS, isWelcome, endCode, homeKnown, updateKnow
 // 🔴 DF-E-382 v2 CI S3BACK(12-21) — 저장소 출입증 풀기 · 대체 길을 자체시험(K-C382a ~ b)이 직접 잰다(위 내보냄 줄은 그대로 · 덧붙임만)
 module.exports.decodeStoredToken = decodeStoredToken;
 module.exports.tokFromStore = tokFromStore;
+// 🔴 DF-E-382 v2 [4] 반려(12-21) — 거절 → 로그아웃 실패 1 → endCode 1 을 자체시험(K-C382c)이 closeKb 로 직접 잰다(덧붙임만)
+module.exports.closeKb = closeKb;

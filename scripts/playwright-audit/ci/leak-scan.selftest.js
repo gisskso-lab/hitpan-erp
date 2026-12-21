@@ -2846,6 +2846,45 @@ const c16Timers = () => (typeof process.getActiveResourcesInfo === 'function' ? 
         }
         check('K-C382b tokFromStore · 저장소 꼴 → 푼 JWT 로 출입증 + 줄 1 · 쓰레기 → 출입증 없음 + 거절 줄 1 · 이미 있음 → 손 0 · 줄에 값 0 · 푼 JWT 가림', ok, why);
       }
+      { // K-C382c [4] 반려(12-21) — 저장소 출입증 거절 → closeKb 가 로그아웃 실패 1 → endCode 1 · 표지 없고 출입증 없음 → 0(대조) · 줄에 값 0
+        let ok = false;
+        let why = loadWhy || 'K 본문 closeKb · tokFromStore · endCode 없음';
+        if (W && typeof W.closeKb === 'function' && typeof W.tokFromStore === 'function' && typeof W.endCode === 'function') {
+          const mk = (who, val) => {
+            const kb = { who, closed: false, tok: { access: null }, consoleBuf: [], ctxClosed: 0 };
+            kb.page = { evaluate: async (fn, k) => (k === 'hitpan_access_token' ? val : null) };
+            kb.context = { close: async () => { kb.ctxClosed += 1; } };
+            return kb;
+          };
+          const lines = [];
+          const keepLog = console.log;
+          const keepEnv = process.env.GITHUB_ENV;
+          const kR = mk('SELF382D', junk);
+          const kN = mk('SELF382E', null);
+          const stR = { logoutFail: 0 };
+          const stN = { logoutFail: 0 };
+          try {
+            delete process.env.GITHUB_ENV;
+            console.log = (...a) => { lines.push(a.join(' ')); };
+            await W.tokFromStore(kR);
+            await W.closeKb(stR, kR);
+            await W.closeKb(stN, kN);
+          } finally {
+            console.log = keepLog;
+            if (keepEnv !== undefined) process.env.GITHUB_ENV = keepEnv;
+          }
+          const passRow = [{ scope: 'K', id: 'K35-S3-2', g: 'S3', path: 'direct-welcome', browser: 'chromium', kind: 'TEST', pass: true, got: 'x' }];
+          const mark = typeof kR.tok.storeRejected === 'string' && kR.tok.storeRejected.length > 0 && !kR.tok.storeRejected.includes(junk);
+          const l1 = lines.filter((s) => s.includes('SELF382D') && s.includes('로그아웃 못 함')).length;
+          const lN = lines.filter((s) => s.includes('SELF382E')).length;
+          const leak = lines.some((s) => s.includes(junk));
+          const eR = W.endCode(passRow, stR.logoutFail);
+          const eN = W.endCode(passRow, stN.logoutFail);
+          ok = mark && kR.tok.access === null && stR.logoutFail === 1 && l1 === 1 && eR === 1 && stN.logoutFail === 0 && lN === 0 && eN === 0 && !leak && kR.ctxClosed === 1 && kN.ctxClosed === 1;
+          why = `거절 표지 ${mark} · 로그아웃 실패 ${stR.logoutFail} · 줄 ${l1} · 끝 코드 ${eR} · 대조(표지 없음) 실패 ${stN.logoutFail} 줄 ${lN} 끝 코드 ${eN} · 줄에 값 ${leak} · 컨텍스트 닫음 ${kR.ctxClosed}/${kN.ctxClosed}`;
+        }
+        check('K-C382c 저장소 출입증 거절 → closeKb 로그아웃 실패 1 + 줄 1 → endCode 1 · 표지 없음 → 0 · 줄에 값 0', ok, why);
+      }
     }
     // ── 🔴 20261128작 로그인 경합 · 첫 화면 403 띠 갈래 T — K 본문 판정 함수(JUDGE · 순수) 참 · 거짓 반례 ──
     //   화면 · 브라우저 0. 기대 글자(경로 · 시간 · 카드 이름 수)는 판정기 · K 본문 상수를 읽지 않고 여기 따로 적는다.
