@@ -2806,7 +2806,9 @@ const c16Timers = () => (typeof process.getActiveResourcesInfo === 'function' ? 
           // ⬛ [낡은 줄 · B2 고침 1 이전] loginDirect: { where: 'main', path: '/', docs: ['/login=200', '/=200'] },
           relogin: { where: 'main', path: '/', docs: ['/=200'], ...q403 },
           loginDirect: { where: 'main', path: '/', docs: ['/login=200', '/=200'], ...q403 },
-          dialog: { ...clean, dialogShown: true, lostAtMs: null, heldMs: 20000, docsDuringHold: 0, clicked: true, where: 'main', path: '/data/update', docs: ['/data/update=200'] },
+          // ⬛ [낡은 줄 · DF-E-382 (PL-206 · PL-247)] dialog: { ...clean, dialogShown: true, lostAtMs: null, heldMs: 20000, docsDuringHold: 0, clicked: true, where: 'main', path: '/data/update', docs: ['/data/update=200'] },
+          // 🔴 DF-E-382 — 「창 0 기대」: 안내 창 안 뜸 · 로그인 응답 새 기기=false · [확인] 누름 없음 · 본 화면 / 로 한 번(K 본문 sceneDialog 가 남기는 꼴 그대로)
+          dialog: { ...clean, dialogShown: false, deviceNew: false, lostAtMs: null, heldMs: 0, docsDuringHold: 0, clicked: false, where: 'main', path: '/', docs: ['/=200'] },
           // ⬛ [낡은 줄 · B2 고침 1 이전] owner: { ...clean, where: 'main', path: '/', hero: 1, labels: 3, notice: false },
           owner: { ...clean, where: 'main', path: '/', hero: 1, labels: 3, notice: false, mcReq: 1 },
           owner503: { ...clean, routeHits: 1, failSnack: 1, warnDash: 1, snacks: ['대시보드 정보를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.'] },
@@ -2823,8 +2825,14 @@ const c16Timers = () => (typeof process.getActiveResourcesInfo === 'function' ? 
           ['termsSlow', { slowHits: 0 }, '늦춤 안 걸림'], ['termsSlow', { docs: ['/terms=실패 net::ERR_ABORTED', '/=200'], where: 'main', path: '/' }, '안전망이 앞 이동 덮어씀'],
           ['relogin', { docs: ['/=실패 net::ERR_ABORTED', '/=200'] }, '재로그인 이동 두 번'],
           ['loginDirect', { path: '/login', where: null }, '/login 에 머묾'], ['loginDirect', { docs: ['/login=200', '/=실패 net::ERR_ABORTED', '/=200'] }, '/login 끊긴 문서'],
-          ['dialog', { lostAtMs: 15200 }, '알림 15초에 사라짐'], ['dialog', { docsDuringHold: 1 }, '알림 중 문서 이동'], ['dialog', { heldMs: 19999 }, '20초 못 채움'],
-          ['dialog', { path: '/', docs: ['/=200'] }, '알림 뒤 갈 곳 바뀜'], ['dialog', { dialogShown: false }, '알림 안 보임'], ['dialog', { clicked: false }, '[확인] 못 누름'],
+          // ⬛ [낡은 줄 · DF-E-382 (PL-206 · PL-247)] ['dialog', { lostAtMs: 15200 }, '알림 15초에 사라짐'], ['dialog', { docsDuringHold: 1 }, '알림 중 문서 이동'], ['dialog', { heldMs: 19999 }, '20초 못 채움'],
+          // ⬛ [낡은 줄 · DF-E-382 (PL-206 · PL-247)] ['dialog', { path: '/', docs: ['/=200'] }, '알림 뒤 갈 곳 바뀜'], ['dialog', { dialogShown: false }, '알림 안 보임'], ['dialog', { clicked: false }, '[확인] 못 누름'],
+          // 🔴 DF-E-382 — 반례 = 고치기 전 꼴(창이 뜸 · 새 기기=true · [확인] 누름 · /data/update 착지) 한 칸씩 · 통째 · 갈 곳 · 이동 두 번 · 띠 · 메인PC 확인 요청
+          ['dialog', { dialogShown: true }, '안내 창 뜸'], ['dialog', { deviceNew: true }, '로그인 응답 새 기기=true'], ['dialog', { deviceNew: null }, '새 기기 못 읽음'],
+          ['dialog', { clicked: true }, '[확인] 누름'],
+          ['dialog', { dialogShown: true, deviceNew: true, heldMs: 20000, clicked: true, path: '/data/update', docs: ['/data/update=200'] }, '고치기 전 꼴 통째(창 20초 · [확인] · /data/update)'],
+          ['dialog', { path: '/data/update', docs: ['/data/update=200'] }, '착지 /data/update'], ['dialog', { docs: ['/=200', '/=200'] }, '본 화면 이동 두 번'],
+          ['dialog', { band3: true }, '창 장면 흰 띠'], ['dialog', { mcReq: 1 }, '직원 메인PC 확인 요청'],
           ['owner', { labels: 2 }, '대표 보조 카드 빠짐'], ['owner', { notice: true }, '대표에 안내 한 장'], ['owner', { hero: 0 }, '대표 큰 카드 없음'], ['owner', { appErr: 1 }, '대표 표준오류 꼴'],
           ['owner503', { band3: true }, '503 흰 띠'], ['owner503', { warnDash: 0 }, '503 경고 흔적 없음'], ['owner503', { failSnack: 0 }, '503 쉬운 알림 없음'], ['owner503', { routeHits: 0 }, '가로챔 안 걸림'],
           ['owner503', { snacks: ['대시보드 로드 실패: HttpRequestException'] }, '503 날 예외 글'],
@@ -2900,7 +2908,9 @@ const c16Timers = () => (typeof process.getActiveResourcesInfo === 'function' ? 
         const pos = {
           home: { ...clean, where: 'main', path: '/', docs: ['/=200'], notice: true, hero: 0 },
           update: { ...clean, where: 'main', path: '/data/update', docs: ['/data/update=200'], navs: ['/data/update'] },
-          dialog: { ...clean, dialogShown: true, lostAtMs: null, heldMs: 20000, docsDuringHold: 0, clicked: true, where: 'main', path: '/data/update', docs: ['/data/update=200'] },
+          // ⬛ [낡은 줄 · DF-E-382 (PL-206 · PL-247)] dialog: { ...clean, dialogShown: true, lostAtMs: null, heldMs: 20000, docsDuringHold: 0, clicked: true, where: 'main', path: '/data/update', docs: ['/data/update=200'] },
+          // 🔴 DF-E-382 — 「창 0 기대」: 안내 창 안 뜸 · 로그인 응답 새 기기=false · [확인] 누름 없음 · 본 화면 / 로 한 번(K 본문 sceneDialog 가 남기는 꼴 그대로)
+          dialog: { ...clean, dialogShown: false, deviceNew: false, lostAtMs: null, heldMs: 0, docsDuringHold: 0, clicked: false, where: 'main', path: '/', docs: ['/=200'] },
           sales: { ...clean, where: 'main', path: '/', hero: 1, labels: 3, notice: false },
         };
         const patches = [ // [바꾼 칸, 이름] — 고치기 전 CI 꼴(R-① 직원 창 4곳 · mainpc-challenge · approval/pending 403 알림 1장)
@@ -3004,7 +3014,9 @@ const c16Timers = () => (typeof process.getActiveResourcesInfo === 'function' ? 
         const staff = {
           home: { ...clean, where: 'main', path: '/', docs: ['/=200'], notice: true, hero: 0 },
           update: { ...clean, where: 'main', path: '/data/update', docs: ['/data/update=200'], navs: ['/data/update'] },
-          dialog: { ...clean, dialogShown: true, lostAtMs: null, heldMs: 20000, docsDuringHold: 0, clicked: true, where: 'main', path: '/data/update', docs: ['/data/update=200'] },
+          // ⬛ [낡은 줄 · DF-E-382 (PL-206 · PL-247)] dialog: { ...clean, dialogShown: true, lostAtMs: null, heldMs: 20000, docsDuringHold: 0, clicked: true, where: 'main', path: '/data/update', docs: ['/data/update=200'] },
+          // 🔴 DF-E-382 — 「창 0 기대」: 안내 창 안 뜸 · 로그인 응답 새 기기=false · [확인] 누름 없음 · 본 화면 / 로 한 번(K 본문 sceneDialog 가 남기는 꼴 그대로)
+          dialog: { ...clean, dialogShown: false, deviceNew: false, lostAtMs: null, heldMs: 0, docsDuringHold: 0, clicked: false, where: 'main', path: '/', docs: ['/=200'] },
           sales: { ...clean, where: 'main', path: '/', hero: 1, labels: 3, notice: false },
         };
         const bad = [];
