@@ -260,6 +260,9 @@ var
   //   자리 이름은 단계마다 HpSetStage 로 바꿔 로그 site 에 쓴다(예외 글이 바뀌어도 번호 · 자리가 흔들리지 않음).
   G_HpStageCode: Integer;
   G_HpStageSite: String;
+  // L2 ⓔ W-e2 (2026-12-21 · 작업지시서 docs/설계/20261221_L2_설치기묶음_설계_작업지시서_초안.md §3 · §7):
+  //   CallBootstrapApi 가 실패한 갈래 — 0 = 실패 아님 / 151 = 응답은 왔으나 거절 / 152 = 본사 확인 서버에 연결 안 됨(DC-736).
+  G_BootstrapOutcome: Integer;
 
 // ============================================================
 // DF-E-370-⑹ W1 — P2 실패 적기 절차 (모든 실패 자리가 이것 하나만 부른다)
@@ -325,6 +328,14 @@ begin
   G_HpStageCode := Code;
   G_HpStageSite := Site;
   Log('[DF-E-370-6 자리] ' + Site);
+end;
+
+// L2 ⓔ · ⑴ (2026-12-21 · L2 작업지시서 §3 · §7) — 설치 앞(시리얼 확인 단계) 실패를 로그 한 줄로 남긴다.
+//   설치가 나가지 않았으므로 실패 상태 칸(HpRecordFail) · 설치 상태 표지는 건드리지 않는다(HpRecordFail 의 끝 화면 글은 설치 뒤 실패 전용).
+//   번호와 자리만 적는다 — 시리얼 · 사업자번호 · 비밀번호 값은 넘기지도 적지도 않는다.
+procedure HpLogPreFail(Code: Integer);
+begin
+  Log('HITPAN-INSTALL-FAIL code=' + IntToStr(Code) + ' site=serial');
 end;
 
 // DF-E-370-⑹ W6 — 비번 든 {tmp} 보조 파일 하나를 덮어쓰고 지운다(성공 · 실패 두 길 공통 · CurStepChanged 의 finally 에서 부름).
@@ -637,9 +648,10 @@ begin
   //   이제 -2(동일 사업자번호)·-1(동일 시리얼)은 G_SlotBlocked 로 NextButtonClick 이 실제 차단한다.
   //   (재설치 대상 없음은 -3 차단이 아니라 새 슬롯 통과로 바뀌었다 — W-4 봉합, 사장님 결재 2026-07-17.)
   if G_SlotIndex = -2 then begin
-    MsgBox('이 PC 에 이미 같은 사업자등록번호로 설치된 회사가 있습니다.' + #13#10 + #13#10 +
+    // L2 ⓔ W-e7 (M7-2 · 2026-12-21): 평 MsgBox → SuppressibleMsgBox(글 그대로) — 무인 회(/SUPPRESSMSGBOXES)에서 창 기다림 0.
+    SuppressibleMsgBox('이 PC 에 이미 같은 사업자등록번호로 설치된 회사가 있습니다.' + #13#10 + #13#10 +
            '같은 회사를 다시 설치하시려면 [뒤로] 눌러 「다시 설치」를 선택하세요.' + #13#10 +
-           '다른 회사(다른 사업자번호)라면 사업자번호를 확인해 주세요.', mbError, MB_OK);
+           '다른 회사(다른 사업자번호)라면 사업자번호를 확인해 주세요.', mbError, MB_OK, IDOK);
     G_SlotBlocked := True;
     G_SlotIndex := 1;
     G_BootstrapOk := False;
@@ -652,8 +664,9 @@ begin
 
   // 슬롯 = -1 = 동일 시리얼 중복 (사업자번호는 다르나 같은 시리얼) — 종전 경고 유지.
   if G_SlotIndex = -1 then begin
-    MsgBox('이 시리얼 키로 이미 설치된 회사가 있습니다.' + #13#10 +
-           '다른 시리얼로 시도하거나 본사에 문의해주세요.', mbError, MB_OK);
+    // L2 ⓔ W-e7 (M7-2 · 2026-12-21): 평 MsgBox → SuppressibleMsgBox(글 그대로) — 무인 회(/SUPPRESSMSGBOXES)에서 창 기다림 0.
+    SuppressibleMsgBox('이 시리얼 키로 이미 설치된 회사가 있습니다.' + #13#10 +
+           '다른 시리얼로 시도하거나 본사에 문의해주세요.', mbError, MB_OK, IDOK);
     G_SlotBlocked := True;
     G_SlotIndex := 1;
     G_BootstrapOk := False;
@@ -698,6 +711,8 @@ var
 begin
   Result := False;
   G_BootstrapOk := False;
+  // L2 ⓔ W-e2: 확인된 답을 받기 전까지는 「연결 안 됨(152)」 으로 둔다. 거절 응답이면 151 · 성공이면 0 으로 바꾼다.
+  G_BootstrapOutcome := 152;
 
   ResponseFile := ExpandConstant('{tmp}\bootstrap-response.json');
   RequestFile := ExpandConstant('{tmp}\bootstrap-request.json');
@@ -755,11 +770,19 @@ begin
     '    [System.IO.File]::WriteAllText("' + ResponseFile + '", $out, [System.Text.Encoding]::UTF8);' + #13#10 +
     '  } catch { }' + #13#10 +
     '  try { [System.IO.File]::WriteAllText("' + ErrorFile + '", $msg, [System.Text.Encoding]::UTF8); } catch { }' + #13#10 +
+    // L2 ⓔ W-e2 (DC-736 · 2026-12-21): 응답 본문이 아예 없을 때(연결 실패 · 시간 초과) = 본사 확인 서버에 닿지 못함.
+    //   이 갈래도 위에서 ResponseFile(success=false)을 쓰므로, 「응답 없음」 을 표지 파일 하나로 따로 알린다(값 0 · 글자 「1」 만).
+    //   표지를 못 쓰면 PowerShell 이 0 아닌 끝 코드로 끝나고, 설치기는 거절(151) 갈래로 간다(창 문구는 같은 고정 원칙).
+    '  if (-not ($_.ErrorDetails -and $_.ErrorDetails.Message)) { [System.IO.File]::WriteAllText("' + ErrorFile + '.noreply", "1"); }' + #13#10 +
     '  exit 1;' + #13#10 +
     '}';
 
   // PowerShell 스크립트 영역 파일 박음 (Inno Setup Exec 영역 escape 사고 회피)
   SaveStringToFile(PsScriptFile, PsScript, False);
+  // L2 ⓔ W-e2: 앞 회의 「응답 없음」 표지가 남아 있으면 이번 판정을 흐리므로 부르기 전에 지운다(없으면 아무것도 안 함).
+  if FileExists(ErrorFile + '.noreply') then
+    if not DeleteFile(ErrorFile + '.noreply') then
+      Log('[L2 W-e2] 앞 회 응답 없음 표지를 지우지 못함');
 
   Exec('powershell.exe',
        '-NoProfile -ExecutionPolicy Bypass -File "' + PsScriptFile + '"',
@@ -776,7 +799,9 @@ begin
     end;
     ErrorMsg := ErrorMsg + '인터넷 연결 + 백신·방화벽 영역 확인 후 재시도.' + #13#10;
     ErrorMsg := ErrorMsg + 'PowerShell 종료 코드: ' + IntToStr(ResultCode);
-    MsgBox(ErrorMsg, mbError, MB_OK);
+    // L2 ⓔ W-e3 (M7-2 · 2026-12-21): 평 MsgBox 는 무인 회(/SUPPRESSMSGBOXES)에도 떠서 무인 설치가 멈춘다 → SuppressibleMsgBox(글 그대로).
+    //   G_BootstrapOutcome 은 앞에서 둔 152(연결 안 됨) 그대로.
+    SuppressibleMsgBox(ErrorMsg, mbError, MB_OK, IDOK);
     Exit;
   end;
 
@@ -787,6 +812,17 @@ begin
 
   // 매우 단순 JSON 파싱 (정식 영역은 워치독에서 박을 영역)
   if Pos('"success":true', RawResponse) = 0 then begin
+    // L2 ⓔ W-e2 (DC-736 · 2026-12-21): 응답 본문이 아예 없던 회(PowerShell 이 남긴 「응답 없음」 표지) = 152 연결 안 됨.
+    //   이 회의 안내는 NextButtonClick 이 DC-736 문구로 한 번만 보인다(아래 서버 message 창은 띄우지 않음).
+    if FileExists(ErrorFile + '.noreply') then begin
+      if not DeleteFile(ErrorFile + '.noreply') then
+        Log('[L2 W-e2] 응답 없음 표지를 지우지 못함');
+      G_BootstrapOutcome := 152;
+      Log('[L2 W-e2] 본사 확인 서버 응답 없음 — 연결 안 됨(152)');
+      Exit;
+    end;
+    // L2 ⓔ W-e2: 응답은 왔으나 성공이 아님(401 · 423 · 500 본문) = 151 거절. 안내는 아래 서버 message 창 그대로(:796 원칙).
+    G_BootstrapOutcome := 151;
     // 에러 메시지 추출
     //   T-6 (20261007작12 2차수 · 설계 §2-2·§2-3) — 이 한 곳만 새 함수로. 아래 9개 이름은 옛 함수 그대로.
     //   머리글: 423 은 시리얼이 틀린 게 아니라 **잠긴 것**이다. 「시리얼 인증 실패」는 고객의 다음 행동을 틀리게 한다.
@@ -797,7 +833,8 @@ begin
     //   🚫 「인터넷·방화벽 확인」을 붙이지 않는다 — **응답은 왔다**. 틀린 안내가 된다(설계 §2-3).
     if G_CompanyName = '' then
       G_CompanyName := '백오피스 응답을 알아볼 수 없습니다.' + #13#10 + '잠시 뒤 다시 시도해주세요.';
-    MsgBox('설치를 계속할 수 없습니다' + #13#10 + #13#10 + G_CompanyName, mbError, MB_OK);
+    // L2 ⓔ W-e3 (M7-2 · 2026-12-21): 평 MsgBox → SuppressibleMsgBox(글 그대로) — 무인 회에서 창 기다림 0.
+    SuppressibleMsgBox('설치를 계속할 수 없습니다' + #13#10 + #13#10 + G_CompanyName, mbError, MB_OK, IDOK);
     Exit;
   end;
 
@@ -909,6 +946,71 @@ begin
 end;
 
 // ============================================================
+// L2 ⑴ W-e5 (2026-12-21 · L2 작업지시서 §3 · PM 결재 §14-1 · PL-252 · PL-255) — 무인 입력 파일 읽기
+// ============================================================
+//   무인 회(/SILENT · /VERYSILENT = 시험용 길)에서만 명령줄 /HPINPUTFILE="경로" 의 파일을 읽어 화면 칸에 넣는다.
+//   값이 아니라 경로로 받는 까닭: Inno 로그가 명령줄 전체를 적는다(M7-5 관찰) — 값은 명령줄 · 로그에 남지 않게 한다.
+//   칸(한 줄에 하나 · 「이름=값」): SERIAL · BIZNO · CEO_NAME · PARENT_ID · PARENT_PW(비밀번호 확인 칸에도 같은 값).
+//   읽은 뒤 파일을 지운다. 로그에는 「입력 파일 읽음 칸 n 개」 만 남긴다(값 · 경로 0).
+//   창 회는 이 매개변수를 보지 않는다(고객 길 그대로). 파일이 없거나 못 읽으면 시리얼 칸이 비어 W-e1(150)로 떨어진다.
+//   비밀번호는 이 PC 의 부모계정 만들기에만 쓰인다(본사 전송 0 · #40).
+procedure HpReadSilentInput;
+var
+  InputPath, Line, Key, Val: String;
+  Lines: TArrayOfString;
+  i, p, Count: Integer;
+begin
+  if not WizardSilent then Exit;
+  InputPath := ExpandConstant('{param:HPINPUTFILE|}');
+  if InputPath = '' then begin
+    Log('[L2 W-e5] 무인 입력 파일 지정 없음');
+    Exit;
+  end;
+  if not FileExists(InputPath) then begin
+    Log('[L2 W-e5] 무인 입력 파일 없음');
+    Exit;
+  end;
+  if not LoadStringsFromFile(InputPath, Lines) then begin
+    Log('[L2 W-e5] 무인 입력 파일을 읽지 못함');
+    if not DeleteFile(InputPath) then
+      Log('[L2 W-e5] 무인 입력 파일을 지우지 못함');
+    Exit;
+  end;
+  Count := 0;
+  for i := 0 to GetArrayLength(Lines) - 1 do begin
+    Line := Trim(Lines[i]);
+    p := Pos('=', Line);
+    if p > 1 then begin
+      Key := UpperCase(Trim(Copy(Line, 1, p - 1)));
+      Val := Copy(Line, p + 1, Length(Line) - p);
+      if Key = 'SERIAL' then begin
+        SerialKeyPage.Values[0] := Trim(Val);
+        Count := Count + 1;
+      end else if Key = 'BIZNO' then begin
+        SerialKeyPage.Values[1] := Trim(Val);
+        Count := Count + 1;
+      end else if Key = 'CEO_NAME' then begin
+        ParentAccountPage.Values[0] := Trim(Val);
+        Count := Count + 1;
+      end else if Key = 'PARENT_ID' then begin
+        ParentAccountPage.Values[1] := Trim(Val);
+        Count := Count + 1;
+      end else if Key = 'PARENT_PW' then begin
+        ParentAccountPage.Values[2] := Val;
+        ParentAccountPage.Values[3] := Val;
+        Count := Count + 1;
+      end;
+    end;
+  end;
+  // 읽은 값은 화면 칸에만 있다 — 파일은 바로 지운다(덮어쓴 뒤 지움 · 실패는 로그 한 줄 · #15).
+  if not SaveStringToFile(InputPath, StringOfChar(' ', 256), False) then
+    Log('[L2 W-e5] 무인 입력 파일 덮어쓰기 실패');
+  if not DeleteFile(InputPath) then
+    Log('[L2 W-e5] 무인 입력 파일을 지우지 못함');
+  Log('[L2 W-e5] 입력 파일 읽음 칸 ' + IntToStr(Count) + ' 개');
+end;
+
+// ============================================================
 // 마법사 페이지 박기
 // ============================================================
 procedure InitializeWizard;
@@ -961,6 +1063,8 @@ begin
   ParentAccountPage.Add('로그인 아이디 (4자 이상, 공백 없이):', False);
   ParentAccountPage.Add('비밀번호 (8자 이상):', True);
   ParentAccountPage.Add('비밀번호 확인:', True);
+  // L2 ⑴ W-e5: 무인 회에서만 입력 파일을 읽어 위 칸에 넣는다(창 회는 아무것도 안 함).
+  HpReadSilentInput;
 end;
 
 // ============================================================
@@ -993,6 +1097,16 @@ begin
         BizDigits := BizDigits + TrimmedBiz[I];
     G_BizNo := BizDigits;
 
+    // L2 ⓔ W-e1 · W-e6 (DC-732 · 2026-12-21): 시리얼이 없으면 설치를 내보내지 않는다(무단 사용 방지 · 화면 · 무인 같음).
+    //   아래 옛 「시리얼 없이 설치(LOCAL)」 YES/NO 갈래는 지우지 않고(#1) 이 갈래가 먼저 빠져나가 닿지 않게 한다.
+    //   무인 회: 입력 파일 없음 · 못 읽음도 시리얼 칸이 비어 여기로 온다 → 창 없이 False = Inno 자동 종료(M7-3).
+    if (TrimmedKey = '') or (TrimmedKey = 'HITP-') then begin
+      SuppressibleMsgBox('시리얼 키가 있어야 설치할 수 있습니다.', mbError, MB_OK, IDOK);
+      HpLogPreFail(150);
+      Result := False;
+      Exit;
+    end;
+
     // 시리얼 비어있거나 디폴트(HITP- 그대로)인 경우 — 로컬 단독 모드 안내
     if (TrimmedKey = '') or (TrimmedKey = 'HITP-') then begin
       SkipResponse := MsgBox(
@@ -1019,18 +1133,24 @@ begin
     end;
 
     if not IsValidSerialFormat(TrimmedKey) then begin
-      MsgBox('시리얼 키 형식이 올바르지 않습니다.' + #13#10 +
+      // L2 ⓔ W-e7 (M7-2): 평 MsgBox → SuppressibleMsgBox(글 그대로) · 무인 회는 154(입력 칸 모자람)를 로그에 남긴다.
+      SuppressibleMsgBox('시리얼 키 형식이 올바르지 않습니다.' + #13#10 +
              '예: HITP-XXXX-XXXX-XXXX-XXXX' + #13#10 + #13#10 +
-             '시리얼 없이 설치하시려면 시리얼 입력란을 비워두세요.', mbError, MB_OK);
+             '시리얼 없이 설치하시려면 시리얼 입력란을 비워두세요.', mbError, MB_OK, IDOK);
+      if WizardSilent then
+        HpLogPreFail(154);
       Result := False;
       Exit;
     end;
 
     // 사업자번호 10자리 검증 — 증표(license/claim) 취득·부모계정 로컬 완결에 필수(#40).
     if Length(G_BizNo) <> 10 then begin
-      MsgBox('사업자등록번호를 숫자 10자리로 입력해주세요.' + #13#10 +
+      // L2 ⓔ W-e7 (M7-2): 평 MsgBox → SuppressibleMsgBox(글 그대로) · 무인 회는 154 를 로그에 남긴다.
+      SuppressibleMsgBox('사업자등록번호를 숫자 10자리로 입력해주세요.' + #13#10 +
              '예: 123-45-67890 (하이픈은 자동으로 제거됩니다).' + #13#10 + #13#10 +
-             '가입 시 입력한 사업자번호와 동일해야 합니다.', mbError, MB_OK);
+             '가입 시 입력한 사업자번호와 동일해야 합니다.', mbError, MB_OK, IDOK);
+      if WizardSilent then
+        HpLogPreFail(154);
       Result := False;
       Exit;
     end;
@@ -1048,6 +1168,18 @@ begin
     if not CallBootstrapApi(TrimmedKey) then begin
       WizardForm.NextButton.Enabled := True;
       WizardForm.NextButton.Caption := '다음';
+      // L2 ⓔ W-e2 (DC-732 · DC-736 · 2026-12-21): 시리얼 확인 실패 = 설치 멈춤. 아래 옛 「로컬 단독 모드」 YES/NO 갈래는
+      //   지우지 않고(#1) 이 갈래가 먼저 빠져나가 닿지 않게 한다.
+      //   151 거절 = 안내는 CallBootstrapApi 안 창(서버 message 그대로)이 이미 보였다 · 152 연결 안 됨 = DC-736 문구 한 번.
+      if G_BootstrapOutcome = 151 then
+        HpLogPreFail(151)
+      else begin
+        SuppressibleMsgBox('본사 확인 서버에 연결하지 못했습니다. 인터넷이 연결된 뒤 같은 설치 파일을 다시 실행해 주세요.',
+          mbError, MB_OK, IDOK);
+        HpLogPreFail(152);
+      end;
+      Result := False;
+      Exit;
       // 시리얼 인증 실패 — 로컬 단독 모드 폴백 결재 (사장님 헌법 #20·#25)
       SkipResponse := MsgBox(
         '시리얼 인증에 실패했습니다.' + #13#10 + #13#10 +
@@ -1078,6 +1210,14 @@ begin
     if not CallLicenseClaimApi(TrimmedKey, G_BizNo) then begin
       WizardForm.NextButton.Enabled := True;
       WizardForm.NextButton.Caption := '다음';
+      // L2 ⑴ W-e4 (PM 결재 §14-3 · DC-732 · DC-736 · 2026-12-21): 증표 못 받음 = 창 회 · 무인 회 모두 멈춤.
+      //   아래 옛 YES/NO 「부모계정 없이 설치」 갈래는 지우지 않고(#1) 이 갈래가 먼저 빠져나가 닿지 않게 한다. 안내 = W-e2 152 꼴.
+      SuppressibleMsgBox('대표 계정 인증 증표를 받지 못했습니다. 시리얼 키와 사업자등록번호를 다시 확인해 주세요.' + #13#10 + #13#10 +
+        '값이 맞다면 인터넷이 연결된 뒤 같은 설치 파일을 다시 실행해 주세요.',
+        mbError, MB_OK, IDOK);
+      HpLogPreFail(153);
+      Result := False;
+      Exit;
       // 증표 미취득 — 사업자번호 불일치가 가장 흔한 원인. ERP 본체·DB 설치 자체는 계속 진행 가능하나,
       //   부모계정 없이는 로그인이 불가능해 재설치가 필요하다 (폴백 기능 미구현 — 로그인 불가 상태로
       //   설치됨, 20260707작2 정정). 종전 "로그인 화면 최초등록(P0-4)" 안내는 실존하지 않는 기능을
@@ -1139,25 +1279,25 @@ begin
     ParentPwc  := ParentAccountPage.Values[3];
 
     if ParentName = '' then begin
-      MsgBox('대표 이름을 입력해주세요.', mbError, MB_OK);
+      SuppressibleMsgBox('대표 이름을 입력해주세요.', mbError, MB_OK, IDOK); if WizardSilent then HpLogPreFail(154);
       Result := False; Exit;
     end;
     // 아이디: 형식(이메일 등) 강제 금지 — 4자 이상 + 공백 없음만(헌법 #40, Login.razor·create-parent 정합).
     if Length(ParentId) < 4 then begin
-      MsgBox('로그인 아이디는 4자 이상이어야 합니다.', mbError, MB_OK);
+      SuppressibleMsgBox('로그인 아이디는 4자 이상이어야 합니다.', mbError, MB_OK, IDOK); if WizardSilent then HpLogPreFail(154);
       Result := False; Exit;
     end;
     for I := 1 to Length(ParentId) do
       if (ParentId[I] = ' ') or (ParentId[I] = #9) then begin
-        MsgBox('로그인 아이디에는 공백을 사용할 수 없습니다.', mbError, MB_OK);
+        SuppressibleMsgBox('로그인 아이디에는 공백을 사용할 수 없습니다.', mbError, MB_OK, IDOK); if WizardSilent then HpLogPreFail(154);
         Result := False; Exit;
       end;
     if Length(ParentPw) < 8 then begin
-      MsgBox('비밀번호는 8자 이상이어야 합니다.', mbError, MB_OK);
+      SuppressibleMsgBox('비밀번호는 8자 이상이어야 합니다.', mbError, MB_OK, IDOK); if WizardSilent then HpLogPreFail(154);
       Result := False; Exit;
     end;
     if ParentPw <> ParentPwc then begin
-      MsgBox('비밀번호가 일치하지 않습니다.', mbError, MB_OK);
+      SuppressibleMsgBox('비밀번호가 일치하지 않습니다.', mbError, MB_OK, IDOK); if WizardSilent then HpLogPreFail(154);
       Result := False; Exit;
     end;
     // 값은 페이지 컨트롤에 그대로 남아있고(ParentAccountPage.Values[*]), ssPostInstall 에서 임시 JSON 으로만 전달.
@@ -1680,9 +1820,10 @@ begin
   Log('[20260707작2 W2-2] ' + Context + ' 실패 ResultCode=' + IntToStr(Code));
   if not G_StartupWarnShown then begin
     G_StartupWarnShown := True;
-    MsgBox('HitPan 서비스 자동 시작 등록에 실패했습니다.' + #13#10 +
+    // L2 ⓔ W-e7 (M7-2 · 2026-12-21): 평 MsgBox → SuppressibleMsgBox(글 그대로) — 무인 회(/SUPPRESSMSGBOXES)에서 창 기다림 0.
+    SuppressibleMsgBox('HitPan 서비스 자동 시작 등록에 실패했습니다.' + #13#10 +
            'PC를 재부팅하면 자동으로 시작됩니다. 즉시 사용하려면 고객센터에 문의해 주세요.',
-           mbError, MB_OK);
+           mbError, MB_OK, IDOK);
   end;
 end;
 
@@ -1694,10 +1835,11 @@ begin
   Log('[20260714작1 W1] 터널 구성 실패: ' + Context + ' ResultCode=' + IntToStr(Code));
   if not G_TunnelWarnShown then begin
     G_TunnelWarnShown := True;
-    MsgBox('외부 접속 연결 구성에 실패했습니다.' + #13#10 +
+    // L2 ⓔ W-e7 (M7-2 · 2026-12-21): 평 MsgBox → SuppressibleMsgBox(글 그대로) — 무인 회(/SUPPRESSMSGBOXES)에서 창 기다림 0.
+    SuppressibleMsgBox('외부 접속 연결 구성에 실패했습니다.' + #13#10 +
            '설치는 계속되지만 외부(다른 기기)에서 접속이 안 될 수 있습니다.' + #13#10 +
            '프로그램이 자동 복구를 시도하며, 계속 안 되면 고객센터에 문의해 주세요.',
-           mbError, MB_OK);
+           mbError, MB_OK, IDOK);
   end;
 end;
 
@@ -2665,9 +2807,10 @@ begin
     //   방금 입력한 새 비번이 조용히 버려지는 함정 제거: 설치는 계속하되 기존 비번 사용을 명시 고지.
     if G_SeedParentExitCode = 10 then begin
       Log('[SeedParent] exit 10 — 기존 부모계정 유지(방금 입력한 비밀번호 미적용) 고지 표시.');
-      MsgBox('기존 부모계정이 유지되었습니다.' + #13#10 +
+      // L2 ⓔ W-e7 (M7-2 · 2026-12-21): 평 MsgBox → SuppressibleMsgBox(글 그대로) — 무인 회(/SUPPRESSMSGBOXES)에서 창 기다림 0.
+      SuppressibleMsgBox('기존 부모계정이 유지되었습니다.' + #13#10 +
              '방금 입력하신 비밀번호는 적용되지 않았습니다. 기존 비밀번호로 로그인해 주세요.' + #13#10 +
-             '비밀번호를 잊으셨다면 고객센터에 문의해 주세요.', mbInformation, MB_OK);
+             '비밀번호를 잊으셨다면 고객센터에 문의해 주세요.', mbInformation, MB_OK, IDOK);
     end;
     Log('[SeedParent] 부모계정 생성 성공(또는 멱등).');
   end else
@@ -3097,9 +3240,10 @@ begin
       Log('[20260804작1] 워치독 기동만 실패(exit=2) — Guardian/재부팅으로 자가복구 예정. 설치 계속.');
       if not G_StartupWarnShown then begin
         G_StartupWarnShown := True;
-        MsgBox('히트판 자동 관리 프로그램이 아직 시작되지 않았습니다.' + #13#10 +
+        // L2 ⓔ W-e7 (M7-2 · 2026-12-21): 평 MsgBox → SuppressibleMsgBox(글 그대로) — 무인 회(/SUPPRESSMSGBOXES)에서 창 기다림 0.
+        SuppressibleMsgBox('히트판 자동 관리 프로그램이 아직 시작되지 않았습니다.' + #13#10 +
                '잠시 후 자동으로 시작되며, 그래도 안 되면 PC를 다시 켜면 시작됩니다.',
-               mbInformation, MB_OK);
+               mbInformation, MB_OK, IDOK);
       end;
     end
     else if ResultCode = 3 then begin
@@ -3112,10 +3256,11 @@ begin
       Log('[20260804작1] 워치독 등록 중 예상 못 한 오류(exit=3) — 서비스 상태 불명. 설치는 계속.');
       if not G_StartupWarnShown then begin
         G_StartupWarnShown := True;
-        MsgBox('히트판 자동 관리 프로그램 설정을 마치지 못했습니다.' + #13#10 +
+        // L2 ⓔ W-e7 (M7-2 · 2026-12-21): 평 MsgBox → SuppressibleMsgBox(글 그대로) — 무인 회(/SUPPRESSMSGBOXES)에서 창 기다림 0.
+        SuppressibleMsgBox('히트판 자동 관리 프로그램 설정을 마치지 못했습니다.' + #13#10 +
                '히트판 사용에는 지장이 없지만, 자동 업데이트가 동작하지 않을 수 있습니다.' + #13#10 +
                '고객센터에 문의해 주세요.',
-               mbError, MB_OK);
+               mbError, MB_OK, IDOK);
       end;
     end
     else if ResultCode <> 0 then
@@ -3258,12 +3403,13 @@ begin
       // ★ 봉합 20260707작2 (W2-3): 폴백으로 여는 localhost 화면에서 로그인이 안 될 수 있음을 명시.
       //   종전 문구는 터널 지연만 안내해, 고객이 열린 localhost 화면에서 로그인 실패를 반복하며
       //   "설치가 잘못됐다"고 오판하는 함정이 있었다(워치독 자동 복구 = 헌법 #28·#30 정합 안내).
-      MsgBox('히트판 ERP 설치가 완료되었으나, 외부 터널 활성화에 시간이 필요합니다.' + #13#10 + #13#10 +
+      // L2 ⓔ W-e7 (M7-2 · 2026-12-21): 평 MsgBox → SuppressibleMsgBox(글 그대로) — 무인 회(/SUPPRESSMSGBOXES)에서 창 기다림 0.
+      SuppressibleMsgBox('히트판 ERP 설치가 완료되었으나, 외부 터널 활성화에 시간이 필요합니다.' + #13#10 + #13#10 +
              '잠시 후 열리는 임시 화면(localhost)에서는 로그인이 안 될 수 있습니다.' + #13#10 +
              '워치독이 자동 복구를 마치면(보통 5~10분) 아래 정식 주소로 접속해 주세요:' + #13#10 +
              'https://' + G_PrimaryDomain + #13#10 + #13#10 +
              '10분 후에도 접속이 안 되면 본사 고객센터에 문의해주세요.',
-             mbInformation, MB_OK);
+             mbInformation, MB_OK, IDOK);
       // 폴백 영역 — 로컬 영역으로 가도
       ShellExec('open', 'http://localhost:5234', '', '', SW_SHOW, ewNoWait, ResultCode);
     end;
