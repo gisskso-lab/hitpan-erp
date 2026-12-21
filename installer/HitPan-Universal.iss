@@ -160,13 +160,21 @@ Filename: "{tmp}\vc_redist.x64.exe"; Parameters: "/install /passive /norestart /
 
 [UninstallRun]
 Filename: "{app}\cloudflared.exe"; Parameters: "service uninstall"; Flags: runhidden; RunOnceId: "RemoveTunnelService"
-Filename: "{app}\watchdog\HitPan.Watchdog.exe"; Parameters: "uninstall"; Flags: runhidden; RunOnceId: "RemoveWatchdog"
+; L2 ⓒ DF-E-377-⑵ W-c1 U5-a (2026-12-21 · 377-2 설계 §3-1 · CTO K3 「주석으로 돌려 사유를 다는 것 = 수정」 이 건 한정):
+;   워치독 EXE 에는 「uninstall」 인자 갈래가 없어(Program.cs · #43 로 고치지 않음) 상주 감시로 떠 끝나지 않았다 → [UninstallRun] 기본 = 끝날 때까지 기다림 → 제거기 무한 대기.
+;   워치독 멈춤 · 지움은 [Code] CurUninstallStepChanged(usUninstall) 의 기한 있는 절차가 맡는다. 아래 옛 줄은 지우지 않고 주석으로 남긴다.
+; Filename: "{app}\watchdog\HitPan.Watchdog.exe"; Parameters: "uninstall"; Flags: runhidden; RunOnceId: "RemoveWatchdog"
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\hitpan-keys.conf"
 Type: filesandordirs; Name: "{app}\hitpan-tunnel.conf"
 Type: filesandordirs; Name: "{app}\tenant.conf"
 Type: filesandordirs; Name: "{app}\bootstrap.conf"
+; L2 ⓒ W-c1 U5-b · U1 (377-2 §4 ②): 이름 바꾼 워치독 EXE · Guardian 스크립트 지움
+Type: files; Name: "{app}\watchdog\HitPan.Watchdog.exe.removing"
+Type: files; Name: "{app}\scripts\Guardian.ps1"
+; L2 ⓒ W-c4 (§2 · §6): 설치 상태 표지도 지움 — 지운 PC = ㉰ 빈 PC
+Type: files; Name: "{commonappdata}\HitPan\install-state.txt"
 
 [Code]
 // ============================================================
@@ -260,6 +268,77 @@ var
   //   자리 이름은 단계마다 HpSetStage 로 바꿔 로그 site 에 쓴다(예외 글이 바뀌어도 번호 · 자리가 흔들리지 않음).
   G_HpStageCode: Integer;
   G_HpStageSite: String;
+  // L2 ⓔ W-e2 (2026-12-21 · 작업지시서 docs/설계/20261221_L2_설치기묶음_설계_작업지시서_초안.md §3 · §7):
+  //   CallBootstrapApi 가 실패한 갈래 — 0 = 실패 아님 / 151 = 응답은 왔으나 거절 / 152 = 본사 확인 서버에 연결 안 됨(DC-736).
+  G_BootstrapOutcome: Integer;
+  // L2 ⓑ W-b2 (DC-735 · 2026-12-21 · L2 작업지시서 §2 · §4): 이번 회가 파일 복사를 시작하기 **앞** 의 PC 상태.
+  //   'none' = ㉰ 빈 PC / 'partial' = ㉯ 못 끝난 PC / 'done' = ㉮ 정상 설치 PC. ssInstall 첫 줄에서 한 번 정한다
+  //   (그 뒤 표지가 이번 회 'started' 로 바뀌므로 앞 상태를 여기 남겨 W-b5 가 본다).
+  G_HpPrevState: String;
+  // L2 ⑽ · ⓒ W-c3: 기한 있는 명령 부름의 출력 파일 이름이 겹치지 않게 하는 번호.
+  G_HpExecSeq: Integer;
+
+// ============================================================
+// L2 ⓑ W-b1 (DC-735 · 2026-12-21 · L2 작업지시서 §2) — 설치 상태 표지
+// ============================================================
+//   {commonappdata}\HitPan\install-state.txt 한 줄: state=started|failed|done code= at= ver=
+//   값 · 비번 · 키 · 시리얼은 적지 않는다. 쓰기 실패는 로그 한 줄만 남기고 설치는 계속한다(#15).
+//   쓰는 때: started = ssInstall 첫 줄(파일 복사 앞) · failed = HpRecordFail 첫 실패 · done = ssPostInstall 끝(실패 0 일 때).
+//   3V-L2-10 반영(PM 설계 덧 12-21 · DC-111 ③ 「멀티슬롯 유지 · 다른 사업자 OK · 같은 사업자만 차단」):
+//   표지 줄 끝에 그 표지를 쓴 설치의 회사 표지 biz=(사업자번호 숫자 SHA-256 앞 16 자 · 로컬 전용 G_BizNoHash · 값 아님)를 적는다.
+//   ㉯ 판정(슬롯 다시 씀 · 키 다시 씀)은 이 표지가 지금 입력과 같을 때만 — 다르면 지금과 같은 막기 · 새 키.
+function HpBizTag(): String;
+begin
+  if G_BizNoHash = '' then
+    Result := 'biz=-'
+  else
+    Result := 'biz=' + Copy(G_BizNoHash, 1, 16);
+end;
+
+procedure HpWriteInstallState(const State: String; Code: Integer);
+var
+  Dir, Line: String;
+begin
+  Dir := ExpandConstant('{commonappdata}\HitPan');
+  if not DirExists(Dir) then
+    if not ForceDirectories(Dir) then
+      Log('[L2 W-b1] 설치 상태 표지 폴더를 만들지 못함');
+  Line := 'state=' + State + ' code=' + IntToStr(Code) +
+          ' at=' + GetDateTimeString('yyyy-mm-dd_hh:nn:ss', '-', ':') + ' ver={#AppVersion}' +
+          ' ' + HpBizTag();  // 3V-L2-10: 회사 표지(해시 앞 16 자)
+  if SaveStringToFile(Dir + '\install-state.txt', Line + #13#10, False) then
+    Log('[L2 W-b1] 설치 상태 표지 = ' + State + ' code=' + IntToStr(Code))
+  else
+    Log('[L2 W-b1] 설치 상태 표지를 쓰지 못함(state=' + State + ') — 설치는 계속');
+end;
+
+// 3V-L2-02 반영(DC-735 ③ · 2026-12-21) — 표지 파일만 보고 ㉯ 인지 가른다(시리얼 페이지 때는 {app} 이 아직 없어 흔적 판정을 못 씀).
+function HpStateFileSaysPartial(): Boolean;
+var
+  Lines: TArrayOfString;
+  i: Integer;
+begin
+  Result := False;
+  if not FileExists(ExpandConstant('{commonappdata}\HitPan\install-state.txt')) then Exit;
+  if not LoadStringsFromFile(ExpandConstant('{commonappdata}\HitPan\install-state.txt'), Lines) then begin
+    Log('[3V-L2-02] 설치 상태 표지를 읽지 못함 — ㉯ 아님으로 둠');
+    Exit;
+  end;
+  for i := 0 to GetArrayLength(Lines) - 1 do
+    if (Pos('state=started', Lines[i]) > 0) or (Pos('state=failed', Lines[i]) > 0) then
+      Result := True;
+  // 3V-L2-10 반영: 표지를 쓴 설치의 회사 표지가 지금 입력한 사업자와 같을 때만 ㉯(다른 회사면 -2 · -1 막기 그대로).
+  if Result then begin
+    Result := False;
+    for i := 0 to GetArrayLength(Lines) - 1 do
+      if Pos(HpBizTag(), Lines[i]) > 0 then
+        Result := True;
+    if not Result then
+      Log('[3V-L2-10] 설치 상태 표지는 다른 회사 것 — ㉯ 아님(슬롯 막기 그대로)');
+  end;
+  if Result then
+    Log('[3V-L2-02] 설치 상태 표지 = ㉯ — 슬롯 판정은 같은 사업자 그 슬롯 다시 씀');
+end;
 
 // ============================================================
 // DF-E-370-⑹ W1 — P2 실패 적기 절차 (모든 실패 자리가 이것 하나만 부른다)
@@ -312,6 +391,8 @@ begin
   G_HpFailCode := Code;
   G_HpFailSite := Site;
   G_HpFailGuide := HpFailGuideText(Code);
+  // L2 ⓑ W-b1: 첫 실패 때 설치 상태 표지를 failed 로(㉯ 못 끝난 PC 표시 · 다시 실행 때 W-b5 가 본다).
+  HpWriteInstallState('failed', Code);
   Log('HITPAN-INSTALL-FAIL code=' + IntToStr(Code) + ' site=' + Site);
   if Detail <> '' then
     Log('[HITPAN-INSTALL-FAIL detail] ' + Detail);
@@ -325,6 +406,14 @@ begin
   G_HpStageCode := Code;
   G_HpStageSite := Site;
   Log('[DF-E-370-6 자리] ' + Site);
+end;
+
+// L2 ⓔ · ⑴ (2026-12-21 · L2 작업지시서 §3 · §7) — 설치 앞(시리얼 확인 단계) 실패를 로그 한 줄로 남긴다.
+//   설치가 나가지 않았으므로 실패 상태 칸(HpRecordFail) · 설치 상태 표지는 건드리지 않는다(HpRecordFail 의 끝 화면 글은 설치 뒤 실패 전용).
+//   번호와 자리만 적는다 — 시리얼 · 사업자번호 · 비밀번호 값은 넘기지도 적지도 않는다.
+procedure HpLogPreFail(Code: Integer);
+begin
+  Log('HITPAN-INSTALL-FAIL code=' + IntToStr(Code) + ' site=serial');
 end;
 
 // DF-E-370-⑹ W6 — 비번 든 {tmp} 보조 파일 하나를 덮어쓰고 지운다(성공 · 실패 두 길 공통 · CurStepChanged 의 finally 에서 부름).
@@ -591,6 +680,10 @@ begin
     '$tenantCode = "' + G_TenantCode + '";' + #13#10 +
     '$bizNoHash = "' + G_BizNoHash + '";' + #13#10 +
     '$isReinstall = ' + BoolToPsLiteral(G_IsReinstall) + ';' + #13#10 +
+    // 3V-L2-02 반영(DC-735 ③ · 2026-12-21): ㉯ 못 끝난 PC(설치 상태 표지 started · failed)에서 같은 EXE 를 다시 실행하면,
+    //   registry.json 을 쓴 뒤 단계에서 멈춘 회라도 「같은 사업자 = 그 슬롯 다시 씀」(다시 설치 갈래와 같은 줄)로 판정한다 — -2 막힘 0.
+    //   ㉮(표지 done · 표지 없는 옛 설치본)는 이 줄이 거짓이라 지금과 같다(-2 막힘 그대로 · ⑤ M8).
+    'if (' + BoolToPsLiteral(HpStateFileSaysPartial()) + ') { $isReinstall = $true; }' + #13#10 +
     'function Get-NextFreeSlot($tenants) {' + #13#10 +
     '  $used = @($tenants | ForEach-Object { [int]$_.slotIndex });' + #13#10 +
     '  for ($i = 1; $i -le 5; $i++) { if ($used -notcontains $i) { return $i } }' + #13#10 +
@@ -637,9 +730,10 @@ begin
   //   이제 -2(동일 사업자번호)·-1(동일 시리얼)은 G_SlotBlocked 로 NextButtonClick 이 실제 차단한다.
   //   (재설치 대상 없음은 -3 차단이 아니라 새 슬롯 통과로 바뀌었다 — W-4 봉합, 사장님 결재 2026-07-17.)
   if G_SlotIndex = -2 then begin
-    MsgBox('이 PC 에 이미 같은 사업자등록번호로 설치된 회사가 있습니다.' + #13#10 + #13#10 +
+    // L2 ⓔ W-e7 (M7-2 · 2026-12-21): 평 MsgBox → SuppressibleMsgBox · 글 그대로 — 무인 회(/SUPPRESSMSGBOXES)에서 창 기다림 0.
+    SuppressibleMsgBox('이 PC 에 이미 같은 사업자등록번호로 설치된 회사가 있습니다.' + #13#10 + #13#10 +
            '같은 회사를 다시 설치하시려면 [뒤로] 눌러 「다시 설치」를 선택하세요.' + #13#10 +
-           '다른 회사(다른 사업자번호)라면 사업자번호를 확인해 주세요.', mbError, MB_OK);
+           '다른 회사(다른 사업자번호)라면 사업자번호를 확인해 주세요.', mbError, MB_OK, IDOK);
     G_SlotBlocked := True;
     G_SlotIndex := 1;
     G_BootstrapOk := False;
@@ -652,8 +746,9 @@ begin
 
   // 슬롯 = -1 = 동일 시리얼 중복 (사업자번호는 다르나 같은 시리얼) — 종전 경고 유지.
   if G_SlotIndex = -1 then begin
-    MsgBox('이 시리얼 키로 이미 설치된 회사가 있습니다.' + #13#10 +
-           '다른 시리얼로 시도하거나 본사에 문의해주세요.', mbError, MB_OK);
+    // L2 ⓔ W-e7 (M7-2 · 2026-12-21): 평 MsgBox → SuppressibleMsgBox · 글 그대로 — 무인 회(/SUPPRESSMSGBOXES)에서 창 기다림 0.
+    SuppressibleMsgBox('이 시리얼 키로 이미 설치된 회사가 있습니다.' + #13#10 +
+           '다른 시리얼로 시도하거나 본사에 문의해주세요.', mbError, MB_OK, IDOK);
     G_SlotBlocked := True;
     G_SlotIndex := 1;
     G_BootstrapOk := False;
@@ -698,6 +793,8 @@ var
 begin
   Result := False;
   G_BootstrapOk := False;
+  // L2 ⓔ W-e2: 확인된 답을 받기 전까지는 「연결 안 됨(152)」 으로 둔다. 거절 응답이면 151 · 성공이면 0 으로 바꾼다.
+  G_BootstrapOutcome := 152;
 
   ResponseFile := ExpandConstant('{tmp}\bootstrap-response.json');
   RequestFile := ExpandConstant('{tmp}\bootstrap-request.json');
@@ -755,11 +852,20 @@ begin
     '    [System.IO.File]::WriteAllText("' + ResponseFile + '", $out, [System.Text.Encoding]::UTF8);' + #13#10 +
     '  } catch { }' + #13#10 +
     '  try { [System.IO.File]::WriteAllText("' + ErrorFile + '", $msg, [System.Text.Encoding]::UTF8); } catch { }' + #13#10 +
+    // L2 ⓔ W-e2 (DC-736 · 2026-12-21): 응답 본문이 아예 없을 때(연결 실패 · 시간 초과) = 본사 확인 서버에 닿지 못함.
+    //   이 갈래도 위에서 ResponseFile(success=false)을 쓰므로, 「응답 없음」 을 표지 파일 하나로 따로 알린다(값 0 · 글자 「1」 만).
+    //   표지를 못 쓰면 PowerShell 이 0 아닌 끝 코드로 끝나고, 설치기는 거절(151) 갈래로 간다(창 문구는 같은 고정 원칙).
+    //   3V-L2-01 남은 P3 반영: 가름 기준 = 「HTTP 응답 자체가 없음」($_.Exception.Response 없음) — 본문 없는 HTTP 오류(프록시 401 · 502)는 응답이 왔으므로 151.
+    '  if (-not $_.Exception.Response) { [System.IO.File]::WriteAllText("' + ErrorFile + '.noreply", "1"); }' + #13#10 +
     '  exit 1;' + #13#10 +
     '}';
 
   // PowerShell 스크립트 영역 파일 박음 (Inno Setup Exec 영역 escape 사고 회피)
   SaveStringToFile(PsScriptFile, PsScript, False);
+  // L2 ⓔ W-e2: 앞 회의 「응답 없음」 표지가 남아 있으면 이번 판정을 흐리므로 부르기 전에 지운다(없으면 아무것도 안 함).
+  if FileExists(ErrorFile + '.noreply') then
+    if not DeleteFile(ErrorFile + '.noreply') then
+      Log('[L2 W-e2] 앞 회 응답 없음 표지를 지우지 못함');
 
   Exec('powershell.exe',
        '-NoProfile -ExecutionPolicy Bypass -File "' + PsScriptFile + '"',
@@ -776,7 +882,9 @@ begin
     end;
     ErrorMsg := ErrorMsg + '인터넷 연결 + 백신·방화벽 영역 확인 후 재시도.' + #13#10;
     ErrorMsg := ErrorMsg + 'PowerShell 종료 코드: ' + IntToStr(ResultCode);
-    MsgBox(ErrorMsg, mbError, MB_OK);
+    // L2 ⓔ W-e3 (M7-2 · 2026-12-21): 평 MsgBox 는 무인 회(/SUPPRESSMSGBOXES)에도 떠서 무인 설치가 멈춘다 → SuppressibleMsgBox · 글 그대로.
+    //   G_BootstrapOutcome 은 앞에서 둔 152(연결 안 됨) 그대로.
+    SuppressibleMsgBox(ErrorMsg, mbError, MB_OK, IDOK);
     Exit;
   end;
 
@@ -787,6 +895,17 @@ begin
 
   // 매우 단순 JSON 파싱 (정식 영역은 워치독에서 박을 영역)
   if Pos('"success":true', RawResponse) = 0 then begin
+    // L2 ⓔ W-e2 (DC-736 · 2026-12-21): 응답 본문이 아예 없던 회(PowerShell 이 남긴 「응답 없음」 표지) = 152 연결 안 됨.
+    //   이 회의 안내는 NextButtonClick 이 DC-736 문구로 한 번만 보인다(아래 서버 message 창은 띄우지 않음).
+    if FileExists(ErrorFile + '.noreply') then begin
+      if not DeleteFile(ErrorFile + '.noreply') then
+        Log('[L2 W-e2] 응답 없음 표지를 지우지 못함');
+      G_BootstrapOutcome := 152;
+      Log('[L2 W-e2] 본사 확인 서버 응답 없음 — 연결 안 됨(152)');
+      Exit;
+    end;
+    // L2 ⓔ W-e2: 응답은 왔으나 성공이 아님(401 · 423 · 500 본문) = 151 거절. 안내는 아래 서버 message 창 그대로(:796 원칙).
+    G_BootstrapOutcome := 151;
     // 에러 메시지 추출
     //   T-6 (20261007작12 2차수 · 설계 §2-2·§2-3) — 이 한 곳만 새 함수로. 아래 9개 이름은 옛 함수 그대로.
     //   머리글: 423 은 시리얼이 틀린 게 아니라 **잠긴 것**이다. 「시리얼 인증 실패」는 고객의 다음 행동을 틀리게 한다.
@@ -797,7 +916,8 @@ begin
     //   🚫 「인터넷·방화벽 확인」을 붙이지 않는다 — **응답은 왔다**. 틀린 안내가 된다(설계 §2-3).
     if G_CompanyName = '' then
       G_CompanyName := '백오피스 응답을 알아볼 수 없습니다.' + #13#10 + '잠시 뒤 다시 시도해주세요.';
-    MsgBox('설치를 계속할 수 없습니다' + #13#10 + #13#10 + G_CompanyName, mbError, MB_OK);
+    // L2 ⓔ W-e3 (M7-2 · 2026-12-21): 평 MsgBox → SuppressibleMsgBox · 글 그대로 — 무인 회에서 창 기다림 0.
+    SuppressibleMsgBox('설치를 계속할 수 없습니다' + #13#10 + #13#10 + G_CompanyName, mbError, MB_OK, IDOK);
     Exit;
   end;
 
@@ -909,6 +1029,72 @@ begin
 end;
 
 // ============================================================
+// L2 ⑴ W-e5 (2026-12-21 · L2 작업지시서 §3 · PM 결재 §14-1 · PL-252 · PL-255) — 무인 입력 파일 읽기
+// ============================================================
+//   무인 회(/SILENT · /VERYSILENT = 시험용 길)에서만 명령줄 /HPINPUTFILE="경로" 의 파일을 읽어 화면 칸에 넣는다.
+//   값이 아니라 경로로 받는 까닭: Inno 로그가 명령줄 전체를 적는다(M7-5 관찰) — 값은 명령줄 · 로그에 남지 않게 한다.
+//   칸(한 줄에 하나 · 「이름=값」): SERIAL · BIZNO · CEO_NAME · PARENT_ID · PARENT_PW(비밀번호 확인 칸에도 같은 값).
+//   읽은 뒤 파일을 지운다. 로그에는 「입력 파일 읽음 칸 n 개」 만 남긴다(값 · 경로 0).
+//   창 회는 이 매개변수를 보지 않는다(고객 길 그대로). 파일이 없거나 못 읽으면 시리얼 칸이 비어 W-e1(150)로 떨어진다.
+//   비밀번호는 이 PC 의 부모계정 만들기에만 쓰인다(본사 전송 0 · #40).
+procedure HpReadSilentInput;
+var
+  InputPath, Line, Key, Val: String;
+  Lines: TArrayOfString;
+  i, p, Count: Integer;
+begin
+  if not WizardSilent then Exit;
+  InputPath := ExpandConstant('{param:HPINPUTFILE|}');
+  if InputPath = '' then begin
+    Log('[L2 W-e5] 무인 입력 파일 지정 없음');
+    Exit;
+  end;
+  if not FileExists(InputPath) then begin
+    Log('[L2 W-e5] 무인 입력 파일 없음');
+    Exit;
+  end;
+  if not LoadStringsFromFile(InputPath, Lines) then begin
+    Log('[L2 W-e5] 무인 입력 파일을 읽지 못함');
+    if not DeleteFile(InputPath) then
+      Log('[L2 W-e5] 무인 입력 파일을 지우지 못함');
+    Exit;
+  end;
+  Count := 0;
+  for i := 0 to GetArrayLength(Lines) - 1 do begin
+    Line := Trim(Lines[i]);
+    p := Pos('=', Line);
+    if p > 1 then begin
+      Key := UpperCase(Trim(Copy(Line, 1, p - 1)));
+      Val := Copy(Line, p + 1, Length(Line) - p);
+      if Key = 'SERIAL' then begin
+        SerialKeyPage.Values[0] := Trim(Val);
+        Count := Count + 1;
+      end else if Key = 'BIZNO' then begin
+        SerialKeyPage.Values[1] := Trim(Val);
+        Count := Count + 1;
+      end else if Key = 'CEO_NAME' then begin
+        ParentAccountPage.Values[0] := Trim(Val);
+        Count := Count + 1;
+      end else if Key = 'PARENT_ID' then begin
+        ParentAccountPage.Values[1] := Trim(Val);
+        Count := Count + 1;
+      end else if Key = 'PARENT_PW' then begin
+        Val := Copy(Lines[i], Pos('=', Lines[i]) + 1, Length(Lines[i]));  // 3V-L2-05 반영: 비번은 줄 Trim 앞 값(화면 길 「비번은 Trim 안 함」 과 같게)
+        ParentAccountPage.Values[2] := Val;
+        ParentAccountPage.Values[3] := Val;
+        Count := Count + 1;
+      end;
+    end;
+  end;
+  // 읽은 값은 화면 칸에만 있다 — 파일은 바로 지운다(덮어쓴 뒤 지움 · 실패는 로그 한 줄 · #15).
+  if not SaveStringToFile(InputPath, StringOfChar(' ', 256), False) then
+    Log('[L2 W-e5] 무인 입력 파일 덮어쓰기 실패');
+  if not DeleteFile(InputPath) then
+    Log('[L2 W-e5] 무인 입력 파일을 지우지 못함');
+  Log('[L2 W-e5] 입력 파일 읽음 칸 ' + IntToStr(Count) + ' 개');
+end;
+
+// ============================================================
 // 마법사 페이지 박기
 // ============================================================
 procedure InitializeWizard;
@@ -961,6 +1147,8 @@ begin
   ParentAccountPage.Add('로그인 아이디 (4자 이상, 공백 없이):', False);
   ParentAccountPage.Add('비밀번호 (8자 이상):', True);
   ParentAccountPage.Add('비밀번호 확인:', True);
+  // L2 ⑴ W-e5: 무인 회에서만 입력 파일을 읽어 위 칸에 넣는다(창 회는 아무것도 안 함).
+  HpReadSilentInput;
 end;
 
 // ============================================================
@@ -993,6 +1181,16 @@ begin
         BizDigits := BizDigits + TrimmedBiz[I];
     G_BizNo := BizDigits;
 
+    // L2 ⓔ W-e1 · W-e6 (DC-732 · 2026-12-21): 시리얼이 없으면 설치를 내보내지 않는다(무단 사용 방지 · 화면 · 무인 같음).
+    //   아래 옛 「시리얼 없이 설치(LOCAL)」 YES/NO 갈래는 지우지 않고(#1) 이 갈래가 먼저 빠져나가 닿지 않게 한다.
+    //   무인 회: 입력 파일 없음 · 못 읽음도 시리얼 칸이 비어 여기로 온다 → 창 없이 False = Inno 자동 종료(M7-3).
+    if (TrimmedKey = '') or (TrimmedKey = 'HITP-') then begin
+      SuppressibleMsgBox('시리얼 키가 있어야 설치할 수 있습니다.', mbError, MB_OK, IDOK);
+      HpLogPreFail(150);
+      Result := False;
+      Exit;
+    end;
+
     // 시리얼 비어있거나 디폴트(HITP- 그대로)인 경우 — 로컬 단독 모드 안내
     if (TrimmedKey = '') or (TrimmedKey = 'HITP-') then begin
       SkipResponse := MsgBox(
@@ -1019,18 +1217,24 @@ begin
     end;
 
     if not IsValidSerialFormat(TrimmedKey) then begin
-      MsgBox('시리얼 키 형식이 올바르지 않습니다.' + #13#10 +
+      // L2 ⓔ W-e7 (M7-2): 평 MsgBox → SuppressibleMsgBox · 글 그대로 · 무인 회는 154(입력 칸 모자람)를 로그에 남긴다.
+      SuppressibleMsgBox('시리얼 키 형식이 올바르지 않습니다.' + #13#10 +
              '예: HITP-XXXX-XXXX-XXXX-XXXX' + #13#10 + #13#10 +
-             '시리얼 없이 설치하시려면 시리얼 입력란을 비워두세요.', mbError, MB_OK);
+             '시리얼 없이 설치하시려면 시리얼 입력란을 비워두세요.', mbError, MB_OK, IDOK);
+      if WizardSilent then
+        HpLogPreFail(154);
       Result := False;
       Exit;
     end;
 
     // 사업자번호 10자리 검증 — 증표(license/claim) 취득·부모계정 로컬 완결에 필수(#40).
     if Length(G_BizNo) <> 10 then begin
-      MsgBox('사업자등록번호를 숫자 10자리로 입력해주세요.' + #13#10 +
+      // L2 ⓔ W-e7 (M7-2): 평 MsgBox → SuppressibleMsgBox · 글 그대로 · 무인 회는 154 를 로그에 남긴다.
+      SuppressibleMsgBox('사업자등록번호를 숫자 10자리로 입력해주세요.' + #13#10 +
              '예: 123-45-67890 (하이픈은 자동으로 제거됩니다).' + #13#10 + #13#10 +
-             '가입 시 입력한 사업자번호와 동일해야 합니다.', mbError, MB_OK);
+             '가입 시 입력한 사업자번호와 동일해야 합니다.', mbError, MB_OK, IDOK);
+      if WizardSilent then
+        HpLogPreFail(154);
       Result := False;
       Exit;
     end;
@@ -1048,6 +1252,18 @@ begin
     if not CallBootstrapApi(TrimmedKey) then begin
       WizardForm.NextButton.Enabled := True;
       WizardForm.NextButton.Caption := '다음';
+      // L2 ⓔ W-e2 (DC-732 · DC-736 · 2026-12-21): 시리얼 확인 실패 = 설치 멈춤. 아래 옛 「로컬 단독 모드」 YES/NO 갈래는
+      //   지우지 않고(#1) 이 갈래가 먼저 빠져나가 닿지 않게 한다.
+      //   151 거절 = 안내는 CallBootstrapApi 안 창(서버 message 그대로)이 이미 보였다 · 152 연결 안 됨 = DC-736 문구 한 번.
+      if G_BootstrapOutcome = 151 then
+        HpLogPreFail(151)
+      else begin
+        SuppressibleMsgBox('본사 확인 서버에 연결하지 못했습니다. 인터넷이 연결된 뒤 같은 설치 파일을 다시 실행해 주세요.',
+          mbError, MB_OK, IDOK);
+        HpLogPreFail(152);
+      end;
+      Result := False;
+      Exit;
       // 시리얼 인증 실패 — 로컬 단독 모드 폴백 결재 (사장님 헌법 #20·#25)
       SkipResponse := MsgBox(
         '시리얼 인증에 실패했습니다.' + #13#10 + #13#10 +
@@ -1078,6 +1294,14 @@ begin
     if not CallLicenseClaimApi(TrimmedKey, G_BizNo) then begin
       WizardForm.NextButton.Enabled := True;
       WizardForm.NextButton.Caption := '다음';
+      // L2 ⑴ W-e4 (PM 결재 §14-3 · DC-732 · DC-736 · 2026-12-21): 증표 못 받음 = 창 회 · 무인 회 모두 멈춤.
+      //   아래 옛 YES/NO 「부모계정 없이 설치」 갈래는 지우지 않고(#1) 이 갈래가 먼저 빠져나가 닿지 않게 한다. 안내 = W-e2 152 꼴.
+      SuppressibleMsgBox('대표 계정 인증 증표를 받지 못했습니다. 시리얼 키와 사업자등록번호를 다시 확인해 주세요.' + #13#10 + #13#10 +
+        '값이 맞다면 인터넷이 연결된 뒤 같은 설치 파일을 다시 실행해 주세요.',
+        mbError, MB_OK, IDOK);
+      HpLogPreFail(153);
+      Result := False;
+      Exit;
       // 증표 미취득 — 사업자번호 불일치가 가장 흔한 원인. ERP 본체·DB 설치 자체는 계속 진행 가능하나,
       //   부모계정 없이는 로그인이 불가능해 재설치가 필요하다 (폴백 기능 미구현 — 로그인 불가 상태로
       //   설치됨, 20260707작2 정정). 종전 "로그인 화면 최초등록(P0-4)" 안내는 실존하지 않는 기능을
@@ -1139,25 +1363,25 @@ begin
     ParentPwc  := ParentAccountPage.Values[3];
 
     if ParentName = '' then begin
-      MsgBox('대표 이름을 입력해주세요.', mbError, MB_OK);
+      SuppressibleMsgBox('대표 이름을 입력해주세요.', mbError, MB_OK, IDOK); if WizardSilent then HpLogPreFail(154);
       Result := False; Exit;
     end;
     // 아이디: 형식(이메일 등) 강제 금지 — 4자 이상 + 공백 없음만(헌법 #40, Login.razor·create-parent 정합).
     if Length(ParentId) < 4 then begin
-      MsgBox('로그인 아이디는 4자 이상이어야 합니다.', mbError, MB_OK);
+      SuppressibleMsgBox('로그인 아이디는 4자 이상이어야 합니다.', mbError, MB_OK, IDOK); if WizardSilent then HpLogPreFail(154);
       Result := False; Exit;
     end;
     for I := 1 to Length(ParentId) do
       if (ParentId[I] = ' ') or (ParentId[I] = #9) then begin
-        MsgBox('로그인 아이디에는 공백을 사용할 수 없습니다.', mbError, MB_OK);
+        SuppressibleMsgBox('로그인 아이디에는 공백을 사용할 수 없습니다.', mbError, MB_OK, IDOK); if WizardSilent then HpLogPreFail(154);
         Result := False; Exit;
       end;
     if Length(ParentPw) < 8 then begin
-      MsgBox('비밀번호는 8자 이상이어야 합니다.', mbError, MB_OK);
+      SuppressibleMsgBox('비밀번호는 8자 이상이어야 합니다.', mbError, MB_OK, IDOK); if WizardSilent then HpLogPreFail(154);
       Result := False; Exit;
     end;
     if ParentPw <> ParentPwc then begin
-      MsgBox('비밀번호가 일치하지 않습니다.', mbError, MB_OK);
+      SuppressibleMsgBox('비밀번호가 일치하지 않습니다.', mbError, MB_OK, IDOK); if WizardSilent then HpLogPreFail(154);
       Result := False; Exit;
     end;
     // 값은 페이지 컨트롤에 그대로 남아있고(ParentAccountPage.Values[*]), ssPostInstall 에서 임시 JSON 으로만 전달.
@@ -1680,9 +1904,10 @@ begin
   Log('[20260707작2 W2-2] ' + Context + ' 실패 ResultCode=' + IntToStr(Code));
   if not G_StartupWarnShown then begin
     G_StartupWarnShown := True;
-    MsgBox('HitPan 서비스 자동 시작 등록에 실패했습니다.' + #13#10 +
+    // L2 ⓔ W-e7 (M7-2 · 2026-12-21): 평 MsgBox → SuppressibleMsgBox · 글 그대로 — 무인 회(/SUPPRESSMSGBOXES)에서 창 기다림 0.
+    SuppressibleMsgBox('HitPan 서비스 자동 시작 등록에 실패했습니다.' + #13#10 +
            'PC를 재부팅하면 자동으로 시작됩니다. 즉시 사용하려면 고객센터에 문의해 주세요.',
-           mbError, MB_OK);
+           mbError, MB_OK, IDOK);
   end;
 end;
 
@@ -1694,10 +1919,11 @@ begin
   Log('[20260714작1 W1] 터널 구성 실패: ' + Context + ' ResultCode=' + IntToStr(Code));
   if not G_TunnelWarnShown then begin
     G_TunnelWarnShown := True;
-    MsgBox('외부 접속 연결 구성에 실패했습니다.' + #13#10 +
+    // L2 ⓔ W-e7 (M7-2 · 2026-12-21): 평 MsgBox → SuppressibleMsgBox · 글 그대로 — 무인 회(/SUPPRESSMSGBOXES)에서 창 기다림 0.
+    SuppressibleMsgBox('외부 접속 연결 구성에 실패했습니다.' + #13#10 +
            '설치는 계속되지만 외부(다른 기기)에서 접속이 안 될 수 있습니다.' + #13#10 +
            '프로그램이 자동 복구를 시도하며, 계속 안 되면 고객센터에 문의해 주세요.',
-           mbError, MB_OK);
+           mbError, MB_OK, IDOK);
   end;
 end;
 
@@ -1773,7 +1999,10 @@ begin
   DeleteFile(OutFile);
 
   // cmd /C "명령 > 파일 2>&1" — 바깥 따옴표는 cmd 가 벗기므로 내부 인용을 그대로 보존한다.
-  Exec(ExpandConstant('{cmd}'), '/C ' + CmdLine + ' > "' + OutFile + '" 2>&1',
+  // L2 ⓓ DF-E-370-⑾ W-d1 (DC-650 · 2026-12-21 · L2 작업지시서 §5): 위 주석이 말한 「바깥 따옴표」 가 실제 글에 없었다.
+  //   CmdLine 이 따옴표로 시작하면("C:\Program Files\…\cloudflared.exe" …) cmd 가 첫 · 끝 따옴표를 벗겨 경로가 공백에서 잘렸다
+  //   → 끝 1 · 출력 없음(선행검증 §4-1). seed-parent 부름(:1635 짝 · 08-15 고친 꼴)과 같은 모양으로 바깥을 한 겹 두른다.
+  Exec(ExpandConstant('{cmd}'), '/C "' + CmdLine + ' > "' + OutFile + '" 2>&1"',
        '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Result := ResultCode;
 
@@ -1878,6 +2107,7 @@ end;
 //   (AppId F4E2A1D0..., 64-bit HKLM `..\Uninstall\{AppId}_is1`) 존재 여부. 이 코드베이스가 이미
 //   FileExists(ExpandConstant('{app}\...')) 관용구를 쓰고 있어(예: L1245 db.conf) 안전한 판정이다.
 //   축 B(재설치 경로에서 taskkill /IM 자체의 hang 방어)는 다음 작지서 P1 로 분리(CTO 결재).
+//   → DF-E-370-⑽ 로 닫음(L2 걸음2 · 2026-12-21 · StopRunningComponentsBounded · 377-2 설계 §10 덧).
 //
 //   판정 방식 (CTO B-1 재검토): 애초 레지스트리 언인스톨 키를 보려 했으나, 이 [Code] 섹션은 리터럴
 //   중괄호를 문자열에 쓴 사례가 0건이고(Inno Pascal 에서 '{' 는 주석 시작 문자라 전처리기 오해 위험),
@@ -1890,6 +2120,302 @@ begin
   // db.conf 가 있으면 이전 설치가 있었다는 뜻(제거 후 재설치에도 살아남음). 없으면 백지 최초 설치.
   Result := FileExists(ExpandConstant('{app}\db.conf'))
          or FileExists(ExpandConstant('{app}\hitpan-keys.conf'));
+end;
+
+// ============================================================
+// L2 ⓑ W-b2 (DC-735 · 2026-12-21 · L2 작업지시서 §2) — 이번 회 앞 PC 상태 가르기
+// ============================================================
+//   IsPreviouslyInstalled 본문은 그대로 둔다(#1). 이 함수는 로그 갈래 · W-b5(키 다시 씀) 판단에만 쓴다.
+//   'done'    = ㉮ 표지 done · 또는 표지 없음 + registry.json 있음(표지 생기기 전 옛 설치본 = ㉮ 로 셈)
+//   'partial' = ㉯ 표지 started · failed · 또는 표지 없음 + 흔적(db.conf · keys) 있음 + registry.json 없음
+//   'none'    = ㉰ 그 밖(빈 PC)
+function HpInstallState(): String;
+var
+  StateFile, Content: String;
+  Lines: TArrayOfString;
+  i: Integer;
+begin
+  StateFile := ExpandConstant('{commonappdata}\HitPan\install-state.txt');
+  if FileExists(StateFile) then begin
+    Content := '';
+    if LoadStringsFromFile(StateFile, Lines) then begin
+      for i := 0 to GetArrayLength(Lines) - 1 do
+        Content := Content + Lines[i];
+    end else
+      Log('[L2 W-b2] 설치 상태 표지를 읽지 못함 — 흔적으로 가름');
+    if Pos('state=done', Content) > 0 then begin
+      Result := 'done';
+      Exit;
+    end;
+    // 3V-L2-10 반영(PM 설계 덧 12-21 · DC-111 ③): 못 끝난 표지라도 다른 회사 것이면 ㉯ 로 다루지 않는다(키 다시 씀 0 · 새 키).
+    if ((Pos('state=started', Content) > 0) or (Pos('state=failed', Content) > 0)) and (Pos(HpBizTag(), Content) = 0) then begin
+      Result := 'other';
+      Exit;
+    end;
+    if (Pos('state=started', Content) > 0) or (Pos('state=failed', Content) > 0) then begin
+      Result := 'partial';
+      Exit;
+    end;
+  end;
+  if FileExists(ExpandConstant('{commonappdata}\HitPan\registry.json')) then
+    Result := 'done'
+  else if IsPreviouslyInstalled() then
+    Result := 'partial'
+  else
+    Result := 'none';
+end;
+
+function HpInstallStateLabel(const State: String): String;
+begin
+  if State = 'done' then
+    Result := '㉮(정상 설치 PC)'
+  else if State = 'partial' then
+    Result := '㉯(못 끝난 PC)'
+  else if State = 'other' then
+    Result := '다른 회사 표지(㉯ 아님 · 새 키 · 막기 그대로)'
+  else
+    Result := '㉰(빈 PC)';
+end;
+
+// ============================================================
+// L2 ⑽ W-b3 · W-b4 · ⓒ W-c3 (2026-12-21 · L2 작업지시서 §4 · §6 · 377-2 설계 §3 U3 · U4 · §10 B1) — 기한 있는 부름 한 벌
+// ============================================================
+//   설치(재설치 정지) · 제거 두 길이 같이 쓴다(같은 뿌리 = 기한 없는 대기 · 중복 0).
+//   🔴 taskkill /IM 은 쓰지 않는다 — 이미지 열거가 Sandbox 에서 무한 hang(DeinitializeSetup 07-21 주석 · B). 거름(sc query) + PID 지정만.
+//   명령은 기다리지 않고 띄운 뒤(ewNoWait) 끝 표지 파일을 TimeoutSec 동안만 기다린다 — 기한 없는 부름 0.
+//   출력 파일은 시스템 임시 폴더(GetTempDir · 설치 · 제거 모두 쓸 수 있음)에 두고 읽은 뒤 지운다. 값 · 비번이 든 명령은 이 함수로 부르지 않는다.
+function HpExecBounded(const Tag, CmdLine: String; TimeoutSec: Integer; var Output: String): Boolean;
+var
+  OutFile, DoneFile: String;
+  Lines: TArrayOfString;
+  i, Waited, ResultCode: Integer;
+begin
+  Result := False;
+  Output := '';
+  G_HpExecSeq := G_HpExecSeq + 1;
+  OutFile := AddBackslash(GetTempDir) + 'hp-l2-' + Tag + '-' + IntToStr(G_HpExecSeq) + '.txt';
+  DoneFile := OutFile + '.done';
+  // cmd /C "명령 > 파일 2>&1 & (echo done)> 끝표지" — 바깥 따옴표 한 겹은 cmd 가 벗긴다(:1635 · ExecLogged 고친 꼴과 같음).
+  if not Exec(ExpandConstant('{cmd}'),
+       '/C "' + CmdLine + ' > "' + OutFile + '" 2>&1 & (echo done)> "' + DoneFile + '""',
+       '', SW_HIDE, ewNoWait, ResultCode) then begin
+    Log('[L2 기한부름][' + Tag + '] 띄우지 못함 · 코드 ' + IntToStr(ResultCode));
+    Exit;
+  end;
+  Waited := 0;
+  while (not FileExists(DoneFile)) and (Waited < TimeoutSec * 1000) do begin
+    Sleep(250);
+    Waited := Waited + 250;
+  end;
+  if not FileExists(DoneFile) then begin
+    Log('[L2 기한부름][' + Tag + '] ' + IntToStr(TimeoutSec) + '초 기한 넘김 — 기다리지 않고 다음으로');
+    Exit;
+  end;
+  if LoadStringsFromFile(OutFile, Lines) then begin
+    for i := 0 to GetArrayLength(Lines) - 1 do
+      Output := Output + Lines[i] + #10;
+  end else
+    Log('[L2 기한부름][' + Tag + '] 출력 파일을 읽지 못함');
+  if not DeleteFile(OutFile) then
+    Log('[L2 기한부름][' + Tag + '] 출력 파일을 지우지 못함');
+  if not DeleteFile(DoneFile) then
+    Log('[L2 기한부름][' + Tag + '] 끝 표지 파일을 지우지 못함');
+  Result := True;
+end;
+
+// 서비스 상태: 0 = 없음(조회 결과에 STATE 줄 없음 · 1060 등) / 1 = 멈춤(STOPPED) / 2 = 그 밖(돎 · 멈추는 중) / -1 = 조회 기한 넘김.
+function HpServiceState(const Svc: String): Integer;
+var
+  Output: String;
+begin
+  if not HpExecBounded('scq-' + Svc, 'sc query ' + Svc, 10, Output) then begin
+    Result := -1;
+    Exit;
+  end;
+  if Pos('STATE', Output) = 0 then
+    Result := 0
+  else if Pos('STOPPED', Output) > 0 then
+    Result := 1
+  else
+    Result := 2;
+end;
+
+// sc queryex 출력의 PID 줄 숫자(못 얻으면 0).
+function HpServicePid(const Svc: String): Integer;
+var
+  Output, Rest: String;
+  p, i: Integer;
+begin
+  Result := 0;
+  if not HpExecBounded('scqx-' + Svc, 'sc queryex ' + Svc, 10, Output) then Exit;
+  p := Pos('PID', Output);
+  if p = 0 then Exit;
+  Rest := Copy(Output, p + 3, 40);
+  p := Pos(':', Rest);
+  if p = 0 then Exit;
+  Rest := Trim(Copy(Rest, p + 1, 40));
+  i := 1;
+  while (i <= Length(Rest)) and (Rest[i] >= '0') and (Rest[i] <= '9') do
+    i := i + 1;
+  Result := StrToIntDef(Copy(Rest, 1, i - 1), 0);
+end;
+
+// 서비스 기한 멈춤(377-2 §10 B1): 거름 → sc stop → 2초 간격 폴링 TimeoutSec → 남으면 PID 로 taskkill /F /PID → 10초 폴링
+//   → DoDelete 면 sc delete. 넘김 · 실패는 Leftover 에 모으고 멈추지 않고 다음 차례로(377-2 §3-3).
+function HpStopServiceBounded(const Svc: String; DoDelete: Boolean; TimeoutSec: Integer; var Leftover: String): Boolean;
+var
+  Output: String;
+  St, Pid, i: Integer;
+begin
+  Result := True;
+  St := HpServiceState(Svc);
+  if St = 0 then begin
+    Log('[L2 기한멈춤] ' + Svc + ' 서비스 없음 — 건너뜀');
+    Exit;
+  end;
+  if St <> 1 then begin
+    if not HpExecBounded('scstop-' + Svc, 'sc stop ' + Svc, 10, Output) then
+      Log('[L2 기한멈춤] ' + Svc + ' 멈춤 요청 기한 넘김');
+    i := 0;
+    while (St <> 1) and (St <> 0) and (i < (TimeoutSec div 2)) do begin
+      Sleep(2000);
+      St := HpServiceState(Svc);
+      i := i + 1;
+    end;
+    if (St <> 1) and (St <> 0) then begin
+      Log('[L2 기한멈춤] ' + Svc + ' ' + IntToStr(TimeoutSec) + '초 안에 안 멈춤 — PID 로 강제 종료');
+      Pid := HpServicePid(Svc);
+      if Pid > 0 then begin
+        if not HpExecBounded('tkpid-' + Svc, 'taskkill /F /PID ' + IntToStr(Pid), 10, Output) then
+          Log('[L2 기한멈춤] ' + Svc + ' 강제 종료 기한 넘김');
+      end else
+        Log('[L2 기한멈춤] ' + Svc + ' PID 를 얻지 못함');
+      i := 0;
+      while (St <> 1) and (St <> 0) and (i < 5) do begin
+        Sleep(2000);
+        St := HpServiceState(Svc);
+        i := i + 1;
+      end;
+    end;
+  end;
+  if (St <> 1) and (St <> 0) then begin
+    Log('[L2 기한멈춤] ' + Svc + ' 남은 것 — 멈추지 못함');
+    Leftover := Leftover + Svc + ' ';
+    Result := False;
+  end else
+    Log('[L2 기한멈춤] ' + Svc + ' 멈춤 확인');
+  if DoDelete and (St <> 0) then begin
+    if not HpExecBounded('scdel-' + Svc, 'sc delete ' + Svc, 10, Output) then
+      Log('[L2 기한멈춤] ' + Svc + ' 지움 요청 기한 넘김');
+    if HpServiceState(Svc) = 0 then
+      Log('[L2 기한멈춤] ' + Svc + ' 서비스 지움 확인')
+    else begin
+      Log('[L2 기한멈춤] ' + Svc + ' 서비스가 아직 보임 — 남은 것');
+      Leftover := Leftover + Svc + '(지움) ';
+      Result := False;
+    end;
+  end;
+end;
+
+// L2 ⑽ W-b4 — 서비스가 아닌 프로세스(예약 작업이 띄운 HitPan.API.exe)를 /End 뒤 PID 로만 끝낸다.
+//   tasklist 한 번(기한 10초) → CSV 둘째 칸 PID 마다 taskkill /F /PID(각 기한 10초). 넘김은 Leftover 로.
+procedure HpKillImageBounded(const ImageName: String; var Leftover: String);
+var
+  Output, Rest, Dummy: String;
+  p, q, Pid, Killed: Integer;
+begin
+  if not HpExecBounded('tl-' + ImageName, 'tasklist /FI "IMAGENAME eq ' + ImageName + '" /FO CSV /NH', 10, Output) then begin
+    Log('[L2 W-b4] ' + ImageName + ' 목록 기한 넘김 — 남은 것');
+    Leftover := Leftover + ImageName + ' ';
+    Exit;
+  end;
+  Killed := 0;
+  Rest := Output;
+  p := Pos('","', Rest);
+  while p > 0 do begin
+    Rest := Copy(Rest, p + 3, Length(Rest));
+    q := Pos('"', Rest);
+    if q = 0 then break;
+    Pid := StrToIntDef(Copy(Rest, 1, q - 1), 0);
+    if Pid > 0 then begin
+      if HpExecBounded('tkimg-' + IntToStr(Pid), 'taskkill /F /PID ' + IntToStr(Pid), 10, Dummy) then
+        Killed := Killed + 1
+      else begin
+        Log('[L2 W-b4] ' + ImageName + ' PID ' + IntToStr(Pid) + ' 강제 종료 기한 넘김 — 남은 것');
+        Leftover := Leftover + ImageName + ' ';
+      end;
+    end;
+    q := Pos(#10, Rest);
+    if q = 0 then break;
+    Rest := Copy(Rest, q + 1, Length(Rest));
+    p := Pos('","', Rest);
+  end;
+  Log('[L2 W-b4] ' + ImageName + ' PID 지정 종료 ' + IntToStr(Killed) + ' 개');
+end;
+
+// L2 ⑽ W-b3 (2026-12-21) — 재설치 정지 기한판. 옛 StopRunningComponentsForReinstall 본문은 그대로 남긴다(#1 · 부르는 자리만 이 함수로).
+//   차례: 예약 작업 /End(옛 줄 그대로) → 워치독 서비스(T1 30초) → 터널 서비스(T2 30초) → API 프로세스 PID 종료(10초)
+//   → 파일 핸들 해제 4초(옛 줄 그대로). 지움은 하지 않는다(재설치 = 정지 · 뒤 단계가 다시 세움).
+procedure StopRunningComponentsBounded();
+var
+  ResultCode, i: Integer;
+  Leftover: String;
+begin
+  if not IsPreviouslyInstalled() then begin
+    Log('[재설치안전] 최초 설치 감지(이전 설치 흔적 없음) — 프로세스 정지 로직 건너뜀(hang 원천 차단)');
+    Exit;
+  end;
+  Log('[재설치안전] 파일 복사 전 기존 실행 프로세스 정지 시작(L2 ⑽ 기한 정지) 상태=' + HpInstallStateLabel(G_HpPrevState));
+  Leftover := '';
+  // ① ERP API — 예약 작업 종료(슬롯 1~5) — 옛 함수와 같은 줄
+  for i := 1 to 5 do begin
+    Exec(ExpandConstant('{cmd}'), '/C schtasks /End /TN "HitPan-ERP-API-tenant-' + IntToStr(i) + '"',
+         '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    Exec(ExpandConstant('{cmd}'), '/C schtasks /End /TN "HitPan-ERP-API-keepalive-' + IntToStr(i) + '"',
+         '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  end;
+  // ② 워치독 서비스 → ③ 터널 서비스(되살리는 쪽 먼저 · 377-2 §3-1 차례)
+  HpStopServiceBounded('HitPanWatchdog', False, 30, Leftover);
+  HpStopServiceBounded('cloudflared', False, 30, Leftover);
+  // ④ 예약 작업이 띄운 API 프로세스 — PID 로만(W-b4)
+  HpKillImageBounded('HitPan.API.exe', Leftover);
+  // ⑤ 파일 핸들 해제 대기(옛 줄과 같음)
+  Sleep(4000);
+  if Leftover <> '' then
+    Log('[재설치안전] 남은 것: ' + Leftover + '— 멈추지 않고 파일 복사로 넘어감');
+  Log('[재설치안전] 기존 실행 프로세스 정지 완료 — 파일 복사 진행 가능');
+end;
+
+// L2 ⓑ W-b5 (DC-735 ③ · #5 · 2026-12-21) — ㉯ 못 끝난 PC 에서만 부른다. hitpan-keys.conf 에 JWT_SECRET · ERP_ENCRYPTION_KEY 두 칸이
+//   다 있으면 그 값을 넘겨받은 변수에 넣는다. 하나라도 없으면 아무것도 바꾸지 않는다(새 키 그대로). 값은 로그에 적지 않는다.
+procedure HpReuseKeysIfPartial(var JwtKey, AesKey: String);
+var
+  Lines: TArrayOfString;
+  i: Integer;
+  OldJwt, OldAes: String;
+begin
+  if not FileExists(ExpandConstant('{app}\hitpan-keys.conf')) then begin
+    Log('[L2 W-b5] ㉯ 인데 키 파일 없음 — 새 키 그대로');
+    Exit;
+  end;
+  if not LoadStringsFromFile(ExpandConstant('{app}\hitpan-keys.conf'), Lines) then begin
+    Log('[L2 W-b5] ㉯ 키 파일을 읽지 못함 — 새 키 그대로');
+    Exit;
+  end;
+  OldJwt := '';
+  OldAes := '';
+  for i := 0 to GetArrayLength(Lines) - 1 do begin
+    if Pos('JWT_SECRET=', Lines[i]) = 1 then
+      OldJwt := Trim(Copy(Lines[i], Length('JWT_SECRET=') + 1, Length(Lines[i])));
+    if Pos('ERP_ENCRYPTION_KEY=', Lines[i]) = 1 then
+      OldAes := Trim(Copy(Lines[i], Length('ERP_ENCRYPTION_KEY=') + 1, Length(Lines[i])));
+  end;
+  if (OldJwt <> '') and (OldAes <> '') then begin
+    JwtKey := OldJwt;
+    AesKey := OldAes;
+    Log('[L2 W-b5] ㉯ 키 다시 씀(두 칸)');
+  end else
+    Log('[L2 W-b5] ㉯ 키 파일에 두 칸이 다 있지 않음 — 새 키 그대로');
 end;
 
 // ────────────────────────────────────────────────────────────────────────
@@ -2048,11 +2574,19 @@ var
   // 봉합 20260731: 6-1 sc stop 종료코드 보관 — 1060(서비스 미등록)이면 taskkill 을 건너뛴다.
   //   Sandbox 에서 taskkill /IM 이 무한 hang 하는 것이 7/30 회귀 진범이었다(7/21작1 축 B).
   ScStopCode: Integer;
+  // 3V-L2-09: 6-1 기한 있는 정리의 「남은 것」 모음.
+  L2Leftover: String;
 begin
   // ★ 봉합 20260714작1 (W5): 파일 복사(ssInstall) 직전 = 기존 실행 프로세스 정지의 유일한 안전 시점.
   //   ssPostInstall(복사 후)에 하면 이미 잠금 사고가 끝난 뒤라 늦다.
   if CurStep = ssInstall then begin
-    StopRunningComponentsForReinstall();
+    // L2 ⓑ W-b1 · W-b2 (DC-735 · 2026-12-21): 파일 복사 앞 — 앞 회 PC 상태를 먼저 읽어 두고, 이번 회 표지를 started 로 쓴다.
+    G_HpPrevState := HpInstallState();
+    Log('[재설치안전] 상태=' + HpInstallStateLabel(G_HpPrevState));
+    HpWriteInstallState('started', 0);
+    // L2 ⑽ W-b3: 부르는 자리만 기한판으로 바꾼다 — 옛 함수 본문은 그대로 남는다(#1).
+    // StopRunningComponentsForReinstall();
+    StopRunningComponentsBounded();
     Exit;
   end;
   if CurStep <> ssPostInstall then Exit;
@@ -2082,6 +2616,11 @@ begin
   // 1. 보안 키 생성
   JwtKey := GenerateRandomKey(32);
   AesKey := GenerateRandomKey(32);
+  // L2 ⓑ W-b5 (DC-735 ③ · #5 · 2026-12-21): ㉯ 못 끝난 PC 를 다시 실행할 때만, 남은 hitpan-keys.conf 의 두 키가 다 있으면 그 값을 다시 쓴다
+  //   (앞 회에 이미 암호화해 적은 것을 풀 수 있게). ㉮ 「다시 설치」 갈래 · ㉰ 빈 PC 는 위 새 키 그대로(동작 변화 0).
+  //   로그에는 「키 다시 씀」 만 — 키 값은 적지 않는다.
+  if G_HpPrevState = 'partial' then
+    HpReuseKeysIfPartial(JwtKey, AesKey);
 
   // 🔴 R-1 봉합 (20260820작5, 사장님 지시) — root 비번을 통일한다.
   //
@@ -2665,9 +3204,10 @@ begin
     //   방금 입력한 새 비번이 조용히 버려지는 함정 제거: 설치는 계속하되 기존 비번 사용을 명시 고지.
     if G_SeedParentExitCode = 10 then begin
       Log('[SeedParent] exit 10 — 기존 부모계정 유지(방금 입력한 비밀번호 미적용) 고지 표시.');
-      MsgBox('기존 부모계정이 유지되었습니다.' + #13#10 +
+      // L2 ⓔ W-e7 (M7-2 · 2026-12-21): 평 MsgBox → SuppressibleMsgBox · 글 그대로 — 무인 회(/SUPPRESSMSGBOXES)에서 창 기다림 0.
+      SuppressibleMsgBox('기존 부모계정이 유지되었습니다.' + #13#10 +
              '방금 입력하신 비밀번호는 적용되지 않았습니다. 기존 비밀번호로 로그인해 주세요.' + #13#10 +
-             '비밀번호를 잊으셨다면 고객센터에 문의해 주세요.', mbInformation, MB_OK);
+             '비밀번호를 잊으셨다면 고객센터에 문의해 주세요.', mbInformation, MB_OK, IDOK);
     end;
     Log('[SeedParent] 부모계정 생성 성공(또는 멱등).');
   end else
@@ -2838,7 +3378,13 @@ begin
     else
     begin
       Log('[작10 P0-5][6-1-taskkill] 실행 — sc query=0(서비스 존재) → 잔존 프로세스 정리 필요');
-      ExecLogged('6-1-taskkill', 'taskkill /F /IM cloudflared.exe');
+      // 3V-L2-09 반영(DF-E-370-⑽ 같은 뿌리 · 2026-12-21): 아래 옛 /IM 줄은 지우지 않고 주석으로 남긴다(#1).
+      //   ㉮ 다시 설치 · ㉯ 다시 실행 길에서 이 자리에 닿으므로 W-b4 꼴(tasklist PID · 기한 있는 부름)로 바꾼다 — 기한 없는 /IM 0.
+      // ExecLogged('6-1-taskkill', 'taskkill /F /IM cloudflared.exe');
+      L2Leftover := '';
+      HpKillImageBounded('cloudflared.exe', L2Leftover);
+      if L2Leftover <> '' then
+        Log('[3V-L2-09][6-1-taskkill] 남은 것: ' + L2Leftover + '— 멈추지 않고 다음 단계로');
     end;
     Sleep(2000);
 
@@ -3097,9 +3643,10 @@ begin
       Log('[20260804작1] 워치독 기동만 실패(exit=2) — Guardian/재부팅으로 자가복구 예정. 설치 계속.');
       if not G_StartupWarnShown then begin
         G_StartupWarnShown := True;
-        MsgBox('히트판 자동 관리 프로그램이 아직 시작되지 않았습니다.' + #13#10 +
+        // L2 ⓔ W-e7 (M7-2 · 2026-12-21): 평 MsgBox → SuppressibleMsgBox · 글 그대로 — 무인 회(/SUPPRESSMSGBOXES)에서 창 기다림 0.
+        SuppressibleMsgBox('히트판 자동 관리 프로그램이 아직 시작되지 않았습니다.' + #13#10 +
                '잠시 후 자동으로 시작되며, 그래도 안 되면 PC를 다시 켜면 시작됩니다.',
-               mbInformation, MB_OK);
+               mbInformation, MB_OK, IDOK);
       end;
     end
     else if ResultCode = 3 then begin
@@ -3112,10 +3659,11 @@ begin
       Log('[20260804작1] 워치독 등록 중 예상 못 한 오류(exit=3) — 서비스 상태 불명. 설치는 계속.');
       if not G_StartupWarnShown then begin
         G_StartupWarnShown := True;
-        MsgBox('히트판 자동 관리 프로그램 설정을 마치지 못했습니다.' + #13#10 +
+        // L2 ⓔ W-e7 (M7-2 · 2026-12-21): 평 MsgBox → SuppressibleMsgBox · 글 그대로 — 무인 회(/SUPPRESSMSGBOXES)에서 창 기다림 0.
+        SuppressibleMsgBox('히트판 자동 관리 프로그램 설정을 마치지 못했습니다.' + #13#10 +
                '히트판 사용에는 지장이 없지만, 자동 업데이트가 동작하지 않을 수 있습니다.' + #13#10 +
                '고객센터에 문의해 주세요.',
-               mbError, MB_OK);
+               mbError, MB_OK, IDOK);
       end;
     end
     else if ResultCode <> 0 then
@@ -3258,12 +3806,13 @@ begin
       // ★ 봉합 20260707작2 (W2-3): 폴백으로 여는 localhost 화면에서 로그인이 안 될 수 있음을 명시.
       //   종전 문구는 터널 지연만 안내해, 고객이 열린 localhost 화면에서 로그인 실패를 반복하며
       //   "설치가 잘못됐다"고 오판하는 함정이 있었다(워치독 자동 복구 = 헌법 #28·#30 정합 안내).
-      MsgBox('히트판 ERP 설치가 완료되었으나, 외부 터널 활성화에 시간이 필요합니다.' + #13#10 + #13#10 +
+      // L2 ⓔ W-e7 (M7-2 · 2026-12-21): 평 MsgBox → SuppressibleMsgBox · 글 그대로 — 무인 회(/SUPPRESSMSGBOXES)에서 창 기다림 0.
+      SuppressibleMsgBox('히트판 ERP 설치가 완료되었으나, 외부 터널 활성화에 시간이 필요합니다.' + #13#10 + #13#10 +
              '잠시 후 열리는 임시 화면(localhost)에서는 로그인이 안 될 수 있습니다.' + #13#10 +
              '워치독이 자동 복구를 마치면(보통 5~10분) 아래 정식 주소로 접속해 주세요:' + #13#10 +
              'https://' + G_PrimaryDomain + #13#10 + #13#10 +
              '10분 후에도 접속이 안 되면 본사 고객센터에 문의해주세요.',
-             mbInformation, MB_OK);
+             mbInformation, MB_OK, IDOK);
       // 폴백 영역 — 로컬 영역으로 가도
       ShellExec('open', 'http://localhost:5234', '', '', SW_SHOW, ewNoWait, ResultCode);
     end;
@@ -3289,6 +3838,10 @@ begin
     HpBurnSecretTemp(ProbeCnfFile);
     HpBurnSecretTemp(ProbeSqlFile);
   end;
+  // L2 ⓑ W-b1 · W-b6 (DC-735 ② · 2026-12-21): 실패 상태 칸이 비었을 때만 표지를 done 으로 — 거짓 완료 0.
+  //   실패 길(HpRecordFail)은 이미 failed 를 적었고, 실패 뒤 Exit 길은 이 줄에 오지 않는다.
+  if not G_HpFailed then
+    HpWriteInstallState('done', 0);
 end;
 
 // ============================================================
@@ -3407,4 +3960,69 @@ begin
        '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 
   // db.conf 영역·bootstrap.conf 영역 잔재 영역 — Inno Setup 영역 [UninstallDelete] 영역 박힘
+end;
+
+// ============================================================
+// L2 ⓒ DF-E-377-⑵ W-c1 ~ W-c4 (2026-12-21 · L2 작업지시서 §6 · 377-2 설계 §3 U1 ~ U6 · §3-3 · §4 · PM 결재 §9 · §11)
+// ============================================================
+//   제거기가 끝나지 않던 것(워치독 EXE 「uninstall」 부름 무한 대기)을 설치기 쪽에서 닫는다 — 워치독 코드 0 줄(#43).
+//   차례(되살리는 쪽 먼저): U1 Guardian 작업 지움 → U2 API · WEB 작업 20 끝냄 · 지움 → U3 워치독 서비스(기한 30초 · 지움)
+//   → U5-b 워치독 EXE 이름 바꿈(옛 [UninstallRun] 줄이 남은 PC 에서 띄울 파일 0) → U4 터널 서비스(기한 30초 · 지움) → U6 남은 것.
+//   기한을 넘겨도 멈추지 않고 「남은 것」 에 모아 다음 차례로(전체 3분 안 목표). 기한 있는 부름 = 설치 · 제거 공용 한 벌(W-c3).
+//   MariaDB · 고객 DB · registry.json · db.conf · 환경변수 · Cloudflare 쪽은 지우지 않는다(377-2 §3-4 현행 · 대표 칸 몫).
+function HpUninstallTaskBounded(const TaskName: String; var Leftover: String): Boolean;
+var
+  Output: String;
+begin
+  Result := True;
+  if not HpExecBounded('ut-end', 'schtasks /End /TN "' + TaskName + '"', 10, Output) then
+    Log('[제거 377-2] 작업 끝냄 기한 넘김: ' + TaskName);
+  if not HpExecBounded('ut-del', 'schtasks /Delete /F /TN "' + TaskName + '"', 10, Output) then begin
+    Log('[제거 377-2] 작업 지움 기한 넘김: ' + TaskName);
+    Leftover := Leftover + TaskName + ' ';
+    Result := False;
+  end;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Leftover, WdExe: String;
+  i: Integer;
+begin
+  if CurUninstallStep <> usUninstall then Exit;
+  Leftover := '';
+  Log('[제거 377-2] 제거 절차 시작');
+  // U1 Guardian(워치독 되살림 작업)
+  HpUninstallTaskBounded('HitPanWatchdogGuardian', Leftover);
+  // U2 API · WEB 방아쇠 — keepalive 먼저, 그 뒤 tenant(DeinitializeSetup 의 20 개와 같은 이름 · 옛 함수 손대지 않음)
+  for i := 1 to 5 do begin
+    HpUninstallTaskBounded('HitPan-ERP-API-keepalive-' + IntToStr(i), Leftover);
+    HpUninstallTaskBounded('HitPan-ERP-WEB-keepalive-' + IntToStr(i), Leftover);
+  end;
+  for i := 1 to 5 do begin
+    HpUninstallTaskBounded('HitPan-ERP-API-tenant-' + IntToStr(i), Leftover);
+    HpUninstallTaskBounded('HitPan-ERP-WEB-tenant-' + IntToStr(i), Leftover);
+  end;
+  // U3 워치독 서비스 — 멈춤(T1 30초) · 남으면 PID 강제 종료 · 지움
+  HpStopServiceBounded('HitPanWatchdog', True, 30, Leftover);
+  // U5-b 워치독 EXE 이름 바꿈 — 옛 [UninstallRun] 줄이 남은 PC(덮어 설치)에서 그 줄이 띄울 파일이 없게 한다
+  WdExe := ExpandConstant('{app}\watchdog\HitPan.Watchdog.exe');
+  if FileExists(WdExe) then begin
+    if RenameFile(WdExe, WdExe + '.removing') then
+      Log('[제거 377-2] 워치독 EXE 이름 바꿈(.removing)')
+    else begin
+      Log('[제거 377-2] 워치독 EXE 이름 바꾸기 실패 — 남은 것');
+      Leftover := Leftover + 'HitPan.Watchdog.exe ';
+    end;
+  end;
+  // U4 터널 서비스 — 멈춤(T2 30초) · 남으면 PID 강제 종료 · 지움([UninstallRun] :162 는 남김 · K2)
+  HpStopServiceBounded('cloudflared', True, 30, Leftover);
+  // U6 남은 것
+  if Leftover = '' then
+    Log('[제거 377-2] 제거 절차 끝 — 남은 것 0')
+  else begin
+    Log('[제거 377-2] 제거 절차 끝 — 남은 것: ' + Leftover);
+    if not UninstallSilent then
+      MsgBox('일부 항목을 지우지 못했습니다. PC 를 다시 시작한 뒤 제거를 한 번 더 실행해 주세요.', mbInformation, MB_OK);
+  end;
 end;
