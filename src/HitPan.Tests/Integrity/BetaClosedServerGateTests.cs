@@ -58,6 +58,13 @@ public sealed class BetaClosedServerGateTests
         // 🔴 W-S-03 (2026-11-28 · 설계 §5 G-S3-1) — 1A·07-1 옛 휴대폰 QR 등록 입구 2(D-3 = 폐기 · §325). HTTP 응답 꼴은 BetaClosedDeviceHttpGateTests 가 잰다.
         "POST api/devices/mobile-token",
         "POST api/devices/mobile-register",
+        // 🔴 DF-E-382 (PL-206 · PL-247 · 3-V V3-08) — 기기 승인 라우트 6 은 [NonAction](서버 라우트 0). 아래 OpenRoutes 에서 옮겨 옴(옛 줄 ⬛ 로 남김).
+        "GET api/devices/gate-status",
+        "POST api/devices/verify-key",
+        "POST api/devices/approve/{id}",
+        "POST api/devices/reissue-key/{id}",
+        "POST api/devices/revoke/{id}",
+        "POST api/devices/reject/{id}",
     };
 
     /// <summary>
@@ -99,10 +106,11 @@ public sealed class BetaClosedServerGateTests
         "GET api/devices",
         "GET api/devices/admin-contact",
         "GET api/devices/is-main-pc",
-        "GET api/devices/gate-status",
-        "POST api/devices/verify-key",
-        "POST api/devices/approve/{id}",
-        "POST api/devices/reissue-key/{id}",
+        // ⬛ [낡은 줄 · DF-E-382 (PL-206 · PL-247)] 기기 승인 라우트 넷은 이제 닫힘(ClosedRoutes 로 옮김)
+        // ⬛ "GET api/devices/gate-status",
+        // ⬛ "POST api/devices/verify-key",
+        // ⬛ "POST api/devices/approve/{id}",
+        // ⬛ "POST api/devices/reissue-key/{id}",
         "POST api/devices/mainpc-challenge",
         "POST api/devices/mainpc-proof",
         "POST api/devices/mainpc-verify",

@@ -1,0 +1,407 @@
+C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\bin\Debug\net8.0\HitPan.Tests.dll(.NETCoreApp,Version=v8.0)에 대한 테스트 실행
+지정된 패턴과 일치한 총 테스트 파일 수는 1개입니다.
+[xUnit.net 00:00:04.47]     G-CS-6 🔴 멱등 — 같은 쪽지는 큐에 두 번 못 든다(UNIQUE 가 서버 강제) [FAIL]
+[xUnit.net 00:00:04.49]     G-E1-6 🔴 조용한 소실 계측 — 2xx + duplicated 면 last_error 에 흔적 · 양성 대조군 = 평범한 2xx 는 흔적 0 [FAIL]
+  실패 G-CS-6 🔴 멱등 — 같은 쪽지는 큐에 두 번 못 든다(UNIQUE 가 서버 강제) [2 s]
+  오류 메시지:
+   [게이트 미실행 · 선언 없음] G-CS-6 — MariaDB 에 붙지 못했다.
+  이 게이트는 DB 없이 「통과」로 집계되면 안 된다(20261007작10 교정④ · [4] 리뷰서 §3-④).
+  · DB 를 물려 실측하려면: HITPAN_BO_GATE_DB=<시험DB 이름> 과 HITPAN_DB_HOST/USER/PASS 를 주고 다시 돌려라.
+  · DB 없이 넘기려면 HITPAN_GATE_SKIP_OK=1 을 **명시 선언**하라. 그때의 초록은 검증이 아니다.
+  · CI db-gate 잡(HITPAN_REQUIRE_DB)에서는 선언으로도 못 넘긴다.
+  스택 추적:
+     at HitPan.Tests.Integrity.DbGateEnvironment.SkipOrFailStrict(String gateName) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\DbGateEnvironment.cs:line 110
+   at HitPan.Tests.Integrity.CsMessagePipelineGateTests.Ready(String gate) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsMessagePipelineGateTests.cs:line 89
+   at HitPan.Tests.Integrity.CsMessagePipelineGateTests.G_CS_6_큐멱등() in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsMessagePipelineGateTests.cs:line 308
+--- End of stack trace from previous location ---
+  실패 G-E1-6 🔴 조용한 소실 계측 — 2xx + duplicated 면 last_error 에 흔적 · 양성 대조군 = 평범한 2xx 는 흔적 0 [2 s]
+  오류 메시지:
+   [게이트 미실행 · 선언 없음] G-E1-6 — MariaDB 에 붙지 못했다.
+  이 게이트는 DB 없이 「통과」로 집계되면 안 된다(20261007작10 교정④ · [4] 리뷰서 §3-④).
+  · DB 를 물려 실측하려면: HITPAN_BO_GATE_DB=<시험DB 이름> 과 HITPAN_DB_HOST/USER/PASS 를 주고 다시 돌려라.
+  · DB 없이 넘기려면 HITPAN_GATE_SKIP_OK=1 을 **명시 선언**하라. 그때의 초록은 검증이 아니다.
+  · CI db-gate 잡(HITPAN_REQUIRE_DB)에서는 선언으로도 못 넘긴다.
+  스택 추적:
+     at HitPan.Tests.Integrity.DbGateEnvironment.SkipOrFailStrict(String gateName) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\DbGateEnvironment.cs:line 110
+   at HitPan.Tests.Integrity.CsRatingPipelineGateTests.Ready(String gate) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsRatingPipelineGateTests.cs:line 118
+   at HitPan.Tests.Integrity.CsRatingPipelineGateTests.G_E1_6_duplicated_흔적() in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsRatingPipelineGateTests.cs:line 454
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:06.50]     G-E1-5 🔴 멱등(결재 Q-2 수정 불가) — 같은 쪽지 2번 평가 = 행 1 · 첫 점수 불변 · UNIQUE 가 서버에서 막는다 [FAIL]
+[xUnit.net 00:00:06.51]     G-CS-2 🔴 400 = 종결 — 재시도 없음 · 상태 「거부」 · 행 삭제 0 [FAIL]
+  실패 G-E1-5 🔴 멱등(결재 Q-2 수정 불가) — 같은 쪽지 2번 평가 = 행 1 · 첫 점수 불변 · UNIQUE 가 서버에서 막는다 [2 s]
+  오류 메시지:
+   [게이트 미실행 · 선언 없음] G-E1-5 — MariaDB 에 붙지 못했다.
+  이 게이트는 DB 없이 「통과」로 집계되면 안 된다(20261007작10 교정④ · [4] 리뷰서 §3-④).
+  · DB 를 물려 실측하려면: HITPAN_BO_GATE_DB=<시험DB 이름> 과 HITPAN_DB_HOST/USER/PASS 를 주고 다시 돌려라.
+  · DB 없이 넘기려면 HITPAN_GATE_SKIP_OK=1 을 **명시 선언**하라. 그때의 초록은 검증이 아니다.
+  · CI db-gate 잡(HITPAN_REQUIRE_DB)에서는 선언으로도 못 넘긴다.
+  스택 추적:
+     at HitPan.Tests.Integrity.DbGateEnvironment.SkipOrFailStrict(String gateName) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\DbGateEnvironment.cs:line 110
+   at HitPan.Tests.Integrity.CsRatingPipelineGateTests.Ready(String gate) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsRatingPipelineGateTests.cs:line 118
+   at HitPan.Tests.Integrity.CsRatingPipelineGateTests.G_E1_5_멱등_첫평가만() in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsRatingPipelineGateTests.cs:line 428
+--- End of stack trace from previous location ---
+  실패 G-CS-2 🔴 400 = 종결 — 재시도 없음 · 상태 「거부」 · 행 삭제 0 [2 s]
+  오류 메시지:
+   [게이트 미실행 · 선언 없음] G-CS-2 — MariaDB 에 붙지 못했다.
+  이 게이트는 DB 없이 「통과」로 집계되면 안 된다(20261007작10 교정④ · [4] 리뷰서 §3-④).
+  · DB 를 물려 실측하려면: HITPAN_BO_GATE_DB=<시험DB 이름> 과 HITPAN_DB_HOST/USER/PASS 를 주고 다시 돌려라.
+  · DB 없이 넘기려면 HITPAN_GATE_SKIP_OK=1 을 **명시 선언**하라. 그때의 초록은 검증이 아니다.
+  · CI db-gate 잡(HITPAN_REQUIRE_DB)에서는 선언으로도 못 넘긴다.
+  스택 추적:
+     at HitPan.Tests.Integrity.DbGateEnvironment.SkipOrFailStrict(String gateName) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\DbGateEnvironment.cs:line 110
+   at HitPan.Tests.Integrity.CsMessagePipelineGateTests.Ready(String gate) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsMessagePipelineGateTests.cs:line 89
+   at HitPan.Tests.Integrity.CsMessagePipelineGateTests.G_CS_2_400_종결() in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsMessagePipelineGateTests.cs:line 223
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:07.37]     G-W3-3 🔴 취소·폐기분은 안 내려간다 · 두 번 내려와도 1건 · ack 없으면 또 내려온다(유실 0) [FAIL]
+  실패 G-W3-3 🔴 취소·폐기분은 안 내려간다 · 두 번 내려와도 1건 · ack 없으면 또 내려온다(유실 0) [5 s]
+  오류 메시지:
+   [게이트 미실행 · 선언 없음] G-W3-3 음성·멱등 — MariaDB 에 붙지 못했다.
+  이 게이트는 DB 없이 「통과」로 집계되면 안 된다(20261007작10 교정④ · [4] 리뷰서 §3-④).
+  · DB 를 물려 실측하려면: HITPAN_BO_GATE_DB=<시험DB 이름> 과 HITPAN_DB_HOST/USER/PASS 를 주고 다시 돌려라.
+  · DB 없이 넘기려면 HITPAN_GATE_SKIP_OK=1 을 **명시 선언**하라. 그때의 초록은 검증이 아니다.
+  · CI db-gate 잡(HITPAN_REQUIRE_DB)에서는 선언으로도 못 넘긴다.
+  스택 추적:
+     at HitPan.Tests.Integrity.DbGateEnvironment.SkipOrFailStrict(String gateName) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\DbGateEnvironment.cs:line 110
+   at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.ReadyAsync(String gate) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsPipelineRoundTripGateTests.cs:line 1232
+   at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.G_W3_3_음성과_멱등() in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsPipelineRoundTripGateTests.cs:line 237
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:08.53]     G-E1-3 🔴 400 = 종결 — rejected · 재시도 0 · 행 삭제 0 · 점수 보존 [FAIL]
+[xUnit.net 00:00:08.56]     G-CS-3 🔴 5xx = 재시도 — attempt 증가 · terminal 없음 · 행 삭제 0 [FAIL]
+  실패 G-E1-3 🔴 400 = 종결 — rejected · 재시도 0 · 행 삭제 0 · 점수 보존 [2 s]
+  오류 메시지:
+   [게이트 미실행 · 선언 없음] G-E1-3 — MariaDB 에 붙지 못했다.
+  이 게이트는 DB 없이 「통과」로 집계되면 안 된다(20261007작10 교정④ · [4] 리뷰서 §3-④).
+  · DB 를 물려 실측하려면: HITPAN_BO_GATE_DB=<시험DB 이름> 과 HITPAN_DB_HOST/USER/PASS 를 주고 다시 돌려라.
+  · DB 없이 넘기려면 HITPAN_GATE_SKIP_OK=1 을 **명시 선언**하라. 그때의 초록은 검증이 아니다.
+  · CI db-gate 잡(HITPAN_REQUIRE_DB)에서는 선언으로도 못 넘긴다.
+  스택 추적:
+     at HitPan.Tests.Integrity.DbGateEnvironment.SkipOrFailStrict(String gateName) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\DbGateEnvironment.cs:line 110
+   at HitPan.Tests.Integrity.CsRatingPipelineGateTests.Ready(String gate) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsRatingPipelineGateTests.cs:line 118
+   at HitPan.Tests.Integrity.CsRatingPipelineGateTests.G_E1_3_400_종결() in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsRatingPipelineGateTests.cs:line 372
+--- End of stack trace from previous location ---
+  실패 G-CS-3 🔴 5xx = 재시도 — attempt 증가 · terminal 없음 · 행 삭제 0 [2 s]
+  오류 메시지:
+   [게이트 미실행 · 선언 없음] G-CS-3 — MariaDB 에 붙지 못했다.
+  이 게이트는 DB 없이 「통과」로 집계되면 안 된다(20261007작10 교정④ · [4] 리뷰서 §3-④).
+  · DB 를 물려 실측하려면: HITPAN_BO_GATE_DB=<시험DB 이름> 과 HITPAN_DB_HOST/USER/PASS 를 주고 다시 돌려라.
+  · DB 없이 넘기려면 HITPAN_GATE_SKIP_OK=1 을 **명시 선언**하라. 그때의 초록은 검증이 아니다.
+  · CI db-gate 잡(HITPAN_REQUIRE_DB)에서는 선언으로도 못 넘긴다.
+  스택 추적:
+     at HitPan.Tests.Integrity.DbGateEnvironment.SkipOrFailStrict(String gateName) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\DbGateEnvironment.cs:line 110
+   at HitPan.Tests.Integrity.CsMessagePipelineGateTests.Ready(String gate) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsMessagePipelineGateTests.cs:line 89
+   at HitPan.Tests.Integrity.CsMessagePipelineGateTests.G_CS_3_5xx_재시도() in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsMessagePipelineGateTests.cs:line 244
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:10.59]     G-E1-4 🔴 재시도 축 — 500 **그리고 429** 각각 attempt 증가 · terminal 없음(429 종결 = 평가 영구 소실) [FAIL]
+[xUnit.net 00:00:10.60]     G-CS-1 🔴 유실 0 — 본사가 안 닿아도 큐 행은 남고, 닿으면 자동 송신·「전송완료」 (UTC 폴링 포함) [FAIL]
+  실패 G-E1-4 🔴 재시도 축 — 500 **그리고 429** 각각 attempt 증가 · terminal 없음(429 종결 = 평가 영구 소실) [2 s]
+  오류 메시지:
+   [게이트 미실행 · 선언 없음] G-E1-4 — MariaDB 에 붙지 못했다.
+  이 게이트는 DB 없이 「통과」로 집계되면 안 된다(20261007작10 교정④ · [4] 리뷰서 §3-④).
+  · DB 를 물려 실측하려면: HITPAN_BO_GATE_DB=<시험DB 이름> 과 HITPAN_DB_HOST/USER/PASS 를 주고 다시 돌려라.
+  · DB 없이 넘기려면 HITPAN_GATE_SKIP_OK=1 을 **명시 선언**하라. 그때의 초록은 검증이 아니다.
+  · CI db-gate 잡(HITPAN_REQUIRE_DB)에서는 선언으로도 못 넘긴다.
+  스택 추적:
+     at HitPan.Tests.Integrity.DbGateEnvironment.SkipOrFailStrict(String gateName) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\DbGateEnvironment.cs:line 110
+   at HitPan.Tests.Integrity.CsRatingPipelineGateTests.Ready(String gate) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsRatingPipelineGateTests.cs:line 118
+   at HitPan.Tests.Integrity.CsRatingPipelineGateTests.G_E1_4_재시도_500과429() in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsRatingPipelineGateTests.cs:line 396
+--- End of stack trace from previous location ---
+  실패 G-CS-1 🔴 유실 0 — 본사가 안 닿아도 큐 행은 남고, 닿으면 자동 송신·「전송완료」 (UTC 폴링 포함) [2 s]
+  오류 메시지:
+   [게이트 미실행 · 선언 없음] G-CS-1 — MariaDB 에 붙지 못했다.
+  이 게이트는 DB 없이 「통과」로 집계되면 안 된다(20261007작10 교정④ · [4] 리뷰서 §3-④).
+  · DB 를 물려 실측하려면: HITPAN_BO_GATE_DB=<시험DB 이름> 과 HITPAN_DB_HOST/USER/PASS 를 주고 다시 돌려라.
+  · DB 없이 넘기려면 HITPAN_GATE_SKIP_OK=1 을 **명시 선언**하라. 그때의 초록은 검증이 아니다.
+  · CI db-gate 잡(HITPAN_REQUIRE_DB)에서는 선언으로도 못 넘긴다.
+  스택 추적:
+     at HitPan.Tests.Integrity.DbGateEnvironment.SkipOrFailStrict(String gateName) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\DbGateEnvironment.cs:line 110
+   at HitPan.Tests.Integrity.CsMessagePipelineGateTests.Ready(String gate) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsMessagePipelineGateTests.cs:line 89
+   at HitPan.Tests.Integrity.CsMessagePipelineGateTests.G_CS_1_유실0_자동재송신() in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsMessagePipelineGateTests.cs:line 184
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:11.45]     G-W3-6 🔴 본사가 폐기하면 고객 ERP 사본의 본문도 비워진다 · 행은 남는다 (+음성 대조) [FAIL]
+  실패 G-W3-6 🔴 본사가 폐기하면 고객 ERP 사본의 본문도 비워진다 · 행은 남는다 (+음성 대조) [4 s]
+  오류 메시지:
+   [게이트 미실행 · 선언 없음] G-W3-6 폐기 회수 — MariaDB 에 붙지 못했다.
+  이 게이트는 DB 없이 「통과」로 집계되면 안 된다(20261007작10 교정④ · [4] 리뷰서 §3-④).
+  · DB 를 물려 실측하려면: HITPAN_BO_GATE_DB=<시험DB 이름> 과 HITPAN_DB_HOST/USER/PASS 를 주고 다시 돌려라.
+  · DB 없이 넘기려면 HITPAN_GATE_SKIP_OK=1 을 **명시 선언**하라. 그때의 초록은 검증이 아니다.
+  · CI db-gate 잡(HITPAN_REQUIRE_DB)에서는 선언으로도 못 넘긴다.
+  스택 추적:
+     at HitPan.Tests.Integrity.DbGateEnvironment.SkipOrFailStrict(String gateName) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\DbGateEnvironment.cs:line 110
+   at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.ReadyAsync(String gate) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsPipelineRoundTripGateTests.cs:line 1232
+   at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.G_W3_6_폐기는_고객사본까지_간다() in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsPipelineRoundTripGateTests.cs:line 384
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:12.63]     G-E1-7 🔴 문①·문② — 한 줄 평 식별번호 모양 거부(큐 우회 포함) · 양성 대조군 = 숫자만 뺀 같은 요청 [FAIL]
+[xUnit.net 00:00:12.65]     G-CS-4 🔴 문① — 식별번호 모양 본문 = 400 + 거부 기록 + 저장 0 · 양성 대조군 = 숫자만 뺀 같은 요청 [FAIL]
+  실패 G-E1-7 🔴 문①·문② — 한 줄 평 식별번호 모양 거부(큐 우회 포함) · 양성 대조군 = 숫자만 뺀 같은 요청 [2 s]
+  오류 메시지:
+   [게이트 미실행 · 선언 없음] G-E1-7 — MariaDB 에 붙지 못했다.
+  이 게이트는 DB 없이 「통과」로 집계되면 안 된다(20261007작10 교정④ · [4] 리뷰서 §3-④).
+  · DB 를 물려 실측하려면: HITPAN_BO_GATE_DB=<시험DB 이름> 과 HITPAN_DB_HOST/USER/PASS 를 주고 다시 돌려라.
+  · DB 없이 넘기려면 HITPAN_GATE_SKIP_OK=1 을 **명시 선언**하라. 그때의 초록은 검증이 아니다.
+  · CI db-gate 잡(HITPAN_REQUIRE_DB)에서는 선언으로도 못 넘긴다.
+  스택 추적:
+     at HitPan.Tests.Integrity.DbGateEnvironment.SkipOrFailStrict(String gateName) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\DbGateEnvironment.cs:line 110
+   at HitPan.Tests.Integrity.CsRatingPipelineGateTests.Ready(String gate) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsRatingPipelineGateTests.cs:line 118
+   at HitPan.Tests.Integrity.CsRatingPipelineGateTests.G_E1_7_금지필드_양쪽문() in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsRatingPipelineGateTests.cs:line 477
+--- End of stack trace from previous location ---
+  실패 G-CS-4 🔴 문① — 식별번호 모양 본문 = 400 + 거부 기록 + 저장 0 · 양성 대조군 = 숫자만 뺀 같은 요청 [2 s]
+  오류 메시지:
+   [게이트 미실행 · 선언 없음] G-CS-4 — MariaDB 에 붙지 못했다.
+  이 게이트는 DB 없이 「통과」로 집계되면 안 된다(20261007작10 교정④ · [4] 리뷰서 §3-④).
+  · DB 를 물려 실측하려면: HITPAN_BO_GATE_DB=<시험DB 이름> 과 HITPAN_DB_HOST/USER/PASS 를 주고 다시 돌려라.
+  · DB 없이 넘기려면 HITPAN_GATE_SKIP_OK=1 을 **명시 선언**하라. 그때의 초록은 검증이 아니다.
+  · CI db-gate 잡(HITPAN_REQUIRE_DB)에서는 선언으로도 못 넘긴다.
+  스택 추적:
+     at HitPan.Tests.Integrity.DbGateEnvironment.SkipOrFailStrict(String gateName) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\DbGateEnvironment.cs:line 110
+   at HitPan.Tests.Integrity.CsMessagePipelineGateTests.Ready(String gate) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsMessagePipelineGateTests.cs:line 89
+   at HitPan.Tests.Integrity.CsMessagePipelineGateTests.G_CS_4_문1_입력거부_대조군() in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsMessagePipelineGateTests.cs:line 264
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:14.66]     G-E1-10 🔴 S-1 — 남의 쪽지는 평가할 수 없다(같은 회사라도) · 양성 = 쓴 사람은 된다 [FAIL]
+[xUnit.net 00:00:14.68]     G-CS-7 🔴 답 멱등 — 같은 답 2번 수신 = 1건 · 상태 「답변도착」 · 깨진 응답은 버리지 않는다 [FAIL]
+  실패 G-E1-10 🔴 S-1 — 남의 쪽지는 평가할 수 없다(같은 회사라도) · 양성 = 쓴 사람은 된다 [2 s]
+  오류 메시지:
+   [게이트 미실행 · 선언 없음] G-E1-10 — MariaDB 에 붙지 못했다.
+  이 게이트는 DB 없이 「통과」로 집계되면 안 된다(20261007작10 교정④ · [4] 리뷰서 §3-④).
+  · DB 를 물려 실측하려면: HITPAN_BO_GATE_DB=<시험DB 이름> 과 HITPAN_DB_HOST/USER/PASS 를 주고 다시 돌려라.
+  · DB 없이 넘기려면 HITPAN_GATE_SKIP_OK=1 을 **명시 선언**하라. 그때의 초록은 검증이 아니다.
+  · CI db-gate 잡(HITPAN_REQUIRE_DB)에서는 선언으로도 못 넘긴다.
+  스택 추적:
+     at HitPan.Tests.Integrity.DbGateEnvironment.SkipOrFailStrict(String gateName) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\DbGateEnvironment.cs:line 110
+   at HitPan.Tests.Integrity.CsRatingPipelineGateTests.Ready(String gate) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsRatingPipelineGateTests.cs:line 118
+   at HitPan.Tests.Integrity.CsRatingPipelineGateTests.G_E1_10_남의쪽지_평가거부() in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsRatingPipelineGateTests.cs:line 584
+--- End of stack trace from previous location ---
+  실패 G-CS-7 🔴 답 멱등 — 같은 답 2번 수신 = 1건 · 상태 「답변도착」 · 깨진 응답은 버리지 않는다 [2 s]
+  오류 메시지:
+   [게이트 미실행 · 선언 없음] G-CS-7 — MariaDB 에 붙지 못했다.
+  이 게이트는 DB 없이 「통과」로 집계되면 안 된다(20261007작10 교정④ · [4] 리뷰서 §3-④).
+  · DB 를 물려 실측하려면: HITPAN_BO_GATE_DB=<시험DB 이름> 과 HITPAN_DB_HOST/USER/PASS 를 주고 다시 돌려라.
+  · DB 없이 넘기려면 HITPAN_GATE_SKIP_OK=1 을 **명시 선언**하라. 그때의 초록은 검증이 아니다.
+  · CI db-gate 잡(HITPAN_REQUIRE_DB)에서는 선언으로도 못 넘긴다.
+  스택 추적:
+     at HitPan.Tests.Integrity.DbGateEnvironment.SkipOrFailStrict(String gateName) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\DbGateEnvironment.cs:line 110
+   at HitPan.Tests.Integrity.CsMessagePipelineGateTests.Ready(String gate) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsMessagePipelineGateTests.cs:line 89
+   at HitPan.Tests.Integrity.CsMessagePipelineGateTests.G_CS_7_답멱등() in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsMessagePipelineGateTests.cs:line 322
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:15.55]     G-W3-11 🔴 자료방이 없을 때 「지금 준비하기」로 실제로 되게 된다 · CS 파일 하나만 적용(+음성 대조) [FAIL]
+  실패 G-W3-11 🔴 자료방이 없을 때 「지금 준비하기」로 실제로 되게 된다 · CS 파일 하나만 적용(+음성 대조) [4 s]
+  오류 메시지:
+   [게이트 미실행 · 선언 없음] G-W3-11 준비하기 — MariaDB 에 붙지 못했다.
+  이 게이트는 DB 없이 「통과」로 집계되면 안 된다(20261007작10 교정④ · [4] 리뷰서 §3-④).
+  · DB 를 물려 실측하려면: HITPAN_BO_GATE_DB=<시험DB 이름> 과 HITPAN_DB_HOST/USER/PASS 를 주고 다시 돌려라.
+  · DB 없이 넘기려면 HITPAN_GATE_SKIP_OK=1 을 **명시 선언**하라. 그때의 초록은 검증이 아니다.
+  · CI db-gate 잡(HITPAN_REQUIRE_DB)에서는 선언으로도 못 넘긴다.
+  스택 추적:
+     at HitPan.Tests.Integrity.DbGateEnvironment.SkipOrFailStrict(String gateName) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\DbGateEnvironment.cs:line 110
+   at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.ReadyAsync(String gate) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsPipelineRoundTripGateTests.cs:line 1232
+   at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.G_W3_11_준비하기가_막다른길을_연다() in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsPipelineRoundTripGateTests.cs:line 875
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:16.69]     G-E1-8 🔴 몸통·봉투 — 키 집합이 정확히 {csRequestId, rating, comment} · rating 은 JSON 숫자 · 오너 = 부모계정 [FAIL]
+[xUnit.net 00:00:16.73]     G-CS-5 🔴 문② — 문①을 우회해 큐에 직접 넣어도 송신 직전에 잡힌다(rejected + 거부 기록) [FAIL]
+  실패 G-E1-8 🔴 몸통·봉투 — 키 집합이 정확히 {csRequestId, rating, comment} · rating 은 JSON 숫자 · 오너 = 부모계정 [2 s]
+  오류 메시지:
+   [게이트 미실행 · 선언 없음] G-E1-8 — MariaDB 에 붙지 못했다.
+  이 게이트는 DB 없이 「통과」로 집계되면 안 된다(20261007작10 교정④ · [4] 리뷰서 §3-④).
+  · DB 를 물려 실측하려면: HITPAN_BO_GATE_DB=<시험DB 이름> 과 HITPAN_DB_HOST/USER/PASS 를 주고 다시 돌려라.
+  · DB 없이 넘기려면 HITPAN_GATE_SKIP_OK=1 을 **명시 선언**하라. 그때의 초록은 검증이 아니다.
+  · CI db-gate 잡(HITPAN_REQUIRE_DB)에서는 선언으로도 못 넘긴다.
+  스택 추적:
+     at HitPan.Tests.Integrity.DbGateEnvironment.SkipOrFailStrict(String gateName) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\DbGateEnvironment.cs:line 110
+   at HitPan.Tests.Integrity.CsRatingPipelineGateTests.Ready(String gate) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsRatingPipelineGateTests.cs:line 118
+   at HitPan.Tests.Integrity.CsRatingPipelineGateTests.G_E1_8_몸통_3키() in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsRatingPipelineGateTests.cs:line 511
+--- End of stack trace from previous location ---
+  실패 G-CS-5 🔴 문② — 문①을 우회해 큐에 직접 넣어도 송신 직전에 잡힌다(rejected + 거부 기록) [2 s]
+  오류 메시지:
+   [게이트 미실행 · 선언 없음] G-CS-5 — MariaDB 에 붙지 못했다.
+  이 게이트는 DB 없이 「통과」로 집계되면 안 된다(20261007작10 교정④ · [4] 리뷰서 §3-④).
+  · DB 를 물려 실측하려면: HITPAN_BO_GATE_DB=<시험DB 이름> 과 HITPAN_DB_HOST/USER/PASS 를 주고 다시 돌려라.
+  · DB 없이 넘기려면 HITPAN_GATE_SKIP_OK=1 을 **명시 선언**하라. 그때의 초록은 검증이 아니다.
+  · CI db-gate 잡(HITPAN_REQUIRE_DB)에서는 선언으로도 못 넘긴다.
+  스택 추적:
+     at HitPan.Tests.Integrity.DbGateEnvironment.SkipOrFailStrict(String gateName) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\DbGateEnvironment.cs:line 110
+   at HitPan.Tests.Integrity.CsMessagePipelineGateTests.Ready(String gate) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsMessagePipelineGateTests.cs:line 89
+   at HitPan.Tests.Integrity.CsMessagePipelineGateTests.G_CS_5_문2_송신직전거부() in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsMessagePipelineGateTests.cs:line 285
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:18.73]     G-E1-2 🔴 유실 0 — 연결 실패에도 행은 남고, 복구되면 자동 송신 · 주소가 ratings 다 · 재전송 0 [FAIL]
+  실패 G-E1-2 🔴 유실 0 — 연결 실패에도 행은 남고, 복구되면 자동 송신 · 주소가 ratings 다 · 재전송 0 [2 s]
+  오류 메시지:
+   [게이트 미실행 · 선언 없음] G-E1-2 — MariaDB 에 붙지 못했다.
+  이 게이트는 DB 없이 「통과」로 집계되면 안 된다(20261007작10 교정④ · [4] 리뷰서 §3-④).
+  · DB 를 물려 실측하려면: HITPAN_BO_GATE_DB=<시험DB 이름> 과 HITPAN_DB_HOST/USER/PASS 를 주고 다시 돌려라.
+  · DB 없이 넘기려면 HITPAN_GATE_SKIP_OK=1 을 **명시 선언**하라. 그때의 초록은 검증이 아니다.
+  · CI db-gate 잡(HITPAN_REQUIRE_DB)에서는 선언으로도 못 넘긴다.
+  스택 추적:
+     at HitPan.Tests.Integrity.DbGateEnvironment.SkipOrFailStrict(String gateName) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\DbGateEnvironment.cs:line 110
+   at HitPan.Tests.Integrity.CsRatingPipelineGateTests.Ready(String gate) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsRatingPipelineGateTests.cs:line 118
+   at HitPan.Tests.Integrity.CsRatingPipelineGateTests.G_E1_2_유실0_주소() in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsRatingPipelineGateTests.cs:line 342
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:19.64]     G-W3-1 🔴 ERP 쪽지가 실물 백오피스 수신부까지 올라가 CS 창구에 1건으로 선다 (+음성 대조) [FAIL]
+  실패 G-W3-1 🔴 ERP 쪽지가 실물 백오피스 수신부까지 올라가 CS 창구에 1건으로 선다 (+음성 대조) [4 s]
+  오류 메시지:
+   [게이트 미실행 · 선언 없음] G-W3-1 올라가는 왕복 — MariaDB 에 붙지 못했다.
+  이 게이트는 DB 없이 「통과」로 집계되면 안 된다(20261007작10 교정④ · [4] 리뷰서 §3-④).
+  · DB 를 물려 실측하려면: HITPAN_BO_GATE_DB=<시험DB 이름> 과 HITPAN_DB_HOST/USER/PASS 를 주고 다시 돌려라.
+  · DB 없이 넘기려면 HITPAN_GATE_SKIP_OK=1 을 **명시 선언**하라. 그때의 초록은 검증이 아니다.
+  · CI db-gate 잡(HITPAN_REQUIRE_DB)에서는 선언으로도 못 넘긴다.
+  스택 추적:
+     at HitPan.Tests.Integrity.DbGateEnvironment.SkipOrFailStrict(String gateName) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\DbGateEnvironment.cs:line 110
+   at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.ReadyAsync(String gate) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsPipelineRoundTripGateTests.cs:line 1232
+   at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.G_W3_1_올라가는_왕복이_실제로_돈다() in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsPipelineRoundTripGateTests.cs:line 85
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:20.78]     G-E1-9 🔴 3단 매핑(결재 Q-3) — 좋아요·보통·아쉬워요 = 3·2·1 · 화면 표 실물 + 끝까지 가는 숫자 [FAIL]
+  실패 G-E1-9 🔴 3단 매핑(결재 Q-3) — 좋아요·보통·아쉬워요 = 3·2·1 · 화면 표 실물 + 끝까지 가는 숫자 [2 s]
+  오류 메시지:
+   [게이트 미실행 · 선언 없음] G-E1-9 — MariaDB 에 붙지 못했다.
+  이 게이트는 DB 없이 「통과」로 집계되면 안 된다(20261007작10 교정④ · [4] 리뷰서 §3-④).
+  · DB 를 물려 실측하려면: HITPAN_BO_GATE_DB=<시험DB 이름> 과 HITPAN_DB_HOST/USER/PASS 를 주고 다시 돌려라.
+  · DB 없이 넘기려면 HITPAN_GATE_SKIP_OK=1 을 **명시 선언**하라. 그때의 초록은 검증이 아니다.
+  · CI db-gate 잡(HITPAN_REQUIRE_DB)에서는 선언으로도 못 넘긴다.
+  스택 추적:
+     at HitPan.Tests.Integrity.DbGateEnvironment.SkipOrFailStrict(String gateName) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\DbGateEnvironment.cs:line 110
+   at HitPan.Tests.Integrity.CsRatingPipelineGateTests.Ready(String gate) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsRatingPipelineGateTests.cs:line 118
+   at HitPan.Tests.Integrity.CsRatingPipelineGateTests.G_E1_9_3단_매핑() in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsRatingPipelineGateTests.cs:line 551
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:22.81]     G-E1-1 🔴 열림 조건(결재 Q-1) — 전송 전·답 0건은 400 + 행 0 / 답이 1건 오면 같은 요청이 200 + 행 1 [FAIL]
+[xUnit.net 00:00:23.71]     G-W3-7 🔴 재시도 소진 뒤 — 행은 남고 · 다시 안 집히고 · 목록이 「안 갔다」를 내려준다 [FAIL]
+  실패 G-E1-1 🔴 열림 조건(결재 Q-1) — 전송 전·답 0건은 400 + 행 0 / 답이 1건 오면 같은 요청이 200 + 행 1 [2 s]
+  오류 메시지:
+   [게이트 미실행 · 선언 없음] G-E1-1 — MariaDB 에 붙지 못했다.
+  이 게이트는 DB 없이 「통과」로 집계되면 안 된다(20261007작10 교정④ · [4] 리뷰서 §3-④).
+  · DB 를 물려 실측하려면: HITPAN_BO_GATE_DB=<시험DB 이름> 과 HITPAN_DB_HOST/USER/PASS 를 주고 다시 돌려라.
+  · DB 없이 넘기려면 HITPAN_GATE_SKIP_OK=1 을 **명시 선언**하라. 그때의 초록은 검증이 아니다.
+  · CI db-gate 잡(HITPAN_REQUIRE_DB)에서는 선언으로도 못 넘긴다.
+  스택 추적:
+     at HitPan.Tests.Integrity.DbGateEnvironment.SkipOrFailStrict(String gateName) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\DbGateEnvironment.cs:line 110
+   at HitPan.Tests.Integrity.CsRatingPipelineGateTests.Ready(String gate) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsRatingPipelineGateTests.cs:line 118
+   at HitPan.Tests.Integrity.CsRatingPipelineGateTests.G_E1_1_열림조건_음성과양성() in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsRatingPipelineGateTests.cs:line 308
+--- End of stack trace from previous location ---
+  실패 G-W3-7 🔴 재시도 소진 뒤 — 행은 남고 · 다시 안 집히고 · 목록이 「안 갔다」를 내려준다 [4 s]
+  오류 메시지:
+   [게이트 미실행 · 선언 없음] G-W3-7 포기 갈래 — MariaDB 에 붙지 못했다.
+  이 게이트는 DB 없이 「통과」로 집계되면 안 된다(20261007작10 교정④ · [4] 리뷰서 §3-④).
+  · DB 를 물려 실측하려면: HITPAN_BO_GATE_DB=<시험DB 이름> 과 HITPAN_DB_HOST/USER/PASS 를 주고 다시 돌려라.
+  · DB 없이 넘기려면 HITPAN_GATE_SKIP_OK=1 을 **명시 선언**하라. 그때의 초록은 검증이 아니다.
+  · CI db-gate 잡(HITPAN_REQUIRE_DB)에서는 선언으로도 못 넘긴다.
+  스택 추적:
+     at HitPan.Tests.Integrity.DbGateEnvironment.SkipOrFailStrict(String gateName) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\DbGateEnvironment.cs:line 110
+   at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.ReadyAsync(String gate) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsPipelineRoundTripGateTests.cs:line 1232
+   at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.G_W3_7_포기_갈래가_거짓말을_안_한다() in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsPipelineRoundTripGateTests.cs:line 515
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:24.84]     G-E1-11 🔴 S-2 — 두 번째 평가의 200 에는 alreadyRated 가 실린다(화면이 「고맙습니다」와 가려낼 재료) [FAIL]
+  실패 G-E1-11 🔴 S-2 — 두 번째 평가의 200 에는 alreadyRated 가 실린다(화면이 「고맙습니다」와 가려낼 재료) [2 s]
+  오류 메시지:
+   [게이트 미실행 · 선언 없음] G-E1-11 — MariaDB 에 붙지 못했다.
+  이 게이트는 DB 없이 「통과」로 집계되면 안 된다(20261007작10 교정④ · [4] 리뷰서 §3-④).
+  · DB 를 물려 실측하려면: HITPAN_BO_GATE_DB=<시험DB 이름> 과 HITPAN_DB_HOST/USER/PASS 를 주고 다시 돌려라.
+  · DB 없이 넘기려면 HITPAN_GATE_SKIP_OK=1 을 **명시 선언**하라. 그때의 초록은 검증이 아니다.
+  · CI db-gate 잡(HITPAN_REQUIRE_DB)에서는 선언으로도 못 넘긴다.
+  스택 추적:
+     at HitPan.Tests.Integrity.DbGateEnvironment.SkipOrFailStrict(String gateName) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\DbGateEnvironment.cs:line 110
+   at HitPan.Tests.Integrity.CsRatingPipelineGateTests.Ready(String gate) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsRatingPipelineGateTests.cs:line 118
+   at HitPan.Tests.Integrity.CsRatingPipelineGateTests.G_E1_11_재평가응답에_표식이_실린다() in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsRatingPipelineGateTests.cs:line 616
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:26.87]     G-E1-0 🔴 출하 DDL(#36) — 신규 설치 DB 에 cs_rating_outbox 가 있고 INSERT 가 통과 · UTC 폴링에 바로 집힌다 [FAIL]
+[xUnit.net 00:00:27.79]     G-W3-9 🔴 45번 표가 없어도 — 답은 내려가고 · 입구는 500 이 아니다 (+음성 대조) [FAIL]
+  실패 G-E1-0 🔴 출하 DDL(#36) — 신규 설치 DB 에 cs_rating_outbox 가 있고 INSERT 가 통과 · UTC 폴링에 바로 집힌다 [2 s]
+  오류 메시지:
+   [게이트 미실행 · 선언 없음] G-E1-0 — MariaDB 에 붙지 못했다.
+  이 게이트는 DB 없이 「통과」로 집계되면 안 된다(20261007작10 교정④ · [4] 리뷰서 §3-④).
+  · DB 를 물려 실측하려면: HITPAN_BO_GATE_DB=<시험DB 이름> 과 HITPAN_DB_HOST/USER/PASS 를 주고 다시 돌려라.
+  · DB 없이 넘기려면 HITPAN_GATE_SKIP_OK=1 을 **명시 선언**하라. 그때의 초록은 검증이 아니다.
+  · CI db-gate 잡(HITPAN_REQUIRE_DB)에서는 선언으로도 못 넘긴다.
+  스택 추적:
+     at HitPan.Tests.Integrity.DbGateEnvironment.SkipOrFailStrict(String gateName) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\DbGateEnvironment.cs:line 110
+   at HitPan.Tests.Integrity.CsRatingPipelineGateTests.Ready(String gate) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsRatingPipelineGateTests.cs:line 118
+   at HitPan.Tests.Integrity.CsRatingPipelineGateTests.G_E1_0_출하DDL_표존재() in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsRatingPipelineGateTests.cs:line 284
+--- End of stack trace from previous location ---
+  실패 G-W3-9 🔴 45번 표가 없어도 — 답은 내려가고 · 입구는 500 이 아니다 (+음성 대조) [4 s]
+  오류 메시지:
+   [게이트 미실행 · 선언 없음] G-W3-9 표 없는 서버 — MariaDB 에 붙지 못했다.
+  이 게이트는 DB 없이 「통과」로 집계되면 안 된다(20261007작10 교정④ · [4] 리뷰서 §3-④).
+  · DB 를 물려 실측하려면: HITPAN_BO_GATE_DB=<시험DB 이름> 과 HITPAN_DB_HOST/USER/PASS 를 주고 다시 돌려라.
+  · DB 없이 넘기려면 HITPAN_GATE_SKIP_OK=1 을 **명시 선언**하라. 그때의 초록은 검증이 아니다.
+  · CI db-gate 잡(HITPAN_REQUIRE_DB)에서는 선언으로도 못 넘긴다.
+  스택 추적:
+     at HitPan.Tests.Integrity.DbGateEnvironment.SkipOrFailStrict(String gateName) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\DbGateEnvironment.cs:line 110
+   at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.ReadyAsync(String gate) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsPipelineRoundTripGateTests.cs:line 1232
+   at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.G_W3_9_표가_없어도_하행이_안_끊긴다() in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsPipelineRoundTripGateTests.cs:line 661
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:31.89]     G-W3-2 🔴 본사 선발신이 ERP 쪽지함에 앉고 ack 뒤 창구가 「전달됨」으로 바뀐다 [FAIL]
+  실패 G-W3-2 🔴 본사 선발신이 ERP 쪽지함에 앉고 ack 뒤 창구가 「전달됨」으로 바뀐다 [4 s]
+  오류 메시지:
+   [게이트 미실행 · 선언 없음] G-W3-2 선발신 전달 — MariaDB 에 붙지 못했다.
+  이 게이트는 DB 없이 「통과」로 집계되면 안 된다(20261007작10 교정④ · [4] 리뷰서 §3-④).
+  · DB 를 물려 실측하려면: HITPAN_BO_GATE_DB=<시험DB 이름> 과 HITPAN_DB_HOST/USER/PASS 를 주고 다시 돌려라.
+  · DB 없이 넘기려면 HITPAN_GATE_SKIP_OK=1 을 **명시 선언**하라. 그때의 초록은 검증이 아니다.
+  · CI db-gate 잡(HITPAN_REQUIRE_DB)에서는 선언으로도 못 넘긴다.
+  스택 추적:
+     at HitPan.Tests.Integrity.DbGateEnvironment.SkipOrFailStrict(String gateName) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\DbGateEnvironment.cs:line 110
+   at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.ReadyAsync(String gate) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsPipelineRoundTripGateTests.cs:line 1232
+   at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.G_W3_2_선발신이_고객에게_닿는다() in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsPipelineRoundTripGateTests.cs:line 149
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:35.95]     G-W3-12 🔴 본사 선발신이 앉은 뒤에도 쪽지 목록을 **화면 모델로 읽을 수 있다**(+음성 대조) [FAIL]
+  실패 G-W3-12 🔴 본사 선발신이 앉은 뒤에도 쪽지 목록을 **화면 모델로 읽을 수 있다**(+음성 대조) [4 s]
+  오류 메시지:
+   [게이트 미실행 · 선언 없음] G-W3-12 화면이 읽나 — MariaDB 에 붙지 못했다.
+  이 게이트는 DB 없이 「통과」로 집계되면 안 된다(20261007작10 교정④ · [4] 리뷰서 §3-④).
+  · DB 를 물려 실측하려면: HITPAN_BO_GATE_DB=<시험DB 이름> 과 HITPAN_DB_HOST/USER/PASS 를 주고 다시 돌려라.
+  · DB 없이 넘기려면 HITPAN_GATE_SKIP_OK=1 을 **명시 선언**하라. 그때의 초록은 검증이 아니다.
+  · CI db-gate 잡(HITPAN_REQUIRE_DB)에서는 선언으로도 못 넘긴다.
+  스택 추적:
+     at HitPan.Tests.Integrity.DbGateEnvironment.SkipOrFailStrict(String gateName) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\DbGateEnvironment.cs:line 110
+   at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.ReadyAsync(String gate) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsPipelineRoundTripGateTests.cs:line 1232
+   at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.G_W3_12_화면이_목록을_읽을_수_있다() in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsPipelineRoundTripGateTests.cs:line 1030
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:40.00]     G-W3-5 🔴 origin 칸이 없는 DB 에서도 쪽지 목록·평가 판정이 200 이다 (+음성 대조) [FAIL]
+  실패 G-W3-5 🔴 origin 칸이 없는 DB 에서도 쪽지 목록·평가 판정이 200 이다 (+음성 대조) [4 s]
+  오류 메시지:
+   [게이트 미실행 · 선언 없음] G-W3-5 칸 없는 DB — MariaDB 에 붙지 못했다.
+  이 게이트는 DB 없이 「통과」로 집계되면 안 된다(20261007작10 교정④ · [4] 리뷰서 §3-④).
+  · DB 를 물려 실측하려면: HITPAN_BO_GATE_DB=<시험DB 이름> 과 HITPAN_DB_HOST/USER/PASS 를 주고 다시 돌려라.
+  · DB 없이 넘기려면 HITPAN_GATE_SKIP_OK=1 을 **명시 선언**하라. 그때의 초록은 검증이 아니다.
+  · CI db-gate 잡(HITPAN_REQUIRE_DB)에서는 선언으로도 못 넘긴다.
+  스택 추적:
+     at HitPan.Tests.Integrity.DbGateEnvironment.SkipOrFailStrict(String gateName) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\DbGateEnvironment.cs:line 110
+   at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.ReadyAsync(String gate) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsPipelineRoundTripGateTests.cs:line 1232
+   at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.G_W3_5_칸이_없어도_종전화면이_산다() in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsPipelineRoundTripGateTests.cs:line 455
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:44.05]     G-W3-10 🔴 본사 상태(처리중·완료)가 고객 목록까지 내려오고 · 쪽지 상태를 안 덮는다 [FAIL]
+  실패 G-W3-10 🔴 본사 상태(처리중·완료)가 고객 목록까지 내려오고 · 쪽지 상태를 안 덮는다 [4 s]
+  오류 메시지:
+   [게이트 미실행 · 선언 없음] G-W3-10 상태 하행 — MariaDB 에 붙지 못했다.
+  이 게이트는 DB 없이 「통과」로 집계되면 안 된다(20261007작10 교정④ · [4] 리뷰서 §3-④).
+  · DB 를 물려 실측하려면: HITPAN_BO_GATE_DB=<시험DB 이름> 과 HITPAN_DB_HOST/USER/PASS 를 주고 다시 돌려라.
+  · DB 없이 넘기려면 HITPAN_GATE_SKIP_OK=1 을 **명시 선언**하라. 그때의 초록은 검증이 아니다.
+  · CI db-gate 잡(HITPAN_REQUIRE_DB)에서는 선언으로도 못 넘긴다.
+  스택 추적:
+     at HitPan.Tests.Integrity.DbGateEnvironment.SkipOrFailStrict(String gateName) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\DbGateEnvironment.cs:line 110
+   at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.ReadyAsync(String gate) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsPipelineRoundTripGateTests.cs:line 1232
+   at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.G_W3_10_본사상태가_고객화면까지_간다() in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsPipelineRoundTripGateTests.cs:line 751
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:48.13]     G-W3-4 🔴 시리얼·부모계정 축이 틀리면 401 이고 쪽지는 큐에 남는다(유실 0) [FAIL]
+  실패 G-W3-4 🔴 시리얼·부모계정 축이 틀리면 401 이고 쪽지는 큐에 남는다(유실 0) [4 s]
+  오류 메시지:
+   [게이트 미실행 · 선언 없음] G-W3-4 3중 일치 — MariaDB 에 붙지 못했다.
+  이 게이트는 DB 없이 「통과」로 집계되면 안 된다(20261007작10 교정④ · [4] 리뷰서 §3-④).
+  · DB 를 물려 실측하려면: HITPAN_BO_GATE_DB=<시험DB 이름> 과 HITPAN_DB_HOST/USER/PASS 를 주고 다시 돌려라.
+  · DB 없이 넘기려면 HITPAN_GATE_SKIP_OK=1 을 **명시 선언**하라. 그때의 초록은 검증이 아니다.
+  · CI db-gate 잡(HITPAN_REQUIRE_DB)에서는 선언으로도 못 넘긴다.
+  스택 추적:
+     at HitPan.Tests.Integrity.DbGateEnvironment.SkipOrFailStrict(String gateName) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\DbGateEnvironment.cs:line 110
+   at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.ReadyAsync(String gate) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsPipelineRoundTripGateTests.cs:line 1232
+   at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.G_W3_4_삼중일치_음성대조() in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsPipelineRoundTripGateTests.cs:line 314
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:52.19]     G-W3-8 🔴 본사 안내가 안읽음으로 세지고 출처별로 갈린다 — 내 문의를 본사 것으로 안 센다 [FAIL]
+  실패 G-W3-8 🔴 본사 안내가 안읽음으로 세지고 출처별로 갈린다 — 내 문의를 본사 것으로 안 센다 [4 s]
+  오류 메시지:
+   [게이트 미실행 · 선언 없음] G-W3-8 안읽음 출처 구분 — MariaDB 에 붙지 못했다.
+  이 게이트는 DB 없이 「통과」로 집계되면 안 된다(20261007작10 교정④ · [4] 리뷰서 §3-④).
+  · DB 를 물려 실측하려면: HITPAN_BO_GATE_DB=<시험DB 이름> 과 HITPAN_DB_HOST/USER/PASS 를 주고 다시 돌려라.
+  · DB 없이 넘기려면 HITPAN_GATE_SKIP_OK=1 을 **명시 선언**하라. 그때의 초록은 검증이 아니다.
+  · CI db-gate 잡(HITPAN_REQUIRE_DB)에서는 선언으로도 못 넘긴다.
+  스택 추적:
+     at HitPan.Tests.Integrity.DbGateEnvironment.SkipOrFailStrict(String gateName) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\DbGateEnvironment.cs:line 110
+   at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.ReadyAsync(String gate) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsPipelineRoundTripGateTests.cs:line 1232
+   at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.G_W3_8_안읽음이_출처를_구분한다() in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsPipelineRoundTripGateTests.cs:line 590
+--- End of stack trace from previous location ---
+
+실패!  - 실패:    31, 통과:   152, 건너뜀:     0, 전체:   183, 기간: 56 s - HitPan.Tests.dll (net8.0)

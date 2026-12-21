@@ -379,7 +379,9 @@ const WHAT = {
   termsSlow: '약관 미동의 직원 로그인 · 로그인 누른 뒤 문서 요청만 20초 늦춤(시험 장치) → 끝 = 약관 화면 /terms · 문서 이동 정확히 1건 /terms=200(안전망이 앞 이동을 덮어쓰지 않음)',
   relogin: '기존 직원 재로그인(첫 로그인 지남 · 약관 동의됨) → 문서 이동 정확히 1건 /=200 · 본 화면 /',
   loginDirect: '로그인한 채 주소창에 /login 직접 → 본 화면 / 로 감(기존 동작 보존) · 마지막 문서 /=200',
-  dialog: '새 기기 꼴 창 + [최신버젼업데이트] → 새 기기 알림 20초 열어 둠(그동안 알림 보임 · 문서 이동 0) → [확인] → 문서 이동 정확히 1건 /data/update=200 · 흰 띠 0 · 앱 표준오류 꼴 0',
+  // 🔴 DF-E-382 (PL-206 · PL-247 · PM 결재 4 「창 0 기대」) — 옛 설명 줄은 아래 ⬛ 로 남김
+  dialog: '새 기기 꼴 창 로그인 → 「기기 등록 안내」 창 0(10초 지켜봄) · 로그인 응답 새 기기=false · 문서 이동 정확히 1건 /=200 · 본 화면 / · 흰 띠 0 · 앱 표준오류 꼴 0 · 403 0 · 메인PC 확인 표 요청 0 (DF-E-382)',
+  // ⬛ [낡은 줄 · DF-E-382] dialog: '새 기기 꼴 창 + [최신버젼업데이트] → 새 기기 알림 20초 열어 둠(그동안 알림 보임 · 문서 이동 0) → [확인] → 문서 이동 정확히 1건 /data/update=200 · 흰 띠 0 · 앱 표준오류 꼴 0',
   owner: '대표 화면 로그인 첫 화면 → 판매·재무 카드 전부 보임(큰 카드 · 보조 3) · 안내 한 장 0 · 흰 띠 0(+3초 · +10초) · 앱 표준오류 꼴 0 · 「권한 설정 필요」 안내는 기록만',
   owner503: '대표 첫 화면 다시 열기 · 대시보드 조회만 503(시험 장치 가로챔 · 앱 손 0) → 쉬운 알림 보임 · 흰 띠 0 · 경고 기록 [Dashboard.LoadDashboardAsync] 1 이상 · 앱 표준오류 꼴 0 · 알림 글 예외 꼴 0',
   sales: '판매 역할 직원(사원 역할 sales_user · 시험 DB) 로그인 → 출입증 역할 sales_user · 판매·재무 카드 보임 · 판매·재무 403 0 · 안내 한 장 0',
@@ -396,7 +398,11 @@ const WHAT = {
   //   (MainLayout.razor:2 [Authorize] · :106 ~ :108 NotAuthorized → RedirectToLogin)을 써서 로그인 없으면 /login 으로 간다(main 과 같음).
   //   ⇒ 로그인 없음 = /login 착지 · 로그인한 휴대폰 = 안내 — 둘 다 잰다(키 그대로 · 약하게 하지 않음).
   phone: '휴대폰 화면 크기 · /m/device-register(옛 QR 주소) — 로그인 없음 → /login 착지(MainLayout 문 · 화면 손 0) · 로그인한 휴대폰 → 「등록 없이 로그인」 안내 · 두 번 다 옛 등록 물음 0 · 옛 등록 요청 0 · 흰 띠 0',
-  gate: '기기 관문 · 메인PC 확인 길 그대로 — 새 직원 브라우저 세션으로 GET api/devices/gate-status · is-main-pc 둘 다 200',
+  // ⬛ [낡은 줄 · DF-E-382 (PL-206 · PL-247 · 3-V V3-09)] gate: '기기 관문 · 메인PC 확인 길 그대로 — 새 직원 브라우저 세션으로 GET api/devices/gate-status · is-main-pc 둘 다 200',
+  // ⬛ [낡은 줄 · DF-E-382 v2 CI ui-k35 S3-3 (12-21 런 50704466947)] gate: '기기 관문 닫힘 · 메인PC 확인 길 그대로 — 새 직원 브라우저 세션으로 GET api/devices/gate-status = 404(승인 라우트 [NonAction] · DF-E-382) · is-main-pc = 200',
+  //   🔴 이 호스트는 API 가 화면(Blazor)도 같이 낸다(Program.cs:786 hasBlazor · :853 MapFallbackToFile("index.html")) → 라우트 없는 api 주소 = 404 가 아니라 폴백 index.html 200.
+  //   ⇒ 「닫힘」 = 같은 세션의 **없는 주소 대조와 바이트까지 같은 응답** + 컨트롤러 JSON 0 + (404 또는 text/html 폴백). 액션이 살아 있으면 JSON 200 → 빨강.
+  gate: '기기 관문 닫힘 · 메인PC 확인 길 그대로 — 새 직원 브라우저 세션으로 GET api/devices/gate-status = 없는 주소 대조(api/devices/k35-none-*)와 같은 응답(상태 · 형식 · 본문 해시 · 404 또는 SPA 폴백 index.html) · 컨트롤러 JSON 0(승인 라우트 [NonAction] · DF-E-382) · is-main-pc = 200',
   token: '닫힌 문 POST api/devices/mobile-token(대표 세션) → 처리기 도달 0(등록 토큰 표 · 기기 표 행 변화 0 · 처리기 글 0) · 상태 숫자 · 본문 꼴은 기록만',
   register: '닫힌 문 POST api/devices/mobile-register(대표 세션 · 시험 DB 에 심은 쓸 수 있는 토큰) → 처리기 도달 0(심은 토큰 안 쓰임 · 기기 표 행 변화 0 · 처리기 글 0) · 로그인 없는 호출 숫자도 기록만',
 };
@@ -808,9 +814,36 @@ async function closeKb(st, kb) {
     console.log(`K 닫힌문 ${kb.who} 로그아웃 ${lo.got}`);
     if (!lo.ok) st.logoutFail += 1;
   }
+  // 🔴 DF-E-382 v2 [4] 반려(12-21) — 저장소 출입증을 거절해 출입증이 없으면 로그아웃을 못 해 세션이 남는다 → 초록 0 · 로그아웃 실패 1(값 출력 0 · 자체시험 K-C382c)
+  if (!kb.tok.access && kb.tok.storeRejected) {
+    st.logoutFail += 1;
+    console.log(`K 닫힌문 ${kb.who} 로그아웃 못 함 — 저장소 출입증 거절(${kb.tok.storeRejected}) · 세션 안 닫힘 = 로그아웃 실패 1(값 출력 0)`);
+  }
   await kb.context.close().catch((e) => console.log(`K 닫힌문 컨텍스트 닫기 실패 ${L.errorName(e)}`));
 }
 // 흰 띠(화면 아래 오류 띠 #blazor-error-ui) 보임 여부
+// 🆕 DF-E-382 v2 CI S3-3 (12-21) — 원문 꼴 GET. 상태 · 형식(content-type 앞 토막) · 본문 해시 · JSON 여부만 남긴다(본문 출력 0).
+//   apiCall 과 같은 머리(User-Agent · Bearer · 기기 번호)를 써 같은 세션으로 읽힌다.
+async function rawGet(p, sess) {
+  const headers = { 'User-Agent': K.UA };
+  if (sess && sess.token) headers.Authorization = `Bearer ${sess.token}`;
+  if (sess && sess.deviceId) headers['X-HitPan-Device-Id'] = sess.deviceId;
+  const res = await fetch(`${K.BASE}${p}`, { method: 'GET', headers });
+  const text = await res.text();
+  const ctype = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  let isJson = false;
+  try {
+    if (text) {
+      JSON.parse(text);
+      isJson = true;
+    }
+  } catch (e) {
+    isJson = false; // JSON 아님 = 판정 재료(폴백 HTML · 빈 본문) — 오류 아님 · 이름만 기록
+    console.log(`원문 꼴 GET 본문 JSON 아님 (${L.errorName(e)})`);
+  }
+  return { status: res.status, ctype, isJson, sha: crypto.createHash('sha256').update(text).digest('hex') };
+}
+
 async function errBand(page) {
   return page.evaluate(() => {
     const e = document.getElementById('blazor-error-ui');
@@ -876,8 +909,12 @@ const JUDGE = Object.freeze({
   // ⬛ [낡은 줄 · B2 고침 1 이전] dialog: (o) => o.dialogShown === true && o.lostAtMs === null && o.heldMs >= HOLD_MS && o.docsDuringHold === 0 && o.clicked === true
   // ⬛ [낡은 줄 · B2 고침 1 이전]   && o.where === 'main' && o.path === UPDATE_PATH && oneDoc(o.docs, UPDATE_PATH) && cleanScreen(o) && no403(o),
   //   🔴 B2 고침 1 ①(N1) — 직원 메인PC 확인 표 요청 0
-  dialog: (o) => o.dialogShown === true && o.lostAtMs === null && o.heldMs >= HOLD_MS && o.docsDuringHold === 0 && o.clicked === true
-    && o.where === 'main' && o.path === UPDATE_PATH && oneDoc(o.docs, UPDATE_PATH) && cleanScreen(o) && no403(o) && noMc(o),
+  // ⬛ [낡은 줄 · DF-E-382 (PL-206 · PL-247)] dialog: (o) => o.dialogShown === true && o.lostAtMs === null && o.heldMs >= HOLD_MS && o.docsDuringHold === 0 && o.clicked === true
+  // ⬛ [낡은 줄 · DF-E-382 (PL-206 · PL-247)]   && o.where === 'main' && o.path === UPDATE_PATH && oneDoc(o.docs, UPDATE_PATH) && cleanScreen(o) && no403(o) && noMc(o),
+  //   🔴 DF-E-382 (PM 결재 4) — 「창 0 기대」: 새 기기 꼴 로그인에서 안내 창이 안 뜨고 · 응답 새 기기=false · 본 화면 / 로 바로 감.
+  //     되돌리면(Login.razor 창 블록 · AuthController 새 기기 표시를 살리면) 창이 뜨거나 새 기기=true ⇒ 빨강
+  dialog: (o) => o.dialogShown === false && o.deviceNew === false && o.clicked === false
+    && o.where === 'main' && o.path === HOME_PATH && oneDoc(o.docs, HOME_PATH) && cleanScreen(o) && no403(o) && noMc(o),
   // G8 · G8+ — 카드 전부(큰 카드 1 이상 · 보조 3) · 안내 한 장 0 · 흰 띠 0 · 앱 표준오류 꼴 0(「권한 설정 필요」 는 기록만)
   // ⬛ [낡은 줄 · B2 고침 1 이전] owner: (o) => o.where === 'main' && o.path === HOME_PATH && o.hero >= 1 && o.labels === OWNER_LABELS.length && o.notice === false
   // ⬛ [낡은 줄 · B2 고침 1 이전]   && bandsOff(o) && o.appErr === 0,
@@ -1125,11 +1162,22 @@ async function sceneHome(st) {
   try {
     if (!kb || !kb.tok.access) throw new K.KitStepError('로그인 세션 없음 — 장면 1 이 앞에서 섰다');
     const sess = { who: kb.who, token: kb.tok.access, deviceId: kb.tok.deviceId };
-    const g = await K.apiCall('GET', '/api/devices/gate-status', { sess });
+    // ⬛ [낡은 줄 · DF-E-382 v2 CI S3-3 12-21] const g = await K.apiCall('GET', '/api/devices/gate-status', { sess });
+    //   🔴 apiCall 은 상태 · JSON 만 돌려줘 폴백 HTML(200)과 컨트롤러 응답을 가르지 못한다 → 원문 꼴(rawGet)로 잰다.
+    const none = `/api/devices/k35-none-${crypto.randomBytes(8).toString('hex')}`; // 어느 라우트도 잡지 않는 주소(대조)
+    const ctl = await rawGet(none, sess);
+    const g = await rawGet('/api/devices/gate-status', sess);
     const m = await K.apiCall('GET', '/api/devices/is-main-pc', { sess });
     const isMain = m.json && typeof m.json === 'object' ? (m.json.isMainPc ?? m.json.IsMainPc ?? null) : null;
-    const pass = g.status === 200 && !!g.json && m.status === 200 && typeof isMain === 'boolean';
-    rec(st, 'gate', { pass, got: { gateStatus: g.status, gateBody: g.json ? 'JSON' : '없음', isMainPcStatus: m.status, isMainPc: isMain } });
+    // ⬛ [낡은 줄 · DF-E-382 (PL-206 · PL-247 · 3-V V3-09)] const pass = g.status === 200 && !!g.json && m.status === 200 && typeof isMain === 'boolean';
+    // 🔴 DF-E-382 — gate-status 는 닫힘(404) 기대 · 메인PC 확인(is-main-pc)은 그대로 200
+    // ⬛ [낡은 줄 · DF-E-382 v2 CI S3-3 12-21 — 폴백 200 을 못 읽음] const pass = g.status === 404 && m.status === 200 && typeof isMain === 'boolean';
+    const sameAsNone = g.status === ctl.status && g.ctype === ctl.ctype && g.sha === ctl.sha;
+    const fallbackOrNotFound = g.status === 404 || (g.status === 200 && g.ctype === 'text/html');
+    const closed = sameAsNone && fallbackOrNotFound && g.isJson === false && ctl.isJson === false;
+    const pass = closed && m.status === 200 && typeof isMain === 'boolean';
+    // ⬛ [낡은 줄 · DF-E-382 v2 CI S3-3 12-21] rec(st, 'gate', { pass, got: { gateStatus: g.status, gateBody: g.json ? 'JSON' : '없음', isMainPcStatus: m.status, isMainPc: isMain } });
+    rec(st, 'gate', { pass, got: { gateStatus: g.status, gateType: g.ctype, gateJson: g.isJson, noneStatus: ctl.status, noneType: ctl.ctype, sameAsNone, isMainPcStatus: m.status, isMainPc: isMain } });
   } catch (e) {
     dev(st, 'gate', step3, e);
   } finally {
@@ -1376,9 +1424,35 @@ async function tokFromStore(kb) {
     });
   if (t) {
     L.maskAndRegister(`TOKEN_ACCESS_K_STORE_${kb.who}`, t);
-    kb.tok.access = t;
-    console.log(`K 닫힌문 ${kb.who} 출입증 = 화면 저장소에서(응답 본문 못 읽음)`);
+    // ⬛ [낡은 줄 · DF-E-382 v2 CI S3BACK 12-21]     kb.tok.access = t;
+    // ⬛ [낡은 줄 · DF-E-382 v2 CI S3BACK 12-21]     console.log(`K 닫힌문 ${kb.who} 출입증 = 화면 저장소에서(응답 본문 못 읽음)`);
+    // 🔴 DF-E-382 v2 CI S3BACK(12-21) — 저장 값 = Base64(JSON 문자열)(HitPanProtectedLocalStorage.cs SetAsync) · 날값을 Bearer 로 쓰면 401
+    //   → 푼 값이 JWT(eyJ…)일 때만 출입증 · 푼 JWT 도 가림 등록 · 거절이면 줄 하나(값 출력 0) · 자체시험 K-C382a ~ b
+    const d = decodeStoredToken(t);
+    if (d.tok) {
+      if (d.tok !== t) L.maskAndRegister(`TOKEN_ACCESS_K_STORE_JWT_${kb.who}`, d.tok);
+      kb.tok.access = d.tok;
+      console.log(`K 닫힌문 ${kb.who} 출입증 = 화면 저장소에서(응답 본문 못 읽음 · 꼴 ${d.form})`);
+    } else {
+      kb.tok.storeRejected = d.why; // 🔴 [4] 반려(12-21) — 거절 표지(사유 이름만 · 값 글자 0) → closeKb 가 로그아웃 실패 1
+      console.log(`K 닫힌문 ${kb.who} 저장소 출입증 꼴 거절 — ${d.why}(값 출력 0 · 로그아웃 출입증 없음)`);
+    }
   }
+}
+// 🔴 DF-E-382 v2 CI S3BACK(12-21) — 화면 저장소 출입증 풀기(순수 · 값 글자는 why 에 넣지 않는다)
+//   ① 날값이 이미 eyJ 로 시작 → 그대로 ② 아니면 JSON.parse(atob(v)) 가 한 줄 문자열이고 eyJ 로 시작할 때만 ③ 그 밖 = 거절
+function decodeStoredToken(v) {
+  if (typeof v !== 'string' || v.length === 0) return { tok: null, form: null, why: '빈 값' };
+  if (v.startsWith('eyJ')) return { tok: v, form: 'JWT 날값', why: '' };
+  let s = null;
+  try {
+    s = JSON.parse(atob(v));
+  } catch (e) {
+    return { tok: null, form: null, why: `Base64 JSON 풀기 실패 ${L.errorName(e)}` };
+  }
+  if (typeof s !== 'string') return { tok: null, form: null, why: `푼 값이 문자열 아님(${s === null ? 'null' : typeof s})` };
+  if (!s.startsWith('eyJ') || /[\r\n]/.test(s)) return { tok: null, form: null, why: `푼 문자열이 JWT 꼴 아님(길이 ${s.length})` };
+  return { tok: s, form: 'Base64 JSON', why: '' };
 }
 // 불성립 = DEVICE 거짓(통과로 안 셈 · 설계 §7-2 「불성립 = ⚫ 장치」)
 function recDevice(st, name, got) {
@@ -1736,38 +1810,58 @@ async function sceneDialog(st) {
     await page.getByLabel('아이디', { exact: true }).fill(ID.fresh, { timeout: 60000 });
     await page.getByLabel('비밀번호', { exact: true }).fill(st.freshPw);
     await page.getByLabel('비밀번호', { exact: true }).press('Tab');
-    await page.getByRole('button', { name: UPDATE_BTN }).first().click({ timeout: 60000 });
-    if (!(await seen(page, UPDATE_NOTICE, 10000))) throw new K.KitStepError('[최신버젼업데이트] 누름 안내가 안 뜸(단추가 안 눌림)');
+    // ⬛ [낡은 줄 · DF-E-382 (PL-206 · PL-247)] 「창 0 기대」로 바뀌어 [최신버젼업데이트] 갈 곳(/data/update) 꼴을 쓰지 않는다 — 착지 = 본 화면 /(설계 §3 C 시험)
+    // ⬛ await page.getByRole('button', { name: UPDATE_BTN }).first().click({ timeout: 60000 });
+    // ⬛ if (!(await seen(page, UPDATE_NOTICE, 10000))) throw new K.KitStepError('[최신버젼업데이트] 누름 안내가 안 뜸(단추가 안 눌림)');
     kb.navs.length = 0;
     kb.dx.docs.length = 0; kb.dx.fails.length = 0; kb.dx.failCount = 0; kb.dx.unhandled.length = 0;
     gtReset(kb);
-    step.now = '로그인 누름 · 새 기기 알림 기다림';
+    // ⬛ [낡은 줄 · DF-E-382] step.now = '로그인 누름 · 새 기기 알림 기다림';
+    step.now = '로그인 누름 · 새 기기 알림이 안 뜨는지 지켜봄(DF-E-382)';
     await page.getByRole('button', { name: '로그인', exact: true }).click();
     const dlg = page.locator('.mud-dialog', { hasText: DEVICE_NOTICE_TITLE }).first();
-    const shown = await dlg.waitFor({ state: 'visible', timeout: TEXT_MS }).then(() => true, () => false);
+    // ⬛ [낡은 줄 · DF-E-382] const shown = await dlg.waitFor({ state: 'visible', timeout: TEXT_MS }).then(() => true, () => false);
+    // 🔴 DF-E-382 — 지켜보는 시간 10초(옛 창은 로그인 응답 직후 떴다) · 그동안 한 번이라도 보이면 「보임」
+    let shown = false;
+    const wend = Date.now() + 10000;
+    while (Date.now() < wend) {
+      if (await dlg.isVisible().catch(() => false)) { shown = true; break; }
+      await K.sleep(250);
+    }
     const lend = Date.now() + 10000;
     while (kb.login.seen === 0 && Date.now() < lend) await K.sleep(250);
     await K.waitMasked(kb.tok);
-    if (!shown && kb.login.deviceNew !== true) {
-      throw new K.KitStepError(`못 만듦 — 새 기기 꼴 아님(로그인 응답 ${kb.login.seen}회 · 새 기기=${kb.login.deviceNew} · status=${kb.login.status})`);
+    // ⬛ [낡은 줄 · DF-E-382] if (!shown && kb.login.deviceNew !== true) {
+    // ⬛ [낡은 줄 · DF-E-382]   throw new K.KitStepError(`못 만듦 — 새 기기 꼴 아님(로그인 응답 ${kb.login.seen}회 · 새 기기=${kb.login.deviceNew} · status=${kb.login.status})`);
+    // ⬛ [낡은 줄 · DF-E-382] }
+    // 🔴 DF-E-382 — 로그인 응답을 못 봤으면 판정 재료가 없다(못 만듦) · 새 기기=true 는 판정에서 빨강(못 만듦 아님)
+    if (kb.login.seen === 0) {
+      throw new K.KitStepError(`못 만듦 — 로그인 응답을 못 봄(status=${kb.login.status})`);
     }
-    step.now = '알림 20초 열어 둠';
-    const t0 = Date.now();
-    let lostAtMs = shown ? null : 0;
-    let docsDuringHold = 0;
-    while (shown && Date.now() - t0 < HOLD_MS) {
-      await K.sleep(500);
-      const vis = await dlg.isVisible().catch(() => false);
-      if (!vis && lostAtMs === null) lostAtMs = Date.now() - t0;
-      docsDuringHold = Math.max(docsDuringHold, kb.dx.docs.length);
-    }
-    const heldMs = shown ? Date.now() - t0 : 0;
-    step.now = '알림 [확인]';
-    let clicked = false;
-    if (shown && lostAtMs === null) {
-      await dlg.getByRole('button', { name: '확인', exact: true }).click({ timeout: 10000 });
-      clicked = true;
-    }
+    // ⬛ [낡은 줄 · DF-E-382] 알림 20초 열어 둠 · [확인] 누름 — 창 0 기대라 열어 둘 창이 없다. 칸 값만 같은 이름으로 남긴다(기록 꼴 유지).
+    // ⬛ step.now = '알림 20초 열어 둠';
+    // ⬛ const t0 = Date.now();
+    // ⬛ let lostAtMs = shown ? null : 0;
+    // ⬛ let docsDuringHold = 0;
+    // ⬛ while (shown && Date.now() - t0 < HOLD_MS) {
+    // ⬛   await K.sleep(500);
+    // ⬛   const vis = await dlg.isVisible().catch(() => false);
+    // ⬛   if (!vis && lostAtMs === null) lostAtMs = Date.now() - t0;
+    // ⬛   docsDuringHold = Math.max(docsDuringHold, kb.dx.docs.length);
+    // ⬛ }
+    // ⬛ const heldMs = shown ? Date.now() - t0 : 0;
+    // ⬛ step.now = '알림 [확인]';
+    // ⬛ let clicked = false;
+    // ⬛ if (shown && lostAtMs === null) {
+    // ⬛   await dlg.getByRole('button', { name: '확인', exact: true }).click({ timeout: 10000 });
+    // ⬛   clicked = true;
+    // ⬛ }
+    const lostAtMs = null;
+    const heldMs = 0;
+    const docsDuringHold = 0;
+    const clicked = false;
+    // 🔴 DF-E-382 — 창이 떴으면(되돌림 꼴) 자리 잡기 전에 기록만 남긴다 · 누르지 않는다(누르면 「창 0」 판정이 흐려진다)
+    if (shown) console.log('K 닫힌문 장면 device-dialog-20s 「기기 등록 안내」 창이 떴다 — DF-E-382 되돌림 꼴(빨강)');
     const s = await DC.settleScreen(page, 90000);
     const lk = await landLook(kb, Date.now());
     const docs = await docsNow(kb);
@@ -2263,3 +2357,8 @@ module.exports = { KEY, HANDLER_WORDS, isWelcome, endCode, homeKnown, updateKnow
   // 🔴 고침 5(§8-16 ③ · 자체시험 K-C30a) — 누름 기준 불성립 칸
   // 🔴 고침 7(HQA 질문 2) — 제품 쪽 신호 판정을 자체시험에 내보낸다
   stallSum, stallOther, stallRelMs, backLandOk, fallClickTooLate, productSideFail };
+// 🔴 DF-E-382 v2 CI S3BACK(12-21) — 저장소 출입증 풀기 · 대체 길을 자체시험(K-C382a ~ b)이 직접 잰다(위 내보냄 줄은 그대로 · 덧붙임만)
+module.exports.decodeStoredToken = decodeStoredToken;
+module.exports.tokFromStore = tokFromStore;
+// 🔴 DF-E-382 v2 [4] 반려(12-21) — 거절 → 로그아웃 실패 1 → endCode 1 을 자체시험(K-C382c)이 closeKb 로 직접 잰다(덧붙임만)
+module.exports.closeKb = closeKb;

@@ -191,7 +191,8 @@ public sealed partial class CooltimeDbGateTests
         app.UseMiddleware<TenantMiddleware>();
         if (withSessionValidity) app.UseMiddleware<SessionValidityMiddleware>();
         app.UseMiddleware<TermsConsentMiddleware>();
-        app.UseMiddleware<DeviceAuthMiddleware>();
+        // ⬛ [낡은 줄 · DF-E-382 (PL-206 · PL-247 · 3-V V3-06)] 운영 Program.cs 에서 관문 등록을 뺐다 — 거울 파이프라인도 같이 뺀다(옛 줄 남김)
+        // ⬛ app.UseMiddleware<DeviceAuthMiddleware>();
         app.UseEndpoints(e => e.MapControllers());
         var pipeline = app.Build();
 

@@ -113,15 +113,21 @@ public class DeviceApprovalGateTests
     ///
     /// <para>[반증] <c>Unauthorized</c> 를 지우면 FAIL.</para>
     /// </summary>
-    [Fact]
+    // ⬛ [낡은 줄 · DF-E-382 (PL-206 · PL-247 · 3-V V3-03)] [Fact] — 옛 단언은 파일 어디든 「Unauthorized」 글자 하나만 찾아
+    //   기기 401 갈래가 없어도 다른 Unauthorized(로그인 실패 등) 때문에 초록이었다(거짓 초록). 뜻도 DF-E-382 로 뒤집혔다:
+    //   기기 때문에 접속이 막히면 장애(PL-206) · 폐기 기기도 로그인 허용(PM 결재 3). 메서드 이름은 보존(#1) · 뜻은 DisplayName 으로.
+    [Fact(DisplayName = "G24b (DF-E-382 로 뜻 바뀜 · 글자 보조) AuthController 에 기기 상태 401(Unauthorized(new { message = reason })) 갈래 0 — 기기 때문에 로그인이 막히지 않는다")]
     public void G24b_폐기된_기기는_여전히_거부한다()
     {
         var code = AuthControllerCode();
 
-        Assert.True(
-            code.Contains("Unauthorized", StringComparison.Ordinal),
-            "로그인 거부 갈래가 아예 사라졌다. 승인 대기를 통과시키는 것과 " +
-            "폐기된 기기를 통과시키는 것은 다른 일이다 — 폐기는 계속 막아야 한다.");
+        // ⬛ [낡은 줄 · DF-E-382] Assert.True(
+        // ⬛     code.Contains("Unauthorized", StringComparison.Ordinal),
+        // ⬛     "로그인 거부 갈래가 아예 사라졌다. 승인 대기를 통과시키는 것과 " +
+        // ⬛     "폐기된 기기를 통과시키는 것은 다른 일이다 — 폐기는 계속 막아야 한다.");
+        Assert.False(
+            code.Contains("Unauthorized(new { message = reason })", StringComparison.Ordinal),
+            "기기 상태로 로그인을 401 로 막는 갈래가 다시 생겼다 — 「기기등록때문에 접속이 막히는 경우」 = 장애(PL-206). 동작 몫은 DeviceRegRemnantGateTests DF382-a2.");
     }
 
     // ══════════════════════════════════════════════════════════════════

@@ -179,15 +179,18 @@ public class AuthController : ControllerBase
                         //       이 갈래를 없애면 **폐기한 기기가 다시 들어온다.**
                         var deviceAwaitingApproval = !allowed && !string.IsNullOrEmpty(deviceId);
 
-                        if (!allowed && !deviceAwaitingApproval)
-                        {
-                            // 폐기된 기기 등 → 로그인 거부 (작1 F3: "등록된 기기가 아닙니다" 명확한 사유)
-                            return Unauthorized(new { message = reason });
-                        }
+                        // ⬛ [낡은 줄 · DF-E-382 (PL-206 · PL-247)] 기기 상태로 로그인 401 — 사유: 「기기등록때문에 접속이 막히는 경우」 = 장애(PL-206) · 기기는 자료관리PC 등록만 남는다.
+                        // ⬛ if (!allowed && !deviceAwaitingApproval)
+                        // ⬛ {
+                        // ⬛     // 폐기된 기기 등 → 로그인 거부 (작1 F3: "등록된 기기가 아닙니다" 명확한 사유)
+                        // ⬛     return Unauthorized(new { message = reason });
+                        // ⬛ }
 
                         response.DeviceId = deviceId;
-                        // 작1 F3 — 처음 등록된 신규 기기면 클라이언트가 안내 노출(첫 접속 인지)
-                        response.DeviceNewlyRegistered = newlyRegistered;
+                        // ⬛ [낡은 줄 · DF-E-382 (PL-206 · PL-247)] 작1 F3 — 처음 등록된 신규 기기면 클라이언트가 안내 노출(첫 접속 인지)
+                        // ⬛ response.DeviceNewlyRegistered = newlyRegistered;
+                        // 🔴 DF-E-382 — 새 기기 표시는 늘 false(「새 기기로 등록되었습니다」 창 0 · PL-206). 줄 쓰기 · DeviceId 는 그대로(DC-216).
+                        response.DeviceNewlyRegistered = false;
 
                         // 🔴 관문이 읽는 값 — 이 기기가 아직 승인 대기인가.
                         //   true 면 화면이 [디바이스 인증] 관문을 띄우고 ERP 진입을 막는다.
@@ -215,39 +218,41 @@ public class AuthController : ControllerBase
                             // 🔴 20260913작2 §9-5 (병렬이슈34 ②) — **옛 서버줄로 들어온 합류 화면은 대표에게 알리지 않는다.**
                             //   그 화면은 승인 대상이 아니다(승인 API 가 거부) — 알리면 로그인할 때마다 대표가
                             //   승인할 수 없는 요청을 받는다. 그 화면은 관문에서 [회사서버] 버튼으로 스스로 잇는다.
-                            if (reason != DeviceMessages.StaleServerRow)
-                            {
-                            try
-                            {
-                                var adminEmpId = await _deviceService
-                                    .GetAdminEmployeeIdAsync(response.TenantId!, ct);
-
-                                if (!string.IsNullOrWhiteSpace(adminEmpId))
-                                {
-                                    await _notifications.NotifyEmployeeAsync(
-                                        response.TenantId!,
-                                        adminEmpId,
-                                        new AppNotification
-                                        {
-                                            Type = "device_pending",
-                                            Title = "기기 등록 요청이 왔습니다",
-                                            Body = $"{response.UserName} 님이 새 기기에서 접속했습니다. 확인 후 승인해 주세요.",
-                                            Link = "/settings/devices"
-                                        },
-                                        ct);
-                                }
-                            }
-                            catch (Exception nex)
-                            {
-                                // 🔴 헌법 #15 — 빈 catch 금지. 알림 실패가 로그인을 막지 않는다.
-                                _logger.LogWarning(nex,
-                                    "기기 승인 요청 알림 실패 — 로그인은 그대로 진행한다. TenantId: {TenantId}",
-                                    response.TenantId);
-                            }
-                            }
+                            // ⬛ [낡은 줄 · DF-E-382 (PL-206 · PL-247)] 승인 대기 알림 `device_pending` 블록 — 사유: 기기 승인은 걷었다(PL-206 「자료관리PC등록만 있어야지」). 필드 · 생성자 주입은 #1 로 남김.
+                            // ⬛ if (reason != DeviceMessages.StaleServerRow)
+                            // ⬛ {
+                            // ⬛ try
+                            // ⬛ {
+                                // ⬛ var adminEmpId = await _deviceService
+                                    // ⬛ .GetAdminEmployeeIdAsync(response.TenantId!, ct);
+// ⬛ 
+                                // ⬛ if (!string.IsNullOrWhiteSpace(adminEmpId))
+                                // ⬛ {
+                                    // ⬛ await _notifications.NotifyEmployeeAsync(
+                                        // ⬛ response.TenantId!,
+                                        // ⬛ adminEmpId,
+                                        // ⬛ new AppNotification
+                                        // ⬛ {
+                                            // ⬛ Type = "device_pending",
+                                            // ⬛ Title = "기기 등록 요청이 왔습니다",
+                                            // ⬛ Body = $"{response.UserName} 님이 새 기기에서 접속했습니다. 확인 후 승인해 주세요.",
+                                            // ⬛ Link = "/settings/devices"
+                                        // ⬛ },
+                                        // ⬛ ct);
+                                // ⬛ }
+                            // ⬛ }
+                            // ⬛ catch (Exception nex)
+                            // ⬛ {
+                                // ⬛ // 🔴 헌법 #15 — 빈 catch 금지. 알림 실패가 로그인을 막지 않는다.
+                                // ⬛ _logger.LogWarning(nex,
+                                    // ⬛ "기기 승인 요청 알림 실패 — 로그인은 그대로 진행한다. TenantId: {TenantId}",
+                                    // ⬛ response.TenantId);
+                            // ⬛ }
+                            // ⬛ }
                         }
-                        else if (newlyRegistered)
-                            response.DeviceNotice = "이 기기가 새 기기로 등록되었습니다.";
+                        // ⬛ [낡은 줄 · DF-E-382 (PL-206 · PL-247)] 새 기기 문구 — 사유: 「새 기기로 등록되었습니다」 = 장애(PL-206). DeviceNotice 칸은 남기고 비워 둔다.
+                        // ⬛ else if (newlyRegistered)
+                            // ⬛ response.DeviceNotice = "이 기기가 새 기기로 등록되었습니다.";
                     }
                 }
                 catch (Exception ex)

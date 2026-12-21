@@ -2776,6 +2776,116 @@ const c16Timers = () => (typeof process.getActiveResourcesInfo === 'function' ? 
       // ⬛ [낡은 줄 · 대장 닫기 전] check('K-C27h K 본문 endCode · 표지 거짓 줄만 → 0 · 표지 없는 거짓 줄 1 더 → 1 · 로그아웃 실패 1 → 1', ok, why);
       check('K-C27h K 본문 endCode · 대장 닫음 = 닫힌 키 표지 거짓 → 1(면제 0) · 다 참 → 0 · 로그아웃 실패 → 1', ok, why);
     }
+    // ── 🔴 DF-E-382 v2 CI S3BACK(12-21) — 화면 저장소 출입증 꼴(Base64(JSON 문자열)) · K 본문 함수를 직접 잰다(복사본 0) ──
+    //   반례 = 고치기 전 꼴(날값을 그대로 Bearer → 로그아웃 401 → 로그아웃 실패 1 → 끝 코드 1).
+    //   가짜 JWT 는 실행 때 만든다(코드에 자격증명 모양 글자 0) · 저장 키 글자는 K 본문 상수를 읽지 않고 여기 따로 적는다.
+    {
+      let W = null;
+      let loadWhy = '';
+      try {
+        W = require(path.join(F_CI, 'k35-ws03-closed.js'));
+      } catch (e) {
+        loadWhy = `K 본문 불러오기 실패 ${L.errorName(e)}`;
+      }
+      const b64u = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+      const jwt = `${b64u({ alg: 'HS256', typ: 'JWT' })}.${b64u({ sub: 'selftest-382' })}.${crypto.randomBytes(12).toString('base64url')}`;
+      const stored = Buffer.from(JSON.stringify(jwt)).toString('base64'); // HitPanProtectedLocalStorage SetAsync 꼴
+      const junk = '!!not*base64!!';
+      const notJwt = Buffer.from(JSON.stringify('hello-world')).toString('base64');
+      const numJson = Buffer.from(JSON.stringify(123)).toString('base64'); // 문자열 아님(객체 JSON 의 Base64 는 eyJ 로 시작해 날 JWT 길로 간다 — 지시 꼴 그대로 · 저장소는 문자열만 쓴다)
+      { // K-C382a decodeStoredToken — 저장소 꼴 → 푼 JWT · 날 JWT → 그대로 · 쓰레기 · 문자열 아님 · JWT 아님 · 빈 값 → 거절(사유에 값 글자 0)
+        let ok = false;
+        let why = loadWhy || 'K 본문 decodeStoredToken 없음';
+        if (W && typeof W.decodeStoredToken === 'function') {
+          const D = W.decodeStoredToken;
+          const a = D(stored);
+          const b = D(jwt);
+          const c = D(junk);
+          const e = D(notJwt);
+          const f = D(numJson);
+          const g = D('');
+          const old = stored !== jwt && !stored.startsWith('eyJ'); // 대조 — 옛 길은 이 날값(JWT 아님)을 Bearer 로 썼다
+          const rej = [c, e, f, g].every((x) => x.tok === null && typeof x.why === 'string' && x.why.length > 0);
+          const noVal = [c, e, f].every((x) => !x.why.includes(junk) && !x.why.includes('hello-world') && !x.why.includes(notJwt));
+          ok = a.tok === jwt && a.form === 'Base64 JSON' && b.tok === jwt && b.form === 'JWT 날값' && old && rej && noVal;
+          why = `저장소 꼴 ${a.tok === jwt}(${a.form}) · 날 JWT ${b.tok === jwt}(${b.form}) · 날값≠JWT ${old} · 거절 넷 ${rej}(${c.why} / ${e.why} / ${f.why} / ${g.why}) · 사유에 값 0 ${noVal}`;
+        }
+        check('K-C382a 저장소 출입증 풀기 · Base64 JSON → 푼 JWT · 날 JWT → 그대로 · 쓰레기 · 문자열 아님 · JWT 아님 · 빈 값 → 거절', ok, why);
+      }
+      { // K-C382b tokFromStore 본길 — 가짜 page 로 저장 값을 주고 kb.tok.access · 줄 · 가림을 본다(GITHUB_ENV 는 잠시 뺀다 · 등록 파일 쓰기 0)
+        let ok = false;
+        let why = loadWhy || 'K 본문 tokFromStore 없음';
+        if (W && typeof W.tokFromStore === 'function') {
+          const fakeKb = (who, val, access = null) => {
+            const kb = { who, closed: false, tok: { access }, asked: 0 };
+            kb.page = { evaluate: async (fn, k) => { kb.asked += 1; return k === 'hitpan_access_token' ? val : null; } };
+            return kb;
+          };
+          const lines = [];
+          const keepLog = console.log;
+          const keepEnv = process.env.GITHUB_ENV;
+          const k1 = fakeKb('SELF382A', stored);
+          const k2 = fakeKb('SELF382B', junk);
+          const k3 = fakeKb('SELF382C', stored, 'already');
+          try {
+            delete process.env.GITHUB_ENV;
+            console.log = (...a) => { lines.push(a.join(' ')); };
+            await W.tokFromStore(k1);
+            await W.tokFromStore(k2);
+            await W.tokFromStore(k3);
+          } finally {
+            console.log = keepLog;
+            if (keepEnv !== undefined) process.env.GITHUB_ENV = keepEnv;
+          }
+          const l1 = lines.filter((s) => s.includes('SELF382A') && s.includes('화면 저장소에서')).length;
+          const l2 = lines.filter((s) => s.includes('SELF382B') && s.includes('꼴 거절')).length;
+          const leak = lines.some((s) => s.includes(jwt) || s.includes(stored) || s.includes(junk));
+          const masked = !L.sanitize(`x ${jwt} y`).includes(jwt);
+          ok = k1.tok.access === jwt && l1 === 1 && k2.tok.access === null && l2 === 1 && k3.tok.access === 'already' && k3.asked === 0 && !leak && masked;
+          why = `저장소 꼴 → JWT ${k1.tok.access === jwt} · 줄 ${l1} · 쓰레기 → 없음 ${k2.tok.access === null} · 거절 줄 ${l2} · 이미 있음 손 0 ${k3.tok.access === 'already' && k3.asked === 0} · 줄에 값 ${leak} · 푼 JWT 가림 ${masked}`;
+        }
+        check('K-C382b tokFromStore · 저장소 꼴 → 푼 JWT 로 출입증 + 줄 1 · 쓰레기 → 출입증 없음 + 거절 줄 1 · 이미 있음 → 손 0 · 줄에 값 0 · 푼 JWT 가림', ok, why);
+      }
+      { // K-C382c [4] 반려(12-21) — 저장소 출입증 거절 → closeKb 가 로그아웃 실패 1 → endCode 1 · 표지 없고 출입증 없음 → 0(대조) · 줄에 값 0
+        let ok = false;
+        let why = loadWhy || 'K 본문 closeKb · tokFromStore · endCode 없음';
+        if (W && typeof W.closeKb === 'function' && typeof W.tokFromStore === 'function' && typeof W.endCode === 'function') {
+          const mk = (who, val) => {
+            const kb = { who, closed: false, tok: { access: null }, consoleBuf: [], ctxClosed: 0 };
+            kb.page = { evaluate: async (fn, k) => (k === 'hitpan_access_token' ? val : null) };
+            kb.context = { close: async () => { kb.ctxClosed += 1; } };
+            return kb;
+          };
+          const lines = [];
+          const keepLog = console.log;
+          const keepEnv = process.env.GITHUB_ENV;
+          const kR = mk('SELF382D', junk);
+          const kN = mk('SELF382E', null);
+          const stR = { logoutFail: 0 };
+          const stN = { logoutFail: 0 };
+          try {
+            delete process.env.GITHUB_ENV;
+            console.log = (...a) => { lines.push(a.join(' ')); };
+            await W.tokFromStore(kR);
+            await W.closeKb(stR, kR);
+            await W.closeKb(stN, kN);
+          } finally {
+            console.log = keepLog;
+            if (keepEnv !== undefined) process.env.GITHUB_ENV = keepEnv;
+          }
+          const passRow = [{ scope: 'K', id: 'K35-S3-2', g: 'S3', path: 'direct-welcome', browser: 'chromium', kind: 'TEST', pass: true, got: 'x' }];
+          const mark = typeof kR.tok.storeRejected === 'string' && kR.tok.storeRejected.length > 0 && !kR.tok.storeRejected.includes(junk);
+          const l1 = lines.filter((s) => s.includes('SELF382D') && s.includes('로그아웃 못 함')).length;
+          const lN = lines.filter((s) => s.includes('SELF382E')).length;
+          const leak = lines.some((s) => s.includes(junk));
+          const eR = W.endCode(passRow, stR.logoutFail);
+          const eN = W.endCode(passRow, stN.logoutFail);
+          ok = mark && kR.tok.access === null && stR.logoutFail === 1 && l1 === 1 && eR === 1 && stN.logoutFail === 0 && lN === 0 && eN === 0 && !leak && kR.ctxClosed === 1 && kN.ctxClosed === 1;
+          why = `거절 표지 ${mark} · 로그아웃 실패 ${stR.logoutFail} · 줄 ${l1} · 끝 코드 ${eR} · 대조(표지 없음) 실패 ${stN.logoutFail} 줄 ${lN} 끝 코드 ${eN} · 줄에 값 ${leak} · 컨텍스트 닫음 ${kR.ctxClosed}/${kN.ctxClosed}`;
+        }
+        check('K-C382c 저장소 출입증 거절 → closeKb 로그아웃 실패 1 + 줄 1 → endCode 1 · 표지 없음 → 0 · 줄에 값 0', ok, why);
+      }
+    }
     // ── 🔴 20261128작 로그인 경합 · 첫 화면 403 띠 갈래 T — K 본문 판정 함수(JUDGE · 순수) 참 · 거짓 반례 ──
     //   화면 · 브라우저 0. 기대 글자(경로 · 시간 · 카드 이름 수)는 판정기 · K 본문 상수를 읽지 않고 여기 따로 적는다.
     //   반례 = 고치기 전 CI 꼴(측정 M · 선행검증서 §1 · §2): 문서 이동 두 번(앞 이동 끊김 → /) · 흰 띠 · 403 · 날 예외 글.
@@ -2806,7 +2916,9 @@ const c16Timers = () => (typeof process.getActiveResourcesInfo === 'function' ? 
           // ⬛ [낡은 줄 · B2 고침 1 이전] loginDirect: { where: 'main', path: '/', docs: ['/login=200', '/=200'] },
           relogin: { where: 'main', path: '/', docs: ['/=200'], ...q403 },
           loginDirect: { where: 'main', path: '/', docs: ['/login=200', '/=200'], ...q403 },
-          dialog: { ...clean, dialogShown: true, lostAtMs: null, heldMs: 20000, docsDuringHold: 0, clicked: true, where: 'main', path: '/data/update', docs: ['/data/update=200'] },
+          // ⬛ [낡은 줄 · DF-E-382 (PL-206 · PL-247)] dialog: { ...clean, dialogShown: true, lostAtMs: null, heldMs: 20000, docsDuringHold: 0, clicked: true, where: 'main', path: '/data/update', docs: ['/data/update=200'] },
+          // 🔴 DF-E-382 — 「창 0 기대」: 안내 창 안 뜸 · 로그인 응답 새 기기=false · [확인] 누름 없음 · 본 화면 / 로 한 번(K 본문 sceneDialog 가 남기는 꼴 그대로)
+          dialog: { ...clean, dialogShown: false, deviceNew: false, lostAtMs: null, heldMs: 0, docsDuringHold: 0, clicked: false, where: 'main', path: '/', docs: ['/=200'] },
           // ⬛ [낡은 줄 · B2 고침 1 이전] owner: { ...clean, where: 'main', path: '/', hero: 1, labels: 3, notice: false },
           owner: { ...clean, where: 'main', path: '/', hero: 1, labels: 3, notice: false, mcReq: 1 },
           owner503: { ...clean, routeHits: 1, failSnack: 1, warnDash: 1, snacks: ['대시보드 정보를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.'] },
@@ -2823,8 +2935,14 @@ const c16Timers = () => (typeof process.getActiveResourcesInfo === 'function' ? 
           ['termsSlow', { slowHits: 0 }, '늦춤 안 걸림'], ['termsSlow', { docs: ['/terms=실패 net::ERR_ABORTED', '/=200'], where: 'main', path: '/' }, '안전망이 앞 이동 덮어씀'],
           ['relogin', { docs: ['/=실패 net::ERR_ABORTED', '/=200'] }, '재로그인 이동 두 번'],
           ['loginDirect', { path: '/login', where: null }, '/login 에 머묾'], ['loginDirect', { docs: ['/login=200', '/=실패 net::ERR_ABORTED', '/=200'] }, '/login 끊긴 문서'],
-          ['dialog', { lostAtMs: 15200 }, '알림 15초에 사라짐'], ['dialog', { docsDuringHold: 1 }, '알림 중 문서 이동'], ['dialog', { heldMs: 19999 }, '20초 못 채움'],
-          ['dialog', { path: '/', docs: ['/=200'] }, '알림 뒤 갈 곳 바뀜'], ['dialog', { dialogShown: false }, '알림 안 보임'], ['dialog', { clicked: false }, '[확인] 못 누름'],
+          // ⬛ [낡은 줄 · DF-E-382 (PL-206 · PL-247)] ['dialog', { lostAtMs: 15200 }, '알림 15초에 사라짐'], ['dialog', { docsDuringHold: 1 }, '알림 중 문서 이동'], ['dialog', { heldMs: 19999 }, '20초 못 채움'],
+          // ⬛ [낡은 줄 · DF-E-382 (PL-206 · PL-247)] ['dialog', { path: '/', docs: ['/=200'] }, '알림 뒤 갈 곳 바뀜'], ['dialog', { dialogShown: false }, '알림 안 보임'], ['dialog', { clicked: false }, '[확인] 못 누름'],
+          // 🔴 DF-E-382 — 반례 = 고치기 전 꼴(창이 뜸 · 새 기기=true · [확인] 누름 · /data/update 착지) 한 칸씩 · 통째 · 갈 곳 · 이동 두 번 · 띠 · 메인PC 확인 요청
+          ['dialog', { dialogShown: true }, '안내 창 뜸'], ['dialog', { deviceNew: true }, '로그인 응답 새 기기=true'], ['dialog', { deviceNew: null }, '새 기기 못 읽음'],
+          ['dialog', { clicked: true }, '[확인] 누름'],
+          ['dialog', { dialogShown: true, deviceNew: true, heldMs: 20000, clicked: true, path: '/data/update', docs: ['/data/update=200'] }, '고치기 전 꼴 통째(창 20초 · [확인] · /data/update)'],
+          ['dialog', { path: '/data/update', docs: ['/data/update=200'] }, '착지 /data/update'], ['dialog', { docs: ['/=200', '/=200'] }, '본 화면 이동 두 번'],
+          ['dialog', { band3: true }, '창 장면 흰 띠'], ['dialog', { mcReq: 1 }, '직원 메인PC 확인 요청'],
           ['owner', { labels: 2 }, '대표 보조 카드 빠짐'], ['owner', { notice: true }, '대표에 안내 한 장'], ['owner', { hero: 0 }, '대표 큰 카드 없음'], ['owner', { appErr: 1 }, '대표 표준오류 꼴'],
           ['owner503', { band3: true }, '503 흰 띠'], ['owner503', { warnDash: 0 }, '503 경고 흔적 없음'], ['owner503', { failSnack: 0 }, '503 쉬운 알림 없음'], ['owner503', { routeHits: 0 }, '가로챔 안 걸림'],
           ['owner503', { snacks: ['대시보드 로드 실패: HttpRequestException'] }, '503 날 예외 글'],
@@ -2900,7 +3018,9 @@ const c16Timers = () => (typeof process.getActiveResourcesInfo === 'function' ? 
         const pos = {
           home: { ...clean, where: 'main', path: '/', docs: ['/=200'], notice: true, hero: 0 },
           update: { ...clean, where: 'main', path: '/data/update', docs: ['/data/update=200'], navs: ['/data/update'] },
-          dialog: { ...clean, dialogShown: true, lostAtMs: null, heldMs: 20000, docsDuringHold: 0, clicked: true, where: 'main', path: '/data/update', docs: ['/data/update=200'] },
+          // ⬛ [낡은 줄 · DF-E-382 (PL-206 · PL-247)] dialog: { ...clean, dialogShown: true, lostAtMs: null, heldMs: 20000, docsDuringHold: 0, clicked: true, where: 'main', path: '/data/update', docs: ['/data/update=200'] },
+          // 🔴 DF-E-382 — 「창 0 기대」: 안내 창 안 뜸 · 로그인 응답 새 기기=false · [확인] 누름 없음 · 본 화면 / 로 한 번(K 본문 sceneDialog 가 남기는 꼴 그대로)
+          dialog: { ...clean, dialogShown: false, deviceNew: false, lostAtMs: null, heldMs: 0, docsDuringHold: 0, clicked: false, where: 'main', path: '/', docs: ['/=200'] },
           sales: { ...clean, where: 'main', path: '/', hero: 1, labels: 3, notice: false },
         };
         const patches = [ // [바꾼 칸, 이름] — 고치기 전 CI 꼴(R-① 직원 창 4곳 · mainpc-challenge · approval/pending 403 알림 1장)
@@ -3004,7 +3124,9 @@ const c16Timers = () => (typeof process.getActiveResourcesInfo === 'function' ? 
         const staff = {
           home: { ...clean, where: 'main', path: '/', docs: ['/=200'], notice: true, hero: 0 },
           update: { ...clean, where: 'main', path: '/data/update', docs: ['/data/update=200'], navs: ['/data/update'] },
-          dialog: { ...clean, dialogShown: true, lostAtMs: null, heldMs: 20000, docsDuringHold: 0, clicked: true, where: 'main', path: '/data/update', docs: ['/data/update=200'] },
+          // ⬛ [낡은 줄 · DF-E-382 (PL-206 · PL-247)] dialog: { ...clean, dialogShown: true, lostAtMs: null, heldMs: 20000, docsDuringHold: 0, clicked: true, where: 'main', path: '/data/update', docs: ['/data/update=200'] },
+          // 🔴 DF-E-382 — 「창 0 기대」: 안내 창 안 뜸 · 로그인 응답 새 기기=false · [확인] 누름 없음 · 본 화면 / 로 한 번(K 본문 sceneDialog 가 남기는 꼴 그대로)
+          dialog: { ...clean, dialogShown: false, deviceNew: false, lostAtMs: null, heldMs: 0, docsDuringHold: 0, clicked: false, where: 'main', path: '/', docs: ['/=200'] },
           sales: { ...clean, where: 'main', path: '/', hero: 1, labels: 3, notice: false },
         };
         const bad = [];

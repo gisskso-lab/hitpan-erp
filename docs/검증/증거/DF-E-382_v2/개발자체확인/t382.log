@@ -1,0 +1,1245 @@
+C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\bin\Release\net8.0\HitPan.Tests.dll(.NETCoreApp,Version=v8.0)에 대한 테스트 실행
+지정된 패턴과 일치한 총 테스트 파일 수는 1개입니다.
+[xUnit.net 00:00:04.45]     G-A1-0 MVC 탐색이 실제로 돈다(액션 100개 이상 · 없는 경로는 없음) [FAIL]
+[xUnit.net 00:00:04.47]     G-CS-6 🔴 멱등 — 같은 쪽지는 큐에 두 번 못 든다(UNIQUE 가 서버 강제) [FAIL]
+[xUnit.net 00:00:04.50]     G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "GET api/devices/is-main-pc") [FAIL]
+[xUnit.net 00:00:04.50]     G-CS-2 🔴 400 = 종결 — 재시도 없음 · 상태 「거부」 · 행 삭제 0 [FAIL]
+[xUnit.net 00:00:04.51]     G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "GET api/settings/cooltime") [FAIL]
+  실패 G-CS-6 🔴 멱등 — 같은 쪽지는 큐에 두 번 못 든다(UNIQUE 가 서버 강제) [17 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.CsMessagePipelineGateTests.G_CS_6_큐멱등()
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.Integrity.CsMessagePipelineGateTests.G_CS_6_큐멱등()
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+  실패 G-A1-0 MVC 탐색이 실제로 돈다(액션 100개 이상 · 없는 경로는 없음) [29 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+   at System.Lazy`1.ExecutionAndPublication(LazyHelper executionAndPublication, Boolean useDefaultConstructor)
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_0_탐색이_실제로_돈다() in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 158
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+  실패 G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "GET api/devices/is-main-pc") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_2_대조군은_있다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 175
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span`1 copyOfArgs, BindingFlags invokeAttr)
+  실패 G-CS-2 🔴 400 = 종결 — 재시도 없음 · 상태 「거부」 · 행 삭제 0 [1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.CsMessagePipelineGateTests.G_CS_2_400_종결()
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.Integrity.CsMessagePipelineGateTests.G_CS_2_400_종결()
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+  실패 G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "GET api/settings/cooltime") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_2_대조군은_있다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 175
+   at InvokeStub_BetaClosedServerGateTests.G_A1_2_대조군은_있다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+[xUnit.net 00:00:04.55]     G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "GET api/devices/admin-contact") [FAIL]
+[xUnit.net 00:00:04.56]     G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "GET api/finance/purchase-sales-ledger") [FAIL]
+[xUnit.net 00:00:04.56]     G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "DELETE api/settings/company-image") [FAIL]
+[xUnit.net 00:00:04.57]     G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "GET api/reports/sales-ranking") [FAIL]
+[xUnit.net 00:00:04.57]     G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "GET api/chat/rooms") [FAIL]
+[xUnit.net 00:00:04.58]     G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "POST api/settings/company-image") [FAIL]
+[xUnit.net 00:00:04.58]     G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "POST api/chat/rooms/{roomId}/leave") [FAIL]
+[xUnit.net 00:00:04.58]     G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "GET api/chat/documents") [FAIL]
+[xUnit.net 00:00:04.59]     G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "DELETE api/ai-settings/apikey") [FAIL]
+  실패 G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "GET api/devices/admin-contact") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_2_대조군은_있다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 175
+   at InvokeStub_BetaClosedServerGateTests.G_A1_2_대조군은_있다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  실패 G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "GET api/finance/purchase-sales-ledger") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_2_대조군은_있다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 175
+   at InvokeStub_BetaClosedServerGateTests.G_A1_2_대조군은_있다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  실패 G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "DELETE api/settings/company-image") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_2_대조군은_있다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 175
+   at InvokeStub_BetaClosedServerGateTests.G_A1_2_대조군은_있다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  실패 G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "GET api/reports/sales-ranking") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_2_대조군은_있다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 175
+   at InvokeStub_BetaClosedServerGateTests.G_A1_2_대조군은_있다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  실패 G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "GET api/chat/rooms") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_2_대조군은_있다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 175
+   at InvokeStub_BetaClosedServerGateTests.G_A1_2_대조군은_있다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  실패 G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "POST api/settings/company-image") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_2_대조군은_있다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 175
+   at InvokeStub_BetaClosedServerGateTests.G_A1_2_대조군은_있다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  실패 G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "POST api/chat/rooms/{roomId}/leave") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_2_대조군은_있다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 175
+   at InvokeStub_BetaClosedServerGateTests.G_A1_2_대조군은_있다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  실패 G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "GET api/chat/documents") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_2_대조군은_있다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 175
+   at InvokeStub_BetaClosedServerGateTests.G_A1_2_대조군은_있다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  실패 G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "DELETE api/ai-settings/apikey") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_2_대조군은_있다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 175
+   at InvokeStub_BetaClosedServerGateTests.G_A1_2_대조군은_있다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+[xUnit.net 00:00:04.60]     G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "GET api/settings/print-common") [FAIL]
+[xUnit.net 00:00:04.60]     G-CS-3 🔴 5xx = 재시도 — attempt 증가 · terminal 없음 · 행 삭제 0 [FAIL]
+[xUnit.net 00:00:04.60]     G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "POST api/devices/mainpc-register") [FAIL]
+[xUnit.net 00:00:04.60]     G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "PUT api/settings/print-common") [FAIL]
+[xUnit.net 00:00:04.61]     G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "GET api/settings/company") [FAIL]
+[xUnit.net 00:00:04.62]     G-CS-1 🔴 유실 0 — 본사가 안 닿아도 큐 행은 남고, 닿으면 자동 송신·「전송완료」 (UTC 폴링 포함) [FAIL]
+[xUnit.net 00:00:04.62]     G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "POST api/devices/mainpc-proof") [FAIL]
+[xUnit.net 00:00:04.62]     G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "POST api/chat/rooms/{roomId}/read") [FAIL]
+  실패 G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "GET api/settings/print-common") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_2_대조군은_있다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 175
+   at InvokeStub_BetaClosedServerGateTests.G_A1_2_대조군은_있다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  실패 G-CS-3 🔴 5xx = 재시도 — attempt 증가 · terminal 없음 · 행 삭제 0 [6 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.CsMessagePipelineGateTests.G_CS_3_5xx_재시도()
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.Integrity.CsMessagePipelineGateTests.G_CS_3_5xx_재시도()
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+  실패 G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "POST api/devices/mainpc-register") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_2_대조군은_있다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 175
+   at InvokeStub_BetaClosedServerGateTests.G_A1_2_대조군은_있다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  실패 G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "PUT api/settings/print-common") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_2_대조군은_있다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 175
+   at InvokeStub_BetaClosedServerGateTests.G_A1_2_대조군은_있다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  실패 G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "GET api/settings/company") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_2_대조군은_있다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 175
+   at InvokeStub_BetaClosedServerGateTests.G_A1_2_대조군은_있다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  실패 G-CS-1 🔴 유실 0 — 본사가 안 닿아도 큐 행은 남고, 닿으면 자동 송신·「전송완료」 (UTC 폴링 포함) [1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.CsMessagePipelineGateTests.G_CS_1_유실0_자동재송신()
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.Integrity.CsMessagePipelineGateTests.G_CS_1_유실0_자동재송신()
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+  실패 G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "POST api/devices/mainpc-proof") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_2_대조군은_있다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 175
+   at InvokeStub_BetaClosedServerGateTests.G_A1_2_대조군은_있다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  실패 G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "POST api/chat/rooms/{roomId}/read") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_2_대조군은_있다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 175
+   at InvokeStub_BetaClosedServerGateTests.G_A1_2_대조군은_있다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+[xUnit.net 00:00:04.64]     G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "POST api/devices/mainpc-challenge") [FAIL]
+[xUnit.net 00:00:04.64]     G-CS-4 🔴 문① — 식별번호 모양 본문 = 400 + 거부 기록 + 저장 0 · 양성 대조군 = 숫자만 뺀 같은 요청 [FAIL]
+[xUnit.net 00:00:04.64]     G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "DELETE api/ai-settings/apikey/{providerId}") [FAIL]
+[xUnit.net 00:00:04.65]     G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "POST api/data-reset") [FAIL]
+[xUnit.net 00:00:04.65]     G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "POST api/chat/rooms/{roomId}/messages") [FAIL]
+[xUnit.net 00:00:04.65]     G-CS-7 🔴 답 멱등 — 같은 답 2번 수신 = 1건 · 상태 「답변도착」 · 깨진 응답은 버리지 않는다 [FAIL]
+[xUnit.net 00:00:04.66]     G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "PUT api/settings/cooltime") [FAIL]
+[xUnit.net 00:00:04.66]     G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "PUT api/settings/company") [FAIL]
+  실패 G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "POST api/devices/mainpc-challenge") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_2_대조군은_있다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 175
+   at InvokeStub_BetaClosedServerGateTests.G_A1_2_대조군은_있다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  실패 G-CS-4 🔴 문① — 식별번호 모양 본문 = 400 + 거부 기록 + 저장 0 · 양성 대조군 = 숫자만 뺀 같은 요청 [1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.CsMessagePipelineGateTests.G_CS_4_문1_입력거부_대조군()
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.Integrity.CsMessagePipelineGateTests.G_CS_4_문1_입력거부_대조군()
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+  실패 G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "DELETE api/ai-settings/apikey/{providerId}") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_2_대조군은_있다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 175
+   at InvokeStub_BetaClosedServerGateTests.G_A1_2_대조군은_있다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  실패 G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "POST api/data-reset") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_2_대조군은_있다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 175
+   at InvokeStub_BetaClosedServerGateTests.G_A1_2_대조군은_있다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  실패 G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "POST api/chat/rooms/{roomId}/messages") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_2_대조군은_있다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 175
+   at InvokeStub_BetaClosedServerGateTests.G_A1_2_대조군은_있다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  실패 G-CS-7 🔴 답 멱등 — 같은 답 2번 수신 = 1건 · 상태 「답변도착」 · 깨진 응답은 버리지 않는다 [1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.CsMessagePipelineGateTests.G_CS_7_답멱등()
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.Integrity.CsMessagePipelineGateTests.G_CS_7_답멱등()
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+  실패 G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "PUT api/settings/cooltime") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_2_대조군은_있다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 175
+   at InvokeStub_BetaClosedServerGateTests.G_A1_2_대조군은_있다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  실패 G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "PUT api/settings/company") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_2_대조군은_있다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 175
+   at InvokeStub_BetaClosedServerGateTests.G_A1_2_대조군은_있다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+[xUnit.net 00:00:04.67]     G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "GET api/devices") [FAIL]
+[xUnit.net 00:00:04.67]     G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "GET api/chat/employees") [FAIL]
+[xUnit.net 00:00:04.68]     G-CS-5 🔴 문② — 문①을 우회해 큐에 직접 넣어도 송신 직전에 잡힌다(rejected + 거부 기록) [FAIL]
+[xUnit.net 00:00:04.68]     G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "POST api/chat/rooms") [FAIL]
+[xUnit.net 00:00:04.68]     G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "GET api/chat/rooms/{roomId}/messages") [FAIL]
+[xUnit.net 00:00:04.69]     G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "GET api/chat/files/{fileId}") [FAIL]
+[xUnit.net 00:00:04.69]     G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "GET api/chat/unread-count") [FAIL]
+[xUnit.net 00:00:04.69]     G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "POST api/chat/rooms/{roomId}/files") [FAIL]
+[xUnit.net 00:00:04.70]     G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "POST api/devices/mainpc-verify") [FAIL]
+  실패 G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "GET api/devices") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_2_대조군은_있다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 175
+   at InvokeStub_BetaClosedServerGateTests.G_A1_2_대조군은_있다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  실패 G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "GET api/chat/employees") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_2_대조군은_있다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 175
+   at InvokeStub_BetaClosedServerGateTests.G_A1_2_대조군은_있다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  실패 G-CS-5 🔴 문② — 문①을 우회해 큐에 직접 넣어도 송신 직전에 잡힌다(rejected + 거부 기록) [1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.CsMessagePipelineGateTests.G_CS_5_문2_송신직전거부()
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.Integrity.CsMessagePipelineGateTests.G_CS_5_문2_송신직전거부()
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+  실패 G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "POST api/chat/rooms") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_2_대조군은_있다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 175
+   at InvokeStub_BetaClosedServerGateTests.G_A1_2_대조군은_있다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  실패 G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "GET api/chat/rooms/{roomId}/messages") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_2_대조군은_있다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 175
+   at InvokeStub_BetaClosedServerGateTests.G_A1_2_대조군은_있다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  실패 G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "GET api/chat/files/{fileId}") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_2_대조군은_있다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 175
+   at InvokeStub_BetaClosedServerGateTests.G_A1_2_대조군은_있다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  실패 G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "GET api/chat/unread-count") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_2_대조군은_있다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 175
+   at InvokeStub_BetaClosedServerGateTests.G_A1_2_대조군은_있다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  실패 G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "POST api/chat/rooms/{roomId}/files") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_2_대조군은_있다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 175
+   at InvokeStub_BetaClosedServerGateTests.G_A1_2_대조군은_있다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  실패 G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "POST api/devices/mainpc-verify") [1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_2_대조군은_있다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 175
+   at InvokeStub_BetaClosedServerGateTests.G_A1_2_대조군은_있다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+[xUnit.net 00:00:04.70]     G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "GET api/settings/company-image-state") [FAIL]
+[xUnit.net 00:00:04.70]     G-A1-1 닫힌 경로는 MVC 액션 목록에 없다(route: "POST api/settings/verify-force-edit-password") [FAIL]
+[xUnit.net 00:00:04.71]     G-A1-1 닫힌 경로는 MVC 액션 목록에 없다(route: "POST api/devices/mobile-register") [FAIL]
+[xUnit.net 00:00:04.72]     G-A1-1 닫힌 경로는 MVC 액션 목록에 없다(route: "POST api/devices/reissue-key/{id}") [FAIL]
+[xUnit.net 00:00:04.72]     G-A1-1 닫힌 경로는 MVC 액션 목록에 없다(route: "DELETE api/chat/messages/{messageId}") [FAIL]
+[xUnit.net 00:00:04.72]     G-A1-1 닫힌 경로는 MVC 액션 목록에 없다(route: "POST api/devices/mobile-token") [FAIL]
+[xUnit.net 00:00:04.72]     G-A1-1 닫힌 경로는 MVC 액션 목록에 없다(route: "GET api/ai-settings") [FAIL]
+[xUnit.net 00:00:04.73]     G-A1-1 닫힌 경로는 MVC 액션 목록에 없다(route: "PUT api/ai-settings/apikey/{providerId}") [FAIL]
+  실패 G-A1-2 대조군 경로는 MVC 액션 목록에 있다(route: "GET api/settings/company-image-state") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_2_대조군은_있다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 175
+   at InvokeStub_BetaClosedServerGateTests.G_A1_2_대조군은_있다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  실패 G-A1-1 닫힌 경로는 MVC 액션 목록에 없다(route: "POST api/settings/verify-force-edit-password") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_1_닫힌_경로는_없다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 167
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span`1 copyOfArgs, BindingFlags invokeAttr)
+  실패 G-A1-1 닫힌 경로는 MVC 액션 목록에 없다(route: "POST api/devices/mobile-register") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_1_닫힌_경로는_없다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 167
+   at InvokeStub_BetaClosedServerGateTests.G_A1_1_닫힌_경로는_없다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  실패 G-A1-1 닫힌 경로는 MVC 액션 목록에 없다(route: "POST api/devices/reissue-key/{id}") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_1_닫힌_경로는_없다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 167
+   at InvokeStub_BetaClosedServerGateTests.G_A1_1_닫힌_경로는_없다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  실패 G-A1-1 닫힌 경로는 MVC 액션 목록에 없다(route: "DELETE api/chat/messages/{messageId}") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_1_닫힌_경로는_없다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 167
+   at InvokeStub_BetaClosedServerGateTests.G_A1_1_닫힌_경로는_없다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  실패 G-A1-1 닫힌 경로는 MVC 액션 목록에 없다(route: "POST api/devices/mobile-token") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_1_닫힌_경로는_없다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 167
+   at InvokeStub_BetaClosedServerGateTests.G_A1_1_닫힌_경로는_없다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  실패 G-A1-1 닫힌 경로는 MVC 액션 목록에 없다(route: "GET api/ai-settings") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_1_닫힌_경로는_없다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 167
+   at InvokeStub_BetaClosedServerGateTests.G_A1_1_닫힌_경로는_없다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  실패 G-A1-1 닫힌 경로는 MVC 액션 목록에 없다(route: "PUT api/ai-settings/apikey/{providerId}") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_1_닫힌_경로는_없다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 167
+   at InvokeStub_BetaClosedServerGateTests.G_A1_1_닫힌_경로는_없다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+[xUnit.net 00:00:04.73]     G-A1-1 닫힌 경로는 MVC 액션 목록에 없다(route: "GET api/chat/storage") [FAIL]
+[xUnit.net 00:00:04.73]     G-A1-1 닫힌 경로는 MVC 액션 목록에 없다(route: "POST api/devices/verify-key") [FAIL]
+[xUnit.net 00:00:04.73]     G-A1-1 닫힌 경로는 MVC 액션 목록에 없다(route: "GET api/settings") [FAIL]
+[xUnit.net 00:00:04.74]     G-A1-1 닫힌 경로는 MVC 액션 목록에 없다(route: "GET api/reports/sales-profitability") [FAIL]
+[xUnit.net 00:00:04.74]     G-A1-1 닫힌 경로는 MVC 액션 목록에 없다(route: "POST api/devices/revoke/{id}") [FAIL]
+[xUnit.net 00:00:04.74]     G-A1-1 닫힌 경로는 MVC 액션 목록에 없다(route: "POST api/devices/reject/{id}") [FAIL]
+[xUnit.net 00:00:04.74]     G-A1-1 닫힌 경로는 MVC 액션 목록에 없다(route: "POST api/settings/validate-unit-price") [FAIL]
+[xUnit.net 00:00:04.75]     G-A1-1 닫힌 경로는 MVC 액션 목록에 없다(route: "PUT api/ai-settings/apikey") [FAIL]
+[xUnit.net 00:00:04.75]     G-A1-1 닫힌 경로는 MVC 액션 목록에 없다(route: "GET api/devices/gate-status") [FAIL]
+  실패 G-A1-1 닫힌 경로는 MVC 액션 목록에 없다(route: "GET api/chat/storage") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_1_닫힌_경로는_없다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 167
+   at InvokeStub_BetaClosedServerGateTests.G_A1_1_닫힌_경로는_없다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  실패 G-A1-1 닫힌 경로는 MVC 액션 목록에 없다(route: "POST api/devices/verify-key") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_1_닫힌_경로는_없다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 167
+   at InvokeStub_BetaClosedServerGateTests.G_A1_1_닫힌_경로는_없다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  실패 G-A1-1 닫힌 경로는 MVC 액션 목록에 없다(route: "GET api/settings") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_1_닫힌_경로는_없다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 167
+   at InvokeStub_BetaClosedServerGateTests.G_A1_1_닫힌_경로는_없다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  실패 G-A1-1 닫힌 경로는 MVC 액션 목록에 없다(route: "GET api/reports/sales-profitability") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_1_닫힌_경로는_없다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 167
+   at InvokeStub_BetaClosedServerGateTests.G_A1_1_닫힌_경로는_없다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  실패 G-A1-1 닫힌 경로는 MVC 액션 목록에 없다(route: "POST api/devices/revoke/{id}") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_1_닫힌_경로는_없다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 167
+   at InvokeStub_BetaClosedServerGateTests.G_A1_1_닫힌_경로는_없다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  실패 G-A1-1 닫힌 경로는 MVC 액션 목록에 없다(route: "POST api/devices/reject/{id}") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_1_닫힌_경로는_없다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 167
+   at InvokeStub_BetaClosedServerGateTests.G_A1_1_닫힌_경로는_없다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  실패 G-A1-1 닫힌 경로는 MVC 액션 목록에 없다(route: "POST api/settings/validate-unit-price") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_1_닫힌_경로는_없다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 167
+   at InvokeStub_BetaClosedServerGateTests.G_A1_1_닫힌_경로는_없다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  실패 G-A1-1 닫힌 경로는 MVC 액션 목록에 없다(route: "PUT api/ai-settings/apikey") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_1_닫힌_경로는_없다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 167
+   at InvokeStub_BetaClosedServerGateTests.G_A1_1_닫힌_경로는_없다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  실패 G-A1-1 닫힌 경로는 MVC 액션 목록에 없다(route: "GET api/devices/gate-status") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_1_닫힌_경로는_없다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 167
+   at InvokeStub_BetaClosedServerGateTests.G_A1_1_닫힌_경로는_없다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+[xUnit.net 00:00:04.76]     G-A1-1 닫힌 경로는 MVC 액션 목록에 없다(route: "PUT api/settings") [FAIL]
+[xUnit.net 00:00:04.76]     G-A1-1 닫힌 경로는 MVC 액션 목록에 없다(route: "POST api/ai-settings/check/{providerId}") [FAIL]
+[xUnit.net 00:00:04.76]     G-A1-1 닫힌 경로는 MVC 액션 목록에 없다(route: "PUT api/ai-settings/provider/{providerId}") [FAIL]
+[xUnit.net 00:00:04.77]     G-A1-1 닫힌 경로는 MVC 액션 목록에 없다(route: "POST api/devices/approve/{id}") [FAIL]
+  실패 G-A1-1 닫힌 경로는 MVC 액션 목록에 없다(route: "PUT api/settings") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_1_닫힌_경로는_없다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 167
+   at InvokeStub_BetaClosedServerGateTests.G_A1_1_닫힌_경로는_없다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  실패 G-A1-1 닫힌 경로는 MVC 액션 목록에 없다(route: "POST api/ai-settings/check/{providerId}") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_1_닫힌_경로는_없다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 167
+   at InvokeStub_BetaClosedServerGateTests.G_A1_1_닫힌_경로는_없다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  실패 G-A1-1 닫힌 경로는 MVC 액션 목록에 없다(route: "PUT api/ai-settings/provider/{providerId}") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_1_닫힌_경로는_없다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 167
+   at InvokeStub_BetaClosedServerGateTests.G_A1_1_닫힌_경로는_없다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  실패 G-A1-1 닫힌 경로는 MVC 액션 목록에 없다(route: "POST api/devices/approve/{id}") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.BetaClosedServerGateTests.DiscoverRoutes()
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+--- End of stack trace from previous location ---
+   at System.Lazy`1.CreateValue()
+   at HitPan.Tests.Integrity.BetaClosedServerGateTests.G_A1_1_닫힌_경로는_없다(String route) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\BetaClosedServerGateTests.cs:line 167
+   at InvokeStub_BetaClosedServerGateTests.G_A1_1_닫힌_경로는_없다(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+[xUnit.net 00:00:04.78]     DF382-a2 🔴 서비스가 allowed=false · id 없음을 줘도 로그인 401 0(기기 때문에 접속이 막히지 않는다) [FAIL]
+  실패 DF382-a2 🔴 서비스가 allowed=false · id 없음을 줘도 로그인 401 0(기기 때문에 접속이 막히지 않는다) [125 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.DeviceRegRemnantGateTests.LoginAsync(Mock`1 device)
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.Integrity.DeviceRegRemnantGateTests.LoginAsync(Mock`1 device)
+   at HitPan.Tests.Integrity.DeviceRegRemnantGateTests.A2_기기_401_길_0() in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\DeviceRegRemnantGateTests.cs:line 63
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:04.78]     DF382-a3 🔴 승인 대기 꼴 응답이 와도 대표 알림(device_pending) 0 · 대표 사원 찾기 0 [FAIL]
+[xUnit.net 00:00:04.78]     DF382-a1 🔴 처음 보는 지문 로그인(서비스가 newlyRegistered=true) → 응답 DeviceNewlyRegistered=false · DeviceNotice 빈 값 · DeviceId 그대로 [FAIL]
+[xUnit.net 00:00:04.79]     DF382-d 🔴 승인 라우트 6(gate-status · revoke · approve · reject · verify-key · reissue-key) = [NonAction] · 자료관리PC 넷 · is-main-pc · 목록 · admin-contact = 액션 [FAIL]
+  실패 DF382-a3 🔴 승인 대기 꼴 응답이 와도 대표 알림(device_pending) 0 · 대표 사원 찾기 0 [17 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.DeviceRegRemnantGateTests.LoginAsync(Mock`1 device)
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.Integrity.DeviceRegRemnantGateTests.LoginAsync(Mock`1 device)
+   at HitPan.Tests.Integrity.DeviceRegRemnantGateTests.A3_승인_알림_0() in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\DeviceRegRemnantGateTests.cs:line 81
+--- End of stack trace from previous location ---
+  실패 DF382-a1 🔴 처음 보는 지문 로그인(서비스가 newlyRegistered=true) → 응답 DeviceNewlyRegistered=false · DeviceNotice 빈 값 · DeviceId 그대로 [4 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.DeviceRegRemnantGateTests.LoginAsync(Mock`1 device)
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.Integrity.DeviceRegRemnantGateTests.LoginAsync(Mock`1 device)
+   at HitPan.Tests.Integrity.DeviceRegRemnantGateTests.A1_새기기_표시_0_DeviceId_남음() in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\DeviceRegRemnantGateTests.cs:line 45
+--- End of stack trace from previous location ---
+  실패 DF382-d 🔴 승인 라우트 6(gate-status · revoke · approve · reject · verify-key · reissue-key) = [NonAction] · 자료관리PC 넷 · is-main-pc · 목록 · admin-contact = 액션 [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.DeviceRegRemnantGateTests.D_승인라우트_NonAction_자료관리PC_액션()
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:04.79]     I-API5 G-IN3a 🟢 양성 — 메인PC(루프백 직접) + 관리자 → 컨트롤러까지 간다 · 서비스 호출 1(method: "POST", path: "/api/manual-update/apply", body: "{\"entry\":\"menu\"}") [FAIL]
+[xUnit.net 00:00:04.79]     I-API5 G-IN3a 🟢 양성 — 메인PC(루프백 직접) + 관리자 → 컨트롤러까지 간다 · 서비스 호출 1(method: "POST", path: "/api/system/local-rollback", body: "{\"ticket\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}") [FAIL]
+[xUnit.net 00:00:04.80]     I-API5 G-IN3a 🟢 양성 — 메인PC(루프백 직접) + 관리자 → 컨트롤러까지 간다 · 서비스 호출 1(method: "GET", path: "/api/manual-update/status", body: "") [FAIL]
+[xUnit.net 00:00:04.80]     I-API5 G-IN3a 🟢 양성 — 메인PC(루프백 직접) + 관리자 → 컨트롤러까지 간다 · 서비스 호출 1(method: "GET", path: "/api/manual-update/check", body: "") [FAIL]
+[xUnit.net 00:00:04.80]     I-API5 G-IN3a 🟢 양성 — 메인PC(루프백 직접) + 관리자 → 컨트롤러까지 간다 · 서비스 호출 1(method: "GET", path: "/api/system/local-rollback", body: "") [FAIL]
+[xUnit.net 00:00:04.80]     I-API5 G-IN3a 🚨 비메인PC(양성에서 터널 머리글만 붙임) → 403 main_pc_only · 서비스 호출 0(method: "GET", path: "/api/system/local-rollback", body: "") [FAIL]
+[xUnit.net 00:00:04.81]     I-API5 G-IN3a 🚨 비메인PC(양성에서 터널 머리글만 붙임) → 403 main_pc_only · 서비스 호출 0(method: "GET", path: "/api/manual-update/status", body: "") [FAIL]
+  실패 I-API5 G-IN3a 🟢 양성 — 메인PC(루프백 직접) + 관리자 → 컨트롤러까지 간다 · 서비스 호출 1(method: "POST", path: "/api/manual-update/apply", body: "{\"entry\":\"menu\"}") [5 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.SendAsync(String method, String path, String body, Who who, Boolean viaTunnel, String pass)
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.SendAsync(String method, String path, String body, Who who, Boolean viaTunnel, String pass)
+   at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.Positive_main_pc_admin_reaches_service(String method, String path, String body) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\LocalSwap\LocalSwapPipelineGateTests.cs:line 79
+--- End of stack trace from previous location ---
+  실패 I-API5 G-IN3a 🟢 양성 — 메인PC(루프백 직접) + 관리자 → 컨트롤러까지 간다 · 서비스 호출 1(method: "POST", path: "/api/system/local-rollback", body: "{\"ticket\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}") [1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.SendAsync(String method, String path, String body, Who who, Boolean viaTunnel, String pass)
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.SendAsync(String method, String path, String body, Who who, Boolean viaTunnel, String pass)
+   at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.Positive_main_pc_admin_reaches_service(String method, String path, String body) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\LocalSwap\LocalSwapPipelineGateTests.cs:line 79
+--- End of stack trace from previous location ---
+  실패 I-API5 G-IN3a 🟢 양성 — 메인PC(루프백 직접) + 관리자 → 컨트롤러까지 간다 · 서비스 호출 1(method: "GET", path: "/api/manual-update/status", body: "") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.SendAsync(String method, String path, String body, Who who, Boolean viaTunnel, String pass)
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.SendAsync(String method, String path, String body, Who who, Boolean viaTunnel, String pass)
+   at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.Positive_main_pc_admin_reaches_service(String method, String path, String body) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\LocalSwap\LocalSwapPipelineGateTests.cs:line 79
+--- End of stack trace from previous location ---
+  실패 I-API5 G-IN3a 🟢 양성 — 메인PC(루프백 직접) + 관리자 → 컨트롤러까지 간다 · 서비스 호출 1(method: "GET", path: "/api/manual-update/check", body: "") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.SendAsync(String method, String path, String body, Who who, Boolean viaTunnel, String pass)
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.SendAsync(String method, String path, String body, Who who, Boolean viaTunnel, String pass)
+   at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.Positive_main_pc_admin_reaches_service(String method, String path, String body) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\LocalSwap\LocalSwapPipelineGateTests.cs:line 79
+--- End of stack trace from previous location ---
+  실패 I-API5 G-IN3a 🟢 양성 — 메인PC(루프백 직접) + 관리자 → 컨트롤러까지 간다 · 서비스 호출 1(method: "GET", path: "/api/system/local-rollback", body: "") [1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.SendAsync(String method, String path, String body, Who who, Boolean viaTunnel, String pass)
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.SendAsync(String method, String path, String body, Who who, Boolean viaTunnel, String pass)
+   at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.Positive_main_pc_admin_reaches_service(String method, String path, String body) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\LocalSwap\LocalSwapPipelineGateTests.cs:line 79
+--- End of stack trace from previous location ---
+  실패 I-API5 G-IN3a 🚨 비메인PC(양성에서 터널 머리글만 붙임) → 403 main_pc_only · 서비스 호출 0(method: "GET", path: "/api/system/local-rollback", body: "") [1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.SendAsync(String method, String path, String body, Who who, Boolean viaTunnel, String pass)
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.SendAsync(String method, String path, String body, Who who, Boolean viaTunnel, String pass)
+   at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.Tunnel_is_403_main_pc_only(String method, String path, String body) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\LocalSwap\LocalSwapPipelineGateTests.cs:line 97
+--- End of stack trace from previous location ---
+  실패 I-API5 G-IN3a 🚨 비메인PC(양성에서 터널 머리글만 붙임) → 403 main_pc_only · 서비스 호출 0(method: "GET", path: "/api/manual-update/status", body: "") [1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.SendAsync(String method, String path, String body, Who who, Boolean viaTunnel, String pass)
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.SendAsync(String method, String path, String body, Who who, Boolean viaTunnel, String pass)
+   at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.Tunnel_is_403_main_pc_only(String method, String path, String body) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\LocalSwap\LocalSwapPipelineGateTests.cs:line 97
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:04.81]     I-API5 G-IN3a 🚨 비메인PC(양성에서 터널 머리글만 붙임) → 403 main_pc_only · 서비스 호출 0(method: "GET", path: "/api/manual-update/check", body: "") [FAIL]
+[xUnit.net 00:00:04.81]     I-API5 G-IN3a 🚨 비메인PC(양성에서 터널 머리글만 붙임) → 403 main_pc_only · 서비스 호출 0(method: "POST", path: "/api/system/local-rollback", body: "{\"ticket\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}") [FAIL]
+[xUnit.net 00:00:04.82]     I-API5 G-IN3a 🚨 비메인PC(양성에서 터널 머리글만 붙임) → 403 main_pc_only · 서비스 호출 0(method: "POST", path: "/api/manual-update/apply", body: "{\"entry\":\"menu\"}") [FAIL]
+[xUnit.net 00:00:04.82]     I-API5 G-IN1 🔴 본문에 "to":"0.0.1" · "path" 를 넣어도 되돌리기 서비스가 받는 것은 번호뿐 (파이프라인 통과) [FAIL]
+  실패 I-API5 G-IN3a 🚨 비메인PC(양성에서 터널 머리글만 붙임) → 403 main_pc_only · 서비스 호출 0(method: "GET", path: "/api/manual-update/check", body: "") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.SendAsync(String method, String path, String body, Who who, Boolean viaTunnel, String pass)
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.SendAsync(String method, String path, String body, Who who, Boolean viaTunnel, String pass)
+   at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.Tunnel_is_403_main_pc_only(String method, String path, String body) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\LocalSwap\LocalSwapPipelineGateTests.cs:line 97
+--- End of stack trace from previous location ---
+  실패 I-API5 G-IN3a 🚨 비메인PC(양성에서 터널 머리글만 붙임) → 403 main_pc_only · 서비스 호출 0(method: "POST", path: "/api/system/local-rollback", body: "{\"ticket\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.SendAsync(String method, String path, String body, Who who, Boolean viaTunnel, String pass)
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.SendAsync(String method, String path, String body, Who who, Boolean viaTunnel, String pass)
+   at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.Tunnel_is_403_main_pc_only(String method, String path, String body) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\LocalSwap\LocalSwapPipelineGateTests.cs:line 97
+--- End of stack trace from previous location ---
+  실패 I-API5 G-IN3a 🚨 비메인PC(양성에서 터널 머리글만 붙임) → 403 main_pc_only · 서비스 호출 0(method: "POST", path: "/api/manual-update/apply", body: "{\"entry\":\"menu\"}") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.SendAsync(String method, String path, String body, Who who, Boolean viaTunnel, String pass)
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.SendAsync(String method, String path, String body, Who who, Boolean viaTunnel, String pass)
+   at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.Tunnel_is_403_main_pc_only(String method, String path, String body) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\LocalSwap\LocalSwapPipelineGateTests.cs:line 97
+--- End of stack trace from previous location ---
+  실패 I-API5 G-IN1 🔴 본문에 "to":"0.0.1" · "path" 를 넣어도 되돌리기 서비스가 받는 것은 번호뿐 (파이프라인 통과) [3 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.SendAsync(String method, String path, String body, Who who, Boolean viaTunnel, String pass)
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.SendAsync(String method, String path, String body, Who who, Boolean viaTunnel, String pass)
+   at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.Extra_body_fields_do_not_reach_service() in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\LocalSwap\LocalSwapPipelineGateTests.cs:line 162
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:04.82]     I-API5 G-IN3a 🚨 익명(양성에서 사람만 뺌) → 401 · 서비스 호출 0(method: "POST", path: "/api/system/local-rollback", body: "{\"ticket\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}") [FAIL]
+[xUnit.net 00:00:04.83]     I-API5 G-IN3a 🚨 익명(양성에서 사람만 뺌) → 401 · 서비스 호출 0(method: "GET", path: "/api/system/local-rollback", body: "") [FAIL]
+[xUnit.net 00:00:04.83]     I-API5 G-IN3a 🚨 익명(양성에서 사람만 뺌) → 401 · 서비스 호출 0(method: "POST", path: "/api/manual-update/apply", body: "{\"entry\":\"menu\"}") [FAIL]
+[xUnit.net 00:00:04.83]     I-API5 G-IN3a 🚨 익명(양성에서 사람만 뺌) → 401 · 서비스 호출 0(method: "GET", path: "/api/manual-update/check", body: "") [FAIL]
+[xUnit.net 00:00:04.83]     I-API5 G-IN3a 🚨 익명(양성에서 사람만 뺌) → 401 · 서비스 호출 0(method: "GET", path: "/api/manual-update/status", body: "") [FAIL]
+[xUnit.net 00:00:04.83]     I-API5 G-IN3a 🚨 비관리자(양성에서 account_type 만 tenant_user) → 403(권한 단계 · main_pc_only 아님) · 서비스 호출 0(method: "POST", path: "/api/manual-update/apply", body: "{\"entry\":\"menu\"}") [FAIL]
+  실패 I-API5 G-IN3a 🚨 익명(양성에서 사람만 뺌) → 401 · 서비스 호출 0(method: "POST", path: "/api/system/local-rollback", body: "{\"ticket\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}") [1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.SendAsync(String method, String path, String body, Who who, Boolean viaTunnel, String pass)
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.SendAsync(String method, String path, String body, Who who, Boolean viaTunnel, String pass)
+   at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.Anonymous_is_401(String method, String path, String body) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\LocalSwap\LocalSwapPipelineGateTests.cs:line 88
+--- End of stack trace from previous location ---
+  실패 I-API5 G-IN3a 🚨 익명(양성에서 사람만 뺌) → 401 · 서비스 호출 0(method: "GET", path: "/api/system/local-rollback", body: "") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.SendAsync(String method, String path, String body, Who who, Boolean viaTunnel, String pass)
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.SendAsync(String method, String path, String body, Who who, Boolean viaTunnel, String pass)
+   at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.Anonymous_is_401(String method, String path, String body) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\LocalSwap\LocalSwapPipelineGateTests.cs:line 88
+--- End of stack trace from previous location ---
+  실패 I-API5 G-IN3a 🚨 익명(양성에서 사람만 뺌) → 401 · 서비스 호출 0(method: "POST", path: "/api/manual-update/apply", body: "{\"entry\":\"menu\"}") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.SendAsync(String method, String path, String body, Who who, Boolean viaTunnel, String pass)
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.SendAsync(String method, String path, String body, Who who, Boolean viaTunnel, String pass)
+   at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.Anonymous_is_401(String method, String path, String body) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\LocalSwap\LocalSwapPipelineGateTests.cs:line 88
+--- End of stack trace from previous location ---
+  실패 I-API5 G-IN3a 🚨 익명(양성에서 사람만 뺌) → 401 · 서비스 호출 0(method: "GET", path: "/api/manual-update/check", body: "") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.SendAsync(String method, String path, String body, Who who, Boolean viaTunnel, String pass)
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.SendAsync(String method, String path, String body, Who who, Boolean viaTunnel, String pass)
+   at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.Anonymous_is_401(String method, String path, String body) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\LocalSwap\LocalSwapPipelineGateTests.cs:line 88
+--- End of stack trace from previous location ---
+  실패 I-API5 G-IN3a 🚨 익명(양성에서 사람만 뺌) → 401 · 서비스 호출 0(method: "GET", path: "/api/manual-update/status", body: "") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.SendAsync(String method, String path, String body, Who who, Boolean viaTunnel, String pass)
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.SendAsync(String method, String path, String body, Who who, Boolean viaTunnel, String pass)
+   at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.Anonymous_is_401(String method, String path, String body) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\LocalSwap\LocalSwapPipelineGateTests.cs:line 88
+--- End of stack trace from previous location ---
+  실패 I-API5 G-IN3a 🚨 비관리자(양성에서 account_type 만 tenant_user) → 403(권한 단계 · main_pc_only 아님) · 서비스 호출 0(method: "POST", path: "/api/manual-update/apply", body: "{\"entry\":\"menu\"}") [2 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.SendAsync(String method, String path, String body, Who who, Boolean viaTunnel, String pass)
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.SendAsync(String method, String path, String body, Who who, Boolean viaTunnel, String pass)
+   at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.Non_admin_is_403(String method, String path, String body) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\LocalSwap\LocalSwapPipelineGateTests.cs:line 107
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:04.84]     I-API5 G-IN3a 🚨 비관리자(양성에서 account_type 만 tenant_user) → 403(권한 단계 · main_pc_only 아님) · 서비스 호출 0(method: "POST", path: "/api/system/local-rollback", body: "{\"ticket\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}") [FAIL]
+[xUnit.net 00:00:04.84]     I-API5 G-IN3a 🚨 비관리자(양성에서 account_type 만 tenant_user) → 403(권한 단계 · main_pc_only 아님) · 서비스 호출 0(method: "GET", path: "/api/manual-update/check", body: "") [FAIL]
+[xUnit.net 00:00:04.84]     I-API5 G-IN3a 🚨 비관리자(양성에서 account_type 만 tenant_user) → 403(권한 단계 · main_pc_only 아님) · 서비스 호출 0(method: "GET", path: "/api/manual-update/status", body: "") [FAIL]
+[xUnit.net 00:00:04.84]     I-API5 G-IN3a 🚨 비관리자(양성에서 account_type 만 tenant_user) → 403(권한 단계 · main_pc_only 아님) · 서비스 호출 0(method: "GET", path: "/api/system/local-rollback", body: "") [FAIL]
+[xUnit.net 00:00:04.84]     I-API5 G-IN3a 대조군 — 터널 + 서버가 발급한 출입증이면 메인PC 로 본다(403 이 「터널이라서」임을 확인) [FAIL]
+[xUnit.net 00:00:04.85]     I-API5 G-IN1 🔴 두 POST 본문 형식 = 확인 번호 하나 · 입구 하나 (판·경로·주소·해시 칸 0) [FAIL]
+  실패 I-API5 G-IN3a 🚨 비관리자(양성에서 account_type 만 tenant_user) → 403(권한 단계 · main_pc_only 아님) · 서비스 호출 0(method: "POST", path: "/api/system/local-rollback", body: "{\"ticket\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}") [1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.SendAsync(String method, String path, String body, Who who, Boolean viaTunnel, String pass)
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.SendAsync(String method, String path, String body, Who who, Boolean viaTunnel, String pass)
+   at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.Non_admin_is_403(String method, String path, String body) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\LocalSwap\LocalSwapPipelineGateTests.cs:line 107
+--- End of stack trace from previous location ---
+  실패 I-API5 G-IN3a 🚨 비관리자(양성에서 account_type 만 tenant_user) → 403(권한 단계 · main_pc_only 아님) · 서비스 호출 0(method: "GET", path: "/api/manual-update/check", body: "") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.SendAsync(String method, String path, String body, Who who, Boolean viaTunnel, String pass)
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.SendAsync(String method, String path, String body, Who who, Boolean viaTunnel, String pass)
+   at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.Non_admin_is_403(String method, String path, String body) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\LocalSwap\LocalSwapPipelineGateTests.cs:line 107
+--- End of stack trace from previous location ---
+  실패 I-API5 G-IN3a 🚨 비관리자(양성에서 account_type 만 tenant_user) → 403(권한 단계 · main_pc_only 아님) · 서비스 호출 0(method: "GET", path: "/api/manual-update/status", body: "") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.SendAsync(String method, String path, String body, Who who, Boolean viaTunnel, String pass)
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.SendAsync(String method, String path, String body, Who who, Boolean viaTunnel, String pass)
+   at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.Non_admin_is_403(String method, String path, String body) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\LocalSwap\LocalSwapPipelineGateTests.cs:line 107
+--- End of stack trace from previous location ---
+  실패 I-API5 G-IN3a 🚨 비관리자(양성에서 account_type 만 tenant_user) → 403(권한 단계 · main_pc_only 아님) · 서비스 호출 0(method: "GET", path: "/api/system/local-rollback", body: "") [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.SendAsync(String method, String path, String body, Who who, Boolean viaTunnel, String pass)
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.SendAsync(String method, String path, String body, Who who, Boolean viaTunnel, String pass)
+   at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.Non_admin_is_403(String method, String path, String body) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\LocalSwap\LocalSwapPipelineGateTests.cs:line 107
+--- End of stack trace from previous location ---
+  실패 I-API5 G-IN3a 대조군 — 터널 + 서버가 발급한 출입증이면 메인PC 로 본다(403 이 「터널이라서」임을 확인) [2 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.SendAsync(String method, String path, String body, Who who, Boolean viaTunnel, String pass)
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.SendAsync(String method, String path, String body, Who who, Boolean viaTunnel, String pass)
+   at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.Tunnel_with_valid_pass_is_main_pc() in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\LocalSwap\LocalSwapPipelineGateTests.cs:line 116
+--- End of stack trace from previous location ---
+  실패 I-API5 G-IN1 🔴 두 POST 본문 형식 = 확인 번호 하나 · 입구 하나 (판·경로·주소·해시 칸 0) [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.Post_bodies_have_no_version_or_path_fields()
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:04.85]     I-API5 G-IN3b 🔴 두 라우트 앞머리가 TenantMiddleware 익명 통과 목록 어느 항목과도 StartsWithSegments 불일치 [FAIL]
+[xUnit.net 00:00:04.86]     I-API5 G-IN2 🔴 /TR = 고정 경로 + 모드 열거값 + 32자리 번호뿐 · cmd 경유 0 · 모양 밖 값은 예외 [FAIL]
+[xUnit.net 00:00:04.86]     G-E1-6 🔴 조용한 소실 계측 — 2xx + duplicated 면 last_error 에 흔적 · 양성 대조군 = 평범한 2xx 는 흔적 0 [FAIL]
+  실패 I-API5 G-IN3b 🔴 두 라우트 앞머리가 TenantMiddleware 익명 통과 목록 어느 항목과도 StartsWithSegments 불일치 [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.Routes_are_not_under_anonymous_prefixes()
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+  실패 I-API5 G-IN2 🔴 /TR = 고정 경로 + 모드 열거값 + 32자리 번호뿐 · cmd 경유 0 · 모양 밖 값은 예외 [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.LocalSwap.LocalSwapPipelineGateTests.Task_command_is_fixed_shape()
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+  실패 G-E1-6 🔴 조용한 소실 계측 — 2xx + duplicated 면 last_error 에 흔적 · 양성 대조군 = 평범한 2xx 는 흔적 0 [4 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.CsRatingPipelineGateTests.G_E1_6_duplicated_흔적()
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.Integrity.CsRatingPipelineGateTests.G_E1_6_duplicated_흔적()
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:06.60]     G-W3-3 🔴 취소·폐기분은 안 내려간다 · 두 번 내려와도 1건 · ack 없으면 또 내려온다(유실 0) [FAIL]
+[xUnit.net 00:00:06.64]     G-E1-5 🔴 멱등(결재 Q-2 수정 불가) — 같은 쪽지 2번 평가 = 행 1 · 첫 점수 불변 · UNIQUE 가 서버에서 막는다 [FAIL]
+[xUnit.net 00:00:06.64]     G-E1-3 🔴 400 = 종결 — rejected · 재시도 0 · 행 삭제 0 · 점수 보존 [FAIL]
+  실패 G-W3-3 🔴 취소·폐기분은 안 내려간다 · 두 번 내려와도 1건 · ack 없으면 또 내려온다(유실 0) [2 s]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.G_W3_3_음성과_멱등()
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.G_W3_3_음성과_멱등()
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+  실패 G-E1-5 🔴 멱등(결재 Q-2 수정 불가) — 같은 쪽지 2번 평가 = 행 1 · 첫 점수 불변 · UNIQUE 가 서버에서 막는다 [2 s]
+  오류 메시지:
+   [게이트 미실행 · 선언 없음] G-E1-5 — MariaDB 에 붙지 못했다.
+  이 게이트는 DB 없이 「통과」로 집계되면 안 된다(20261007작10 교정④ · [4] 리뷰서 §3-④).
+  · DB 를 물려 실측하려면: HITPAN_BO_GATE_DB=<시험DB 이름> 과 HITPAN_DB_HOST/USER/PASS 를 주고 다시 돌려라.
+  · DB 없이 넘기려면 HITPAN_GATE_SKIP_OK=1 을 **명시 선언**하라. 그때의 초록은 검증이 아니다.
+  · CI db-gate 잡(HITPAN_REQUIRE_DB)에서는 선언으로도 못 넘긴다.
+  스택 추적:
+     at HitPan.Tests.Integrity.DbGateEnvironment.SkipOrFailStrict(String gateName) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\DbGateEnvironment.cs:line 110
+   at HitPan.Tests.Integrity.CsRatingPipelineGateTests.Ready(String gate) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsRatingPipelineGateTests.cs:line 118
+   at HitPan.Tests.Integrity.CsRatingPipelineGateTests.G_E1_5_멱등_첫평가만() in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsRatingPipelineGateTests.cs:line 428
+--- End of stack trace from previous location ---
+  실패 G-E1-3 🔴 400 = 종결 — rejected · 재시도 0 · 행 삭제 0 · 점수 보존 [1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.CsRatingPipelineGateTests.G_E1_3_400_종결()
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.Integrity.CsRatingPipelineGateTests.G_E1_3_400_종결()
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:06.65]     G-E1-4 🔴 재시도 축 — 500 **그리고 429** 각각 attempt 증가 · terminal 없음(429 종결 = 평가 영구 소실) [FAIL]
+[xUnit.net 00:00:06.65]     G-E1-7 🔴 문①·문② — 한 줄 평 식별번호 모양 거부(큐 우회 포함) · 양성 대조군 = 숫자만 뺀 같은 요청 [FAIL]
+[xUnit.net 00:00:06.65]     G-E1-10 🔴 S-1 — 남의 쪽지는 평가할 수 없다(같은 회사라도) · 양성 = 쓴 사람은 된다 [FAIL]
+[xUnit.net 00:00:06.65]     G-E1-8 🔴 몸통·봉투 — 키 집합이 정확히 {csRequestId, rating, comment} · rating 은 JSON 숫자 · 오너 = 부모계정 [FAIL]
+[xUnit.net 00:00:06.65]     G-E1-2 🔴 유실 0 — 연결 실패에도 행은 남고, 복구되면 자동 송신 · 주소가 ratings 다 · 재전송 0 [FAIL]
+[xUnit.net 00:00:06.65]     G-E1-9 🔴 3단 매핑(결재 Q-3) — 좋아요·보통·아쉬워요 = 3·2·1 · 화면 표 실물 + 끝까지 가는 숫자 [FAIL]
+  실패 G-E1-4 🔴 재시도 축 — 500 **그리고 429** 각각 attempt 증가 · terminal 없음(429 종결 = 평가 영구 소실) [1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.CsRatingPipelineGateTests.G_E1_4_재시도_500과429()
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.Integrity.CsRatingPipelineGateTests.G_E1_4_재시도_500과429()
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+  실패 G-E1-7 🔴 문①·문② — 한 줄 평 식별번호 모양 거부(큐 우회 포함) · 양성 대조군 = 숫자만 뺀 같은 요청 [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.CsRatingPipelineGateTests.G_E1_7_금지필드_양쪽문()
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.Integrity.CsRatingPipelineGateTests.G_E1_7_금지필드_양쪽문()
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+  실패 G-E1-10 🔴 S-1 — 남의 쪽지는 평가할 수 없다(같은 회사라도) · 양성 = 쓴 사람은 된다 [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.CsRatingPipelineGateTests.G_E1_10_남의쪽지_평가거부()
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.Integrity.CsRatingPipelineGateTests.G_E1_10_남의쪽지_평가거부()
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+  실패 G-E1-8 🔴 몸통·봉투 — 키 집합이 정확히 {csRequestId, rating, comment} · rating 은 JSON 숫자 · 오너 = 부모계정 [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.CsRatingPipelineGateTests.G_E1_8_몸통_3키()
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.Integrity.CsRatingPipelineGateTests.G_E1_8_몸통_3키()
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+  실패 G-E1-2 🔴 유실 0 — 연결 실패에도 행은 남고, 복구되면 자동 송신 · 주소가 ratings 다 · 재전송 0 [< 1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.CsRatingPipelineGateTests.G_E1_2_유실0_주소()
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.Integrity.CsRatingPipelineGateTests.G_E1_2_유실0_주소()
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+  실패 G-E1-9 🔴 3단 매핑(결재 Q-3) — 좋아요·보통·아쉬워요 = 3·2·1 · 화면 표 실물 + 끝까지 가는 숫자 [1 ms]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.CsRatingPipelineGateTests.G_E1_9_3단_매핑()
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.Integrity.CsRatingPipelineGateTests.G_E1_9_3단_매핑()
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:08.62]     G-W3-6 🔴 본사가 폐기하면 고객 ERP 사본의 본문도 비워진다 · 행은 남는다 (+음성 대조) [FAIL]
+[xUnit.net 00:00:08.69]     G-E1-1 🔴 열림 조건(결재 Q-1) — 전송 전·답 0건은 400 + 행 0 / 답이 1건 오면 같은 요청이 200 + 행 1 [FAIL]
+  실패 G-W3-6 🔴 본사가 폐기하면 고객 ERP 사본의 본문도 비워진다 · 행은 남는다 (+음성 대조) [2 s]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.G_W3_6_폐기는_고객사본까지_간다()
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.G_W3_6_폐기는_고객사본까지_간다()
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+  실패 G-E1-1 🔴 열림 조건(결재 Q-1) — 전송 전·답 0건은 400 + 행 0 / 답이 1건 오면 같은 요청이 200 + 행 1 [2 s]
+  오류 메시지:
+   [게이트 미실행 · 선언 없음] G-E1-1 — MariaDB 에 붙지 못했다.
+  이 게이트는 DB 없이 「통과」로 집계되면 안 된다(20261007작10 교정④ · [4] 리뷰서 §3-④).
+  · DB 를 물려 실측하려면: HITPAN_BO_GATE_DB=<시험DB 이름> 과 HITPAN_DB_HOST/USER/PASS 를 주고 다시 돌려라.
+  · DB 없이 넘기려면 HITPAN_GATE_SKIP_OK=1 을 **명시 선언**하라. 그때의 초록은 검증이 아니다.
+  · CI db-gate 잡(HITPAN_REQUIRE_DB)에서는 선언으로도 못 넘긴다.
+  스택 추적:
+     at HitPan.Tests.Integrity.DbGateEnvironment.SkipOrFailStrict(String gateName) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\DbGateEnvironment.cs:line 110
+   at HitPan.Tests.Integrity.CsRatingPipelineGateTests.Ready(String gate) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsRatingPipelineGateTests.cs:line 118
+   at HitPan.Tests.Integrity.CsRatingPipelineGateTests.G_E1_1_열림조건_음성과양성() in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsRatingPipelineGateTests.cs:line 308
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:10.65]     G-W3-11 🔴 자료방이 없을 때 「지금 준비하기」로 실제로 되게 된다 · CS 파일 하나만 적용(+음성 대조) [FAIL]
+[xUnit.net 00:00:10.72]     G-E1-11 🔴 S-2 — 두 번째 평가의 200 에는 alreadyRated 가 실린다(화면이 「고맙습니다」와 가려낼 재료) [FAIL]
+  실패 G-W3-11 🔴 자료방이 없을 때 「지금 준비하기」로 실제로 되게 된다 · CS 파일 하나만 적용(+음성 대조) [2 s]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.ReadyAsync(String gate)
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.ReadyAsync(String gate)
+   at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.G_W3_11_준비하기가_막다른길을_연다() in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsPipelineRoundTripGateTests.cs:line 875
+--- End of stack trace from previous location ---
+  실패 G-E1-11 🔴 S-2 — 두 번째 평가의 200 에는 alreadyRated 가 실린다(화면이 「고맙습니다」와 가려낼 재료) [2 s]
+  오류 메시지:
+   [게이트 미실행 · 선언 없음] G-E1-11 — MariaDB 에 붙지 못했다.
+  이 게이트는 DB 없이 「통과」로 집계되면 안 된다(20261007작10 교정④ · [4] 리뷰서 §3-④).
+  · DB 를 물려 실측하려면: HITPAN_BO_GATE_DB=<시험DB 이름> 과 HITPAN_DB_HOST/USER/PASS 를 주고 다시 돌려라.
+  · DB 없이 넘기려면 HITPAN_GATE_SKIP_OK=1 을 **명시 선언**하라. 그때의 초록은 검증이 아니다.
+  · CI db-gate 잡(HITPAN_REQUIRE_DB)에서는 선언으로도 못 넘긴다.
+  스택 추적:
+     at HitPan.Tests.Integrity.DbGateEnvironment.SkipOrFailStrict(String gateName) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\DbGateEnvironment.cs:line 110
+   at HitPan.Tests.Integrity.CsRatingPipelineGateTests.Ready(String gate) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsRatingPipelineGateTests.cs:line 118
+   at HitPan.Tests.Integrity.CsRatingPipelineGateTests.G_E1_11_재평가응답에_표식이_실린다() in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsRatingPipelineGateTests.cs:line 616
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:12.69]     G-W3-1 🔴 ERP 쪽지가 실물 백오피스 수신부까지 올라가 CS 창구에 1건으로 선다 (+음성 대조) [FAIL]
+  실패 G-W3-1 🔴 ERP 쪽지가 실물 백오피스 수신부까지 올라가 CS 창구에 1건으로 선다 (+음성 대조) [2 s]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.G_W3_1_올라가는_왕복이_실제로_돈다()
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.G_W3_1_올라가는_왕복이_실제로_돈다()
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:12.75]     G-E1-0 🔴 출하 DDL(#36) — 신규 설치 DB 에 cs_rating_outbox 가 있고 INSERT 가 통과 · UTC 폴링에 바로 집힌다 [FAIL]
+  실패 G-E1-0 🔴 출하 DDL(#36) — 신규 설치 DB 에 cs_rating_outbox 가 있고 INSERT 가 통과 · UTC 폴링에 바로 집힌다 [2 s]
+  오류 메시지:
+   [게이트 미실행 · 선언 없음] G-E1-0 — MariaDB 에 붙지 못했다.
+  이 게이트는 DB 없이 「통과」로 집계되면 안 된다(20261007작10 교정④ · [4] 리뷰서 §3-④).
+  · DB 를 물려 실측하려면: HITPAN_BO_GATE_DB=<시험DB 이름> 과 HITPAN_DB_HOST/USER/PASS 를 주고 다시 돌려라.
+  · DB 없이 넘기려면 HITPAN_GATE_SKIP_OK=1 을 **명시 선언**하라. 그때의 초록은 검증이 아니다.
+  · CI db-gate 잡(HITPAN_REQUIRE_DB)에서는 선언으로도 못 넘긴다.
+  스택 추적:
+     at HitPan.Tests.Integrity.DbGateEnvironment.SkipOrFailStrict(String gateName) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\DbGateEnvironment.cs:line 110
+   at HitPan.Tests.Integrity.CsRatingPipelineGateTests.Ready(String gate) in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsRatingPipelineGateTests.cs:line 118
+   at HitPan.Tests.Integrity.CsRatingPipelineGateTests.G_E1_0_출하DDL_표존재() in C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\Integrity\CsRatingPipelineGateTests.cs:line 284
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:14.74]     G-W3-7 🔴 재시도 소진 뒤 — 행은 남고 · 다시 안 집히고 · 목록이 「안 갔다」를 내려준다 [FAIL]
+  실패 G-W3-7 🔴 재시도 소진 뒤 — 행은 남고 · 다시 안 집히고 · 목록이 「안 갔다」를 내려준다 [2 s]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.G_W3_7_포기_갈래가_거짓말을_안_한다()
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.G_W3_7_포기_갈래가_거짓말을_안_한다()
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:16.79]     G-W3-9 🔴 45번 표가 없어도 — 답은 내려가고 · 입구는 500 이 아니다 (+음성 대조) [FAIL]
+  실패 G-W3-9 🔴 45번 표가 없어도 — 답은 내려가고 · 입구는 500 이 아니다 (+음성 대조) [2 s]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.G_W3_9_표가_없어도_하행이_안_끊긴다()
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.G_W3_9_표가_없어도_하행이_안_끊긴다()
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:18.82]     G-W3-2 🔴 본사 선발신이 ERP 쪽지함에 앉고 ack 뒤 창구가 「전달됨」으로 바뀐다 [FAIL]
+  실패 G-W3-2 🔴 본사 선발신이 ERP 쪽지함에 앉고 ack 뒤 창구가 「전달됨」으로 바뀐다 [2 s]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.G_W3_2_선발신이_고객에게_닿는다()
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.G_W3_2_선발신이_고객에게_닿는다()
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:20.85]     G-W3-12 🔴 본사 선발신이 앉은 뒤에도 쪽지 목록을 **화면 모델로 읽을 수 있다**(+음성 대조) [FAIL]
+  실패 G-W3-12 🔴 본사 선발신이 앉은 뒤에도 쪽지 목록을 **화면 모델로 읽을 수 있다**(+음성 대조) [2 s]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.G_W3_12_화면이_목록을_읽을_수_있다()
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.G_W3_12_화면이_목록을_읽을_수_있다()
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:22.87]     G-W3-5 🔴 origin 칸이 없는 DB 에서도 쪽지 목록·평가 판정이 200 이다 (+음성 대조) [FAIL]
+  실패 G-W3-5 🔴 origin 칸이 없는 DB 에서도 쪽지 목록·평가 판정이 200 이다 (+음성 대조) [2 s]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.G_W3_5_칸이_없어도_종전화면이_산다()
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.G_W3_5_칸이_없어도_종전화면이_산다()
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:24.90]     G-W3-10 🔴 본사 상태(처리중·완료)가 고객 목록까지 내려오고 · 쪽지 상태를 안 덮는다 [FAIL]
+  실패 G-W3-10 🔴 본사 상태(처리중·완료)가 고객 목록까지 내려오고 · 쪽지 상태를 안 덮는다 [2 s]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.G_W3_10_본사상태가_고객화면까지_간다()
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.G_W3_10_본사상태가_고객화면까지_간다()
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:26.93]     G-W3-4 🔴 시리얼·부모계정 축이 틀리면 401 이고 쪽지는 큐에 남는다(유실 0) [FAIL]
+  실패 G-W3-4 🔴 시리얼·부모계정 축이 틀리면 401 이고 쪽지는 큐에 남는다(유실 0) [2 s]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.G_W3_4_삼중일치_음성대조()
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.G_W3_4_삼중일치_음성대조()
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:28.98]     G-W3-8 🔴 본사 안내가 안읽음으로 세지고 출처별로 갈린다 — 내 문의를 본사 것으로 안 센다 [FAIL]
+  실패 G-W3-8 🔴 본사 안내가 안읽음으로 세지고 출처별로 갈린다 — 내 문의를 본사 것으로 안 센다 [2 s]
+  오류 메시지:
+   System.IO.FileNotFoundException : Could not load file or assembly 'HitPan.API, Version=1.2.40.0, Culture=neutral, PublicKeyToken=null'. 지정된 파일을 찾을 수 없습니다.
+  스택 추적:
+     at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.G_W3_8_안읽음이_출처를_구분한다()
+   at System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start[TStateMachine](TStateMachine& stateMachine)
+   at HitPan.Tests.Integrity.CsPipelineRoundTripGateTests.G_W3_8_안읽음이_출처를_구분한다()
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+결과 파일: C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\tr382\f382.trx
+
+실패!  - 실패:   113, 통과:    70, 건너뜀:     0, 전체:   183, 기간: 47 s - HitPan.Tests.dll (net8.0)
