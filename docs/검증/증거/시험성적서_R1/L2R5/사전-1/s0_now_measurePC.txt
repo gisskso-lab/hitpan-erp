@@ -1,0 +1,56 @@
+[chunk sent by PM = scratch chunk_s0.ps1 (simulated once on dev PC) · scripts extracted byte-exact from 4198ff85 (git cat-file blob) · K5 sha match 4/4]
+[PM mask: key name env_DB_PASSWORD shown as env_DB_<PW> (same as mask.ps1 pw_word rule · F11 · value is only True/False)]
+[measure PC reply 2026-12-22 · chunk l2r5-s0-now · non-admin PS 5.1 · 1 run]
+CHUNK l2r5-s0-now START 2026-12-22 07:51:00
+repo_branch=evidence/20261221-R1-HC-T-22-2
+repo_head=cab976da
+repo_dirty_tracked=0
+sha s0_fingerprint ok=True head16=adeec84e6bbc7ff4
+sha run ok=True head16=36dbce59215e9af2
+sha c0 ok=True head16=ec98abdd7db0be9e
+sha mask ok=True head16=f6f834ca0e250b91
+fp_file=C:\R1\private\l2r5\s0_now_20261222_075102.txt
+# l2r5 fp at=2026-12-22 07:51:05 admin=False keys=40
+mysql_exe_3paths=1
+svc_MariaDB=Running/Automatic
+svc_HitPanWatchdog=Running/Automatic
+svc_cloudflared=Running/Automatic
+tasks_HitPan-ERP=0
+env_HITPAN_SUBDOMAIN=False
+env_DB_<PW>=False
+env_JWT_SECRET=False
+env_HITPAN_star_count=0
+dir_ProgramFiles_HitPan=True
+file_db.conf=True
+file_registry.json=True
+uninstall_app_key=True
+msiserver_starttype=Manual
+DisableMSI=absent
+dotnet_sharedhost_key=True
+aspnetcore8_shared_dirs=1
+vc_x64_Installed=1
+fw_HitPan_rules=9
+cloudflared_cfg_files=0
+dir_MariaDB11.4=True
+MariaDB11.4_data_subdirs=4
+MariaDB11.4_my.ini_sha256=8f789c5a70eb1bbd72fd7c89e3583a26df340558e84241857fff92bfdffacb63
+maria_uninstall_keys=2
+temp_is_tmp_dirs_hitpan=0
+temp_dbsetup_diag=True
+desktop_lnk=True
+startmenu_dir=True
+file_install-state.txt=False
+install-state_state=absent
+in_dir_files=nodir
+fw_L2R5-BLOCK_rules=0
+old_local_shape=False
+file_hitpan-keys.conf_sha256=unreadable
+file_registry.json_sha256=fac2d12bee32a7ffcdaebf59bc781fb6137286c184794524a662e1e27e659b1a
+proc_from_ProgramFiles_HitPan=0
+proc_setup=0
+proc_watchdog_uninstall=0
+proc_uninstaller=0
+reboot_pending=False
+# written sha256=f98823c08e4985b00029598156b4ff2f22483f363190b632a57226e2aa351581
+S0_EXIT=0
+CHUNK l2r5-s0-now END
