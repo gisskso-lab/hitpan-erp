@@ -292,6 +292,25 @@ begin
     Log('[L2 W-b1] 설치 상태 표지를 쓰지 못함(state=' + State + ') — 설치는 계속');
 end;
 
+// 3V-L2-02 반영(DC-735 ③ · 2026-12-21) — 표지 파일만 보고 ㉯ 인지 가른다(시리얼 페이지 때는 {app} 이 아직 없어 흔적 판정을 못 씀).
+function HpStateFileSaysPartial(): Boolean;
+var
+  Lines: TArrayOfString;
+  i: Integer;
+begin
+  Result := False;
+  if not FileExists(ExpandConstant('{commonappdata}\HitPan\install-state.txt')) then Exit;
+  if not LoadStringsFromFile(ExpandConstant('{commonappdata}\HitPan\install-state.txt'), Lines) then begin
+    Log('[3V-L2-02] 설치 상태 표지를 읽지 못함 — ㉯ 아님으로 둠');
+    Exit;
+  end;
+  for i := 0 to GetArrayLength(Lines) - 1 do
+    if (Pos('state=started', Lines[i]) > 0) or (Pos('state=failed', Lines[i]) > 0) then
+      Result := True;
+  if Result then
+    Log('[3V-L2-02] 설치 상태 표지 = ㉯ — 슬롯 판정은 같은 사업자 그 슬롯 다시 씀');
+end;
+
 // ============================================================
 // DF-E-370-⑹ W1 — P2 실패 적기 절차 (모든 실패 자리가 이것 하나만 부른다)
 // ============================================================
@@ -632,6 +651,10 @@ begin
     '$tenantCode = "' + G_TenantCode + '";' + #13#10 +
     '$bizNoHash = "' + G_BizNoHash + '";' + #13#10 +
     '$isReinstall = ' + BoolToPsLiteral(G_IsReinstall) + ';' + #13#10 +
+    // 3V-L2-02 반영(DC-735 ③ · 2026-12-21): ㉯ 못 끝난 PC(설치 상태 표지 started · failed)에서 같은 EXE 를 다시 실행하면,
+    //   registry.json 을 쓴 뒤 단계에서 멈춘 회라도 「같은 사업자 = 그 슬롯 다시 씀」(다시 설치 갈래와 같은 줄)로 판정한다 — -2 막힘 0.
+    //   ㉮(표지 done · 표지 없는 옛 설치본)는 이 줄이 거짓이라 지금과 같다(-2 막힘 그대로 · ⑤ M8).
+    'if (' + BoolToPsLiteral(HpStateFileSaysPartial()) + ') { $isReinstall = $true; }' + #13#10 +
     'function Get-NextFreeSlot($tenants) {' + #13#10 +
     '  $used = @($tenants | ForEach-Object { [int]$_.slotIndex });' + #13#10 +
     '  for ($i = 1; $i -le 5; $i++) { if ($used -notcontains $i) { return $i } }' + #13#10 +
@@ -803,7 +826,8 @@ begin
     // L2 ⓔ W-e2 (DC-736 · 2026-12-21): 응답 본문이 아예 없을 때(연결 실패 · 시간 초과) = 본사 확인 서버에 닿지 못함.
     //   이 갈래도 위에서 ResponseFile(success=false)을 쓰므로, 「응답 없음」 을 표지 파일 하나로 따로 알린다(값 0 · 글자 「1」 만).
     //   표지를 못 쓰면 PowerShell 이 0 아닌 끝 코드로 끝나고, 설치기는 거절(151) 갈래로 간다(창 문구는 같은 고정 원칙).
-    '  if (-not ($_.ErrorDetails -and $_.ErrorDetails.Message)) { [System.IO.File]::WriteAllText("' + ErrorFile + '.noreply", "1"); }' + #13#10 +
+    //   3V-L2-01 남은 P3 반영: 가름 기준 = 「HTTP 응답 자체가 없음」($_.Exception.Response 없음) — 본문 없는 HTTP 오류(프록시 401 · 502)는 응답이 왔으므로 151.
+    '  if (-not $_.Exception.Response) { [System.IO.File]::WriteAllText("' + ErrorFile + '.noreply", "1"); }' + #13#10 +
     '  exit 1;' + #13#10 +
     '}';
 
@@ -1026,6 +1050,7 @@ begin
         ParentAccountPage.Values[1] := Trim(Val);
         Count := Count + 1;
       end else if Key = 'PARENT_PW' then begin
+        Val := Copy(Lines[i], Pos('=', Lines[i]) + 1, Length(Lines[i]));  // 3V-L2-05 반영: 비번은 줄 Trim 앞 값(화면 길 「비번은 Trim 안 함」 과 같게)
         ParentAccountPage.Values[2] := Val;
         ParentAccountPage.Values[3] := Val;
         Count := Count + 1;
