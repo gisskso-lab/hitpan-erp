@@ -1999,10 +1999,7 @@ begin
   DeleteFile(OutFile);
 
   // cmd /C "명령 > 파일 2>&1" — 바깥 따옴표는 cmd 가 벗기므로 내부 인용을 그대로 보존한다.
-  // L2 ⓓ DF-E-370-⑾ W-d1 (DC-650 · 2026-12-21 · L2 작업지시서 §5): 위 주석이 말한 「바깥 따옴표」 가 실제 글에 없었다.
-  //   CmdLine 이 따옴표로 시작하면("C:\Program Files\…\cloudflared.exe" …) cmd 가 첫 · 끝 따옴표를 벗겨 경로가 공백에서 잘렸다
-  //   → 끝 1 · 출력 없음(선행검증 §4-1). seed-parent 부름(:1635 짝 · 08-15 고친 꼴)과 같은 모양으로 바깥을 한 겹 두른다.
-  Exec(ExpandConstant('{cmd}'), '/C "' + CmdLine + ' > "' + OutFile + '" 2>&1"',
+  Exec(ExpandConstant('{cmd}'), '/C ' + CmdLine + ' > "' + OutFile + '" 2>&1',
        '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Result := ResultCode;
 
