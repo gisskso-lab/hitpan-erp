@@ -709,7 +709,7 @@ begin
   //   이제 -2(동일 사업자번호)·-1(동일 시리얼)은 G_SlotBlocked 로 NextButtonClick 이 실제 차단한다.
   //   (재설치 대상 없음은 -3 차단이 아니라 새 슬롯 통과로 바뀌었다 — W-4 봉합, 사장님 결재 2026-07-17.)
   if G_SlotIndex = -2 then begin
-    // L2 ⓔ W-e7 (M7-2 · 2026-12-21): 평 MsgBox → SuppressibleMsgBox(글 그대로) — 무인 회(/SUPPRESSMSGBOXES)에서 창 기다림 0.
+    // L2 ⓔ W-e7 (M7-2 · 2026-12-21): 평 MsgBox → SuppressibleMsgBox · 글 그대로 — 무인 회(/SUPPRESSMSGBOXES)에서 창 기다림 0.
     SuppressibleMsgBox('이 PC 에 이미 같은 사업자등록번호로 설치된 회사가 있습니다.' + #13#10 + #13#10 +
            '같은 회사를 다시 설치하시려면 [뒤로] 눌러 「다시 설치」를 선택하세요.' + #13#10 +
            '다른 회사(다른 사업자번호)라면 사업자번호를 확인해 주세요.', mbError, MB_OK, IDOK);
@@ -725,7 +725,7 @@ begin
 
   // 슬롯 = -1 = 동일 시리얼 중복 (사업자번호는 다르나 같은 시리얼) — 종전 경고 유지.
   if G_SlotIndex = -1 then begin
-    // L2 ⓔ W-e7 (M7-2 · 2026-12-21): 평 MsgBox → SuppressibleMsgBox(글 그대로) — 무인 회(/SUPPRESSMSGBOXES)에서 창 기다림 0.
+    // L2 ⓔ W-e7 (M7-2 · 2026-12-21): 평 MsgBox → SuppressibleMsgBox · 글 그대로 — 무인 회(/SUPPRESSMSGBOXES)에서 창 기다림 0.
     SuppressibleMsgBox('이 시리얼 키로 이미 설치된 회사가 있습니다.' + #13#10 +
            '다른 시리얼로 시도하거나 본사에 문의해주세요.', mbError, MB_OK, IDOK);
     G_SlotBlocked := True;
@@ -861,7 +861,7 @@ begin
     end;
     ErrorMsg := ErrorMsg + '인터넷 연결 + 백신·방화벽 영역 확인 후 재시도.' + #13#10;
     ErrorMsg := ErrorMsg + 'PowerShell 종료 코드: ' + IntToStr(ResultCode);
-    // L2 ⓔ W-e3 (M7-2 · 2026-12-21): 평 MsgBox 는 무인 회(/SUPPRESSMSGBOXES)에도 떠서 무인 설치가 멈춘다 → SuppressibleMsgBox(글 그대로).
+    // L2 ⓔ W-e3 (M7-2 · 2026-12-21): 평 MsgBox 는 무인 회(/SUPPRESSMSGBOXES)에도 떠서 무인 설치가 멈춘다 → SuppressibleMsgBox · 글 그대로.
     //   G_BootstrapOutcome 은 앞에서 둔 152(연결 안 됨) 그대로.
     SuppressibleMsgBox(ErrorMsg, mbError, MB_OK, IDOK);
     Exit;
@@ -895,7 +895,7 @@ begin
     //   🚫 「인터넷·방화벽 확인」을 붙이지 않는다 — **응답은 왔다**. 틀린 안내가 된다(설계 §2-3).
     if G_CompanyName = '' then
       G_CompanyName := '백오피스 응답을 알아볼 수 없습니다.' + #13#10 + '잠시 뒤 다시 시도해주세요.';
-    // L2 ⓔ W-e3 (M7-2 · 2026-12-21): 평 MsgBox → SuppressibleMsgBox(글 그대로) — 무인 회에서 창 기다림 0.
+    // L2 ⓔ W-e3 (M7-2 · 2026-12-21): 평 MsgBox → SuppressibleMsgBox · 글 그대로 — 무인 회에서 창 기다림 0.
     SuppressibleMsgBox('설치를 계속할 수 없습니다' + #13#10 + #13#10 + G_CompanyName, mbError, MB_OK, IDOK);
     Exit;
   end;
@@ -1196,7 +1196,7 @@ begin
     end;
 
     if not IsValidSerialFormat(TrimmedKey) then begin
-      // L2 ⓔ W-e7 (M7-2): 평 MsgBox → SuppressibleMsgBox(글 그대로) · 무인 회는 154(입력 칸 모자람)를 로그에 남긴다.
+      // L2 ⓔ W-e7 (M7-2): 평 MsgBox → SuppressibleMsgBox · 글 그대로 · 무인 회는 154(입력 칸 모자람)를 로그에 남긴다.
       SuppressibleMsgBox('시리얼 키 형식이 올바르지 않습니다.' + #13#10 +
              '예: HITP-XXXX-XXXX-XXXX-XXXX' + #13#10 + #13#10 +
              '시리얼 없이 설치하시려면 시리얼 입력란을 비워두세요.', mbError, MB_OK, IDOK);
@@ -1208,7 +1208,7 @@ begin
 
     // 사업자번호 10자리 검증 — 증표(license/claim) 취득·부모계정 로컬 완결에 필수(#40).
     if Length(G_BizNo) <> 10 then begin
-      // L2 ⓔ W-e7 (M7-2): 평 MsgBox → SuppressibleMsgBox(글 그대로) · 무인 회는 154 를 로그에 남긴다.
+      // L2 ⓔ W-e7 (M7-2): 평 MsgBox → SuppressibleMsgBox · 글 그대로 · 무인 회는 154 를 로그에 남긴다.
       SuppressibleMsgBox('사업자등록번호를 숫자 10자리로 입력해주세요.' + #13#10 +
              '예: 123-45-67890 (하이픈은 자동으로 제거됩니다).' + #13#10 + #13#10 +
              '가입 시 입력한 사업자번호와 동일해야 합니다.', mbError, MB_OK, IDOK);
@@ -1883,7 +1883,7 @@ begin
   Log('[20260707작2 W2-2] ' + Context + ' 실패 ResultCode=' + IntToStr(Code));
   if not G_StartupWarnShown then begin
     G_StartupWarnShown := True;
-    // L2 ⓔ W-e7 (M7-2 · 2026-12-21): 평 MsgBox → SuppressibleMsgBox(글 그대로) — 무인 회(/SUPPRESSMSGBOXES)에서 창 기다림 0.
+    // L2 ⓔ W-e7 (M7-2 · 2026-12-21): 평 MsgBox → SuppressibleMsgBox · 글 그대로 — 무인 회(/SUPPRESSMSGBOXES)에서 창 기다림 0.
     SuppressibleMsgBox('HitPan 서비스 자동 시작 등록에 실패했습니다.' + #13#10 +
            'PC를 재부팅하면 자동으로 시작됩니다. 즉시 사용하려면 고객센터에 문의해 주세요.',
            mbError, MB_OK, IDOK);
@@ -1898,7 +1898,7 @@ begin
   Log('[20260714작1 W1] 터널 구성 실패: ' + Context + ' ResultCode=' + IntToStr(Code));
   if not G_TunnelWarnShown then begin
     G_TunnelWarnShown := True;
-    // L2 ⓔ W-e7 (M7-2 · 2026-12-21): 평 MsgBox → SuppressibleMsgBox(글 그대로) — 무인 회(/SUPPRESSMSGBOXES)에서 창 기다림 0.
+    // L2 ⓔ W-e7 (M7-2 · 2026-12-21): 평 MsgBox → SuppressibleMsgBox · 글 그대로 — 무인 회(/SUPPRESSMSGBOXES)에서 창 기다림 0.
     SuppressibleMsgBox('외부 접속 연결 구성에 실패했습니다.' + #13#10 +
            '설치는 계속되지만 외부(다른 기기)에서 접속이 안 될 수 있습니다.' + #13#10 +
            '프로그램이 자동 복구를 시도하며, 계속 안 되면 고객센터에 문의해 주세요.',
@@ -3174,7 +3174,7 @@ begin
     //   방금 입력한 새 비번이 조용히 버려지는 함정 제거: 설치는 계속하되 기존 비번 사용을 명시 고지.
     if G_SeedParentExitCode = 10 then begin
       Log('[SeedParent] exit 10 — 기존 부모계정 유지(방금 입력한 비밀번호 미적용) 고지 표시.');
-      // L2 ⓔ W-e7 (M7-2 · 2026-12-21): 평 MsgBox → SuppressibleMsgBox(글 그대로) — 무인 회(/SUPPRESSMSGBOXES)에서 창 기다림 0.
+      // L2 ⓔ W-e7 (M7-2 · 2026-12-21): 평 MsgBox → SuppressibleMsgBox · 글 그대로 — 무인 회(/SUPPRESSMSGBOXES)에서 창 기다림 0.
       SuppressibleMsgBox('기존 부모계정이 유지되었습니다.' + #13#10 +
              '방금 입력하신 비밀번호는 적용되지 않았습니다. 기존 비밀번호로 로그인해 주세요.' + #13#10 +
              '비밀번호를 잊으셨다면 고객센터에 문의해 주세요.', mbInformation, MB_OK, IDOK);
@@ -3607,7 +3607,7 @@ begin
       Log('[20260804작1] 워치독 기동만 실패(exit=2) — Guardian/재부팅으로 자가복구 예정. 설치 계속.');
       if not G_StartupWarnShown then begin
         G_StartupWarnShown := True;
-        // L2 ⓔ W-e7 (M7-2 · 2026-12-21): 평 MsgBox → SuppressibleMsgBox(글 그대로) — 무인 회(/SUPPRESSMSGBOXES)에서 창 기다림 0.
+        // L2 ⓔ W-e7 (M7-2 · 2026-12-21): 평 MsgBox → SuppressibleMsgBox · 글 그대로 — 무인 회(/SUPPRESSMSGBOXES)에서 창 기다림 0.
         SuppressibleMsgBox('히트판 자동 관리 프로그램이 아직 시작되지 않았습니다.' + #13#10 +
                '잠시 후 자동으로 시작되며, 그래도 안 되면 PC를 다시 켜면 시작됩니다.',
                mbInformation, MB_OK, IDOK);
@@ -3623,7 +3623,7 @@ begin
       Log('[20260804작1] 워치독 등록 중 예상 못 한 오류(exit=3) — 서비스 상태 불명. 설치는 계속.');
       if not G_StartupWarnShown then begin
         G_StartupWarnShown := True;
-        // L2 ⓔ W-e7 (M7-2 · 2026-12-21): 평 MsgBox → SuppressibleMsgBox(글 그대로) — 무인 회(/SUPPRESSMSGBOXES)에서 창 기다림 0.
+        // L2 ⓔ W-e7 (M7-2 · 2026-12-21): 평 MsgBox → SuppressibleMsgBox · 글 그대로 — 무인 회(/SUPPRESSMSGBOXES)에서 창 기다림 0.
         SuppressibleMsgBox('히트판 자동 관리 프로그램 설정을 마치지 못했습니다.' + #13#10 +
                '히트판 사용에는 지장이 없지만, 자동 업데이트가 동작하지 않을 수 있습니다.' + #13#10 +
                '고객센터에 문의해 주세요.',
@@ -3770,7 +3770,7 @@ begin
       // ★ 봉합 20260707작2 (W2-3): 폴백으로 여는 localhost 화면에서 로그인이 안 될 수 있음을 명시.
       //   종전 문구는 터널 지연만 안내해, 고객이 열린 localhost 화면에서 로그인 실패를 반복하며
       //   "설치가 잘못됐다"고 오판하는 함정이 있었다(워치독 자동 복구 = 헌법 #28·#30 정합 안내).
-      // L2 ⓔ W-e7 (M7-2 · 2026-12-21): 평 MsgBox → SuppressibleMsgBox(글 그대로) — 무인 회(/SUPPRESSMSGBOXES)에서 창 기다림 0.
+      // L2 ⓔ W-e7 (M7-2 · 2026-12-21): 평 MsgBox → SuppressibleMsgBox · 글 그대로 — 무인 회(/SUPPRESSMSGBOXES)에서 창 기다림 0.
       SuppressibleMsgBox('히트판 ERP 설치가 완료되었으나, 외부 터널 활성화에 시간이 필요합니다.' + #13#10 + #13#10 +
              '잠시 후 열리는 임시 화면(localhost)에서는 로그인이 안 될 수 있습니다.' + #13#10 +
              '워치독이 자동 복구를 마치면(보통 5~10분) 아래 정식 주소로 접속해 주세요:' + #13#10 +
