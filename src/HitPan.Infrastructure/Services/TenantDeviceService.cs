@@ -482,7 +482,7 @@ public sealed class TenantDeviceService : ITenantDeviceService
                 await _audit.LogAsync("device_reapply_after_revoke", "device", id,
                     // ⬛ [낡은 줄 · DF-E-382 (PL-206 · PL-247)] reason: "폐기된 기기의 재신청 — 등록 전 상태로 회귀 (20260820작3)", ct: ct);
                     // 🔴 DF-E-382 — 감사 기록은 남긴다(행동 이름 그대로 · U-3). 상태를 바꾸지 않았다는 사실만 적는다.
-                    reason: "폐기된 기기로 다시 접속 — 상태는 그대로 · 마지막 접속만 기록 (DF-E-382)", ct: ct);
+                    reason: "폐기된 기기로 다시 접속 — 상태는 그대로 · 마지막 접속만 기록", ct: ct);
 
                 // 🔴 사장님 문구 (2026-08-20): *"폐기된 기기입니다. 관리자의 재승인이 필요합니다."*
                 //   ⚠️ 폐기였다는 사실을 **숨기지 않는다** — 그냥 대기와 구분되어야 직원이 상황을 안다.
@@ -574,7 +574,7 @@ public sealed class TenantDeviceService : ITenantDeviceService
                 await _audit.LogAsync("device_reapply", "device", id,
                     // ⬛ [낡은 줄 · DF-E-382 (PL-206 · PL-247)] reason: "거절된 기기의 재신청", ct: ct);
                     // 🔴 DF-E-382 — 감사 기록은 남긴다(행동 이름 그대로 · U-3). 상태를 바꾸지 않았다는 사실만 적는다.
-                    reason: "거절된 기기로 다시 접속 — 상태는 그대로 · 마지막 접속만 기록 (DF-E-382)", ct: ct);
+                    reason: "거절된 기기로 다시 접속 — 상태는 그대로 · 마지막 접속만 기록", ct: ct);
 
                 return (false, "기기 승인 대기 중입니다.", id, false);
             }
