@@ -83,6 +83,31 @@ public class InstallerL2StaticGateTests
         Assert.Contains("HpLogPreFail(153)", body, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// 3V-L2-15: 멈춤 갈래 150 · 151 · 152 · 153 마다 — 번호 로그 뒤 첫 「Exit;」 앞에 「Result := False;」 가 있고,
+    /// 그 Exit 가 옛 「계속 설치」 줄(YES/NO 머리 · LOCAL 대입 · 증표 비움)보다 앞이어야 한다. 한 갈래의 Exit 만 지워도 빨강.
+    /// </summary>
+    [Theory]
+    [InlineData(150)]
+    [InlineData(151)]
+    [InlineData(152)]
+    [InlineData(153)]
+    public void SG1_멈춤갈래마다_False_Exit가_옛계속설치줄보다_먼저(int code)
+    {
+        string body = string.Join("\n", CodeLines(Body(Iss(), "function NextButtonClick(")));
+        int at = body.IndexOf($"HpLogPreFail({code})", StringComparison.Ordinal);
+        Assert.True(at > 0, $"{code} 갈래가 없다.");
+        int exit = body.IndexOf("Exit;", at, StringComparison.Ordinal);
+        Assert.True(exit > 0, $"{code} 뒤 Exit 가 없다.");
+        int fls = body.IndexOf("Result := False;", at, StringComparison.Ordinal);
+        Assert.True(fls > 0 && fls < exit, $"{code} 갈래 Exit 앞에 Result := False 가 없다.");
+        foreach (var cont in new[] { "SkipResponse := MsgBox(", "G_TenantCode := 'LOCAL'", "G_SignedProof := '';" })
+        {
+            int c = body.IndexOf(cont, at, StringComparison.Ordinal);
+            Assert.True(c < 0 || exit < c, $"{code} 갈래 Exit 보다 옛 계속 설치 줄 '{cont}' 이 먼저 온다 — 닿는 길이 열려 있다.");
+        }
+    }
+
     [Fact]
     public void SG1_UninstallRun_워치독줄은_주석이다()
     {
