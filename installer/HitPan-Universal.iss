@@ -263,6 +263,34 @@ var
   // L2 ⓔ W-e2 (2026-12-21 · 작업지시서 docs/설계/20261221_L2_설치기묶음_설계_작업지시서_초안.md §3 · §7):
   //   CallBootstrapApi 가 실패한 갈래 — 0 = 실패 아님 / 151 = 응답은 왔으나 거절 / 152 = 본사 확인 서버에 연결 안 됨(DC-736).
   G_BootstrapOutcome: Integer;
+  // L2 ⓑ W-b2 (DC-735 · 2026-12-21 · L2 작업지시서 §2 · §4): 이번 회가 파일 복사를 시작하기 **앞** 의 PC 상태.
+  //   'none' = ㉰ 빈 PC / 'partial' = ㉯ 못 끝난 PC / 'done' = ㉮ 정상 설치 PC. ssInstall 첫 줄에서 한 번 정한다
+  //   (그 뒤 표지가 이번 회 'started' 로 바뀌므로 앞 상태를 여기 남겨 W-b5 가 본다).
+  G_HpPrevState: String;
+  // L2 ⑽ · ⓒ W-c3: 기한 있는 명령 부름의 출력 파일 이름이 겹치지 않게 하는 번호.
+  G_HpExecSeq: Integer;
+
+// ============================================================
+// L2 ⓑ W-b1 (DC-735 · 2026-12-21 · L2 작업지시서 §2) — 설치 상태 표지
+// ============================================================
+//   {commonappdata}\HitPan\install-state.txt 한 줄: state=started|failed|done code= at= ver=
+//   값 · 비번 · 키 · 시리얼은 적지 않는다. 쓰기 실패는 로그 한 줄만 남기고 설치는 계속한다(#15).
+//   쓰는 때: started = ssInstall 첫 줄(파일 복사 앞) · failed = HpRecordFail 첫 실패 · done = ssPostInstall 끝(실패 0 일 때).
+procedure HpWriteInstallState(const State: String; Code: Integer);
+var
+  Dir, Line: String;
+begin
+  Dir := ExpandConstant('{commonappdata}\HitPan');
+  if not DirExists(Dir) then
+    if not ForceDirectories(Dir) then
+      Log('[L2 W-b1] 설치 상태 표지 폴더를 만들지 못함');
+  Line := 'state=' + State + ' code=' + IntToStr(Code) +
+          ' at=' + GetDateTimeString('yyyy-mm-dd_hh:nn:ss', '-', ':') + ' ver={#AppVersion}';
+  if SaveStringToFile(Dir + '\install-state.txt', Line + #13#10, False) then
+    Log('[L2 W-b1] 설치 상태 표지 = ' + State + ' code=' + IntToStr(Code))
+  else
+    Log('[L2 W-b1] 설치 상태 표지를 쓰지 못함(state=' + State + ') — 설치는 계속');
+end;
 
 // ============================================================
 // DF-E-370-⑹ W1 — P2 실패 적기 절차 (모든 실패 자리가 이것 하나만 부른다)
@@ -315,6 +343,8 @@ begin
   G_HpFailCode := Code;
   G_HpFailSite := Site;
   G_HpFailGuide := HpFailGuideText(Code);
+  // L2 ⓑ W-b1: 첫 실패 때 설치 상태 표지를 failed 로(㉯ 못 끝난 PC 표시 · 다시 실행 때 W-b5 가 본다).
+  HpWriteInstallState('failed', Code);
   Log('HITPAN-INSTALL-FAIL code=' + IntToStr(Code) + ' site=' + Site);
   if Detail <> '' then
     Log('[HITPAN-INSTALL-FAIL detail] ' + Detail);
@@ -2020,6 +2050,7 @@ end;
 //   (AppId F4E2A1D0..., 64-bit HKLM `..\Uninstall\{AppId}_is1`) 존재 여부. 이 코드베이스가 이미
 //   FileExists(ExpandConstant('{app}\...')) 관용구를 쓰고 있어(예: L1245 db.conf) 안전한 판정이다.
 //   축 B(재설치 경로에서 taskkill /IM 자체의 hang 방어)는 다음 작지서 P1 로 분리(CTO 결재).
+//   → DF-E-370-⑽ 로 닫음(L2 걸음2 · 2026-12-21 · StopRunningComponentsBounded · 377-2 설계 §10 덧).
 //
 //   판정 방식 (CTO B-1 재검토): 애초 레지스트리 언인스톨 키를 보려 했으나, 이 [Code] 섹션은 리터럴
 //   중괄호를 문자열에 쓴 사례가 0건이고(Inno Pascal 에서 '{' 는 주석 시작 문자라 전처리기 오해 위험),
@@ -2032,6 +2063,295 @@ begin
   // db.conf 가 있으면 이전 설치가 있었다는 뜻(제거 후 재설치에도 살아남음). 없으면 백지 최초 설치.
   Result := FileExists(ExpandConstant('{app}\db.conf'))
          or FileExists(ExpandConstant('{app}\hitpan-keys.conf'));
+end;
+
+// ============================================================
+// L2 ⓑ W-b2 (DC-735 · 2026-12-21 · L2 작업지시서 §2) — 이번 회 앞 PC 상태 가르기
+// ============================================================
+//   IsPreviouslyInstalled 본문은 그대로 둔다(#1). 이 함수는 로그 갈래 · W-b5(키 다시 씀) 판단에만 쓴다.
+//   'done'    = ㉮ 표지 done · 또는 표지 없음 + registry.json 있음(표지 생기기 전 옛 설치본 = ㉮ 로 셈)
+//   'partial' = ㉯ 표지 started · failed · 또는 표지 없음 + 흔적(db.conf · keys) 있음 + registry.json 없음
+//   'none'    = ㉰ 그 밖(빈 PC)
+function HpInstallState(): String;
+var
+  StateFile, Content: String;
+  Lines: TArrayOfString;
+  i: Integer;
+begin
+  StateFile := ExpandConstant('{commonappdata}\HitPan\install-state.txt');
+  if FileExists(StateFile) then begin
+    Content := '';
+    if LoadStringsFromFile(StateFile, Lines) then begin
+      for i := 0 to GetArrayLength(Lines) - 1 do
+        Content := Content + Lines[i];
+    end else
+      Log('[L2 W-b2] 설치 상태 표지를 읽지 못함 — 흔적으로 가름');
+    if Pos('state=done', Content) > 0 then begin
+      Result := 'done';
+      Exit;
+    end;
+    if (Pos('state=started', Content) > 0) or (Pos('state=failed', Content) > 0) then begin
+      Result := 'partial';
+      Exit;
+    end;
+  end;
+  if FileExists(ExpandConstant('{commonappdata}\HitPan\registry.json')) then
+    Result := 'done'
+  else if IsPreviouslyInstalled() then
+    Result := 'partial'
+  else
+    Result := 'none';
+end;
+
+function HpInstallStateLabel(const State: String): String;
+begin
+  if State = 'done' then
+    Result := '㉮(정상 설치 PC)'
+  else if State = 'partial' then
+    Result := '㉯(못 끝난 PC)'
+  else
+    Result := '㉰(빈 PC)';
+end;
+
+// ============================================================
+// L2 ⑽ W-b3 · W-b4 · ⓒ W-c3 (2026-12-21 · L2 작업지시서 §4 · §6 · 377-2 설계 §3 U3 · U4 · §10 B1) — 기한 있는 부름 한 벌
+// ============================================================
+//   설치(재설치 정지) · 제거 두 길이 같이 쓴다(같은 뿌리 = 기한 없는 대기 · 중복 0).
+//   🔴 taskkill /IM 은 쓰지 않는다 — 이미지 열거가 Sandbox 에서 무한 hang(DeinitializeSetup 07-21 주석 · B). 거름(sc query) + PID 지정만.
+//   명령은 기다리지 않고 띄운 뒤(ewNoWait) 끝 표지 파일을 TimeoutSec 동안만 기다린다 — 기한 없는 부름 0.
+//   출력 파일은 시스템 임시 폴더(GetTempDir · 설치 · 제거 모두 쓸 수 있음)에 두고 읽은 뒤 지운다. 값 · 비번이 든 명령은 이 함수로 부르지 않는다.
+function HpExecBounded(const Tag, CmdLine: String; TimeoutSec: Integer; var Output: String): Boolean;
+var
+  OutFile, DoneFile: String;
+  Lines: TArrayOfString;
+  i, Waited, ResultCode: Integer;
+begin
+  Result := False;
+  Output := '';
+  G_HpExecSeq := G_HpExecSeq + 1;
+  OutFile := AddBackslash(GetTempDir) + 'hp-l2-' + Tag + '-' + IntToStr(G_HpExecSeq) + '.txt';
+  DoneFile := OutFile + '.done';
+  // cmd /C "명령 > 파일 2>&1 & (echo done)> 끝표지" — 바깥 따옴표 한 겹은 cmd 가 벗긴다(:1635 · ExecLogged 고친 꼴과 같음).
+  if not Exec(ExpandConstant('{cmd}'),
+       '/C "' + CmdLine + ' > "' + OutFile + '" 2>&1 & (echo done)> "' + DoneFile + '""',
+       '', SW_HIDE, ewNoWait, ResultCode) then begin
+    Log('[L2 기한부름][' + Tag + '] 띄우지 못함 · 코드 ' + IntToStr(ResultCode));
+    Exit;
+  end;
+  Waited := 0;
+  while (not FileExists(DoneFile)) and (Waited < TimeoutSec * 1000) do begin
+    Sleep(250);
+    Waited := Waited + 250;
+  end;
+  if not FileExists(DoneFile) then begin
+    Log('[L2 기한부름][' + Tag + '] ' + IntToStr(TimeoutSec) + '초 기한 넘김 — 기다리지 않고 다음으로');
+    Exit;
+  end;
+  if LoadStringsFromFile(OutFile, Lines) then begin
+    for i := 0 to GetArrayLength(Lines) - 1 do
+      Output := Output + Lines[i] + #10;
+  end else
+    Log('[L2 기한부름][' + Tag + '] 출력 파일을 읽지 못함');
+  if not DeleteFile(OutFile) then
+    Log('[L2 기한부름][' + Tag + '] 출력 파일을 지우지 못함');
+  if not DeleteFile(DoneFile) then
+    Log('[L2 기한부름][' + Tag + '] 끝 표지 파일을 지우지 못함');
+  Result := True;
+end;
+
+// 서비스 상태: 0 = 없음(조회 결과에 STATE 줄 없음 · 1060 등) / 1 = 멈춤(STOPPED) / 2 = 그 밖(돎 · 멈추는 중) / -1 = 조회 기한 넘김.
+function HpServiceState(const Svc: String): Integer;
+var
+  Output: String;
+begin
+  if not HpExecBounded('scq-' + Svc, 'sc query ' + Svc, 10, Output) then begin
+    Result := -1;
+    Exit;
+  end;
+  if Pos('STATE', Output) = 0 then
+    Result := 0
+  else if Pos('STOPPED', Output) > 0 then
+    Result := 1
+  else
+    Result := 2;
+end;
+
+// sc queryex 출력의 PID 줄 숫자(못 얻으면 0).
+function HpServicePid(const Svc: String): Integer;
+var
+  Output, Rest: String;
+  p, i: Integer;
+begin
+  Result := 0;
+  if not HpExecBounded('scqx-' + Svc, 'sc queryex ' + Svc, 10, Output) then Exit;
+  p := Pos('PID', Output);
+  if p = 0 then Exit;
+  Rest := Copy(Output, p + 3, 40);
+  p := Pos(':', Rest);
+  if p = 0 then Exit;
+  Rest := Trim(Copy(Rest, p + 1, 40));
+  i := 1;
+  while (i <= Length(Rest)) and (Rest[i] >= '0') and (Rest[i] <= '9') do
+    i := i + 1;
+  Result := StrToIntDef(Copy(Rest, 1, i - 1), 0);
+end;
+
+// 서비스 기한 멈춤(377-2 §10 B1): 거름 → sc stop → 2초 간격 폴링 TimeoutSec → 남으면 PID 로 taskkill /F /PID → 10초 폴링
+//   → DoDelete 면 sc delete. 넘김 · 실패는 Leftover 에 모으고 멈추지 않고 다음 차례로(377-2 §3-3).
+function HpStopServiceBounded(const Svc: String; DoDelete: Boolean; TimeoutSec: Integer; var Leftover: String): Boolean;
+var
+  Output: String;
+  St, Pid, i: Integer;
+begin
+  Result := True;
+  St := HpServiceState(Svc);
+  if St = 0 then begin
+    Log('[L2 기한멈춤] ' + Svc + ' 서비스 없음 — 건너뜀');
+    Exit;
+  end;
+  if St <> 1 then begin
+    if not HpExecBounded('scstop-' + Svc, 'sc stop ' + Svc, 10, Output) then
+      Log('[L2 기한멈춤] ' + Svc + ' 멈춤 요청 기한 넘김');
+    i := 0;
+    while (St <> 1) and (St <> 0) and (i < (TimeoutSec div 2)) do begin
+      Sleep(2000);
+      St := HpServiceState(Svc);
+      i := i + 1;
+    end;
+    if (St <> 1) and (St <> 0) then begin
+      Log('[L2 기한멈춤] ' + Svc + ' ' + IntToStr(TimeoutSec) + '초 안에 안 멈춤 — PID 로 강제 종료');
+      Pid := HpServicePid(Svc);
+      if Pid > 0 then begin
+        if not HpExecBounded('tkpid-' + Svc, 'taskkill /F /PID ' + IntToStr(Pid), 10, Output) then
+          Log('[L2 기한멈춤] ' + Svc + ' 강제 종료 기한 넘김');
+      end else
+        Log('[L2 기한멈춤] ' + Svc + ' PID 를 얻지 못함');
+      i := 0;
+      while (St <> 1) and (St <> 0) and (i < 5) do begin
+        Sleep(2000);
+        St := HpServiceState(Svc);
+        i := i + 1;
+      end;
+    end;
+  end;
+  if (St <> 1) and (St <> 0) then begin
+    Log('[L2 기한멈춤] ' + Svc + ' 남은 것 — 멈추지 못함');
+    Leftover := Leftover + Svc + ' ';
+    Result := False;
+  end else
+    Log('[L2 기한멈춤] ' + Svc + ' 멈춤 확인');
+  if DoDelete and (St <> 0) then begin
+    if not HpExecBounded('scdel-' + Svc, 'sc delete ' + Svc, 10, Output) then
+      Log('[L2 기한멈춤] ' + Svc + ' 지움 요청 기한 넘김');
+    if HpServiceState(Svc) = 0 then
+      Log('[L2 기한멈춤] ' + Svc + ' 서비스 지움 확인')
+    else begin
+      Log('[L2 기한멈춤] ' + Svc + ' 서비스가 아직 보임 — 남은 것');
+      Leftover := Leftover + Svc + '(지움) ';
+      Result := False;
+    end;
+  end;
+end;
+
+// L2 ⑽ W-b4 — 서비스가 아닌 프로세스(예약 작업이 띄운 HitPan.API.exe)를 /End 뒤 PID 로만 끝낸다.
+//   tasklist 한 번(기한 10초) → CSV 둘째 칸 PID 마다 taskkill /F /PID(각 기한 10초). 넘김은 Leftover 로.
+procedure HpKillImageBounded(const ImageName: String; var Leftover: String);
+var
+  Output, Rest, Dummy: String;
+  p, q, Pid, Killed: Integer;
+begin
+  if not HpExecBounded('tl-' + ImageName, 'tasklist /FI "IMAGENAME eq ' + ImageName + '" /FO CSV /NH', 10, Output) then begin
+    Log('[L2 W-b4] ' + ImageName + ' 목록 기한 넘김 — 남은 것');
+    Leftover := Leftover + ImageName + ' ';
+    Exit;
+  end;
+  Killed := 0;
+  Rest := Output;
+  p := Pos('","', Rest);
+  while p > 0 do begin
+    Rest := Copy(Rest, p + 3, Length(Rest));
+    q := Pos('"', Rest);
+    if q = 0 then break;
+    Pid := StrToIntDef(Copy(Rest, 1, q - 1), 0);
+    if Pid > 0 then begin
+      if HpExecBounded('tkimg-' + IntToStr(Pid), 'taskkill /F /PID ' + IntToStr(Pid), 10, Dummy) then
+        Killed := Killed + 1
+      else begin
+        Log('[L2 W-b4] ' + ImageName + ' PID ' + IntToStr(Pid) + ' 강제 종료 기한 넘김 — 남은 것');
+        Leftover := Leftover + ImageName + ' ';
+      end;
+    end;
+    q := Pos(#10, Rest);
+    if q = 0 then break;
+    Rest := Copy(Rest, q + 1, Length(Rest));
+    p := Pos('","', Rest);
+  end;
+  Log('[L2 W-b4] ' + ImageName + ' PID 지정 종료 ' + IntToStr(Killed) + ' 개');
+end;
+
+// L2 ⑽ W-b3 (2026-12-21) — 재설치 정지 기한판. 옛 StopRunningComponentsForReinstall 본문은 그대로 남긴다(#1 · 부르는 자리만 이 함수로).
+//   차례: 예약 작업 /End(옛 줄 그대로) → 워치독 서비스(T1 30초) → 터널 서비스(T2 30초) → API 프로세스 PID 종료(10초)
+//   → 파일 핸들 해제 4초(옛 줄 그대로). 지움은 하지 않는다(재설치 = 정지 · 뒤 단계가 다시 세움).
+procedure StopRunningComponentsBounded();
+var
+  ResultCode, i: Integer;
+  Leftover: String;
+begin
+  if not IsPreviouslyInstalled() then begin
+    Log('[재설치안전] 최초 설치 감지(이전 설치 흔적 없음) — 프로세스 정지 로직 건너뜀(hang 원천 차단)');
+    Exit;
+  end;
+  Log('[재설치안전] 파일 복사 전 기존 실행 프로세스 정지 시작(L2 ⑽ 기한 정지) 상태=' + HpInstallStateLabel(G_HpPrevState));
+  Leftover := '';
+  // ① ERP API — 예약 작업 종료(슬롯 1~5) — 옛 함수와 같은 줄
+  for i := 1 to 5 do begin
+    Exec(ExpandConstant('{cmd}'), '/C schtasks /End /TN "HitPan-ERP-API-tenant-' + IntToStr(i) + '"',
+         '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    Exec(ExpandConstant('{cmd}'), '/C schtasks /End /TN "HitPan-ERP-API-keepalive-' + IntToStr(i) + '"',
+         '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  end;
+  // ② 워치독 서비스 → ③ 터널 서비스(되살리는 쪽 먼저 · 377-2 §3-1 차례)
+  HpStopServiceBounded('HitPanWatchdog', False, 30, Leftover);
+  HpStopServiceBounded('cloudflared', False, 30, Leftover);
+  // ④ 예약 작업이 띄운 API 프로세스 — PID 로만(W-b4)
+  HpKillImageBounded('HitPan.API.exe', Leftover);
+  // ⑤ 파일 핸들 해제 대기(옛 줄과 같음)
+  Sleep(4000);
+  if Leftover <> '' then
+    Log('[재설치안전] 남은 것: ' + Leftover + '— 멈추지 않고 파일 복사로 넘어감');
+  Log('[재설치안전] 기존 실행 프로세스 정지 완료 — 파일 복사 진행 가능');
+end;
+
+// L2 ⓑ W-b5 (DC-735 ③ · #5 · 2026-12-21) — ㉯ 못 끝난 PC 에서만 부른다. hitpan-keys.conf 에 JWT_SECRET · ERP_ENCRYPTION_KEY 두 칸이
+//   다 있으면 그 값을 넘겨받은 변수에 넣는다. 하나라도 없으면 아무것도 바꾸지 않는다(새 키 그대로). 값은 로그에 적지 않는다.
+procedure HpReuseKeysIfPartial(var JwtKey, AesKey: String);
+var
+  Lines: TArrayOfString;
+  i: Integer;
+  OldJwt, OldAes: String;
+begin
+  if not FileExists(ExpandConstant('{app}\hitpan-keys.conf')) then begin
+    Log('[L2 W-b5] ㉯ 인데 키 파일 없음 — 새 키 그대로');
+    Exit;
+  end;
+  if not LoadStringsFromFile(ExpandConstant('{app}\hitpan-keys.conf'), Lines) then begin
+    Log('[L2 W-b5] ㉯ 키 파일을 읽지 못함 — 새 키 그대로');
+    Exit;
+  end;
+  OldJwt := '';
+  OldAes := '';
+  for i := 0 to GetArrayLength(Lines) - 1 do begin
+    if Pos('JWT_SECRET=', Lines[i]) = 1 then
+      OldJwt := Trim(Copy(Lines[i], Length('JWT_SECRET=') + 1, Length(Lines[i])));
+    if Pos('ERP_ENCRYPTION_KEY=', Lines[i]) = 1 then
+      OldAes := Trim(Copy(Lines[i], Length('ERP_ENCRYPTION_KEY=') + 1, Length(Lines[i])));
+  end;
+  if (OldJwt <> '') and (OldAes <> '') then begin
+    JwtKey := OldJwt;
+    AesKey := OldAes;
+    Log('[L2 W-b5] ㉯ 키 다시 씀(두 칸)');
+  end else
+    Log('[L2 W-b5] ㉯ 키 파일에 두 칸이 다 있지 않음 — 새 키 그대로');
 end;
 
 // ────────────────────────────────────────────────────────────────────────
@@ -2194,7 +2514,13 @@ begin
   // ★ 봉합 20260714작1 (W5): 파일 복사(ssInstall) 직전 = 기존 실행 프로세스 정지의 유일한 안전 시점.
   //   ssPostInstall(복사 후)에 하면 이미 잠금 사고가 끝난 뒤라 늦다.
   if CurStep = ssInstall then begin
-    StopRunningComponentsForReinstall();
+    // L2 ⓑ W-b1 · W-b2 (DC-735 · 2026-12-21): 파일 복사 앞 — 앞 회 PC 상태를 먼저 읽어 두고, 이번 회 표지를 started 로 쓴다.
+    G_HpPrevState := HpInstallState();
+    Log('[재설치안전] 상태=' + HpInstallStateLabel(G_HpPrevState));
+    HpWriteInstallState('started', 0);
+    // L2 ⑽ W-b3: 부르는 자리만 기한판으로 바꾼다 — 옛 함수 본문은 그대로 남는다(#1).
+    // StopRunningComponentsForReinstall();
+    StopRunningComponentsBounded();
     Exit;
   end;
   if CurStep <> ssPostInstall then Exit;
@@ -2224,6 +2550,11 @@ begin
   // 1. 보안 키 생성
   JwtKey := GenerateRandomKey(32);
   AesKey := GenerateRandomKey(32);
+  // L2 ⓑ W-b5 (DC-735 ③ · #5 · 2026-12-21): ㉯ 못 끝난 PC 를 다시 실행할 때만, 남은 hitpan-keys.conf 의 두 키가 다 있으면 그 값을 다시 쓴다
+  //   (앞 회에 이미 암호화해 적은 것을 풀 수 있게). ㉮ 「다시 설치」 갈래 · ㉰ 빈 PC 는 위 새 키 그대로(동작 변화 0).
+  //   로그에는 「키 다시 씀」 만 — 키 값은 적지 않는다.
+  if G_HpPrevState = 'partial' then
+    HpReuseKeysIfPartial(JwtKey, AesKey);
 
   // 🔴 R-1 봉합 (20260820작5, 사장님 지시) — root 비번을 통일한다.
   //
@@ -3435,6 +3766,10 @@ begin
     HpBurnSecretTemp(ProbeCnfFile);
     HpBurnSecretTemp(ProbeSqlFile);
   end;
+  // L2 ⓑ W-b1 · W-b6 (DC-735 ② · 2026-12-21): 실패 상태 칸이 비었을 때만 표지를 done 으로 — 거짓 완료 0.
+  //   실패 길(HpRecordFail)은 이미 failed 를 적었고, 실패 뒤 Exit 길은 이 줄에 오지 않는다.
+  if not G_HpFailed then
+    HpWriteInstallState('done', 0);
 end;
 
 // ============================================================
