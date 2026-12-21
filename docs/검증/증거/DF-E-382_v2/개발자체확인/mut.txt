@@ -1,0 +1,9 @@
+C:\Users\소순근\AppData\Local\Temp\claude\s\877003352358\scratchpad\wt_382\src\HitPan.Tests\bin\Debug\net8.0\HitPan.Tests.dll(.NETCoreApp,Version=v8.0)에 대한 테스트 실행
+지정된 패턴과 일치한 총 테스트 파일 수는 1개입니다.
+[xUnit.net 00:00:03.96]     DF382-a2 🔴 서비스가 allowed=false · id 없음을 줘도 로그인 401 0(기기 때문에 접속이 막히지 않는다) [FAIL]
+[xUnit.net 00:00:04.01]     DF382-e (보조·글자) Login.razor 주석 아닌 줄에 「기기 등록 안내」 · DeviceNewlyRegistered 분기 0 · Program.cs 주석 아닌 DeviceAuthMiddleware 등록 0 [FAIL]
+[xUnit.net 00:00:04.05]     DF382-a3 🔴 승인 대기 꼴 응답이 와도 대표 알림(device_pending) 0 · 대표 사원 찾기 0 [FAIL]
+[xUnit.net 00:00:04.06]     DF382-a1 🔴 처음 보는 지문 로그인(서비스가 newlyRegistered=true) → 응답 DeviceNewlyRegistered=false · DeviceNotice 빈 값 · DeviceId 그대로 [FAIL]
+[xUnit.net 00:00:04.07]     DF382-d 🔴 승인 라우트 6(gate-status · revoke · approve · reject · verify-key · reissue-key) = [NonAction] · 자료관리PC 넷 · is-main-pc · 목록 · admin-contact = 액션 [FAIL]
+
+실패!  - 실패:     5, 통과:     0, 건너뜀:     0, 전체:     5, 기간: 1 s - HitPan.Tests.dll (net8.0)
