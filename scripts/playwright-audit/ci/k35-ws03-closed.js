@@ -399,7 +399,10 @@ const WHAT = {
   //   ⇒ 로그인 없음 = /login 착지 · 로그인한 휴대폰 = 안내 — 둘 다 잰다(키 그대로 · 약하게 하지 않음).
   phone: '휴대폰 화면 크기 · /m/device-register(옛 QR 주소) — 로그인 없음 → /login 착지(MainLayout 문 · 화면 손 0) · 로그인한 휴대폰 → 「등록 없이 로그인」 안내 · 두 번 다 옛 등록 물음 0 · 옛 등록 요청 0 · 흰 띠 0',
   // ⬛ [낡은 줄 · DF-E-382 (PL-206 · PL-247 · 3-V V3-09)] gate: '기기 관문 · 메인PC 확인 길 그대로 — 새 직원 브라우저 세션으로 GET api/devices/gate-status · is-main-pc 둘 다 200',
-  gate: '기기 관문 닫힘 · 메인PC 확인 길 그대로 — 새 직원 브라우저 세션으로 GET api/devices/gate-status = 404(승인 라우트 [NonAction] · DF-E-382) · is-main-pc = 200',
+  // ⬛ [낡은 줄 · DF-E-382 v2 CI ui-k35 S3-3 (12-21 런 50704466947)] gate: '기기 관문 닫힘 · 메인PC 확인 길 그대로 — 새 직원 브라우저 세션으로 GET api/devices/gate-status = 404(승인 라우트 [NonAction] · DF-E-382) · is-main-pc = 200',
+  //   🔴 이 호스트는 API 가 화면(Blazor)도 같이 낸다(Program.cs:786 hasBlazor · :853 MapFallbackToFile("index.html")) → 라우트 없는 api 주소 = 404 가 아니라 폴백 index.html 200.
+  //   ⇒ 「닫힘」 = 같은 세션의 **없는 주소 대조와 바이트까지 같은 응답** + 컨트롤러 JSON 0 + (404 또는 text/html 폴백). 액션이 살아 있으면 JSON 200 → 빨강.
+  gate: '기기 관문 닫힘 · 메인PC 확인 길 그대로 — 새 직원 브라우저 세션으로 GET api/devices/gate-status = 없는 주소 대조(api/devices/k35-none-*)와 같은 응답(상태 · 형식 · 본문 해시 · 404 또는 SPA 폴백 index.html) · 컨트롤러 JSON 0(승인 라우트 [NonAction] · DF-E-382) · is-main-pc = 200',
   token: '닫힌 문 POST api/devices/mobile-token(대표 세션) → 처리기 도달 0(등록 토큰 표 · 기기 표 행 변화 0 · 처리기 글 0) · 상태 숫자 · 본문 꼴은 기록만',
   register: '닫힌 문 POST api/devices/mobile-register(대표 세션 · 시험 DB 에 심은 쓸 수 있는 토큰) → 처리기 도달 0(심은 토큰 안 쓰임 · 기기 표 행 변화 0 · 처리기 글 0) · 로그인 없는 호출 숫자도 기록만',
 };
@@ -814,6 +817,28 @@ async function closeKb(st, kb) {
   await kb.context.close().catch((e) => console.log(`K 닫힌문 컨텍스트 닫기 실패 ${L.errorName(e)}`));
 }
 // 흰 띠(화면 아래 오류 띠 #blazor-error-ui) 보임 여부
+// 🆕 DF-E-382 v2 CI S3-3 (12-21) — 원문 꼴 GET. 상태 · 형식(content-type 앞 토막) · 본문 해시 · JSON 여부만 남긴다(본문 출력 0).
+//   apiCall 과 같은 머리(User-Agent · Bearer · 기기 번호)를 써 같은 세션으로 읽힌다.
+async function rawGet(p, sess) {
+  const headers = { 'User-Agent': K.UA };
+  if (sess && sess.token) headers.Authorization = `Bearer ${sess.token}`;
+  if (sess && sess.deviceId) headers['X-HitPan-Device-Id'] = sess.deviceId;
+  const res = await fetch(`${K.BASE}${p}`, { method: 'GET', headers });
+  const text = await res.text();
+  const ctype = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  let isJson = false;
+  try {
+    if (text) {
+      JSON.parse(text);
+      isJson = true;
+    }
+  } catch (e) {
+    isJson = false; // JSON 아님 = 판정 재료(폴백 HTML · 빈 본문) — 오류 아님 · 이름만 기록
+    console.log(`원문 꼴 GET 본문 JSON 아님 (${L.errorName(e)})`);
+  }
+  return { status: res.status, ctype, isJson, sha: crypto.createHash('sha256').update(text).digest('hex') };
+}
+
 async function errBand(page) {
   return page.evaluate(() => {
     const e = document.getElementById('blazor-error-ui');
@@ -1132,13 +1157,21 @@ async function sceneHome(st) {
   try {
     if (!kb || !kb.tok.access) throw new K.KitStepError('로그인 세션 없음 — 장면 1 이 앞에서 섰다');
     const sess = { who: kb.who, token: kb.tok.access, deviceId: kb.tok.deviceId };
-    const g = await K.apiCall('GET', '/api/devices/gate-status', { sess });
+    // ⬛ [낡은 줄 · DF-E-382 v2 CI S3-3 12-21] const g = await K.apiCall('GET', '/api/devices/gate-status', { sess });
+    //   🔴 apiCall 은 상태 · JSON 만 돌려줘 폴백 HTML(200)과 컨트롤러 응답을 가르지 못한다 → 원문 꼴(rawGet)로 잰다.
+    const none = `/api/devices/k35-none-${crypto.randomBytes(8).toString('hex')}`; // 어느 라우트도 잡지 않는 주소(대조)
+    const ctl = await rawGet(none, sess);
+    const g = await rawGet('/api/devices/gate-status', sess);
     const m = await K.apiCall('GET', '/api/devices/is-main-pc', { sess });
     const isMain = m.json && typeof m.json === 'object' ? (m.json.isMainPc ?? m.json.IsMainPc ?? null) : null;
     // ⬛ [낡은 줄 · DF-E-382 (PL-206 · PL-247 · 3-V V3-09)] const pass = g.status === 200 && !!g.json && m.status === 200 && typeof isMain === 'boolean';
     // 🔴 DF-E-382 — gate-status 는 닫힘(404) 기대 · 메인PC 확인(is-main-pc)은 그대로 200
-    const pass = g.status === 404 && m.status === 200 && typeof isMain === 'boolean';
-    rec(st, 'gate', { pass, got: { gateStatus: g.status, gateBody: g.json ? 'JSON' : '없음', isMainPcStatus: m.status, isMainPc: isMain } });
+    // ⬛ [낡은 줄 · DF-E-382 v2 CI S3-3 12-21 — 폴백 200 을 못 읽음] const pass = g.status === 404 && m.status === 200 && typeof isMain === 'boolean';
+    const sameAsNone = g.status === ctl.status && g.ctype === ctl.ctype && g.sha === ctl.sha;
+    const fallbackOrNotFound = g.status === 404 || (g.status === 200 && g.ctype === 'text/html');
+    const closed = sameAsNone && fallbackOrNotFound && g.isJson === false && ctl.isJson === false;
+    const pass = closed && m.status === 200 && typeof isMain === 'boolean';
+    rec(st, 'gate', { pass, got: { gateStatus: g.status, gateType: g.ctype, gateJson: g.isJson, noneStatus: ctl.status, noneType: ctl.ctype, sameAsNone, isMainPcStatus: m.status, isMainPc: isMain } });
   } catch (e) {
     dev(st, 'gate', step3, e);
   } finally {
