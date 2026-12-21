@@ -398,7 +398,8 @@ const WHAT = {
   //   (MainLayout.razor:2 [Authorize] · :106 ~ :108 NotAuthorized → RedirectToLogin)을 써서 로그인 없으면 /login 으로 간다(main 과 같음).
   //   ⇒ 로그인 없음 = /login 착지 · 로그인한 휴대폰 = 안내 — 둘 다 잰다(키 그대로 · 약하게 하지 않음).
   phone: '휴대폰 화면 크기 · /m/device-register(옛 QR 주소) — 로그인 없음 → /login 착지(MainLayout 문 · 화면 손 0) · 로그인한 휴대폰 → 「등록 없이 로그인」 안내 · 두 번 다 옛 등록 물음 0 · 옛 등록 요청 0 · 흰 띠 0',
-  gate: '기기 관문 · 메인PC 확인 길 그대로 — 새 직원 브라우저 세션으로 GET api/devices/gate-status · is-main-pc 둘 다 200',
+  // ⬛ [낡은 줄 · DF-E-382 (PL-206 · PL-247 · 3-V V3-09)] gate: '기기 관문 · 메인PC 확인 길 그대로 — 새 직원 브라우저 세션으로 GET api/devices/gate-status · is-main-pc 둘 다 200',
+  gate: '기기 관문 닫힘 · 메인PC 확인 길 그대로 — 새 직원 브라우저 세션으로 GET api/devices/gate-status = 404(승인 라우트 [NonAction] · DF-E-382) · is-main-pc = 200',
   token: '닫힌 문 POST api/devices/mobile-token(대표 세션) → 처리기 도달 0(등록 토큰 표 · 기기 표 행 변화 0 · 처리기 글 0) · 상태 숫자 · 본문 꼴은 기록만',
   register: '닫힌 문 POST api/devices/mobile-register(대표 세션 · 시험 DB 에 심은 쓸 수 있는 토큰) → 처리기 도달 0(심은 토큰 안 쓰임 · 기기 표 행 변화 0 · 처리기 글 0) · 로그인 없는 호출 숫자도 기록만',
 };
@@ -1134,7 +1135,9 @@ async function sceneHome(st) {
     const g = await K.apiCall('GET', '/api/devices/gate-status', { sess });
     const m = await K.apiCall('GET', '/api/devices/is-main-pc', { sess });
     const isMain = m.json && typeof m.json === 'object' ? (m.json.isMainPc ?? m.json.IsMainPc ?? null) : null;
-    const pass = g.status === 200 && !!g.json && m.status === 200 && typeof isMain === 'boolean';
+    // ⬛ [낡은 줄 · DF-E-382 (PL-206 · PL-247 · 3-V V3-09)] const pass = g.status === 200 && !!g.json && m.status === 200 && typeof isMain === 'boolean';
+    // 🔴 DF-E-382 — gate-status 는 닫힘(404) 기대 · 메인PC 확인(is-main-pc)은 그대로 200
+    const pass = g.status === 404 && m.status === 200 && typeof isMain === 'boolean';
     rec(st, 'gate', { pass, got: { gateStatus: g.status, gateBody: g.json ? 'JSON' : '없음', isMainPcStatus: m.status, isMainPc: isMain } });
   } catch (e) {
     dev(st, 'gate', step3, e);
