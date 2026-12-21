@@ -115,6 +115,14 @@ public class InstallerL2StaticGateTests
             Assert.DoesNotContain("/IM ", body, StringComparison.Ordinal);
         }
         string step = Body(iss, "procedure CurStepChanged(");
+        // 3V-L2-09: iss 전체 산 줄에서 기한 없는 taskkill /IM 0 — 예외 둘만(개발명세서 §1-5 전수 셈):
+        //   ① 옛 StopRunningComponentsForReinstall 본문(부름 0 · #1 로 남김) ② DeinitializeSetup(377-2 §4 「0 줄」 · 3V-L2-03 남은 것).
+        string rest = iss.Replace(Body(iss, "procedure StopRunningComponentsForReinstall("), "", StringComparison.Ordinal)
+                         .Replace(Body(iss, "procedure DeinitializeSetup("), "", StringComparison.Ordinal);
+        var liveIm = CodeLines(rest).Where(l => l.Contains("taskkill /F /IM", StringComparison.Ordinal)).ToList();
+        Assert.True(liveIm.Count == 0, "기한 없는 taskkill /IM 산 줄:\n" + string.Join("\n", liveIm));
+        Assert.DoesNotContain(CodeLines(iss), l => l.Contains("StopRunningComponentsForReinstall()", StringComparison.Ordinal)
+                                                   && !l.Contains("procedure ", StringComparison.Ordinal));
         var calls = CodeLines(step).Where(l => l.Contains("StopRunningComponents", StringComparison.Ordinal)).ToList();
         Assert.Single(calls);
         Assert.Contains("StopRunningComponentsBounded();", calls[0], StringComparison.Ordinal);

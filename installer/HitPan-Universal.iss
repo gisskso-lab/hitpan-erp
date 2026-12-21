@@ -2546,6 +2546,8 @@ var
   // 봉합 20260731: 6-1 sc stop 종료코드 보관 — 1060(서비스 미등록)이면 taskkill 을 건너뛴다.
   //   Sandbox 에서 taskkill /IM 이 무한 hang 하는 것이 7/30 회귀 진범이었다(7/21작1 축 B).
   ScStopCode: Integer;
+  // 3V-L2-09: 6-1 기한 있는 정리의 「남은 것」 모음.
+  L2Leftover: String;
 begin
   // ★ 봉합 20260714작1 (W5): 파일 복사(ssInstall) 직전 = 기존 실행 프로세스 정지의 유일한 안전 시점.
   //   ssPostInstall(복사 후)에 하면 이미 잠금 사고가 끝난 뒤라 늦다.
@@ -3348,7 +3350,13 @@ begin
     else
     begin
       Log('[작10 P0-5][6-1-taskkill] 실행 — sc query=0(서비스 존재) → 잔존 프로세스 정리 필요');
-      ExecLogged('6-1-taskkill', 'taskkill /F /IM cloudflared.exe');
+      // 3V-L2-09 반영(DF-E-370-⑽ 같은 뿌리 · 2026-12-21): 아래 옛 /IM 줄은 지우지 않고 주석으로 남긴다(#1).
+      //   ㉮ 다시 설치 · ㉯ 다시 실행 길에서 이 자리에 닿으므로 W-b4 꼴(tasklist PID · 기한 있는 부름)로 바꾼다 — 기한 없는 /IM 0.
+      // ExecLogged('6-1-taskkill', 'taskkill /F /IM cloudflared.exe');
+      L2Leftover := '';
+      HpKillImageBounded('cloudflared.exe', L2Leftover);
+      if L2Leftover <> '' then
+        Log('[3V-L2-09][6-1-taskkill] 남은 것: ' + L2Leftover + '— 멈추지 않고 다음 단계로');
     end;
     Sleep(2000);
 
