@@ -1419,9 +1419,34 @@ async function tokFromStore(kb) {
     });
   if (t) {
     L.maskAndRegister(`TOKEN_ACCESS_K_STORE_${kb.who}`, t);
-    kb.tok.access = t;
-    console.log(`K 닫힌문 ${kb.who} 출입증 = 화면 저장소에서(응답 본문 못 읽음)`);
+    // ⬛ [낡은 줄 · DF-E-382 v2 CI S3BACK 12-21]     kb.tok.access = t;
+    // ⬛ [낡은 줄 · DF-E-382 v2 CI S3BACK 12-21]     console.log(`K 닫힌문 ${kb.who} 출입증 = 화면 저장소에서(응답 본문 못 읽음)`);
+    // 🔴 DF-E-382 v2 CI S3BACK(12-21) — 저장 값 = Base64(JSON 문자열)(HitPanProtectedLocalStorage.cs SetAsync) · 날값을 Bearer 로 쓰면 401
+    //   → 푼 값이 JWT(eyJ…)일 때만 출입증 · 푼 JWT 도 가림 등록 · 거절이면 줄 하나(값 출력 0) · 자체시험 K-C382a ~ b
+    const d = decodeStoredToken(t);
+    if (d.tok) {
+      if (d.tok !== t) L.maskAndRegister(`TOKEN_ACCESS_K_STORE_JWT_${kb.who}`, d.tok);
+      kb.tok.access = d.tok;
+      console.log(`K 닫힌문 ${kb.who} 출입증 = 화면 저장소에서(응답 본문 못 읽음 · 꼴 ${d.form})`);
+    } else {
+      console.log(`K 닫힌문 ${kb.who} 저장소 출입증 꼴 거절 — ${d.why}(값 출력 0 · 로그아웃 출입증 없음)`);
+    }
   }
+}
+// 🔴 DF-E-382 v2 CI S3BACK(12-21) — 화면 저장소 출입증 풀기(순수 · 값 글자는 why 에 넣지 않는다)
+//   ① 날값이 이미 eyJ 로 시작 → 그대로 ② 아니면 JSON.parse(atob(v)) 가 한 줄 문자열이고 eyJ 로 시작할 때만 ③ 그 밖 = 거절
+function decodeStoredToken(v) {
+  if (typeof v !== 'string' || v.length === 0) return { tok: null, form: null, why: '빈 값' };
+  if (v.startsWith('eyJ')) return { tok: v, form: 'JWT 날값', why: '' };
+  let s = null;
+  try {
+    s = JSON.parse(atob(v));
+  } catch (e) {
+    return { tok: null, form: null, why: `Base64 JSON 풀기 실패 ${L.errorName(e)}` };
+  }
+  if (typeof s !== 'string') return { tok: null, form: null, why: `푼 값이 문자열 아님(${s === null ? 'null' : typeof s})` };
+  if (!s.startsWith('eyJ') || /[\r\n]/.test(s)) return { tok: null, form: null, why: `푼 문자열이 JWT 꼴 아님(길이 ${s.length})` };
+  return { tok: s, form: 'Base64 JSON', why: '' };
 }
 // 불성립 = DEVICE 거짓(통과로 안 셈 · 설계 §7-2 「불성립 = ⚫ 장치」)
 function recDevice(st, name, got) {
@@ -2326,3 +2351,6 @@ module.exports = { KEY, HANDLER_WORDS, isWelcome, endCode, homeKnown, updateKnow
   // 🔴 고침 5(§8-16 ③ · 자체시험 K-C30a) — 누름 기준 불성립 칸
   // 🔴 고침 7(HQA 질문 2) — 제품 쪽 신호 판정을 자체시험에 내보낸다
   stallSum, stallOther, stallRelMs, backLandOk, fallClickTooLate, productSideFail };
+// 🔴 DF-E-382 v2 CI S3BACK(12-21) — 저장소 출입증 풀기 · 대체 길을 자체시험(K-C382a ~ b)이 직접 잰다(위 내보냄 줄은 그대로 · 덧붙임만)
+module.exports.decodeStoredToken = decodeStoredToken;
+module.exports.tokFromStore = tokFromStore;
