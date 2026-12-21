@@ -1,0 +1,6 @@
+R before log_lines=2 err_exists=True err_lines=0 obs_proc=0
+R after log_exists=False err_exists=False try1_log_lines=2 try1_err_exists=True
+R files=z5admin.ps1:8983,z5admin_err.txt:0,z5admin_log.txt:82,z5admin_v3.ps1:9138,z5admin_v3_err.txt:0,z5admin_v3_log.txt:10847,z5obs9.ps1:5020,z5obs9_try1_err.txt:0,z5obs9_try1_log.txt:122,z5read.ps1:6477,z5read_out.txt:2992
+
+---
+PM 메모(브라운킴 · 2026-12-17 · 위 = 실측 창 회신 원문 · 바꿈 0): 작13 §1 ① 끝 조건 그대로(기대 줄 같음) · 덧 N1 해당 0(err_exists=True). z5admin_v3_log.txt 10847 B = 운반 c104b5a3 파일 크기와 같음. 다음 = L 관찰기 3 판 다시.

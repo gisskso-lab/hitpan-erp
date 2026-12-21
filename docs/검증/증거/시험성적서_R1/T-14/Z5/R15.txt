@@ -1,0 +1,9 @@
+# 작15 R15 실측 창 회신 원문 (받음 2026-12-17 02:55Z 무렵 · sha256(LF) 3ea5cecd…8c34 일치 · 9 줄 · 비관리자 1 회 · 실측 창 「실측PC 인수인계서 § 12-17 마감」)
+R15 sha 일치 · 9 줄
+R15 pc_now=2026-12-17T02:55:15.0786315Z boot_now=2026-12-17T02:14:35.5000000Z boot_b8b=2026-12-17T02:14:35.0000000Z
+R15 win_n1074=1 prov=User32 qualifiers=32768 off_sec=-29
+R15 net_total=56379 scanned=170 hit=1 net_src=User32 net_eventid=1074 net_instanceid=2147484722 ws28a_match=False net_off_sec=-29 after_1074_to_boot15=141
+
+## PM 메모 (사실만 · 가름 = 검증팀 ④)
+- boot_now = boot_b8b(초 아래만 다름) → B8b 뒤 다시 시작 0 · win_n1074=1 = B8b sys1074 1 건과 같음 · scanned=170 < 60000 · hit=1 → §1 멈춤 칸 하나도 안 걸림.
+- 작15 §1 가름 표에 넣은 값: net_instanceid=2147484722(≠ 1074) · 15 − (−29) = 44 초(≤ 590) · after_1074_to_boot15 = 141(≤ 189).

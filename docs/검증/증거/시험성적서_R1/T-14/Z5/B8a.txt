@@ -1,0 +1,16 @@
+# 작14 B8a′ 실측 창 회신 원문 (받음 2026-12-17 01:51Z · sha256(LF) 2769676e… 일치 · 11 줄 · 비관리자 1 회)
+B8a pc_now=2026-12-17T01:51:10.3042682Z boot=2026-12-13T23:20:24.7728150Z
+B8a on_carry_branch=True exit=0
+B8a docs_uncommitted=19 docs_known=19 docs_other=0 exit=0
+B8a carry_remote=1 exit=0
+B8a obs9_lines=37 obs9_sha=b7a89a6c947439daa58418b5f6826cf5ad07fda23dd5cce8c789ed575ece7973 obs9_end_any=1 obs9_control_fail=0
+B8a obs9_end_done=1 wired_up=1
+B8a svc cloudflared status=Running
+B8a svc MariaDB status=Running
+B8a svc HitPanWatchdog status=Running
+(덩어리 밖 실행 0 · git 쓰기 0. 대기합니다.)
+
+## PM 메모 (작14 §1 대조)
+- on_carry_branch=True ✔ · docs_known=19 · docs_other=0 ✔ · carry_remote=1 ✔ · obs9_end_done=1 ✔ · 서비스 셋 Running ✔ → 멈춤 0 → 대표께 「PC 다시 시작」 청함.
+- obs9_lines=37 = 검증팀 걸음 9 판정이 센 W9_v3b 관찰기 원문 37 줄과 같음 · END 하나 · CONTROL_FAIL 0.
+- boot = 2026-12-13T23:20:24Z(다시 시작 앞 기준 · B8b boot 와 대조).

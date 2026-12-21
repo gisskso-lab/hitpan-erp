@@ -1,0 +1,31 @@
+W now=2026-12-16T23:51:37.9107240Z active=z5admin_v3_log.txt waited_sec=360
+W file=z5admin_v3_log.txt lines=144 poll_lines=120
+2026-12-16T23:26:28Z A0 start is_admin=True
+2026-12-16T23:26:29Z A0 api_port_is_5257=True slot=1 appsettings_url_eq_dbconf=True start_at=S3
+2026-12-16T23:27:30Z S3 base ok sec=61 cf=Running db=Running wd=Running ext=200 api=200 web=200
+2026-12-16T23:27:30Z S3 act start
+2026-12-16T23:27:31Z S3 act done sec=1 api_gone=True
+2026-12-16T23:32:30Z S3 result need_ok_le300=True first_ok_sec/bad_polls: api=33/2 ext=33/2 cf_missing_polls=0 cf_pid_changed=False
+2026-12-16T23:32:30Z S3 ev wd_n=75 d=0 d_ok=0 e=0 e_full=0 i=0 f_cool=0 emerg=0 reissue=0 scm7045_cf=0 guardian28008=0
+2026-12-16T23:33:31Z S5 base ok sec=60 cf=Running db=Running wd=Running ext=200 api=200 web=200
+2026-12-16T23:33:31Z S5 act start
+2026-12-16T23:33:32Z S5 act done sec=1 web_gone=True
+2026-12-16T23:38:32Z S5 result need_ok_le300=True first_ok_sec/bad_polls: web=31/2 extroot=15/0 ext=15/0 cf_missing_polls=0 cf_pid_changed=False
+2026-12-16T23:38:32Z S5 ev wd_n=75 d=0 d_ok=0 e=0 e_full=0 i=0 f_cool=0 emerg=0 reissue=0 scm7045_cf=0 guardian28008=0
+2026-12-16T23:39:32Z S6 base ok sec=60 cf=Running db=Running wd=Running ext=200 api=200 web=200
+2026-12-16T23:39:33Z S6 act start
+2026-12-16T23:39:33Z S6 act done sec=0 guardian_next_run_sec=67 wd=Stopped
+2026-12-16T23:44:33Z S6 result need_ok_le300=True first_ok_sec/bad_polls: wd=31/2 cf_missing_polls=0 cf_pid_changed=False
+2026-12-16T23:44:33Z S6 ev wd_n=78 d=0 d_ok=0 e=0 e_full=0 i=0 f_cool=0 emerg=0 reissue=0 scm7045_cf=0 guardian28008=1
+2026-12-16T23:45:34Z S7 base ok sec=61 cf=Running db=Running wd=Running ext=200 api=200 web=200
+2026-12-16T23:45:34Z S7 act start
+2026-12-16T23:45:36Z S7 act done sec=2 api_gone=True web_gone=True cf=Stopped db=Stopped
+2026-12-16T23:50:34Z S7 result need_ok_le300=True first_ok_sec/bad_polls: ext=41/3 api=41/3 web=33/2 cf=41/3 db=41/3 cf_missing_polls=0 cf_pid_changed=True
+2026-12-16T23:50:35Z S7 ev wd_n=81 d=0 d_ok=0 e=1 e_full=0 i=4 f_cool=0 emerg=0 reissue=0 scm7045_cf=0 guardian28008=0
+2026-12-16T23:51:35Z S7after base ok sec=61 cf=Running db=Running wd=Running ext=200 api=200 web=200
+2026-12-16T23:51:35Z END all_steps_done
+W file=z5admin_v3_err.txt lines=0 poll_lines=0
+W file=z5obs9_log.txt none
+W file=z5obs9_err.txt none
+
+# PM 덧(원문 아님): W 3 회 실행(23:36:12Z · 23:45:23Z · 23:51:37Z) · 앞 두 회 출력은 이 3 회째의 앞부분과 줄 단위로 같음(END 없음) · 진행 폴 120 줄 원문은 T1 운반(z5admin_v3_log.txt)으로 옴
