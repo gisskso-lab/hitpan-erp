@@ -160,13 +160,21 @@ Filename: "{tmp}\vc_redist.x64.exe"; Parameters: "/install /passive /norestart /
 
 [UninstallRun]
 Filename: "{app}\cloudflared.exe"; Parameters: "service uninstall"; Flags: runhidden; RunOnceId: "RemoveTunnelService"
-Filename: "{app}\watchdog\HitPan.Watchdog.exe"; Parameters: "uninstall"; Flags: runhidden; RunOnceId: "RemoveWatchdog"
+; L2 ⓒ DF-E-377-⑵ W-c1 U5-a (2026-12-21 · 377-2 설계 §3-1 · CTO K3 「주석으로 돌려 사유를 다는 것 = 수정」 이 건 한정):
+;   워치독 EXE 에는 「uninstall」 인자 갈래가 없어(Program.cs · #43 로 고치지 않음) 상주 감시로 떠 끝나지 않았다 → [UninstallRun] 기본 = 끝날 때까지 기다림 → 제거기 무한 대기.
+;   워치독 멈춤 · 지움은 [Code] CurUninstallStepChanged(usUninstall) 의 기한 있는 절차가 맡는다. 아래 옛 줄은 지우지 않고 주석으로 남긴다.
+; Filename: "{app}\watchdog\HitPan.Watchdog.exe"; Parameters: "uninstall"; Flags: runhidden; RunOnceId: "RemoveWatchdog"
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\hitpan-keys.conf"
 Type: filesandordirs; Name: "{app}\hitpan-tunnel.conf"
 Type: filesandordirs; Name: "{app}\tenant.conf"
 Type: filesandordirs; Name: "{app}\bootstrap.conf"
+; L2 ⓒ W-c1 U5-b · U1 (377-2 §4 ②): 이름 바꾼 워치독 EXE · Guardian 스크립트 지움
+Type: files; Name: "{app}\watchdog\HitPan.Watchdog.exe.removing"
+Type: files; Name: "{app}\scripts\Guardian.ps1"
+; L2 ⓒ W-c4 (§2 · §6): 설치 상태 표지도 지움 — 지운 PC = ㉰ 빈 PC
+Type: files; Name: "{commonappdata}\HitPan\install-state.txt"
 
 [Code]
 // ============================================================
@@ -3916,4 +3924,69 @@ begin
        '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 
   // db.conf 영역·bootstrap.conf 영역 잔재 영역 — Inno Setup 영역 [UninstallDelete] 영역 박힘
+end;
+
+// ============================================================
+// L2 ⓒ DF-E-377-⑵ W-c1 ~ W-c4 (2026-12-21 · L2 작업지시서 §6 · 377-2 설계 §3 U1 ~ U6 · §3-3 · §4 · PM 결재 §9 · §11)
+// ============================================================
+//   제거기가 끝나지 않던 것(워치독 EXE 「uninstall」 부름 무한 대기)을 설치기 쪽에서 닫는다 — 워치독 코드 0 줄(#43).
+//   차례(되살리는 쪽 먼저): U1 Guardian 작업 지움 → U2 API · WEB 작업 20 끝냄 · 지움 → U3 워치독 서비스(기한 30초 · 지움)
+//   → U5-b 워치독 EXE 이름 바꿈(옛 [UninstallRun] 줄이 남은 PC 에서 띄울 파일 0) → U4 터널 서비스(기한 30초 · 지움) → U6 남은 것.
+//   기한을 넘겨도 멈추지 않고 「남은 것」 에 모아 다음 차례로(전체 3분 안 목표). 기한 있는 부름 = 설치 · 제거 공용 한 벌(W-c3).
+//   MariaDB · 고객 DB · registry.json · db.conf · 환경변수 · Cloudflare 쪽은 지우지 않는다(377-2 §3-4 현행 · 대표 칸 몫).
+function HpUninstallTaskBounded(const TaskName: String; var Leftover: String): Boolean;
+var
+  Output: String;
+begin
+  Result := True;
+  if not HpExecBounded('ut-end', 'schtasks /End /TN "' + TaskName + '"', 10, Output) then
+    Log('[제거 377-2] 작업 끝냄 기한 넘김: ' + TaskName);
+  if not HpExecBounded('ut-del', 'schtasks /Delete /F /TN "' + TaskName + '"', 10, Output) then begin
+    Log('[제거 377-2] 작업 지움 기한 넘김: ' + TaskName);
+    Leftover := Leftover + TaskName + ' ';
+    Result := False;
+  end;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Leftover, WdExe: String;
+  i: Integer;
+begin
+  if CurUninstallStep <> usUninstall then Exit;
+  Leftover := '';
+  Log('[제거 377-2] 제거 절차 시작');
+  // U1 Guardian(워치독 되살림 작업)
+  HpUninstallTaskBounded('HitPanWatchdogGuardian', Leftover);
+  // U2 API · WEB 방아쇠 — keepalive 먼저, 그 뒤 tenant(DeinitializeSetup 의 20 개와 같은 이름 · 옛 함수 손대지 않음)
+  for i := 1 to 5 do begin
+    HpUninstallTaskBounded('HitPan-ERP-API-keepalive-' + IntToStr(i), Leftover);
+    HpUninstallTaskBounded('HitPan-ERP-WEB-keepalive-' + IntToStr(i), Leftover);
+  end;
+  for i := 1 to 5 do begin
+    HpUninstallTaskBounded('HitPan-ERP-API-tenant-' + IntToStr(i), Leftover);
+    HpUninstallTaskBounded('HitPan-ERP-WEB-tenant-' + IntToStr(i), Leftover);
+  end;
+  // U3 워치독 서비스 — 멈춤(T1 30초) · 남으면 PID 강제 종료 · 지움
+  HpStopServiceBounded('HitPanWatchdog', True, 30, Leftover);
+  // U5-b 워치독 EXE 이름 바꿈 — 옛 [UninstallRun] 줄이 남은 PC(덮어 설치)에서 그 줄이 띄울 파일이 없게 한다
+  WdExe := ExpandConstant('{app}\watchdog\HitPan.Watchdog.exe');
+  if FileExists(WdExe) then begin
+    if RenameFile(WdExe, WdExe + '.removing') then
+      Log('[제거 377-2] 워치독 EXE 이름 바꿈(.removing)')
+    else begin
+      Log('[제거 377-2] 워치독 EXE 이름 바꾸기 실패 — 남은 것');
+      Leftover := Leftover + 'HitPan.Watchdog.exe ';
+    end;
+  end;
+  // U4 터널 서비스 — 멈춤(T2 30초) · 남으면 PID 강제 종료 · 지움([UninstallRun] :162 는 남김 · K2)
+  HpStopServiceBounded('cloudflared', True, 30, Leftover);
+  // U6 남은 것
+  if Leftover = '' then
+    Log('[제거 377-2] 제거 절차 끝 — 남은 것 0')
+  else begin
+    Log('[제거 377-2] 제거 절차 끝 — 남은 것: ' + Leftover);
+    if not UninstallSilent then
+      MsgBox('일부 항목을 지우지 못했습니다. PC 를 다시 시작한 뒤 제거를 한 번 더 실행해 주세요.', mbInformation, MB_OK);
+  end;
 end;
