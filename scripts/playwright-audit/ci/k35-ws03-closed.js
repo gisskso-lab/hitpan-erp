@@ -1171,6 +1171,7 @@ async function sceneHome(st) {
     const fallbackOrNotFound = g.status === 404 || (g.status === 200 && g.ctype === 'text/html');
     const closed = sameAsNone && fallbackOrNotFound && g.isJson === false && ctl.isJson === false;
     const pass = closed && m.status === 200 && typeof isMain === 'boolean';
+    // ⬛ [낡은 줄 · DF-E-382 v2 CI S3-3 12-21] rec(st, 'gate', { pass, got: { gateStatus: g.status, gateBody: g.json ? 'JSON' : '없음', isMainPcStatus: m.status, isMainPc: isMain } });
     rec(st, 'gate', { pass, got: { gateStatus: g.status, gateType: g.ctype, gateJson: g.isJson, noneStatus: ctl.status, noneType: ctl.ctype, sameAsNone, isMainPcStatus: m.status, isMainPc: isMain } });
   } catch (e) {
     dev(st, 'gate', step3, e);
