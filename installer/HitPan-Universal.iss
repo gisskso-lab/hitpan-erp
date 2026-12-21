@@ -284,6 +284,17 @@ var
 //   {commonappdata}\HitPan\install-state.txt 한 줄: state=started|failed|done code= at= ver=
 //   값 · 비번 · 키 · 시리얼은 적지 않는다. 쓰기 실패는 로그 한 줄만 남기고 설치는 계속한다(#15).
 //   쓰는 때: started = ssInstall 첫 줄(파일 복사 앞) · failed = HpRecordFail 첫 실패 · done = ssPostInstall 끝(실패 0 일 때).
+//   3V-L2-10 반영(PM 설계 덧 12-21 · DC-111 ③ 「멀티슬롯 유지 · 다른 사업자 OK · 같은 사업자만 차단」):
+//   표지 줄 끝에 그 표지를 쓴 설치의 회사 표지 biz=(사업자번호 숫자 SHA-256 앞 16 자 · 로컬 전용 G_BizNoHash · 값 아님)를 적는다.
+//   ㉯ 판정(슬롯 다시 씀 · 키 다시 씀)은 이 표지가 지금 입력과 같을 때만 — 다르면 지금과 같은 막기 · 새 키.
+function HpBizTag(): String;
+begin
+  if G_BizNoHash = '' then
+    Result := 'biz=-'
+  else
+    Result := 'biz=' + Copy(G_BizNoHash, 1, 16);
+end;
+
 procedure HpWriteInstallState(const State: String; Code: Integer);
 var
   Dir, Line: String;
@@ -293,7 +304,8 @@ begin
     if not ForceDirectories(Dir) then
       Log('[L2 W-b1] 설치 상태 표지 폴더를 만들지 못함');
   Line := 'state=' + State + ' code=' + IntToStr(Code) +
-          ' at=' + GetDateTimeString('yyyy-mm-dd_hh:nn:ss', '-', ':') + ' ver={#AppVersion}';
+          ' at=' + GetDateTimeString('yyyy-mm-dd_hh:nn:ss', '-', ':') + ' ver={#AppVersion}' +
+          ' ' + HpBizTag();  // 3V-L2-10: 회사 표지(해시 앞 16 자)
   if SaveStringToFile(Dir + '\install-state.txt', Line + #13#10, False) then
     Log('[L2 W-b1] 설치 상태 표지 = ' + State + ' code=' + IntToStr(Code))
   else
@@ -315,6 +327,15 @@ begin
   for i := 0 to GetArrayLength(Lines) - 1 do
     if (Pos('state=started', Lines[i]) > 0) or (Pos('state=failed', Lines[i]) > 0) then
       Result := True;
+  // 3V-L2-10 반영: 표지를 쓴 설치의 회사 표지가 지금 입력한 사업자와 같을 때만 ㉯(다른 회사면 -2 · -1 막기 그대로).
+  if Result then begin
+    Result := False;
+    for i := 0 to GetArrayLength(Lines) - 1 do
+      if Pos(HpBizTag(), Lines[i]) > 0 then
+        Result := True;
+    if not Result then
+      Log('[3V-L2-10] 설치 상태 표지는 다른 회사 것 — ㉯ 아님(슬롯 막기 그대로)');
+  end;
   if Result then
     Log('[3V-L2-02] 설치 상태 표지 = ㉯ — 슬롯 판정은 같은 사업자 그 슬롯 다시 씀');
 end;
@@ -2126,6 +2147,11 @@ begin
       Result := 'done';
       Exit;
     end;
+    // 3V-L2-10 반영(PM 설계 덧 12-21 · DC-111 ③): 못 끝난 표지라도 다른 회사 것이면 ㉯ 로 다루지 않는다(키 다시 씀 0 · 새 키).
+    if ((Pos('state=started', Content) > 0) or (Pos('state=failed', Content) > 0)) and (Pos(HpBizTag(), Content) = 0) then begin
+      Result := 'other';
+      Exit;
+    end;
     if (Pos('state=started', Content) > 0) or (Pos('state=failed', Content) > 0) then begin
       Result := 'partial';
       Exit;
@@ -2145,6 +2171,8 @@ begin
     Result := '㉮(정상 설치 PC)'
   else if State = 'partial' then
     Result := '㉯(못 끝난 PC)'
+  else if State = 'other' then
+    Result := '다른 회사 표지(㉯ 아님 · 새 키 · 막기 그대로)'
   else
     Result := '㉰(빈 PC)';
 end;
