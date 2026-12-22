@@ -4,6 +4,9 @@
 #          C0-0 .. C0-8. Precedent = 20261215_c0_between_runs.ps1 (A3Method Policy dropped: L2 sec 2 = service only).
 #  Owner approval = PL-256 (C0 incl. stopping the watchdog, service / task / env / firewall delete) + PL-258 (1)
 #          (stopping a waiting / stuck reverted installer = -KillSetup only). Do not widen.
+#          + PL-261 (12-22 owner "wipe every HitPan trace as the manual says") = EventLog source keys (Cloudflared /
+#          HitPanWatchdog / HitPanSetup / other HitPan*), service keys left after the service is gone, the
+#          systemprofile AppData\Local\HitPan folder (C0-6b). Nothing else is added.
 #  L2 additions (sec 3-5):
 #    C0-pre : a setup process still alive (run left it at timeout) -> exit 9 unless -KillSetup (then kill by PID tree)
 #    C0-1   : if an uninstaller is already running (E3 run 6), no second one is started; the 3-min wait + one
@@ -15,6 +18,16 @@
 #    C0-8   : s0 fingerprint -> fp_c0.txt, compared with -Baseline (B0 or the bundle start fingerprint)
 #  2026-12-22 verifier return fixes F1 (@(Func) at every caller) - F2 (setup by name only) - F3 (TEMP folders with a
 #          HitPan-ERP-Setup*.tmp only) - F6 (runtime columns: B0 after runtimes; count shown at C0-8).
+#  2026-12-22 (2) after run 25 (cloudflared service install refused: EventLog\Application\Cloudflared key left by an
+#          earlier install; known, correct behaviour; C0 / s0 did not look there):
+#    C0-1   : K2 (verifier check sheet, K2): before-line shows HitPanWatchdog or cloudflared Running but pf_procs=0
+#             -> exit 12 (the process-path check is blind; nothing after it can be trusted)
+#    C0-6   : input folder removed when it is empty after the file wipe (an empty folder left by the harness broke
+#             the B0 'in_dir_files=nodir' compare = run 25 first try blocked)
+#    C0-6b  : traces as the manual lists them (CS manual sec 2-3, R1 pre-check B1s + B5, installer iss 6-1-3):
+#             each key is exported with reg.exe to $OutDir first (fixed ASCII file names), then deleted;
+#             one 'existed= left=' line each. A service key is deleted only when the service is gone from SCM.
+#    s0     : the same trace columns; an older B0 shows them as 'base=<missing>' on purpose (take B0 again).
 #  Must run ELEVATED. Every line appended to $OutDir\c0.log (outside repo); last line END.
 #  Prints no secret values: fixed names, counts, exit codes, times only.  -DryRun = reads only, writes nothing.
 #  ASCII-only source on purpose; saved with UTF-8 BOM.
@@ -22,6 +35,8 @@
 #        4 watchdog-uninstall count != 1 at 3 min | 5 still not finished 3 min after kill | 6 service not stopped
 #        7 msiserver precondition / MariaDB product count | 8 HitPan process still running from Program Files
 #        9 setup process alive without -KillSetup (or alive after kill) | 11 fingerprint differs from -Baseline
+#        12 K2: service Running but pf_procs=0 (blind process check) | 13 C0-6b a trace is still there after delete
+#        14 C0-6b service key present while the service still exists in SCM (not deleted; C0-2 did not finish)
 # =====================================================================
 param(
     [Parameter(Mandatory = $true)][string]$OutDir,
@@ -109,7 +124,13 @@ if ($DryRun) { Write-C0Line ("C0-0 would export " + $exp.Count) } else {
 }
 
 # ---------- C0-1 uninstaller (3 min, then one watchdog-uninstall kill, 3 min) ----------
-Write-C0Line ("C0-1 before svc HitPanWatchdog=" + (Get-SvcState 'HitPanWatchdog') + " cloudflared=" + (Get-SvcState 'cloudflared') + " MariaDB=" + (Get-SvcState 'MariaDB') + " pf_procs=" + @(Get-PfProcs).Count + " unins_alive=" + (Get-UninsCount))
+$pfBefore = @(Get-PfProcs).Count
+$runSvc = @(foreach ($rn in 'HitPanWatchdog', 'cloudflared') { if ((Get-SvcState $rn) -like 'Running/*') { $rn } }).Count
+Write-C0Line ("C0-1 before svc HitPanWatchdog=" + (Get-SvcState 'HitPanWatchdog') + " cloudflared=" + (Get-SvcState 'cloudflared') + " MariaDB=" + (Get-SvcState 'MariaDB') + " pf_procs=" + $pfBefore + " unins_alive=" + (Get-UninsCount))
+# 2026-12-22 (2) K2: a Running HitPan service always has a process under Program Files\HitPan. 0 = the window cannot
+#   see service process paths (blind) -> every later pf_procs=0 would be a false clean. Stop before touching anything.
+Write-C0Line ("C0-1 k2 running_hitpan_svcs=$runSvc pf_procs=$pfBefore")
+if ($runSvc -gt 0 -and $pfBefore -eq 0) { Stop-C0 12 'k2_service_running_but_pf_procs_0 (process check blind; PM -> verifier)' }
 $already = (Get-UninsCount) -gt 0
 if ($app -or $already) {
     if (-not $DryRun) {
@@ -200,10 +221,19 @@ if ($stEx -and -not $DryRun) { Remove-Item -LiteralPath $stf -Force -ErrorAction
 Write-C0Line ("C0-6 install-state.txt existed=$stEx left=" + (Test-Path -LiteralPath $stf))
 $inLeft = if (Test-Path -LiteralPath $InDir) { @(Get-ChildItem -LiteralPath $InDir -File -Force -ErrorAction SilentlyContinue) } else { @() }
 Write-C0Line ("C0-6 input_dir_leftover_files=" + $inLeft.Count + " (3V-L2-06 observation)")
+if ($DryRun -and (Test-Path -LiteralPath $InDir)) { Write-C0Line ("C0-6 input_dir would_remove_if_empty_after_wipe other_entries=" + @(Get-ChildItem -LiteralPath $InDir -Force -ErrorAction SilentlyContinue | Where-Object { $_.PSIsContainer }).Count) }
 if (-not $DryRun) {
     foreach ($f in $inLeft) {
         try { [System.IO.File]::WriteAllBytes($f.FullName, (New-Object byte[] 256)) } catch { Write-C0Line ('C0-6 input_overwrite_error=' + $_.Exception.GetType().Name) }
         Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue
+    }
+    # 2026-12-22 (2): an empty input folder is removed too (B0 shape = 'nodir'); a folder with anything left stays
+    if (Test-Path -LiteralPath $InDir) {
+        $inAll = @(Get-ChildItem -LiteralPath $InDir -Force -ErrorAction SilentlyContinue).Count
+        if ($inAll -eq 0) {
+            try { Remove-Item -LiteralPath $InDir -Force -ErrorAction Stop } catch { Write-C0Line ('C0-6 input_dir_remove_error=' + $_.Exception.GetType().Name) }
+        }
+        Write-C0Line ("C0-6 input_dir_entries_after_wipe=$inAll removed_empty=" + (-not (Test-Path -LiteralPath $InDir)))
     }
     Write-C0Line ("C0-6 input_dir_files_now=" + $(if (Test-Path -LiteralPath $InDir) { @(Get-ChildItem -LiteralPath $InDir -File -Force).Count } else { 'nodir' }))
 }
@@ -218,6 +248,62 @@ foreach ($p in $paths) {
 $app2 = Find-AppKey
 if ($app2 -and -not $DryRun) { Remove-Item -LiteralPath $app2 -Recurse -Force }
 Write-C0Line ("C0-6 app_key_before=" + [bool]$app2 + " after=" + [bool](Find-AppKey))
+
+# ---------- C0-6b traces as the manual lists them (2026-12-22 (2), owner "wipe every HitPan trace") ----------
+#   CS manual sec 2-3 / installer iss 6-1-3: cloudflared decides "already installed" by its OWN EventLog source key,
+#   not by SCM; sc delete leaves that key and every later service install is refused. R1 pre-check B5 (3 source keys)
+#   and B1s (systemprofile AppData\Local\HitPan). Keys: reg.exe export to $OutDir first, then delete. Folder: file
+#   count only (it can hold a pre-update DB dump: never copied).
+$EVA = 'HKLM:\SYSTEM\CurrentControlSet\Services\EventLog\Application'
+$SPH = 'C:\Windows\System32\config\systemprofile\AppData\Local\HitPan'
+$script:trLeft = 0
+function Remove-TraceKey([string]$label, [string]$psKey, [string]$file) {
+    if (-not (Test-Path -LiteralPath $psKey)) { Write-C0Line ("C0-6b $label existed=False left=False"); return }
+    if ($DryRun) { Write-C0Line ("C0-6b $label existed=True would export $file then delete"); return }
+    $expPath = Join-Path $OutDir $file
+    & reg.exe export (Get-RegPath $psKey) $expPath /y | Out-Null
+    $rc = $LASTEXITCODE
+    $expOk = ($rc -eq 0) -and (Test-Path -LiteralPath $expPath)
+    if ($expOk) {
+        try { Remove-Item -LiteralPath $psKey -Recurse -Force -ErrorAction Stop } catch { Write-C0Line ("C0-6b $label delete_error=" + $_.Exception.GetType().Name) }
+    }
+    $trL = [bool](Test-Path -LiteralPath $psKey)
+    if ($trL) { $script:trLeft++ }
+    Write-C0Line ("C0-6b $label existed=True export_rc=$rc delete_tried=$expOk left=$trL")
+}
+foreach ($evN in 'Cloudflared', 'HitPanWatchdog', 'HitPanSetup') { Remove-TraceKey ('evtlog_' + $evN) (Join-Path $EVA $evN) ('trace_evtlog_' + $evN + '.reg') }
+$evOther = @(Get-ChildItem -LiteralPath $EVA -ErrorAction SilentlyContinue | Where-Object { ([string]$_.PSChildName) -like 'HitPan*' -and @('HitPanWatchdog', 'HitPanSetup') -notcontains ([string]$_.PSChildName) })
+Write-C0Line ("C0-6b evtlog_HitPan_other_count=" + $evOther.Count)
+$evJ = 0
+foreach ($evO in $evOther) { $evJ++; Remove-TraceKey ('evtlog_other' + $evJ) (Join-Path $EVA ([string]$evO.PSChildName)) ('trace_evtlog_other' + $evJ + '.reg') }
+foreach ($svN in 'cloudflared', 'HitPanWatchdog') {
+    $svKey = 'HKLM:\SYSTEM\CurrentControlSet\Services\' + $svN
+    if (-not (Test-Path -LiteralPath $svKey)) { Write-C0Line ("C0-6b svc_$svN existed=False left=False"); continue }
+    if (-not $DryRun) {
+        # 'marked for deletion' clears when the last handle closes: give it 10 s after C0-2
+        $svDl = (Get-Date).AddSeconds(10)
+        while ((Get-Service -Name $svN -ErrorAction SilentlyContinue) -and (Get-Date) -lt $svDl) { Start-Sleep -Seconds 1 }
+    }
+    if (Get-Service -Name $svN -ErrorAction SilentlyContinue) {
+        if ($DryRun) { Write-C0Line ("C0-6b svc_$svN existed=True service_present=True would_skip (C0-2 deletes the service first)"); continue }
+        Stop-C0 14 "svc_regkey_with_service_present_$svN (not deleted; C0-2 did not finish)"
+    }
+    Remove-TraceKey ('svc_' + $svN) $svKey ('trace_svc_' + $svN + '.reg')
+}
+if (-not $isAdmin) { Write-C0Line 'C0-6b systemprofile_HitPan existed=noadmin (unreadable without elevation)' }
+else {
+    $spEx = Test-Path -LiteralPath $SPH
+    $spFiles = if ($spEx) { @(Get-ChildItem -LiteralPath $SPH -File -Recurse -Force -ErrorAction SilentlyContinue).Count } else { 0 }
+    if ($spEx -and $DryRun) { Write-C0Line ("C0-6b systemprofile_HitPan existed=True files=$spFiles would delete") }
+    else {
+        if ($spEx) { try { Remove-Item -LiteralPath $SPH -Recurse -Force -ErrorAction Stop } catch { Write-C0Line ('C0-6b systemprofile_HitPan delete_error=' + $_.Exception.GetType().Name) } }
+        $spL = [bool](Test-Path -LiteralPath $SPH)
+        if ($spL) { $script:trLeft++ }
+        Write-C0Line ("C0-6b systemprofile_HitPan existed=$spEx files=$spFiles left=$spL")
+    }
+}
+Write-C0Line ("C0-6b traces_left=" + $script:trLeft)
+if ($script:trLeft -gt 0) { Stop-C0 13 'trace_left_after_delete (next install would be refused; PM)' }
 
 # ---------- C0-7 MariaDB (B0 = remove, B141 = keep, B0A3 = msiserver Disabled, product must be 0) ----------
 $msi = Get-Service -Name msiserver -ErrorAction SilentlyContinue

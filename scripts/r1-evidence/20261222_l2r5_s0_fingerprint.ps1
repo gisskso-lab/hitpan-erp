@@ -14,6 +14,13 @@
 #  Runtime columns (dotnet_sharedhost_key / aspnetcore8_shared_dirs / vc_x64_Installed / reboot_pending) are never
 #    reverted by C0 (verifier F6): take B0 AFTER the runtimes are installed. They are still compared (sec 3-1).
 #  2026-12-22 verifier return fixes: F2 (proc_setup by name) - F3 (temp_is_tmp_dirs_hitpan) - F6 (note above).
+#  2026-12-22 (2) trace columns (owner 12-22 "wipe every HitPan trace as the manual says"; run 25 cloudflared service
+#    install refused by a left EventLog source key): evtlog_src_* / evtlog_src_HitPan_other_count / svc_regkey_* /
+#    dir_systemprofile_HitPan. Basis = CS manual sec 2-3, R1 pre-check B1s + B5, installer iss 6-1-3.
+#    An OLDER fingerprint file (B0 taken before this change) has none of these keys, so -Compare prints
+#    'DIFF <key> base=<missing>' for each of them ON PURPOSE: B0 is taken again with this version (trace columns in).
+#    dir_systemprofile_HitPan = 'noadmin' when not elevated (that folder is unreadable to a normal user; Test-Path
+#    would say False there = a false clean).
 #  Exit: 0 = printed (and same as -Compare) | 1 = differs from -Compare | 2 = -Compare file missing / -OutFile exists
 # =====================================================================
 param(
@@ -101,6 +108,16 @@ Add-Fp 'fw_L2R5-BLOCK_rules' @(Get-NetFirewallRule -DisplayName 'L2R5-BLOCK-*' -
 Add-Fp 'old_local_shape' ((Test-Path -LiteralPath $PF) -and -not (Test-Path -LiteralPath (Join-Path $PD 'registry.json')))
 Add-Fp 'file_hitpan-keys.conf_sha256' (Get-ShaShort (Join-Path $PF 'hitpan-keys.conf'))
 Add-Fp 'file_registry.json_sha256' (Get-ShaShort (Join-Path $PD 'registry.json'))
+
+# ---- traces as the manual lists them (2026-12-22 (2); presence / count only, names of 'other' keys not printed) ----
+$EVA = 'HKLM:\SYSTEM\CurrentControlSet\Services\EventLog\Application'
+foreach ($n in 'Cloudflared', 'HitPanWatchdog', 'HitPanSetup') { Add-Fp ('evtlog_src_' + $n) (Test-Path -LiteralPath (Join-Path $EVA $n)) }
+$evOther = @(Get-ChildItem -LiteralPath $EVA -ErrorAction SilentlyContinue | Where-Object { ([string]$_.PSChildName) -like 'HitPan*' -and @('HitPanWatchdog', 'HitPanSetup') -notcontains ([string]$_.PSChildName) })
+Add-Fp 'evtlog_src_HitPan_other_count' $evOther.Count
+# service key left after the service is gone from SCM ('marked for deletion' / half removed)
+foreach ($n in 'cloudflared', 'HitPanWatchdog') { Add-Fp ('svc_regkey_' + $n) (Test-Path -LiteralPath ('HKLM:\SYSTEM\CurrentControlSet\Services\' + $n)) }
+$SPH = 'C:\Windows\System32\config\systemprofile\AppData\Local\HitPan'
+Add-Fp 'dir_systemprofile_HitPan' $(if ($isAdmin) { Test-Path -LiteralPath $SPH } else { 'noadmin' })
 
 # ---- processes (counts only) ----
 $procs = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)
