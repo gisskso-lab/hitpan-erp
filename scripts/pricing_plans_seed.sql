@@ -7,9 +7,7 @@
 --   plan_code 컬럼 0건 → 본 SQL은 plan_id 영역으로 정정
 --
 -- 가도 영역:
---   scp -i "C:\Users\소순근\Downloads\hitpan-key.pem" scripts\pricing_plans_seed.sql root@211.188.58.140:/tmp/
---   ssh -i "C:\Users\소순근\Downloads\hitpan-key.pem" root@211.188.58.140
---   mysql -u hitpan_back -p7THbr0zkaQ6XTYXgJDNkj320keYdg9PZ hitpan_backoffice < /tmp/pricing_plans_seed.sql
+--   (접속 명령 · 계정 · 비밀번호는 여기에 적지 않는다 — 20261223작1 · 운영 반영은 작업지시서 + 결재 뒤)
 
 -- ============================================================
 -- 기존 영역 점검 — 이미 박힌 영역 확인
