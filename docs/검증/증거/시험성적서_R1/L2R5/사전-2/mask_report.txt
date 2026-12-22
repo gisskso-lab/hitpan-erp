@@ -1,0 +1,19 @@
+# mask report (counts only - values 0) - literals_loaded=10 - rules=27 - carried 2026-12-22 09:02:51
+capture_log.txt | orig_bytes=1732 | out_bytes=1729 | masked: key_value=1
+raw_1_setuplog_Setup_Log_2026-12-14_003.txt | orig_bytes=2137870 | out_bytes=2134415 | masked: userprofile=3378 email=3
+raw_1_setuplog_Setup_Log_2026-12-15_001.txt | orig_bytes=1862071 | out_bytes=1857860 | masked: userprofile=4134 email=3
+raw_1_setuplog_Setup_Log_2026-12-17_001.txt | orig_bytes=2179811 | out_bytes=2176276 | masked: userprofile=3458 email=3
+raw_1_setuplog_Setup_Log_2026-12-19_001.txt | orig_bytes=1861751 | out_bytes=1857540 | masked: userprofile=4134 email=3
+raw_2_dbsetup_hitpan_dbsetup_diag.log | orig_bytes=418 | out_bytes=535 | masked: none
+raw_3_applogs_api_logs_hitpan-20261216.log | orig_bytes=247217 | out_bytes=247241 | masked: literal<TENANT>=4 tenant_domain=16 ipv4=1
+raw_3_applogs_api_logs_hitpan-20261217.log | orig_bytes=401700 | out_bytes=401736 | masked: tenant_domain=48 ipv4=3
+raw_3_applogs_api_logs_hitpan-20261218.log | orig_bytes=374923 | out_bytes=374923 | masked: none
+raw_3_applogs_api_logs_hitpan-20261219.log | orig_bytes=370178 | out_bytes=370180 | masked: tenant_domain=6 ipv4=1
+raw_3_applogs_api_logs_hitpan-20261220.log | orig_bytes=374910 | out_bytes=374910 | masked: none
+raw_3_applogs_api_logs_hitpan-20261221.log | orig_bytes=373613 | out_bytes=373613 | masked: none
+raw_3_applogs_api_logs_hitpan-20261222.log | orig_bytes=126277 | out_bytes=126277 | masked: none
+raw_4_watchdog_watchdog_events.txt | orig_bytes=8337317 | out_bytes=8387666 | masked: tenant_domain=25176
+raw_6_state_state_before_removal.txt | orig_bytes=1940 | out_bytes=1929 | masked: ipv4=2
+raw_7_secret_meta_not_carried_meta.txt | orig_bytes=457 | out_bytes=454 | masked: none
+SHA256SUMS_raw.txt | orig_bytes=1804 | out_bytes=1801 | masked: none
+# note: 4-part version numbers are masked as <IP>; standalone 10-digit runs as <BIZNO>; originals stay in the private folder
