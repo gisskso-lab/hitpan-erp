@@ -1,0 +1,24 @@
+# dev PC second pass (sec 6-2 regex set, mask.ps1 -ScanOnly, blob f6f834ca) over branch evidence/20261222-l2r5-pre2 @ c07da0f7 - 2026-12-22 09:11:00
+capture_log.txt hits=0
+filter_scan_measurePC.txt hits=0
+mask_report.txt hits=0
+not_carried_meta.txt hits=0
+raw_1_setuplog_Setup_Log_2026-12-14_003.txt hits=0
+raw_1_setuplog_Setup_Log_2026-12-15_001.txt hits=0
+raw_1_setuplog_Setup_Log_2026-12-17_001.txt hits=0
+raw_1_setuplog_Setup_Log_2026-12-19_001.txt hits=0
+raw_2_dbsetup_hitpan_dbsetup_diag.log hits=0
+raw_3_applogs_api_logs_hitpan-20261216.log hits=0
+raw_3_applogs_api_logs_hitpan-20261217.log hits=0
+raw_3_applogs_api_logs_hitpan-20261218.log hits=0
+raw_3_applogs_api_logs_hitpan-20261219.log hits=0
+raw_3_applogs_api_logs_hitpan-20261220.log hits=0
+raw_3_applogs_api_logs_hitpan-20261221.log hits=0
+raw_3_applogs_api_logs_hitpan-20261222.log hits=0
+raw_4_watchdog_watchdog_events.txt hits=0
+raw_6_state_state_before_removal.txt hits=0
+raw_7_secret_meta_not_carried_meta.txt hits=0
+SHA256SUMS.txt hits=0
+SHA256SUMS_raw.txt hits=0
+SCAN files=21 total_hits=0
+SCAN_EXIT=0
