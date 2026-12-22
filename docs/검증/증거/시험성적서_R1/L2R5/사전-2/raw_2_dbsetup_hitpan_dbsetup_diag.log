@@ -1,0 +1,9 @@
+===== db-setup ���� ���� 2026-12-16  9:23:49.91 ===== 
+[chk] MYSQL=C:\Program Files\MariaDB 11.4\bin\mysql.exe 
+[chk] CREATE/ALTER USER(SQL ���� ����) errorlevel=0 
+[chk] SET GLOBAL errorlevel=0 
+[chk] 1�� TBL_COUNT=[0] 
+[chk] import ���� TBL_COUNT=[0] EXISTING_DATA=[0] 
+[chk] �������� FINAL_COUNT=[154] USERS_OK=[1] 
+[chk] ���� Ȯ��(db.conf �� �״��) errorlevel=0 
+[chk] ��ġ ���� ���� ���� (exit 0 ����) 

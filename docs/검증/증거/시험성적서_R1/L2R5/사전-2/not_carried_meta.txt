@@ -1,0 +1,2 @@
+# files NOT carried (sec 6-2 / DC-682): name | bytes | sha256 - originals stay in the private folder
+raw_4_watchdog_watchdog_events.evtx | bytes=21041152 | sha256=92b46ff09df19474fd854733faed7d11491ccf3127affca4515585ef7633fadc | binary / not text | not carried

@@ -1,0 +1,28 @@
+svc_MariaDB=Running/Automatic
+svc_HitPanWatchdog=Running/Automatic
+svc_cloudflared=Running/Automatic
+svc_msiserver=Stopped/Manual
+listen_3306=2
+listen_5234=1
+listen_5257=1
+uninstall_entry=MariaDB 11.4 (x64) | <IP>
+uninstall_entry=MariaDB 11.4 (x64) | <IP>
+uninstall_entry=HitPan ERP 버전 1.3.69 | 1.3.69
+app_top=api,bootstrap.conf,cloudflared.exe,db.conf,hitpan_db.sql,hitpan-keys.conf,hitpan-start.bat,rollback,scripts,unins000.dat,unins000.exe,update-check.stamp,watchdog,web,web-server.ps1
+tasks_HitPan=HitPan-ERP-API-keepalive-1:Ready,HitPan-ERP-API-tenant-1:Running,HitPan-ERP-WEB-keepalive-1:Ready,HitPan-ERP-WEB-tenant-1:Running,HitPanWatchdogGuardian:Ready
+fw_HitPan=HitPan API (TCP 5257),HitPan API Slot 2 (TCP 5357),HitPan API Slot 3 (TCP 5457),HitPan API Slot 4 (TCP 5557),HitPan API Slot 5 (TCP 5657),HitPan cloudflared (UDP 443 fallback),HitPan cloudflared (UDP 7844),HitPan MariaDB (TCP 3306),HitPan Web (TCP 5234)
+env_HITPAN_SUBDOMAIN_present=False
+env_DB_PW_present=False
+env_JWT_SECRET_present=False
+pf_procs=3 names=cloudflared.exe,HitPan.API.exe,HitPan.Watchdog.exe
+logfile hitpan-20261216.log bytes=247217 lastwrite=2026-12-16 23:55:31
+logfile hitpan-20261217.log bytes=401700 lastwrite=2026-12-17 23:55:37
+logfile hitpan-20261218.log bytes=374923 lastwrite=2026-12-18 23:56:39
+logfile hitpan-20261219.log bytes=370178 lastwrite=2026-12-19 23:58:26
+logfile hitpan-20261220.log bytes=374910 lastwrite=2026-12-20 23:59:29
+logfile hitpan-20261221.log bytes=373613 lastwrite=2026-12-21 23:55:02
+logfile hitpan-20261222.log bytes=0 lastwrite=2026-12-22 00:00:02
+logfile Setup Log 2026-12-14 #003.txt bytes=2137870 lastwrite=2026-12-15 20:07:27
+logfile Setup Log 2026-12-15 #001.txt bytes=1862071 lastwrite=2026-12-17 11:14:08
+logfile Setup Log 2026-12-17 #001.txt bytes=2179811 lastwrite=2026-12-19 11:26:45
+logfile Setup Log 2026-12-19 #001.txt bytes=0 lastwrite=2026-12-19 11:33:06

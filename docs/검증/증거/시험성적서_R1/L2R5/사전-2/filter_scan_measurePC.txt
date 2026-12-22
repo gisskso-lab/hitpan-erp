@@ -1,0 +1,19 @@
+# filter scan (sec 6-2 regex set + literal values; counts only, values 0) - literals_loaded=10 - 2026-12-22 09:02:51
+capture_log.txt | raw_literal_hits=0 | raw_tenant_hits=0 | after_mask_regex_hits=0 | after_mask_literal_hits=0
+raw_1_setuplog_Setup_Log_2026-12-14_003.txt | raw_literal_hits=0 | raw_tenant_hits=0 | after_mask_regex_hits=0 | after_mask_literal_hits=0
+raw_1_setuplog_Setup_Log_2026-12-15_001.txt | raw_literal_hits=0 | raw_tenant_hits=0 | after_mask_regex_hits=0 | after_mask_literal_hits=0
+raw_1_setuplog_Setup_Log_2026-12-17_001.txt | raw_literal_hits=0 | raw_tenant_hits=0 | after_mask_regex_hits=0 | after_mask_literal_hits=0
+raw_1_setuplog_Setup_Log_2026-12-19_001.txt | raw_literal_hits=0 | raw_tenant_hits=0 | after_mask_regex_hits=0 | after_mask_literal_hits=0
+raw_2_dbsetup_hitpan_dbsetup_diag.log | raw_literal_hits=0 | raw_tenant_hits=0 | after_mask_regex_hits=0 | after_mask_literal_hits=0
+raw_3_applogs_api_logs_hitpan-20261216.log | raw_literal_hits=0 | raw_tenant_hits=4 | after_mask_regex_hits=0 | after_mask_literal_hits=0
+raw_3_applogs_api_logs_hitpan-20261217.log | raw_literal_hits=0 | raw_tenant_hits=0 | after_mask_regex_hits=0 | after_mask_literal_hits=0
+raw_3_applogs_api_logs_hitpan-20261218.log | raw_literal_hits=0 | raw_tenant_hits=0 | after_mask_regex_hits=0 | after_mask_literal_hits=0
+raw_3_applogs_api_logs_hitpan-20261219.log | raw_literal_hits=0 | raw_tenant_hits=0 | after_mask_regex_hits=0 | after_mask_literal_hits=0
+raw_3_applogs_api_logs_hitpan-20261220.log | raw_literal_hits=0 | raw_tenant_hits=0 | after_mask_regex_hits=0 | after_mask_literal_hits=0
+raw_3_applogs_api_logs_hitpan-20261221.log | raw_literal_hits=0 | raw_tenant_hits=0 | after_mask_regex_hits=0 | after_mask_literal_hits=0
+raw_3_applogs_api_logs_hitpan-20261222.log | raw_literal_hits=0 | raw_tenant_hits=0 | after_mask_regex_hits=0 | after_mask_literal_hits=0
+raw_4_watchdog_watchdog_events.txt | raw_literal_hits=0 | raw_tenant_hits=0 | after_mask_regex_hits=0 | after_mask_literal_hits=0
+raw_6_state_state_before_removal.txt | raw_literal_hits=0 | raw_tenant_hits=0 | after_mask_regex_hits=0 | after_mask_literal_hits=0
+raw_7_secret_meta_not_carried_meta.txt | raw_literal_hits=0 | raw_tenant_hits=0 | after_mask_regex_hits=0 | after_mask_literal_hits=0
+SHA256SUMS_raw.txt | raw_literal_hits=0 | raw_tenant_hits=0 | after_mask_regex_hits=0 | after_mask_literal_hits=0
+# result: after-mask hits 0 in every carried file

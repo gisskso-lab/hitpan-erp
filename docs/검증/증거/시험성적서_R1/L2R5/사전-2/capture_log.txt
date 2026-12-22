@@ -1,0 +1,23 @@
+CAP START at=2026-12-22 08:03:07 admin=True params=3
+ITEM1 setup_logs=4
+CAP item1 rel=1_setuplog\Setup Log 2026-12-14 #003.txt bytes=2137870 src_bytes=2137870 sha16=9ee9584b1f137f3e
+CAP item1 rel=1_setuplog\Setup Log 2026-12-15 #001.txt bytes=1862071 src_bytes=1862071 sha16=4b697a1d2d1c5df1
+CAP item1 rel=1_setuplog\Setup Log 2026-12-17 #001.txt bytes=2179811 src_bytes=2179811 sha16=46888b4277e49b18
+CAP item1 rel=1_setuplog\Setup Log 2026-12-19 #001.txt bytes=1861751 src_bytes=1861751 sha16=5f429d9c6270233c
+CAP item2 rel=2_dbsetup\hitpan_dbsetup_diag.log bytes=418 src_bytes=418 sha16=64049c8625bf5528
+ITEM3 app_logs=7
+CAP item3 rel=3_applogs\api\logs\hitpan-20261216.log bytes=247217 src_bytes=247217 sha16=c0befcc746bccc61
+CAP item3 rel=3_applogs\api\logs\hitpan-20261217.log bytes=401700 src_bytes=401700 sha16=797b0369e8614ac7
+CAP item3 rel=3_applogs\api\logs\hitpan-20261218.log bytes=374923 src_bytes=374923 sha16=3fa27a83bf8942cf
+CAP item3 rel=3_applogs\api\logs\hitpan-20261219.log bytes=370178 src_bytes=370178 sha16=012e8e5e687771d8
+CAP item3 rel=3_applogs\api\logs\hitpan-20261220.log bytes=374910 src_bytes=374910 sha16=5105bd2f6b175fcf
+CAP item3 rel=3_applogs\api\logs\hitpan-20261221.log bytes=373613 src_bytes=373613 sha16=2aa1a540140e096e
+CAP item3 rel=3_applogs\api\logs\hitpan-20261222.log bytes=126277 src_bytes=126277 sha16=0da4dc522ceb5c28
+CAP item4 rel=4_watchdog\watchdog_events.txt events=31469 sha16=236764527bcead92
+CAP item4 rel=4_watchdog\watchdog_events.evtx bytes=21041152 (not carried)
+ITEM5 cfdir1=absent
+ITEM5 cfdir2=absent
+CAP item6 lines=28 pf_procs=3 sha16=1a20a31804e41a8e
+CAP item7 <KEY>=<SECRET> (meta only)
+CAP files=16 total_bytes=39691605 fail=0
+CAP END rc=0
