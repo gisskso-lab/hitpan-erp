@@ -1,0 +1,5 @@
+# files NOT carried (sec 6-2 / DC-682): name | bytes | sha256 - originals stay in the private folder
+c0_00_system_env.reg | bytes=6154 | sha256=d506a441e8423dfb95faabfcb02f952f69fc62f13e7ecc82dc939c6c2ad61ac3 | registry export | not carried
+c0_00_uninstall_app.reg | bytes=1876 | sha256=507f76624e5cc2bed29b7ecf82d5158021ababbba2770e1c96498d8b36ff04ec | registry export | not carried
+c0_00_uninstall_maria1.reg | bytes=820 | sha256=b9501b34898d94a75f09c9cc82f258fab3e35efea36df7c1802df36a39e21a3e | registry export | not carried
+c0_00_uninstall_maria2.reg | bytes=3022 | sha256=2188ee81602e065e6b6d0c0c3f644658ed15ad91594ea335c03125992ac3618b | registry export | not carried

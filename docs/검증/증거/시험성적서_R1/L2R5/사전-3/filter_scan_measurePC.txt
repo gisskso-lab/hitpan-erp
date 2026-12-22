@@ -1,0 +1,9 @@
+# filter scan (sec 6-2 regex set + literal values; counts only, values 0) - literals_loaded=10 - 2026-12-22 10:00:51
+B0.txt | raw_literal_hits=0 | raw_tenant_hits=0 | after_mask_regex_hits=0 | after_mask_literal_hits=0
+b0_console.txt | raw_literal_hits=0 | raw_tenant_hits=0 | after_mask_regex_hits=0 | after_mask_literal_hits=0
+c0_00_c0.log | raw_literal_hits=0 | raw_tenant_hits=0 | after_mask_regex_hits=0 | after_mask_literal_hits=0
+c0_00_console.txt | raw_literal_hits=0 | raw_tenant_hits=0 | after_mask_regex_hits=0 | after_mask_literal_hits=0
+c0_00_fp_c0.txt | raw_literal_hits=0 | raw_tenant_hits=0 | after_mask_regex_hits=0 | after_mask_literal_hits=0
+c0b0_result.txt | raw_literal_hits=0 | raw_tenant_hits=0 | after_mask_regex_hits=0 | after_mask_literal_hits=0
+c0b0_wrap.ps1 | raw_literal_hits=0 | raw_tenant_hits=0 | after_mask_regex_hits=0 | after_mask_literal_hits=0
+# result: after-mask hits 0 in every carried file
