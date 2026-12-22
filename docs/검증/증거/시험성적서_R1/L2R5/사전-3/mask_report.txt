@@ -1,0 +1,9 @@
+# mask report (counts only - values 0) - literals_loaded=10 - rules=27 - carried 2026-12-22 10:00:51
+B0.txt | orig_bytes=1036 | out_bytes=1032 | masked: pw_word=1
+b0_console.txt | orig_bytes=2282 | out_bytes=1136 | masked: pw_word=1
+c0_00_c0.log | orig_bytes=3880 | out_bytes=3876 | masked: pw_word=1
+c0_00_console.txt | orig_bytes=7882 | out_bytes=3936 | masked: pw_word=1
+c0_00_fp_c0.txt | orig_bytes=1036 | out_bytes=1032 | masked: pw_word=1
+c0b0_result.txt | orig_bytes=26 | out_bytes=26 | masked: none
+c0b0_wrap.ps1 | orig_bytes=748 | out_bytes=748 | masked: none
+# note: 4-part version numbers are masked as <IP>; standalone 10-digit runs as <BIZNO>; originals stay in the private folder

@@ -1,0 +1,64 @@
+09:15:52 C0 start dry=False admin=True next=B0 kill_setup=False
+09:15:52 log ready (appended line by line; last line END = finished)
+09:15:52 C0-pre setup_procs=0
+09:15:52 C0-0 app_key=True maria_keys=2
+09:15:52 C0-0 export uninstall_app.reg rc=0
+09:15:52 C0-0 export uninstall_maria1.reg rc=0
+09:15:52 C0-0 export uninstall_maria2.reg rc=0
+09:15:52 C0-0 export system_env.reg rc=0
+09:15:52 C0-0 exported_files=4
+09:15:52 C0-1 before svc HitPanWatchdog=Running/Automatic cloudflared=Running/Automatic MariaDB=Running/Automatic pf_procs=3 unins_alive=0
+09:15:52 C0-1 uninstaller_exists=True name=unins000.exe
+09:15:52 C0-1 unins_start=09:15:52
+09:18:55 C0-1 not_done_at_3min unins_alive=2 watchdog_uninstall_count=1
+09:18:56 C0-1 watchdog_killed=1 alive_after=False at 09:18:56
+09:19:01 C0-1 launched_here=True exit=0
+09:19:01 C0-1 unins_end=09:19:01 seconds=189 app_key_after=False
+09:19:01 C0-1 after svc HitPanWatchdog=Running/Automatic cloudflared=Running/Automatic MariaDB=Running/Automatic pf_procs=3
+09:19:02 C0-2 HitPanWatchdog delete rc=0
+09:19:03 C0-2 cloudflared delete rc=0
+09:19:03 C0-3 tasks=4 running=2
+09:19:05 C0-3 tasks_left=0
+09:19:05 C0-3 pf_procs_left=0 names=
+09:19:05 C0-4 HITPAN_SUBDOMAIN present_before=False present_after=False
+09:19:05 C0-4 DB_<PW> present_before=False present_after=False
+09:19:05 C0-4 JWT_SECRET present_before=False present_after=False
+09:19:05 C0-4 other_HITPAN_star_names_left=0 (not deleted here; fingerprint decides)
+09:19:06 C0-5 'HitPan *' before=9 left=0
+09:19:06 C0-5 'L2R5-BLOCK-*' before=0 left=0
+09:19:06 C0-6 install-state.txt existed=False left=False
+09:19:06 C0-6 input_dir_leftover_files=0 (3V-L2-06 observation)
+09:19:06 C0-6 input_dir_files_now=nodir
+09:19:06 C0-6 C:\Program Files\HitPan existed=True left=False
+09:19:06 C0-6 C:\ProgramData\HitPan existed=True left=False
+09:19:06 C0-6 <USERPROFILE>\.cloudflared existed=False left=False
+09:19:06 C0-6 C:\Windows\System32\config\systemprofile\.cloudflared existed=False left=False
+09:19:06 C0-6 <USERPROFILE>\AppData\Local\Temp\hitpan_dbsetup_diag.log existed=True left=False
+09:19:06 C0-6 C:\Users\Public\Desktop\HitPan ERP.lnk existed=False left=False
+09:19:06 C0-6 C:\ProgramData\Microsoft\Windows\Start Menu\Programs\HitPan ERP existed=False left=False
+09:19:06 C0-6 app_key_before=False after=False
+09:19:06 C0-7 next=B0 msiserver_starttype=Manual DisableMSI=absent
+09:19:06 C0-7 maria_product_codes=1
+09:19:10 C0-7 msiexec_x_exit=0 seconds=3
+09:19:10 C0-7 maria_dir_after_msi=False left_now=False
+09:19:10 C0-7 MariaDB svc none
+09:19:11 C0-8 DIFF mysql_exe_3paths base=1 now=0
+09:19:11 C0-8 DIFF svc_MariaDB base=Running/Automatic now=none
+09:19:11 C0-8 DIFF svc_HitPanWatchdog base=Running/Automatic now=none
+09:19:11 C0-8 DIFF svc_cloudflared base=Running/Automatic now=none
+09:19:11 C0-8 DIFF dir_ProgramFiles_HitPan base=True now=False
+09:19:11 C0-8 DIFF file_db.conf base=True now=False
+09:19:11 C0-8 DIFF file_registry.json base=True now=False
+09:19:11 C0-8 DIFF uninstall_app_key base=True now=False
+09:19:11 C0-8 DIFF fw_HitPan_rules base=9 now=0
+09:19:11 C0-8 DIFF dir_MariaDB11.4 base=True now=False
+09:19:11 C0-8 DIFF MariaDB11.4_data_subdirs base=4 now=0
+09:19:11 C0-8 DIFF MariaDB11.4_my.ini_sha256 base=8f789c5a70eb1bbd72fd7c89e3583a26df340558e84241857fff92bfdffacb63 now=absent
+09:19:11 C0-8 DIFF maria_uninstall_keys base=2 now=0
+09:19:11 C0-8 DIFF temp_dbsetup_diag base=True now=False
+09:19:11 C0-8 DIFF desktop_lnk base=True now=False
+09:19:11 C0-8 DIFF startmenu_dir base=True now=False
+09:19:11 C0-8 DIFF file_hitpan-keys.conf_sha256 base=unreadable now=absent
+09:19:11 C0-8 DIFF file_registry.json_sha256 base=fac2d12bee32a7ffcdaebf59bc781fb6137286c184794524a662e1e27e659b1a now=absent
+09:19:11 C0-8 diff_keys=18 runtime_cols=0
+09:19:11 EXIT=11 fingerprint_differs_from_baseline (next run = blocked; 2 in a row = stop, PM -> CTO)
