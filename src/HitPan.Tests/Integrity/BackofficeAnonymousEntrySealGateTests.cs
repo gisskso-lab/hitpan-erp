@@ -276,6 +276,12 @@ public sealed class BackofficeAnonymousEntrySealGateTests : IDisposable
             var migrator = new SchemaMigrator(
                 DbConnString(), Path.Combine(RepoRoot(), "installer", "backoffice"), NullLogger<SchemaMigrator>.Instance);
             await migrator.ApplyAsync();
+
+            // 가입은 본사 요금표에 있는 요금제만 받는다(DF-L-004-⑸ · 20261223작2 갈래 ⓐ). 새로 세운 본사 요금표는
+            //   0행이라, 이 시험의 가입(PostSignupAsync 의 planType)이 쓰는 요금제 한 행을 먼저 넣는다.
+            await using var seed = new MySqlConnection(DbConnString());
+            await seed.ExecuteAsync(
+                "INSERT INTO pricing_plans (plan_id, plan_name, is_active, is_visible) VALUES ('basic', 'g0s-gate', 1, 1)");
             return true;
         }
         catch (MySqlException ex)
