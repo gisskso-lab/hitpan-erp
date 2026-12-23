@@ -349,7 +349,7 @@ public class Worker : BackgroundService
             _logger.LogWarning(ex, "[Update] 기동 시 Major 펜딩 복원 조회 실패 — 정기 루프에서 재평가");
         }
 
-        if (OperatingSystem.IsWindows() && _b.ShouldRunPostRebootCheck())
+        if (OperatingSystem.IsWindows() && WS28B_PostRebootCheck.ShouldRecoverAtStart(_b.ShouldRunPostRebootCheck(), _b.IsWithinPostBootWindow, () => _a.DetectRebootBeforeBoot(_b.BootTimeUtc)))
         {
             // P0-1 봉합(2026-06-20): 종전엔 플래그만 확인하고 ClearFlag 후 끝나, Windows Update
             // 강제 재부팅으로 터널이 깨져도 워치독이 "점검"만 하고 봉합을 안 했다(5/15 demo 6시간
