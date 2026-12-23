@@ -27,6 +27,10 @@
         @if (_isPlatformAdmin || _isPlatformOwner)
         {
             @* 2 대리점 관리 — 본사 전용 *@
+            @* 🔴 20261223 수정 F-S PR② T-20 DF-B-122-⑷ (CTO 전결 · 착수카드 §4 · 기준 :43 = 베타 후보에서 대리점 메뉴 닫힘/숨김 · PL-009 · PL-014 · DC-723)
+               아래 ⬛ 묶음은 지우지 않고 그림만 숨긴다 — 뒤 판에서 주석만 풀면 그대로 돌아온다.
+               숨김 ≠ 닫힘: 화면 주소 직접 열기 · 권한(BoPermission · BackofficePolicies · 화면 [Authorize])은 손 0(F-L 경계 밖 · R2 메모). *@
+            @* ⬛ 옛 줄(20261223 숨김 · 원문 그대로)
             <div class="bo2-nav-section">
                 <div class="bo2-nav-section-label">대리점 관리</div>
                 <NavLinkItem Href="/admin/resellers" Icon="store" Label="대리점 목록" Count="@_countResellers" />
@@ -34,6 +38,7 @@
                 <NavLinkItem Href="/admin/reseller-serials" Icon="qr_code" Label="대리점 시리얼" />
                 <NavLinkItem Href="/admin/reseller-settlements" Icon="monetization_on" Label="대리점 정산" />
             </div>
+            *@
 
             @* 3 고객 관리 *@
             <div class="bo2-nav-section">
@@ -63,10 +68,13 @@
             </div>
 
             @* 7 마케팅 *@
+            @* 🔴 20261223 수정 F-S PR② T-20 DF-B-122-⑷ — 프로모션 관리도 베타 후보에서 숨김(위 대리점 묶음과 같은 까닭 · 숨김 ≠ 닫힘) *@
+            @* ⬛ 옛 줄(20261223 숨김 · 원문 그대로)
             <div class="bo2-nav-section">
                 <div class="bo2-nav-section-label">마케팅</div>
                 <NavLinkItem Href="/admin/promotions" Icon="campaign" Label="프로모션 관리" />
             </div>
+            *@
 
             @* 8 설정 — 노출 조건은 platform_owner 다. System Config 는 안내 껍데기라 미노출.
                🔴 그 값은 토큰에 영영 들어가지 않는다 — BoRoles.DeriveAccountType 이 본사 2역할을
@@ -122,7 +130,8 @@
 
     // 카운트 뱃지 — 시드 0건 시 null로 숨김 처리
     private int? _countTenants = null;
-    private int? _countResellers = null;
+    // ⬛ 옛 줄(20261223 F-S PR② DF-B-122-⑷ — 읽는 곳이 숨긴 「대리점 목록」 줄 하나뿐이라 함께 주석 · 경고 0 · #19 · 숨김 풀 때 같이 풂):
+    // private int? _countResellers = null;
 
     // 안 읽은 CS — 화면 아래 띠(CsStatusBar)와 **같은 서비스**에서 읽는다(숫자 어긋남 방지)
     private int? _countCsUnread = null;
