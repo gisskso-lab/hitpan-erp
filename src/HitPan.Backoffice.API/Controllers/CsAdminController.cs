@@ -642,7 +642,7 @@ public class CsAdminController : ControllerBase
             return BadRequest(new { success = false, message = "통화 내용은 1~2000자입니다" });
 
         // 🔴 20261223 F-S 순 5(DF-B-131-⑷ · T-25 예-2 · 예-4) — 식별번호 꼴은 거절하지 않고 가려 저장한다
-        //   (기대값 :114 · :116 · DC-602). 가린 뒤 아래 Scan 이 카드 · 사업자 · 계좌 꼴만 계속 거절한다.
+        //   (기대값 :114 · :116 · DC-706). 가린 뒤 아래 Scan 이 카드 · 사업자 · 계좌 꼴만 계속 거절한다.
         //   가리기 전 값은 로그에 남기지 않는다. 가림은 길이를 바꾸지 않는다(위 1~2000자 검사 그대로).
         body = BoForbiddenFieldScanner.MaskResidentNo(body);
         var rule = BoForbiddenFieldScanner.Scan(body);
