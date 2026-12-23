@@ -19,6 +19,7 @@ namespace HitPan.Backoffice.API.Controllers;
 //   #15 — 빈 catch 금지
 //   #18·#22 — 본사 백오피스 DB(tenants 메타만, 평문 사업자번호는 ERP 로컬)
 //   #20 — 가입 → 활성 → 정지/복구 끊김 0
+//   20261223작4 L4 (DF-B-029-⑸) — 삭제는 정지 · 대기 고객만. 그 밖은 아무것도 안 지우고 409 (DeletableStatuses)
 [ApiController]
 [Route("api/backoffice/tenants")]
 [Authorize]
@@ -28,6 +29,11 @@ public class TenantsAdminController : ControllerBase
     private readonly ILogger<TenantsAdminController> _logger;
     private readonly IWebhookOutboundService _webhook;
     private readonly ICloudflareDomainService _cfDomain;
+
+    // 20261223작4 L4 — 고객 삭제를 허용하는 상태(허용 목록 · 이 한 곳만 본다).
+    //   근거: DC-723 본4 「쓰고 있는 고객사는 정지부터 해야만 지울 수 있게」 · T-22 예-4 · CTO 가름 Q-2 ㉮(정지 · 대기만).
+    //   active · trial · 모르는 값 · 새로 생기는 값은 모두 거절된다. DC-739 가 상태 값을 더하면 정지 입구와 같이 대조.
+    private static readonly HashSet<string> DeletableStatuses = new(StringComparer.Ordinal) { "suspended", "pending" };
 
     public TenantsAdminController(
         IConfiguration config,
@@ -228,6 +234,18 @@ public class TenantsAdminController : ControllerBase
         try
         {
             await using var db = await OpenAsync(ct);
+
+            // 20261223작4 L4 — 상태 가드: 지우기 · DNS 치우기 전에 상태부터 본다. 줄 없음 = 아래 404 그대로.
+            var tenantStatus = await db.QueryFirstOrDefaultAsync<string?>(
+                "SELECT status FROM tenants WHERE tenant_id = @Id",
+                new { Id = id });
+            if (tenantStatus is null)
+                return NotFound(new { success = false, message = "고객사를 찾을 수 없습니다." });
+            if (!DeletableStatuses.Contains(tenantStatus))
+            {
+                _logger.LogWarning("[TenantsAdmin] 삭제 거절 — 정지 · 대기 아님 id={Id} status={Status}", id, tenantStatus);
+                return Conflict(new { success = false, message = "사용 중인 고객사는 바로 삭제할 수 없습니다. 먼저 정지한 뒤 삭제해 주세요." });
+            }
 
             // 도메인 별칭 영역 저장된 영역 먼저 확인
             var domainAlias = await db.QueryFirstOrDefaultAsync<string?>(
