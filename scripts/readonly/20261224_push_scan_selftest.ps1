@@ -21,7 +21,16 @@ $cases = @(
     @('pw_value', 2, ($pw + '=abc')),
     @('warn_and_value', 2, ('insecure ' + $pw + 'less login ' + $pw + '=abc')),
     @('pw_less_other', 1, ($pw + 'less mode')),
-    @('warn_glued', 1, ('insecure ' + $pw + 'less login1'))
+    @('warn_glued', 1, ('insecure ' + $pw + 'less login1')),
+    @('warn_colon', 1, ('insecure ' + $pw + 'less login: Fake1234!')),
+    @('warn_space', 1, ('insecure ' + $pw + 'less login Fake1234!')),
+    @('warn_slash', 1, ('insecure ' + $pw + 'less login/Fake1234!')),
+    @('warn_dot_val', 1, ('insecure ' + $pw + 'less login. Fake1234!')),
+    @('warn_upper', 1, ('INSECURE ' + $pw + 'less login')),
+    @('ua_two_real', 1, 'Chrome/147.12.0.0'),
+    @('ua_last_real', 1, 'Chrome/147.0.0.12'),
+    @('mail', 1, ('a' + '@' + 'example.com')),
+    @('gh_token', 1, ('ghp' + '_' + 'FAKEFAKEFAKE1234'))
 )
 $root = Join-Path ([IO.Path]::GetTempPath()) ('scan_selftest_' + [Guid]::NewGuid().ToString('N'))
 $bad = 0

@@ -78,7 +78,7 @@ $ipAllow = @('0.0.0.0', '127.0.0.1')
 # 규칙 이름 → 그 규칙에서만 넘기는 글 꼴(걸린 자리가 이 꼴 안에 온전히 들 때만 넘김 · 대소문자 가림)
 $textAllow = @{
     'IPv4'          = '(?<![A-Za-z0-9])(?:Headless)?Chrome/[0-9]{1,3}\.0\.0\.0(?![0-9A-Za-z.:/])'
-    'PASSWORD 낱말' = '(?<![A-Za-z0-9])insecure passwordless login(?![A-Za-z0-9])'
+    'PASSWORD 낱말' = '(?<![A-Za-z0-9])insecure passwordless login(?=\.?\s*$)'
 }
 
 function Get-Hits([string[]]$Lines, [string]$Where) {
