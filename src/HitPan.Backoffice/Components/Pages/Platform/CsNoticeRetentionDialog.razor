@@ -25,8 +25,15 @@
             비워 두면 무기한입니다(기본값).
         </MudText>
 
+        @* ⬛ 20261223 F-S 순 14(DF-B-080-⑹ · T-25 예-7) — 옛 칸. Min · Max 가 입력을 말없이 잘라 붙여
+              0 → 1 · 3651 → 3650 으로 저장됐다(서버 거절까지 가지 않음). 기대값 :119 = 범위 밖은 저장하지 않고 알린다.
         <MudNumericField T="int?" @bind-Value="_retainDays" Label="보관 일수 (비우면 무기한)"
                          Variant="Variant.Outlined" Margin="Margin.Dense" Min="1" Max="3650"
+                         Style="max-width:240px" Class="mb-3" />
+        *@
+        <MudNumericField T="int?" @bind-Value="_retainDays" Label="보관 일수 (비우면 무기한)"
+                         Variant="Variant.Outlined" Margin="Margin.Dense"
+                         HelperText="1 ~ 3650일"
                          Style="max-width:240px" Class="mb-3" />
 
         <MudDivider Class="my-3" />
@@ -85,8 +92,24 @@
         }
     }
 
+    /// <summary>
+    /// 🔴 20261223 F-S 순 14(DF-B-080-⑹ · T-25 예-7) — 저장 앞 범위 검사. 서버(<c>CsAdminController.SetRetention</c>)와
+    /// <b>같은 식</b>이다: 0 이하 · 3650 초과 = 알림 글 · 빈 칸(무기한)과 1 ~ 3650 = 통과(<c>null</c>).
+    /// </summary>
+    public static string? RetentionDaysError(int? days) => days is <= 0 or > 3650
+        ? "보관 일수는 1 ~ 3650일 사이로 적어 주세요(비우면 무기한) — 저장하지 않았습니다."
+        : null;
+
     private async Task SaveAsync()
     {
+        // 🔴 20261223 F-S 순 14 — 범위 밖이면 알리고 저장하지 않는다(말없이 고쳐 저장 0 · 서버 거절도 그대로 산다).
+        var rangeError = RetentionDaysError(_retainDays);
+        if (rangeError is not null)
+        {
+            Snackbar.Add(rangeError, Severity.Warning);
+            return;
+        }
+
         _saving = true;
         try
         {

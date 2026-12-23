@@ -326,8 +326,11 @@ public class CsAdminController : ControllerBase
         var replyId = Guid.NewGuid().ToString();
         await db.ExecuteAsync(@"
             INSERT INTO bo_cs_replies
-                (reply_id, ticket_id, tenant_id, client_ticket_uid, body, replied_by_kind, approved_by, approved_at)
-            VALUES (@ReplyId, @Id, @TenantId, @Uid, @Body, 'hq', @AdminId, UTC_TIMESTAMP(6))",
+                -- ⬛ (reply_id, ticket_id, tenant_id, client_ticket_uid, body, replied_by_kind, approved_by, approved_at)
+            -- ⬛ VALUES (@ReplyId, @Id, @TenantId, @Uid, @Body, 'hq', @AdminId, UTC_TIMESTAMP(6))
+                -- 🔴 20261223 F-S 순 12(DF-B-076-⑻) — 답 만든 시각도 UTC 로 명시한다(14 일 창 = UTC 축 · DDL 기본값은 세션 시간대).
+                (reply_id, ticket_id, tenant_id, client_ticket_uid, body, replied_by_kind, approved_by, approved_at, created_at)
+            VALUES (@ReplyId, @Id, @TenantId, @Uid, @Body, 'hq', @AdminId, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))",
             new { ReplyId = replyId, Id = id, ticket.TenantId, ticket.Uid, Body = body, AdminId = adminId });
 
         _logger.LogInformation("[CS어드민] 답 작성 — ticket={Id}", id);
@@ -395,8 +398,11 @@ public class CsAdminController : ControllerBase
                     if (filled > 0)
                     {
                         await db.ExecuteAsync(@"
-                            INSERT INTO bo_cs_ticket_logs (ticket_id, from_status, to_status, actor_id)
-                            VALUES (@Id, '응대', @Via, @AdminId)",
+                            -- ⬛ INSERT INTO bo_cs_ticket_logs (ticket_id, from_status, to_status, actor_id)
+                            -- ⬛ VALUES (@Id, '응대', @Via, @AdminId)
+                            -- 🔴 20261223 F-S 순 12(DF-B-076-⑺) — 시각을 UTC 로 명시한다(같은 파일 V-6 꼴). DDL 기본값은 세션 시간대라 9 시간 어긋난다.
+                            INSERT INTO bo_cs_ticket_logs (ticket_id, from_status, to_status, actor_id, acted_at)
+                            VALUES (@Id, '응대', @Via, @AdminId, UTC_TIMESTAMP(6))",
                             new { Id = id, Via = AsCenterHandledVia, AdminId = adminId });
                     }
                 }
@@ -414,8 +420,11 @@ public class CsAdminController : ControllerBase
                    read_at = COALESCE(read_at, UTC_TIMESTAMP(6)),
                    read_by = COALESCE(read_by, @AdminId)
              WHERE id = @Id;
-            INSERT INTO bo_cs_ticket_logs (ticket_id, from_status, to_status, actor_id)
-            VALUES (@Id, @From, @To, @AdminId);",
+            -- ⬛ INSERT INTO bo_cs_ticket_logs (ticket_id, from_status, to_status, actor_id)
+            -- ⬛ VALUES (@Id, @From, @To, @AdminId);
+            -- 🔴 20261223 F-S 순 12(DF-B-076-⑺) — 시각을 UTC 로 명시한다(같은 파일 V-6 꼴). DDL 기본값은 세션 시간대라 9 시간 어긋난다.
+            INSERT INTO bo_cs_ticket_logs (ticket_id, from_status, to_status, actor_id, acted_at)
+            VALUES (@Id, @From, @To, @AdminId, UTC_TIMESTAMP(6));",
             new { Id = id, From = from, To = to, AdminId = adminId });
 
         return Ok(new { success = true });
@@ -511,8 +520,11 @@ public class CsAdminController : ControllerBase
         if (n == 0) return NotFound(new { success = false, message = "티켓이 없습니다" });
 
         await db.ExecuteAsync(@"
-            INSERT INTO bo_cs_ticket_logs (ticket_id, from_status, to_status, actor_id)
-            VALUES (@Id, '응대', @Via, @AdminId)",
+            -- ⬛ INSERT INTO bo_cs_ticket_logs (ticket_id, from_status, to_status, actor_id)
+            -- ⬛ VALUES (@Id, '응대', @Via, @AdminId)
+            -- 🔴 20261223 F-S 순 12(DF-B-076-⑺) — 시각을 UTC 로 명시한다(같은 파일 V-6 꼴). DDL 기본값은 세션 시간대라 9 시간 어긋난다.
+            INSERT INTO bo_cs_ticket_logs (ticket_id, from_status, to_status, actor_id, acted_at)
+            VALUES (@Id, '응대', @Via, @AdminId, UTC_TIMESTAMP(6))",
             new { Id = id, Via = via, AdminId = adminId });
         return Ok(new { success = true, handledVia = via });
     }
@@ -537,8 +549,11 @@ public class CsAdminController : ControllerBase
 
         await db.ExecuteAsync(@"
             UPDATE bo_cs_tickets SET category = @To WHERE id = @Id;
-            INSERT INTO bo_cs_ticket_logs (ticket_id, from_status, to_status, actor_id)
-            VALUES (@Id, CONCAT('분류:', @From), CONCAT('분류:', @To), @AdminId);",
+            -- ⬛ INSERT INTO bo_cs_ticket_logs (ticket_id, from_status, to_status, actor_id)
+            -- ⬛ VALUES (@Id, CONCAT('분류:', @From), CONCAT('분류:', @To), @AdminId);
+            -- 🔴 20261223 F-S 순 12(DF-B-076-⑺) — 시각을 UTC 로 명시한다(같은 파일 V-6 꼴). DDL 기본값은 세션 시간대라 9 시간 어긋난다.
+            INSERT INTO bo_cs_ticket_logs (ticket_id, from_status, to_status, actor_id, acted_at)
+            VALUES (@Id, CONCAT('분류:', @From), CONCAT('분류:', @To), @AdminId, UTC_TIMESTAMP(6));",
             new { Id = id, From = from, To = to, AdminId = adminId });
 
         return Ok(new { success = true });
@@ -562,8 +577,11 @@ public class CsAdminController : ControllerBase
 
         await db.ExecuteAsync(@"
             UPDATE bo_cs_tickets SET handler_id = @AdminId, handler_type = @Kind WHERE id = @Id;
-            INSERT INTO bo_cs_ticket_logs (ticket_id, from_status, to_status, actor_id)
-            VALUES (@Id, '배정', @Kind, @AdminId);",
+            -- ⬛ INSERT INTO bo_cs_ticket_logs (ticket_id, from_status, to_status, actor_id)
+            -- ⬛ VALUES (@Id, '배정', @Kind, @AdminId);
+            -- 🔴 20261223 F-S 순 12(DF-B-076-⑺) — 시각을 UTC 로 명시한다(같은 파일 V-6 꼴). DDL 기본값은 세션 시간대라 9 시간 어긋난다.
+            INSERT INTO bo_cs_ticket_logs (ticket_id, from_status, to_status, actor_id, acted_at)
+            VALUES (@Id, '배정', @Kind, @AdminId, UTC_TIMESTAMP(6));",
             new { Id = id, AdminId = adminId, Kind = kind });
 
         return Ok(new { success = true, handlerId = adminId, handlerType = kind });
@@ -585,8 +603,11 @@ public class CsAdminController : ControllerBase
         var at = req?.At ?? DateTime.UtcNow.AddHours(DefaultPromiseHours);
         await db.ExecuteAsync(@"
             UPDATE bo_cs_tickets SET promised_at = @At WHERE id = @Id;
-            INSERT INTO bo_cs_ticket_logs (ticket_id, from_status, to_status, actor_id)
-            VALUES (@Id, '약속', '약속설정', @AdminId);",
+            -- ⬛ INSERT INTO bo_cs_ticket_logs (ticket_id, from_status, to_status, actor_id)
+            -- ⬛ VALUES (@Id, '약속', '약속설정', @AdminId);
+            -- 🔴 20261223 F-S 순 12(DF-B-076-⑺) — 시각을 UTC 로 명시한다(같은 파일 V-6 꼴). DDL 기본값은 세션 시간대라 9 시간 어긋난다.
+            INSERT INTO bo_cs_ticket_logs (ticket_id, from_status, to_status, actor_id, acted_at)
+            VALUES (@Id, '약속', '약속설정', @AdminId, UTC_TIMESTAMP(6));",
             new { Id = id, At = at, AdminId = adminId });
 
         return Ok(new { success = true, promisedAt = at });
@@ -620,6 +641,10 @@ public class CsAdminController : ControllerBase
         if (body.Length is 0 or > 2000)
             return BadRequest(new { success = false, message = "통화 내용은 1~2000자입니다" });
 
+        // 🔴 20261223 F-S 순 5(DF-B-131-⑷ · T-25 예-2 · 예-4) — 식별번호 꼴은 거절하지 않고 가려 저장한다
+        //   (기대값 :114 · :116 · DC-706). 가린 뒤 아래 Scan 이 카드 · 사업자 · 계좌 꼴만 계속 거절한다.
+        //   가리기 전 값은 로그에 남기지 않는다. 가림은 길이를 바꾸지 않는다(위 1~2000자 검사 그대로).
+        body = BoForbiddenFieldScanner.MaskResidentNo(body);
         var rule = BoForbiddenFieldScanner.Scan(body);
         if (rule is not null)
             return BadRequest(new { success = false, message = "적으신 내용에 식별정보 모양이 있습니다 — 그 줄을 지워 주세요" });

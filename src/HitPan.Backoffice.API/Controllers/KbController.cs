@@ -185,6 +185,9 @@ public class KbController : ControllerBase
         await using var db = await OpenAsync(ct);
 
         // 🔴 승인 전 재스캔 — 화면이 아니라 **여기**가 판정자다(API 직접 호출 우회 차단).
+        // 🔴 20261223 F-S 순 5(DF-B-131-⑷ · T-25 예-3) — 식별번호 꼴은 거절하지 않고 가려 저장한다(기대값 :115).
+        //   가린 뒤 Scan 이 카드 · 사업자 · 계좌 꼴만 계속 거절한다 · 가리기 전 값은 로그에 남기지 않는다.
+        bodyMd = BoForbiddenFieldScanner.MaskResidentNo(bodyMd);
         var rule = BoForbiddenFieldScanner.Scan(bodyMd);
         if (rule is not null)
         {
@@ -239,6 +242,8 @@ public class KbController : ControllerBase
             new { Code = issueCode });
         if (cur is null) return NotFound(new { success = false, message = "문서가 없습니다" });
 
+        // 🔴 20261223 F-S 순 5(DF-B-131-⑷ · T-25 예-3) — 개정도 새로 등재와 같다: 식별번호 꼴은 가려 저장.
+        bodyMd = BoForbiddenFieldScanner.MaskResidentNo(bodyMd);
         var rule = BoForbiddenFieldScanner.Scan(bodyMd);
         if (rule is not null)
         {
