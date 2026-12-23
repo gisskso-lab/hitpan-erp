@@ -1,0 +1,36 @@
+# 개발 PC 실물 클라이언트 관찰 (12-23 22:2x KST) - MariaDB 11.4.10 클라이언트 (C:\Program Files\MariaDB 11.4\bin) , 빈 포트 127.0.0.1:3399 (듣는 것 0 확인) , 3306 접속 0 , 서버 기동 0
+# 방법 = Start-Process -RedirectStandardOutput / -RedirectStandardError 로 두 흐름을 따로 받음 + PS 5.1 '& exe 2>&1' 에서 ErrorRecord 로 갈리는지
+## plain
+stdout:
+stderr:
+WARNING: option --ssl-verify-server-cert is disabled, because of an insecure passwordless login.
+ERROR 2002 (HY000): Can't connect to server on '127.0.0.1' (138)
+## skipverify
+stdout:
+stderr:
+ERROR 2002 (HY000): Can't connect to server on '127.0.0.1' (138)
+## disableverify
+stdout:
+stderr:
+ERROR 2002 (HY000): Can't connect to server on '127.0.0.1' (138)
+## skipssl
+stdout:
+stderr:
+ERROR 2002 (HY000): Can't connect to server on '127.0.0.1' (138)
+## adm_plain
+stdout:
+stderr:
+WARNING: option --ssl-verify-server-cert is disabled, because of an insecure passwordless login.
+C:\Program Files\MariaDB 11.4\bin\mariadb-admin.exe: connect to server at '127.0.0.1' failed
+error: 'Can't connect to server on '127.0.0.1' (138)'
+Check that mariadbd is running and that the socket: 'MySQL' exists!
+## adm_skipverify
+stdout:
+stderr:
+C:\Program Files\MariaDB 11.4\bin\mariadb-admin.exe: connect to server at '127.0.0.1' failed
+error: 'Can't connect to server on '127.0.0.1' (138)'
+Check that mariadbd is running and that the socket: 'MySQL' exists!
+## ps51_split (mariadb.exe , 옵션 없음) : E = ErrorRecord(stderr) , O = stdout
+E:WARNING: option --ssl-verify-server-cert is disabled, because of an insecure passwordless login.
+E:ERROR 2002 (HY000): Can't connect to server on '127.0.0.1' (138)
+ps_split exit=1 psver=5.1.26100.10248
