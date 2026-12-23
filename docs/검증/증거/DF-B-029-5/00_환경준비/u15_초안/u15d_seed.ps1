@@ -3,6 +3,8 @@
 # 하는 일 : 칸 확인(information_schema) -> 시험 행 SQL (tools\u15_test_rows.sql) -> 비밀번호를 이 PC 에서 무작위 8 자리로 만들어
 #           사용자 프로필 아래 파일에만 둠 -> BCrypt 해시만 DB 에 넣음 -> 표지별 행 수
 # 안 하는 것 : 비밀번호 , 해시 , 접속 문자열 출력 , 시드 관리자(91_seed_admin) 사용 , 3306 접속 , 운영 접속 , exit
+# 고침 12-23 (u15b 첫 실행 HALT reason=q1 과 같은 꼴) : 클라이언트 stderr 를 stdout 과 나눠 받음 (파싱 = stdout 만 , stderr = 총 줄 수 + 첫 단어만)
+#   + --skip-ssl-verify-server-cert (시험 서버 127.0.0.1 , 비밀번호 없음 , 설계 Q3) . 옛 줄은 주석으로 남김 (#1)
 param(
     [string]$Root = 'C:\R1\u15',
     [string]$MariaBin = 'C:\Program Files\MariaDB 11.4\bin',
@@ -30,9 +32,21 @@ function Write-RdErr {
 
 function Invoke-RdSql {
     param([string]$Sql)
-    $rdArgs = @('--no-defaults', '--host=127.0.0.1', ('--port=' + $DbPort), '--protocol=TCP', '--user=root', '--batch', '--skip-column-names', '--default-character-set=utf8mb4', '--connect-timeout=5', ('--database=' + $DbName), ('--execute=' + $Sql))
-    $rdOut = @(& $script:rdClient @rdArgs 2>&1 | ForEach-Object { [string]$_ })
+    # $rdArgs = @('--no-defaults', '--host=127.0.0.1', ('--port=' + $DbPort), '--protocol=TCP', '--user=root', '--batch', '--skip-column-names', '--default-character-set=utf8mb4', '--connect-timeout=5', ('--database=' + $DbName), ('--execute=' + $Sql))
+    $rdArgs = @('--no-defaults', '--host=127.0.0.1', ('--port=' + $DbPort), '--protocol=TCP', '--user=root', '--skip-ssl-verify-server-cert', '--batch', '--skip-column-names', '--default-character-set=utf8mb4', '--connect-timeout=5', ('--database=' + $DbName), ('--execute=' + $Sql))
+    # $rdOut = @(& $script:rdClient @rdArgs 2>&1 | ForEach-Object { [string]$_ })
+    $rdOutList = New-Object 'System.Collections.Generic.List[string]'
+    $rdStdErrList = New-Object 'System.Collections.Generic.List[string]'
+    & $script:rdClient @rdArgs 2>&1 | ForEach-Object {
+        if ($_ -is [System.Management.Automation.ErrorRecord]) { $rdStdErrList.Add([string]$_) } else { $rdOutList.Add([string]$_) }
+    }
     $script:rdLastExit = $LASTEXITCODE
+    if ($rdStdErrList.Count -gt 0) {
+        $rdW = @(([string]$rdStdErrList[0]).Trim().Split(' '))
+        if (-not ($script:rdStdErrFirstWords -ccontains [string]$rdW[0])) { $script:rdStdErrFirstWords += [string]$rdW[0] }
+    }
+    $script:rdStdErrTotal += $rdStdErrList.Count
+    $rdOut = @($rdOutList.ToArray())
     return $rdOut
 }
 
@@ -68,6 +82,8 @@ if ($DbPort -eq 3306) { $rdHalt = $true; Write-Output 'HALT=yes reason=port_3306
 $rdClient = $null
 foreach ($rdCn in @('mariadb.exe', 'mysql.exe')) { $rdCp = Join-Path $MariaBin $rdCn; if ((-not $rdClient) -and (Test-Path -LiteralPath $rdCp -PathType Leaf)) { $rdClient = $rdCp } }
 $rdLastExit = 0
+$rdStdErrTotal = 0
+$rdStdErrFirstWords = @()
 $rdTools = Join-Path $Root 'pub\tools'
 $rdRowsSql = Join-Path $rdTools 'u15_test_rows.sql'
 $rdBcrypt = Join-Path $rdTools 'BCrypt.Net-Next.dll'
@@ -187,6 +203,7 @@ if ((-not $rdHalt) -and (-not $SkipLoginCheck)) {
 $rdHqPw = $null
 $rdRsPw = $null
 
+Write-Output ('D9_client_stderr_lines_total=' + $rdStdErrTotal + ' first_words=' + $(if ($rdStdErrFirstWords.Count -gt 0) { $rdStdErrFirstWords -join ',' } else { 'none' }))
 Write-Output ('ERR_count=' + $rdErrCount)
 Write-Output ('HALT_final=' + $rdHalt)
 Write-Output 'DONE exit=0'

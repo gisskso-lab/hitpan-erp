@@ -4,6 +4,9 @@
 # 안 하는 것 : 서비스 등록(--service 0) , 레지스트리 , 방화벽 규칙 , DNS , 시스템 환경 변수 , 3306 접속 , 고객 설치본 datadir 접근 , exit
 # 모든 클라이언트 호출 = --no-defaults 첫 인자 + 127.0.0.1 + 이 덩어리의 포트만 (고객 설치본 my.ini 를 읽지 않음)
 # 방화벽 허용 창이 뜨면 : 누르지 말고 그대로 두고 회신 (이 덩어리는 창을 알 수 없음 . 창 = 대표 손 , #29)
+# 고침 12-23 (u15b 첫 실행 HALT reason=q1) : 클라이언트 stderr 를 stdout 과 나눠 받음 (파싱 = stdout 만 , stderr = 줄 수 + 첫 단어만 찍음)
+#   + 클라이언트에 --skip-ssl-verify-server-cert (11.4 클라이언트가 비밀번호 없는 TCP 로그인에 찍는 경고를 없앰 . 시험 서버 127.0.0.1 , 비밀번호 없음 , 설계 Q3)
+#   + 3306 듣는 주소 목록 , 전후 같음 칸 . 옛 줄은 지우지 않고 주석으로 남김 (#1)
 param(
     [string]$Root = 'C:\R1\u15',
     [string]$MariaBin = 'C:\Program Files\MariaDB 11.4\bin',
@@ -35,11 +38,26 @@ function Get-RbFirstExe {
 
 function Invoke-RbSql {
     param([string]$Sql, [string]$Db = '')
-    $rbArgs = @('--no-defaults', '--host=127.0.0.1', ('--port=' + $Port), '--protocol=TCP', '--user=root', '--batch', '--skip-column-names', '--default-character-set=utf8mb4', '--connect-timeout=5')
+    # $rbArgs = @('--no-defaults', '--host=127.0.0.1', ('--port=' + $Port), '--protocol=TCP', '--user=root', '--batch', '--skip-column-names', '--default-character-set=utf8mb4', '--connect-timeout=5')
+    $rbArgs = @('--no-defaults', '--host=127.0.0.1', ('--port=' + $Port), '--protocol=TCP', '--user=root', '--skip-ssl-verify-server-cert', '--batch', '--skip-column-names', '--default-character-set=utf8mb4', '--connect-timeout=5')
     if ($Db) { $rbArgs += ('--database=' + $Db) }
     $rbArgs += ('--execute=' + $Sql)
-    $rbOut = @(& $script:rbClient @rbArgs 2>&1 | ForEach-Object { [string]$_ })
+    # $rbOut = @(& $script:rbClient @rbArgs 2>&1 | ForEach-Object { [string]$_ })
+    $rbOutList = New-Object 'System.Collections.Generic.List[string]'
+    $rbStdErrList = New-Object 'System.Collections.Generic.List[string]'
+    & $script:rbClient @rbArgs 2>&1 | ForEach-Object {
+        if ($_ -is [System.Management.Automation.ErrorRecord]) { $rbStdErrList.Add([string]$_) } else { $rbOutList.Add([string]$_) }
+    }
     $script:rbLastExit = $LASTEXITCODE
+    $script:rbLastStdErrLines = $rbStdErrList.Count
+    $script:rbLastStdErrFirst = 'none'
+    if ($rbStdErrList.Count -gt 0) {
+        $rbW = @(([string]$rbStdErrList[0]).Trim().Split(' '))
+        $script:rbLastStdErrFirst = [string]$rbW[0]
+        if (-not ($script:rbStdErrFirstWords -ccontains $script:rbLastStdErrFirst)) { $script:rbStdErrFirstWords += $script:rbLastStdErrFirst }
+    }
+    $script:rbStdErrTotal += $rbStdErrList.Count
+    $rbOut = @($rbOutList.ToArray())
     return $rbOut
 }
 
@@ -61,6 +79,11 @@ $rbPidFile = Join-Path $rbRun 'mariadbd.pid'
 $rbErrLog = Join-Path $rbDbDir 'mariadbd_err.log'
 $rbClient = $null
 $rbLastExit = 0
+$rbLastStdErrLines = 0
+$rbLastStdErrFirst = 'none'
+$rbStdErrTotal = 0
+$rbStdErrFirstWords = @()
+$rb3306AddrBefore = ''
 
 # ---- B0 : 실행 전 상태 ----
 if (-not $rbHalt) {
@@ -77,11 +100,14 @@ if (-not $rbHalt) {
         $rbProcBefore = @(Get-Process -Name 'mariadbd' -ErrorAction SilentlyContinue)
         Write-Output ('B0_proc_mariadbd_before=' + $rbProcBefore.Count)
         if ($rbProcBefore.Count -gt 0) { $rbHalt = $true; Write-Output 'HALT=yes reason=mariadbd_already_running' }
-        $rbL0 = Get-RbListen $Port
+        # $rbL0 = Get-RbListen $Port
+        $rbL0 = @(Get-RbListen $Port)
         Write-Output ('B0_port_listen_before=' + $rbL0.Count)
         if ($rbL0.Count -gt 0) { $rbHalt = $true; Write-Output 'HALT=yes reason=port_busy' }
         $rbHas3306 = @(Get-RbListen 3306).Count
         Write-Output ('B0_3306_listen_count=' + $rbHas3306)
+        $rb3306AddrBefore = (@(Get-RbListen 3306 | ForEach-Object { [string]$_.LocalAddress } | Sort-Object -Unique -CaseSensitive) -join ',')
+        Write-Output ('B0_3306_listen_addrs=' + $rb3306AddrBefore)
         $rbDataExists = Test-Path -LiteralPath $rbDbDir
         Write-Output ('B0_dbdir_exists_before=' + $rbDataExists)
         if ($rbDataExists) { $rbHalt = $true; Write-Output 'HALT=yes reason=dbdir_exists' }
@@ -149,6 +175,8 @@ if (-not $rbHalt) {
     try {
         $rbV = Invoke-RbSql 'SELECT CONCAT_WS(0x09, VERSION(), @@port, @@bind_address, @@skip_networking, @@character_set_server)'
         Write-Output ('B3_q1_exit=' + $rbLastExit)
+        Write-Output ('B3_q1_stderr_lines=' + $rbLastStdErrLines + ' first=' + $rbLastStdErrFirst)
+        Write-Output ('B3_q1_stdout_lines=' + @($rbV).Count)
         $rbF = ([string]($rbV | Select-Object -First 1)).Split("`t")
         if ($rbF.Count -ge 5) {
             Write-Output ('B3_version=' + $rbF[0])
@@ -179,10 +207,13 @@ if (-not $rbHalt) {
 try {
     $rbAfter3306 = @(Get-RbListen 3306).Count
     Write-Output ('B9_3306_listen_count=' + $rbAfter3306)
+    $rb3306AddrAfter = (@(Get-RbListen 3306 | ForEach-Object { [string]$_.LocalAddress } | Sort-Object -Unique -CaseSensitive) -join ',')
+    Write-Output ('B9_3306_same_as_B0=' + $(if (($rbAfter3306 -eq $rbHas3306) -and ($rb3306AddrAfter -ceq $rb3306AddrBefore)) { 'yes' } else { 'no' }))
     $rbSvc = Get-Service -Name 'MariaDB' -ErrorAction SilentlyContinue
     if ($rbSvc) { Write-Output ('B9_svc_MariaDB=' + $(if ([string]$rbSvc.Status -ceq 'Running') { 'run' } else { 'other' })) } else { Write-Output 'B9_svc_MariaDB=none' }
 } catch { Write-RbErr 'B9' $_ }
 
+Write-Output ('B9_client_stderr_lines_total=' + $rbStdErrTotal + ' first_words=' + $(if ($rbStdErrFirstWords.Count -gt 0) { $rbStdErrFirstWords -join ',' } else { 'none' }))
 Write-Output ('ERR_count=' + $rbErrCount)
 Write-Output ('HALT_final=' + $rbHalt)
 Write-Output 'DONE exit=0'

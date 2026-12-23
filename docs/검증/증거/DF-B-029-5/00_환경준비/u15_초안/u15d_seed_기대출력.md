@@ -2,6 +2,8 @@
 
 | 칸 | 값 |
 |---|---|
+| 판 | **고친 판** sha256 `8435c5744cc5640e85caf125e8fdb9d9e05934dd0394c6c57451c9c59c81ce07`(BOM · LF · 209 줄) · 옛 판 `26d102ad15b73891d8e629934749a3ce4d935ed8f4d4d477709974ecec56ae58`(dd83738a · u15b 와 같은 꼴 결함 — 흉내 A4 에서 `D0_schema_migrations_rows=WARNING: …` → `HALT reason=db_not_empty` 재현 · 설계메모 §11) |
+| 클라이언트 호출 (고친 것) | stdout · stderr 나눠 받음(파싱 = stdout 만) · `--skip-ssl-verify-server-cert`(시험 서버 127.0.0.1 · 비밀번호 없음 · 설계 Q3) |
 | 근거 | 실측계획 §4(L3-1 · L3-3 · L4-1 · L4-2 실행 전 상태) · §7 P4 · P5 · #13 · 로그인 표 = API `BackofficeAuthController.cs:43-45`(platform_admins) · `:96-101`(reseller_accounts + resellers) · 삭제 길 = `TenantsAdminController.cs:224-272`(별칭 빈 고객은 404 → 시험 행 별칭 채움) |
 | 입력 | `pub\tools\u15_test_rows.sql`(합성 값 · ASCII · sha256 `3e4b04fc…210d`) · `pub\tools\BCrypt.Net-Next.dll`(nuget 4.1.0 net35 · `79aba09d…86fa`) |
 | 비밀번호 | 이 PC 에서 무작위 8 자리 2 개 → `%LOCALAPPDATA%\R1_u15_secret\u15_accounts.txt` 에만(사용자 프로필 · 깃 · 증거 폴더 밖) · DB = BCrypt 해시만 · 해시 넣는 SQL 임시 파일은 곧바로 지움 · 출력 0 |
@@ -19,6 +21,7 @@
 | `D4_TRL01 …` | 같은 꼴 · status=trial | L4-2 실행 전 상태 |
 | `D4_accounts …` | platform_admins=1 super_admin_active=1 resellers=1 reseller_accounts_active=1 tenants_total=2 tenants_trial=1 | — |
 | `D5_admin_login_code` · `D5_reseller_login_code` | 관찰값(200 이면 계정이 들어가짐) · 응답 본문 · 토큰 버림 | `-SkipLoginCheck` 면 `D5_login_check=skipped` |
+| `D9_client_stderr_lines_total` (새) | `0 first_words=none` | 0 아니면 첫 단어로 회신 — 판정은 exit · 값 칸으로 |
 | `ERR_count` · `HALT_final` · `DONE exit=0` | 0 · False | — |
 
-- 줄 수: 23 줄. D5 는 API 로그인만(브라우저 쿠키 0) — L3-1 실행 전 상태 「쿠키 0」 안 깸 · 넣을지 = PM 결정 칸 Q4.
+- 줄 수: **24 줄**(옛 23 + `D9_client_stderr_lines_total`) — 흉내 A5 · A5b. D5 는 API 로그인만(브라우저 쿠키 0) — L3-1 실행 전 상태 「쿠키 0」 안 깸 · 넣을지 = PM 결정 칸 Q4.
