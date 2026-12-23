@@ -32,6 +32,7 @@
                              PriceNote="@(p.PlanId == "enterprise" ? "+ 서버 구축비용 (상담)" : null)"
                              Features="@p.Features.ToArray()"
                              CtaText="@(p.PlanId == "enterprise" ? "상담 신청" : $"{p.PlanName} 시작하기")"
+                             NoLinkCtaText="@(PricingPage.IsComingSoon(p.PlanId) ? "서비스 준비중" : null)"
                              Href="@($"/signup?plan={p.PlanId}")" />
             }
         </div>

@@ -48,9 +48,17 @@
                         <li>✓ @f</li>
                     }
                 </ul>
+                @if (IsComingSoon(plan.PlanId))
+                {
+                    @* 서비스 준비중(DC-745) — 가입 링크 없음. 아래 옛 단추 줄은 그대로 둔다. *@
+                    <button type="button" class="btn btn-outline btn-block" disabled>서비스 준비중</button>
+                }
+                else
+                {
                 <a href="@($"/signup?plan={plan.PlanId}")" class="btn @(plan.PlanId == "pro" ? "btn-primary" : "btn-outline") btn-block">
                     @(plan.PlanId == "enterprise" ? "상담 신청" : $"{plan.PlanName} 시작하기")
                 </a>
+                }
             </div>
         }
     </div>

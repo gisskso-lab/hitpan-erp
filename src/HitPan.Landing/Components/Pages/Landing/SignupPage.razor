@@ -6,6 +6,7 @@
 @inject NavigationManager Nav
 @inject IJSRuntime JS
 @inject HttpClient Http
+@inject ILogger<SignupPage> Logger
 @using HitPan.Landing.Components.Pages.Landing.Components
 
 <PageTitle>회원가입 — 히트판 ERP</PageTitle>
@@ -395,16 +396,31 @@
     [SupplyParameterFromQuery]
     public string? Plan { get; set; }
 
-    protected override void OnParametersSet()
+    // ⬛ 옛 이름 대응표 — 요금표를 안 읽고 코드 속 이름을 보이던 자리(DF-L-004-⑸ · 20261223작2 로 내려옴 · 보존).
+    // protected override void OnParametersSet()
+    // {
+    //     _planLabel = Plan switch
+    //     {
+    //         "basic" => "베이직 · 베타1 기간 무료",
+    //         "enterprise" => "엔터프라이즈 · 베타1 기간 무료",
+    //         "premium" => "엔터프라이즈 · 베타1 기간 무료",
+    //         "standard" => "프로 · 베타1 기간 무료",
+    //         _ => "프로 · 베타1 기간 무료"
+    //     };
+    // }
+
+    // 고를 수 없는 요금제(요금제 화면에 없음 · 서비스 준비중)로 들어오면 요금제 화면으로 돌려보낸다 (DC-742 · DC-745).
+    //   plan 이 없으면 제출 때 보내는 기본 id 로 판정한다. 이름은 확인된 요금제 행에서 가져온다.
+    protected override async Task OnParametersSetAsync()
     {
-        _planLabel = Plan switch
+        _planLabel = "";
+        var planName = await PricingPage.FindSignupPlanNameAsync(Http, Logger, Plan ?? "basic");
+        if (planName is null)
         {
-            "basic" => "베이직 · 베타1 기간 무료",
-            "enterprise" => "엔터프라이즈 · 베타1 기간 무료",
-            "premium" => "엔터프라이즈 · 베타1 기간 무료",
-            "standard" => "프로 · 베타1 기간 무료",
-            _ => "프로 · 베타1 기간 무료"
-        };
+            Nav.NavigateTo("/pricing");
+            return;
+        }
+        _planLabel = $"{planName} · 베타1 기간 무료";
     }
 
     private async Task HandleSubmit()

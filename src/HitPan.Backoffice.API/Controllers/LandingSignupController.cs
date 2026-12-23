@@ -186,6 +186,31 @@ public class LandingSignupController : ControllerBase
         {
             await using var db = await OpenAsync(ct);
 
+            // 가입 가능 요금제 확인 (DF-L-004-⑸ F1 · DC-742 · DC-745 · 작업지시서 20261223작2 §3 줄 1).
+            //   가입 가능 = 본사 요금표의 「사용 중 + 보이기」 행 − 서비스 준비중. 이 자리가 마지막 관문이다.
+            //   🔴 모든 쓰기(아래 옛 신청 DELETE 포함)보다 앞에 둔다 — 거절된 요청이 옛 신청을 지우면 안 된다.
+            //   요금표를 못 읽으면 아래 catch 가 받아 기존 500 으로 끝난다(대체값으로 통과시키지 않는다).
+            var signupPlan = await db.QueryFirstOrDefaultAsync<SignupPlanRow>(@"
+                SELECT plan_id AS PlanId,
+                       max_users AS MaxUsers
+                FROM pricing_plans
+                WHERE plan_id = @PlanId AND is_active = 1 AND is_visible = 1",
+                new { PlanId = req.PlanType });
+            // DB 정렬(utf8mb4_unicode_ci)은 대소문자 · 끝 공백을 안 가리므로 여기서 글자 그대로 한 번 더 맞댄다.
+            if (signupPlan is null
+                || !string.Equals(signupPlan.PlanId, req.PlanType, StringComparison.Ordinal)
+                || ComingSoonPlanIds.Contains(signupPlan.PlanId, StringComparer.Ordinal))
+            {
+                // 받은 값 원문은 남기지 않는다 — 길이만.
+                _logger.LogWarning("[LandingSignup] 가입할 수 없는 요금제 — 거절(쓰기 0) planIdLength={Length}",
+                    req.PlanType.Length);
+                return BadRequest(new
+                {
+                    success = false,
+                    message = "가입 처리 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요."
+                });
+            }
+
             // 중복 가입 차단 — 사장님 결재 2026-06-08:
             //   "반려의 의미는 재가입 영구차단이 아니지. 가입조건 불충족이니 충족되면 가입이 되야지."
             //   "반려된 사업자는 중복체크에서 제외되야지. 승인된 사업자 번호가 아닌데."
@@ -467,6 +492,17 @@ public class LandingSignupController : ControllerBase
             sb.Append(alphabet[buf[i] % alphabet.Length]);
         }
         return sb.ToString();
+    }
+
+    // 서비스 준비중 요금제 id (DC-745) — 랜딩 PricingPage.razor.cs 의 같은 이름 목록과 늘 같아야 한다.
+    //   둘이 어긋나면 SignupPlanMatchGateTests 가 빨강이 된다. 서비스를 시작하면 두 곳에서 함께 뺀다.
+    private static readonly string[] ComingSoonPlanIds = { "enterprise" };
+
+    // 가입 가능 확인이 읽은 요금표 행. MaxUsers 는 갈래 ⓑ(D-1)가 이어 쓴다(두 번 읽지 않음 · 설계 §4).
+    private class SignupPlanRow
+    {
+        public string PlanId { get; set; } = "";
+        public int MaxUsers { get; set; }
     }
 
     public class SignupRequest
