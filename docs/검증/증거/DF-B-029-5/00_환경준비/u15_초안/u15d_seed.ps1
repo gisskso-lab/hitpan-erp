@@ -5,6 +5,7 @@
 # 안 하는 것 : 비밀번호 , 해시 , 접속 문자열 출력 , 시드 관리자(91_seed_admin) 사용 , 3306 접속 , 운영 접속 , exit
 # 고침 12-23 (u15b 첫 실행 HALT reason=q1 과 같은 꼴) : 클라이언트 stderr 를 stdout 과 나눠 받음 (파싱 = stdout 만 , stderr = 총 줄 수 + 첫 단어만)
 #   + --skip-ssl-verify-server-cert (시험 서버 127.0.0.1 , 비밀번호 없음 , 설계 Q3) . 옛 줄은 주석으로 남김 (#1)
+# 고침2 12-23 (u15b eab656dd HALT reason=q1 과 같은 뿌리) : --raw 더함 (파이프 출력에서 값 속 탭이 글자 \t 로 와서 D4 CONCAT_WS 두 곳이 parse_no 로 조용히 지나감)
 param(
     [string]$Root = 'C:\R1\u15',
     [string]$MariaBin = 'C:\Program Files\MariaDB 11.4\bin',
@@ -33,7 +34,8 @@ function Write-RdErr {
 function Invoke-RdSql {
     param([string]$Sql)
     # $rdArgs = @('--no-defaults', '--host=127.0.0.1', ('--port=' + $DbPort), '--protocol=TCP', '--user=root', '--batch', '--skip-column-names', '--default-character-set=utf8mb4', '--connect-timeout=5', ('--database=' + $DbName), ('--execute=' + $Sql))
-    $rdArgs = @('--no-defaults', '--host=127.0.0.1', ('--port=' + $DbPort), '--protocol=TCP', '--user=root', '--skip-ssl-verify-server-cert', '--batch', '--skip-column-names', '--default-character-set=utf8mb4', '--connect-timeout=5', ('--database=' + $DbName), ('--execute=' + $Sql))
+    # $rdArgs = @('--no-defaults', '--host=127.0.0.1', ('--port=' + $DbPort), '--protocol=TCP', '--user=root', '--skip-ssl-verify-server-cert', '--batch', '--skip-column-names', '--default-character-set=utf8mb4', '--connect-timeout=5', ('--database=' + $DbName), ('--execute=' + $Sql))
+    $rdArgs = @('--no-defaults', '--host=127.0.0.1', ('--port=' + $DbPort), '--protocol=TCP', '--user=root', '--skip-ssl-verify-server-cert', '--batch', '--raw', '--skip-column-names', '--default-character-set=utf8mb4', '--connect-timeout=5', ('--database=' + $DbName), ('--execute=' + $Sql))
     # $rdOut = @(& $script:rdClient @rdArgs 2>&1 | ForEach-Object { [string]$_ })
     $rdOutList = New-Object 'System.Collections.Generic.List[string]'
     $rdStdErrList = New-Object 'System.Collections.Generic.List[string]'

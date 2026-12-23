@@ -7,6 +7,9 @@
 # 고침 12-23 (u15b 첫 실행 HALT reason=q1) : 클라이언트 stderr 를 stdout 과 나눠 받음 (파싱 = stdout 만 , stderr = 줄 수 + 첫 단어만 찍음)
 #   + 클라이언트에 --skip-ssl-verify-server-cert (11.4 클라이언트가 비밀번호 없는 TCP 로그인에 찍는 경고를 없앰 . 시험 서버 127.0.0.1 , 비밀번호 없음 , 설계 Q3)
 #   + 3306 듣는 주소 목록 , 전후 같음 칸 . 옛 줄은 지우지 않고 주석으로 남김 (#1)
+# 고침2 12-23 (고친 판 eab656dd 도 HALT reason=q1 , stderr 0 , stdout 1 줄) : 클라이언트에 --raw 더함
+#   (출력이 파이프면 클라이언트가 값 속 탭을 글자 \t , 역슬래시를 \\ 로 바꿔 냄 -> 탭 나누기 1 칸 , datadir 경로 거짓 no . 개발 PC 11.4.10 실물 바이트 관찰)
+#   + 원격 사용자 목록 칸 B3_nonlocal_users (사용자@[호스트] 만 , 이 PC 이름은 =COMPUTERNAME 으로 가림 , 판정 안 바꿈)
 param(
     [string]$Root = 'C:\R1\u15',
     [string]$MariaBin = 'C:\Program Files\MariaDB 11.4\bin',
@@ -39,7 +42,8 @@ function Get-RbFirstExe {
 function Invoke-RbSql {
     param([string]$Sql, [string]$Db = '')
     # $rbArgs = @('--no-defaults', '--host=127.0.0.1', ('--port=' + $Port), '--protocol=TCP', '--user=root', '--batch', '--skip-column-names', '--default-character-set=utf8mb4', '--connect-timeout=5')
-    $rbArgs = @('--no-defaults', '--host=127.0.0.1', ('--port=' + $Port), '--protocol=TCP', '--user=root', '--skip-ssl-verify-server-cert', '--batch', '--skip-column-names', '--default-character-set=utf8mb4', '--connect-timeout=5')
+    # $rbArgs = @('--no-defaults', '--host=127.0.0.1', ('--port=' + $Port), '--protocol=TCP', '--user=root', '--skip-ssl-verify-server-cert', '--batch', '--skip-column-names', '--default-character-set=utf8mb4', '--connect-timeout=5')
+    $rbArgs = @('--no-defaults', '--host=127.0.0.1', ('--port=' + $Port), '--protocol=TCP', '--user=root', '--skip-ssl-verify-server-cert', '--batch', '--raw', '--skip-column-names', '--default-character-set=utf8mb4', '--connect-timeout=5')
     if ($Db) { $rbArgs += ('--database=' + $Db) }
     $rbArgs += ('--execute=' + $Sql)
     # $rbOut = @(& $script:rbClient @rbArgs 2>&1 | ForEach-Object { [string]$_ })
@@ -191,6 +195,10 @@ if (-not $rbHalt) {
         if ($rbDdPath.Replace('/', '\') -like ($rbData + '*')) { Write-Output 'B3_datadir_is_u15=yes' } else { $rbHalt = $true; Write-Output 'B3_datadir_is_u15=no'; Write-Output 'HALT=yes reason=datadir' }
         $rbU = Invoke-RbSql "SELECT COUNT(*) FROM mysql.user WHERE host NOT IN ('localhost','127.0.0.1','::1')"
         Write-Output ('B3_nonlocal_user_count=' + ([string]($rbU | Select-Object -First 1)))
+        $rbUl = @(Invoke-RbSql "SELECT CONCAT(user, '@[', host, ']') FROM mysql.user WHERE host NOT IN ('localhost','127.0.0.1','::1') ORDER BY user, host")
+        $rbPcName = [string]$env:COMPUTERNAME
+        $rbUl2 = @($rbUl | ForEach-Object { $rbLn = [string]$_; if ($rbPcName.Length -gt 0) { $rbLn = $rbLn.Replace(('@[' + $rbPcName.ToLowerInvariant() + ']'), '@[=COMPUTERNAME]').Replace(('@[' + $rbPcName + ']'), '@[=COMPUTERNAME]') }; $rbLn })
+        Write-Output ('B3_nonlocal_users=' + $(if ($rbUl2.Count -gt 0) { $rbUl2 -join ',' } else { 'none' }))
     } catch { Write-RbErr 'B3_check' $_; $rbHalt = $true }
 }
 if (-not $rbHalt) {
