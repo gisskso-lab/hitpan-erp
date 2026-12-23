@@ -1,14 +1,16 @@
 # u17_static_and_mock.ps1 - static check + mock runs of u17_carry.ps1 on the dev PC (no real origin , no C:\R1 , fake values built at run time)
 # Usage : powershell -NoProfile -ExecutionPolicy Bypass -File u17_static_and_mock.ps1 -MockRoot <new folder under %LOCALAPPDATA%\Temp> -ScanRepo <repo that holds the scan script>
+# -Chunk <file> = run the cases against another copy of the chunk (an older one , to see the failure again) ; -Only <A,B,..> = some cases only
 # Each case has its own fake R1 folder and its own bare origin ; up to 4 cases run side by side , output is printed in case order.
-param([Parameter(Mandatory = $true)][string]$MockRoot, [Parameter(Mandatory = $true)][string]$ScanRepo, [string]$Case = '', [int]$Parallel = 4)
+param([Parameter(Mandatory = $true)][string]$MockRoot, [Parameter(Mandatory = $true)][string]$ScanRepo, [string]$Case = '', [int]$Parallel = 4, [string]$Chunk = '', [string]$Only = '')
 $ErrorActionPreference = 'Continue'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 $tmHere = Split-Path -Parent $PSCommandPath
-$tmChunk = Join-Path $tmHere 'u17_carry.ps1'
+$tmChunk = Join-Path $tmHere 'u17_carry.ps1'; if ($Chunk) { $tmChunk = $Chunk }
 $tmUtf8 = New-Object System.Text.UTF8Encoding($false)
 $tmBr = 'evidence/20261223-DF-B-029-5-r1'
-$tmCases = @('A_normal', 'B_secret_in_evidence', 'C_remote_branch_exists', 'D_bytes_eol_korean', 'E_photo_binary_mixed', 'F_source_folder_missing', 'G_rerun_after_halt', 'H_passwordless_reply_hold', 'I_reply_count_then_pick', 'J_push_refused_then_rerun', 'K_interrupted_leftover', 'L_second_run_after_ok', 'M_name_in_cp949_utf16', 'N_guards', 'O_user_agent_same_bytes_hold')
+$tmCases = @('A_normal', 'B_secret_in_evidence', 'C_remote_branch_exists', 'D_bytes_eol_korean', 'E_photo_binary_mixed', 'F_source_folder_missing', 'G_rerun_after_halt', 'H_passwordless_reply_hold', 'I_reply_count_then_pick', 'J_push_refused_then_rerun', 'K_interrupted_leftover', 'L_second_run_after_ok', 'M_name_in_cp949_utf16', 'N_guards', 'O_user_agent_same_bytes_hold', 'P_reply_held_by_live_child', 'Q_source_changed_before_copy', 'R_reply_live_writer', 'S_reply_exclusive_lock', 'T_source_changed_after_copy')
+if ($Only) { $tmCases = @($tmCases | Where-Object { @($Only.Split(',')) -ccontains $_.Substring(0, 1) }) }
 
 function Get-TmKo { param([int[]]$Code) -join ($Code | ForEach-Object { [char]$_ }) }
 $tmEvRel = 'docs/' + (Get-TmKo @(0xAC80, 0xC99D)) + '/' + (Get-TmKo @(0xC99D, 0xAC70))
@@ -18,7 +20,33 @@ $tmRaw = '03_' + (Get-TmKo @(0xC6D0, 0xBCF8))
 $tmTests = @('DF-B-003-4\L3-1\1', 'DF-B-003-4\L3-3\1', 'DF-B-029-5\L4-2\1', 'DF-B-029-5\L4-1\1')
 function Invoke-TmGit { param([string]$Dir, [string[]]$GitArgs) $tmO = @(& git -C $Dir @GitArgs 2>$null); $script:tmGx = $LASTEXITCODE; $tmO }
 function Write-TmText { param([string]$P, [string]$T) New-Item -ItemType Directory -Force -Path (Split-Path -Parent $P) | Out-Null; [IO.File]::WriteAllText($P, $T, $script:tmUtf8) }
-function Get-TmSha { param([string]$P) (Get-FileHash -LiteralPath $P -Algorithm SHA256).Hash.ToLowerInvariant() }
+function Get-TmSha { param([string]$P) 
+    # shared read : a source may be held open for writing by a live child process
+    $tmFs = New-Object System.IO.FileStream($P, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+    try { ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($tmFs)).Replace('-', '')).ToLowerInvariant() } finally { $tmFs.Dispose() }
+}
+function Start-TmHeldReply {
+    # same shape as the measurement PC : shell "u15c > u15c_out.txt" , u15c starts the test api with its own log files and ends , the api stays alive
+    # and keeps the inherited handle of u15c_out.txt . -Writer : the live child also keeps writing to the inherited output
+    param([string]$R1, [switch]$Writer)
+    $tmDir = Split-Path -Parent $R1; $tmFk = Join-Path $tmDir 'fake_u15c.ps1'; $tmPidF = Join-Path $tmDir 'child.pid'
+    $tmSrcL = @('$d = Split-Path -Parent $PSCommandPath', "'U15C_begin_utc=2026-12-23T13:46:00Z'")
+    if ($Writer) {
+        [IO.File]::WriteAllText((Join-Path $tmDir 'writer.cmd'), "@echo off`r`nfor /l %%i in (1,1,600) do (`r`necho tick %%i`r`nping -n 2 127.0.0.1 >nul`r`n)`r`n")
+        $tmSrcL += '$p = Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" -ArgumentList (''/d /c "'' + $d + ''\writer.cmd"'') -NoNewWindow -PassThru'
+    } else { $tmSrcL += '$p = Start-Process -FilePath "$env:SystemRoot\System32\ping.exe" -ArgumentList @(''-n'', ''600'', ''127.0.0.1'') -RedirectStandardOutput "$d\api.log" -RedirectStandardError "$d\api.err" -WindowStyle Hidden -PassThru' }
+    $tmSrcL += '[IO.File]::WriteAllText("$d\child.pid", [string]$p.Id)'; $tmSrcL += "'DONE exit=0'"
+    Write-TmText $tmFk (($tmSrcL -join "`n") + "`n")
+    $tmL = Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" -WindowStyle Hidden -PassThru -ArgumentList ('/d /s /c "powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + $tmFk + '" > "' + (Join-Path $R1 'private\T20c\u15c_out.txt') + '" 2>&1"')
+    while (-not $tmL.HasExited) { Start-Sleep -Milliseconds 100 }
+    $script:tmHolder = [int][IO.File]::ReadAllText($tmPidF)
+}
+function Test-TmHolder { [bool](Get-Process -Id $script:tmHolder -ErrorAction SilentlyContinue) }
+function Stop-TmHolder {
+    # only the child this case started (writer.cmd : its own short ping ends by itself)
+    if ($script:tmHolder) { Stop-Process -Id $script:tmHolder -Force -ErrorAction SilentlyContinue; $script:tmHolder = 0 }
+}
+function Get-TmShPath { param([string]$P) $P.Replace('\', '/') }
 function New-TmTemplate {
     $tmSeed = Join-Path $MockRoot '_seed'; New-Item -ItemType Directory -Force -Path $tmSeed | Out-Null
     & git init -q -b main $tmSeed 2>$null
@@ -102,7 +130,7 @@ function Test-TmPushed {
 $tmNameEnd = 'code=HALT files=0 commit=none remote_sha_match=no mismatch=0 reason='
 
 if ($Case) {
-    $tmBad = 0; $tmLast = ''; $tmGx = 0; $tmAllOut = ''
+    $tmBad = 0; $tmLast = ''; $tmGx = 0; $tmAllOut = ''; $tmHolder = 0
     '### CASE ' + $Case
     $tmR1 = New-TmFixture $Case
     $tmEvD = Join-Path $tmR1 'u15\ev'; $tmCd = Join-Path $tmR1 'private\T20c'
@@ -225,6 +253,56 @@ if ($Case) {
             Invoke-TmChunk 'O2_hold' $tmR1 @('-HoldSha', (@($tmH | Sort-Object -Unique) -join ','))
             Test-Tm 'hold_OK' ($tmLast.StartsWith('DONE code=OK files=31 ')); Test-TmPushed $tmR1 31
         }
+        'P_reply_held_by_live_child' {
+            Start-TmHeldReply $tmR1; $tmF = Join-Path $tmCd 'u15c_out.txt'; $tmKeep = Get-TmSha $tmF
+            $tmGh = 'no_error'; try { Get-FileHash -LiteralPath $tmF -Algorithm SHA256 -ErrorAction Stop | Out-Null } catch { $tmGh = $_.Exception.GetType().Name }
+            '  OBSERVE Get-FileHash_on_held_reply=' + $tmGh + ' child_alive=' + (Test-TmHolder)
+            $tmHeldEv = New-Object System.IO.FileStream($tmObs, [IO.FileMode]::Open, [IO.FileAccess]::Write, [IO.FileShare]::ReadWrite)  # one evidence file held the same way
+            Invoke-TmChunk 'P1' $tmR1 @()
+            Test-Tm 'child_still_alive' (Test-TmHolder); Test-Tm 'held_reply_not_changed' ((Get-TmSha $tmF) -ceq $tmKeep)
+            Test-Tm 'code_OK' ($tmLast.StartsWith('DONE code=OK files=35 ')); Test-TmPushed $tmR1 35
+            $tmHeldEv.Dispose(); Stop-TmHolder
+        }
+        'Q_source_changed_before_copy' {
+            # Q1 : git runs post-checkout inside "worktree add" = after the source sha was taken , before the copy
+            $tmF = Join-Path $tmCd 'u15c_out.txt'; $tmHk = Join-Path $tmR1 'hitpan-erp\.git\hooks\post-checkout'
+            Write-TmText $tmHk ("#!/bin/sh`necho late >> '" + (Get-TmShPath $tmF) + "'`n")
+            Invoke-TmChunk 'Q1' $tmR1 @()
+            Test-Tm 'halt_copy_differs' ($tmLast -ceq 'DONE code=HALT files=0 commit=none remote_sha_match=no mismatch=1 reason=copy_bytes_differ+source_changed_during_run'); Test-TmNoTrace $tmR1
+            Remove-Item -LiteralPath $tmHk -Force
+            # Q2 : change between picking the reply and taking its bytes (test copy of the chunk with one added line at that point)
+            $tmText = [IO.File]::ReadAllText($tmChunk); $tmAt = "    # text only , 10 MB limit (DC-657) , hold list`n"
+            $tmAlt = Join-Path (Split-Path -Parent $tmR1) 'u17_carry_q2.ps1'
+            [IO.File]::WriteAllText($tmAlt, $tmText.Replace($tmAt, "    [IO.File]::AppendAllText((Join-Path `$usT20c 'u15c_out.txt'), 'late2')`n"), $tmUtf8)
+            Test-Tm 'test_line_added_once' (([regex]::Matches($tmText, [regex]::Escape($tmAt))).Count -eq 1)
+            Invoke-TmChunk 'Q2' $tmR1 @() $tmAlt
+            Test-Tm 'halt_changed_while_reading' ($tmLast -ceq ('DONE ' + $tmNameEnd + 'source_changed_while_reading')); Test-TmNoTrace $tmR1
+            Invoke-TmChunk 'Q3_quiet_again' $tmR1 @(); Test-Tm 'rerun_OK' ($tmLast.StartsWith('DONE code=OK files=35 ')); Test-TmPushed $tmR1 35
+        }
+        'R_reply_live_writer' {
+            Start-TmHeldReply $tmR1 -Writer
+            Invoke-TmChunk 'R1' $tmR1 @()
+            Test-Tm 'child_still_alive' (Test-TmHolder); Stop-TmHolder
+            Test-Tm 'halt_changed' ($tmLast.StartsWith('DONE code=HALT files=0 commit=none ') -and $tmLast -cmatch 'reason=(source_changed_while_reading|copy_bytes_differ|source_changed_before_push)'); Test-TmNoTrace $tmR1
+        }
+        'S_reply_exclusive_lock' {
+            $tmLk = New-Object System.IO.FileStream((Join-Path $tmCd 'u15c_out.txt'), [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+            Invoke-TmChunk 'S1' $tmR1 @(); $tmLk.Dispose()
+            Test-Tm 'halt_exception' ($tmLast.StartsWith('DONE ' + $tmNameEnd + 'exception_')); Test-Tm 'locked_file_named' ($tmAllOut.Contains('READ_ERROR file=u15c_out.txt hresult=0x80070020')); Test-TmNoTrace $tmR1
+        }
+        'T_source_changed_after_copy' {
+            # T1 : pre-commit hook = after the copy , before the push ; T2 : pre-receive hook of the fake origin = during the push
+            $tmF = Join-Path $tmCd 'u15c_out.txt'; $tmHk = Join-Path $tmR1 'hitpan-erp\.git\hooks\pre-commit'; $tmSh = "#!/bin/sh`necho late >> '" + (Get-TmShPath $tmF) + "'`n"
+            Write-TmText $tmHk $tmSh
+            Invoke-TmChunk 'T1' $tmR1 @()
+            Test-Tm 'halt_before_push' ($tmLast -ceq ('DONE ' + $tmNameEnd + 'source_changed_before_push+source_changed_during_run')); Test-TmNoTrace $tmR1
+            Remove-Item -LiteralPath $tmHk -Force; Write-TmText (Join-Path $tmR1 '..\origin.git\hooks\pre-receive') $tmSh
+            $tmKeep = Get-TmSha $tmF
+            Invoke-TmChunk 'T2' $tmR1 @()
+            Test-Tm 'halt_changed_during_push' ($tmLast.StartsWith('DONE code=HALT files=35 commit=') -and $tmLast.EndsWith(' remote_sha_match=yes mismatch=0 reason=source_changed_during_run'))
+            $tmMan = @(Invoke-TmGit (Join-Path $tmR1 '..\origin.git') @('show', ($tmBr + ':' + $tmRep + '/MANIFEST_u17.txt')))
+            Test-Tm 'pushed_sha_is_the_one_before_the_change' (@($tmMan | Where-Object { $_.StartsWith($tmKeep + ' | ') }).Count -eq 1 -and (Get-TmSha $tmF) -cne $tmKeep)
+        }
         'N_guards' {
             Invoke-TmChunk 'N0_hold_not_matched' $tmR1 @('-HoldSha', ('0' * 12)); Test-Tm 'halt_hold' ($tmLast.EndsWith('reason=hold_sha_option_not_matched'))
             Invoke-TmChunk 'N1_self_sha' $tmR1 @('-ExpectSelfSha', ('0' * 64)); Test-Tm 'halt_self_sha' ($tmLast.EndsWith('reason=self_sha'))
@@ -242,7 +320,7 @@ if ($Case) {
 $tmAllSw = [Diagnostics.Stopwatch]::StartNew()
 $tmBytes = [IO.File]::ReadAllBytes($tmChunk); $tmSrcText = [Text.Encoding]::ASCII.GetString($tmBytes); $tmStatic = 0
 function Write-TmStatic { param([string]$Key, $Val, $Want) if ([string]$Val -cne [string]$Want) { $script:tmStatic++ }; 'STATIC_' + $Key + '=' + $Val + ' want=' + $Want }
-'STATIC_file=u17_carry.ps1 sha256=' + (Get-TmSha $tmChunk) + ' bytes=' + $tmBytes.Length + ' lines=' + ($tmSrcText.Split("`n").Length - 1)
+'STATIC_file=' + (Split-Path -Leaf $tmChunk) + ' sha256=' + (Get-TmSha $tmChunk) + ' bytes=' + $tmBytes.Length + ' lines=' + ($tmSrcText.Split("`n").Length - 1)
 Write-TmStatic 'cr_bytes' @($tmBytes | Where-Object { $_ -eq 13 }).Count 0
 Write-TmStatic 'non_ascii_bytes' @($tmBytes | Where-Object { $_ -gt 127 }).Count 0
 Write-TmStatic 'last_byte_lf' ($tmBytes[-1] -eq 10) 'True'
@@ -264,12 +342,12 @@ Write-TmStatic 'secret_folder_path' ([regex]::Matches($tmSrcText, 'R1_u15_secret
 # ---- main : mock cases side by side ----
 if (Test-Path -LiteralPath $MockRoot) { if (@(Get-ChildItem -LiteralPath $MockRoot -Force).Count -ne 0) { 'MOCK_ROOT_NOT_EMPTY'; return } } else { New-Item -ItemType Directory -Force -Path $MockRoot | Out-Null }
 New-TmTemplate
-$tmWait = New-Object System.Collections.Queue; foreach ($tmN in @($tmCases | Sort-Object { if ($_ -cmatch '^[GHIJKLO]_') { 0 } else { 1 } }, { $_ })) { $tmWait.Enqueue($tmN) }  # cases with two runs first
+$tmWait = New-Object System.Collections.Queue; foreach ($tmN in @($tmCases | Sort-Object { if ($_ -cmatch '^[GHIJKLOQT]_') { 0 } else { 1 } }, { $_ })) { $tmWait.Enqueue($tmN) }  # cases with two runs first
 $tmRun = @{}; $tmPeak = 0
 while ($tmWait.Count -gt 0 -or $tmRun.Count -gt 0) {
     while ($tmWait.Count -gt 0 -and $tmRun.Count -lt $Parallel) {
         $tmN = $tmWait.Dequeue()
-        $tmRun[$tmN] = Start-Process -FilePath 'powershell.exe' -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $MockRoot ($tmN + '.out')) -RedirectStandardError (Join-Path $MockRoot ($tmN + '.err')) -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $PSCommandPath + '"'), '-MockRoot', ('"' + $MockRoot + '"'), '-ScanRepo', ('"' + $ScanRepo + '"'), '-Case', $tmN)
+        $tmRun[$tmN] = Start-Process -FilePath 'powershell.exe' -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $MockRoot ($tmN + '.out')) -RedirectStandardError (Join-Path $MockRoot ($tmN + '.err')) -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $PSCommandPath + '"'), '-MockRoot', ('"' + $MockRoot + '"'), '-ScanRepo', ('"' + $ScanRepo + '"'), '-Case', $tmN, '-Chunk', ('"' + $tmChunk + '"'))
         if ($tmRun.Count -gt $tmPeak) { $tmPeak = $tmRun.Count }
     }
     foreach ($tmN in @($tmRun.Keys)) { if ($tmRun[$tmN].HasExited) { $tmRun.Remove($tmN) } }

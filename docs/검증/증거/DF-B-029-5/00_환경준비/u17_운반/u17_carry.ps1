@@ -5,6 +5,8 @@
 # Never  : source files , test db / api / web processes , services , firewall , registry , the u15 secret folder , other branches , PR , merge , forced push
 # Order  : G scope -> R repo + remote -> S sources -> W worktree -> C copy + byte check + MANIFEST -> K1 scan folders -> commit -> V blob sha
 #          -> K2 scan commit -> remote check again -> push -> remote sha -> Z cleanup + repo copy state + sources unchanged
+# Shared read : a live test process may still hold a reply file open for writing (inherited output handle) , so files are opened with share ReadWrite+Delete.
+#          The sha is taken from the very bytes that are checked ; sources are compared again at copy , right before push and at the end (changed -> HALT).
 # Last line (fixed) : DONE code=OK|HALT files=N commit=<sha|none> remote_sha_match=yes|no mismatch=N reason=<none|...>
 # Run again : any HALT before push leaves nothing behind (worktree and own local branch are removed) -> run the same command again.
 #             Window closed / power loss in the middle -> HALT reason=leftover_* -> run again with -CleanLeftover.
@@ -29,7 +31,7 @@ $usIds = @(@($env:USERNAME, $env:COMPUTERNAME, (Split-Path -Leaf $env:USERPROFIL
 $usReason = 'none'; $usStage = 'G'; $usCode = 'HALT'
 $usFiles = 0; $usCommit = 'none'; $usRemoteMatch = 'no'; $usMismatch = 0
 $usMadeTree = $false; $usMadeBranch = $false; $usPushed = $false
-$usGitExit = 0; $usBefore = ''; $usItems = @(); $usNot = @(); $usHitLeaf = @{}
+$usGitExit = 0; $usBefore = ''; $usItems = @(); $usNot = @(); $usHitLeaf = @{}; $usReading = ''; $usChanged = 0
 $usAuthor = 'gisskso-lab'; $usMail = '274528681+gisskso-lab' + '@' + 'users.noreply.github.com'
 $usSubject = 'evidence: DF-B-029-5 DF-B-003-4 round 1 before-fix measurement PC text evidence (read only)'
 
@@ -41,7 +43,25 @@ function Write-Us {
     Write-Output ([regex]::Replace($usOut, '[^\x20-\x7E]+', '<kr>'))
 }
 function Stop-Us { param([string]$Why) throw ('HALT:' + $Why) }
-function Get-UsSha { param([string]$FilePath) (Get-FileHash -LiteralPath $FilePath -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant() }
+function Get-UsBytes {
+    # the only place that opens a file for reading its content ; $usReading names the file when the open or the read fails
+    param([string]$FilePath)
+    $script:usReading = $FilePath
+    $usFs = [IO.File]::Open($FilePath, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+    try { $usMs = New-Object System.IO.MemoryStream; $usFs.CopyTo($usMs); $usBuf = $usMs.ToArray() } finally { $usFs.Dispose() }
+    $script:usReading = ''
+    return , $usBuf
+}
+function Get-UsBytesSha {
+    param([byte[]]$Bytes)
+    $usHasher = [Security.Cryptography.SHA256]::Create()
+    try { ([BitConverter]::ToString($usHasher.ComputeHash($Bytes)).Replace('-', '')).ToLowerInvariant() } finally { $usHasher.Dispose() }
+}
+function Get-UsSha { param([string]$FilePath) Get-UsBytesSha (Get-UsBytes $FilePath) }
+function Write-UsReadError {
+    param([Exception]$Err)
+    if ($script:usReading) { Write-Us ('READ_ERROR file=' + (Split-Path -Leaf $script:usReading) + ' hresult=0x' + $Err.GetBaseException().HResult.ToString('X8')) }
+}
 function Invoke-UsGit {
     param([string]$WorkDir, [string[]]$GitArgs)
     $usLines = @(& $script:usGit -C $WorkDir @GitArgs 2>$null)
@@ -85,12 +105,6 @@ function Get-UsText {
         return @{ Enc = 'utf8'; Text = $usT }
     } catch [System.Text.DecoderFallbackException] { return @{ Enc = 'cp949'; Text = [Text.Encoding]::GetEncoding(949).GetString($Bytes) } }
 }
-function Get-UsBytes {
-    param([string]$FilePath)
-    $usFs = [IO.File]::Open($FilePath, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
-    try { $usMs = New-Object System.IO.MemoryStream; $usFs.CopyTo($usMs); $usBuf = $usMs.ToArray() } finally { $usFs.Dispose() }
-    return , $usBuf
-}
 function Get-UsNameLines {
     # line numbers that hold the user name / PC name (same word rule as the push scan , but on the right decoding)
     param([string]$Text)
@@ -102,6 +116,13 @@ function Get-UsNameLines {
         for ($usI = 0; $usI -lt $usSplit.Length; $usI++) { if ([regex]::IsMatch($usSplit[$usI], $usRx)) { $usHitLines += ($usI + 1) } }
     }
     $usHitLines
+}
+function Write-UsChanged {
+    # compare every carried source with the sha taken in stage S ; count goes to $usChanged
+    param([string]$Tag)
+    $script:usChanged = 0
+    foreach ($usCi in $script:usItems) { if ((-not (Test-Path -LiteralPath $usCi.Src -PathType Leaf)) -or ((Get-UsSha $usCi.Src) -cne $usCi.Sha)) { $script:usChanged++; Write-Us ($Tag + '_source_changed file=' + $usCi.Show) } }
+    Write-Us ($Tag + '_sources_changed=' + $script:usChanged + ' of ' + $script:usItems.Count)
 }
 function Get-UsState {
     # fingerprint of the repo copy : HEAD , branch , tracked changes , index , config
@@ -263,7 +284,7 @@ try {
     $usOther = @(Get-ChildItem -LiteralPath $usEv -Force -Directory | Where-Object { @('DF-B-003-4', 'DF-B-029-5', '_photo_not_for_carry') -cnotcontains $_.Name } | ForEach-Object { $_.Name })
     Write-Us ('S_ev_other_dirs=' + $usOther.Count + ' ' + ($usOther -join ','))
     $usPhotoDir = Join-Path $usEv '_photo_not_for_carry'
-    if (Test-Path -LiteralPath $usPhotoDir) { foreach ($usF in @(Get-ChildItem -LiteralPath $usPhotoDir -Recurse -Force -File | Sort-Object FullName)) { $usNot += @{ Sha = (Get-UsSha $usF.FullName); Len = $usF.Length; Why = 'photo_folder'; Show = 'u15/ev/' + $usF.FullName.Substring($usEv.Length + 1).Replace('\', '/') } } }
+    if (Test-Path -LiteralPath $usPhotoDir) { foreach ($usF in @(Get-ChildItem -LiteralPath $usPhotoDir -Recurse -Force -File | Sort-Object FullName)) { $usPh = Get-UsBytes $usF.FullName; $usNot += @{ Sha = (Get-UsBytesSha $usPh); Len = $usPh.Length; Why = 'photo_folder'; Show = 'u15/ev/' + $usF.FullName.Substring($usEv.Length + 1).Replace('\', '/') } } }
 
     # replies : T20c\*_out.txt (top level) , written since -ReplySince , holding a begin line of the u15 / u16 chunks dated 2026-12-23
     $usSince = [DateTime]::ParseExact($ReplySince, "yyyy-MM-dd'T'HH:mm:ss'Z'", $usInv, [Globalization.DateTimeStyles]::AssumeUniversal -bor [Globalization.DateTimeStyles]::AdjustToUniversal)
@@ -278,19 +299,20 @@ try {
     Write-Us ('S_reply_out_files=' + $usOuts.Count + ' since_' + $ReplySince + '=' + $usNew.Count)
     $usSeen = @{}; $usReplies = @(); $usRows = 0
     foreach ($usF in $usNew) {
-        $usSha = Get-UsSha $usF.FullName
-        $usTx = (Get-UsText (Get-UsBytes $usF.FullName)).Text
+        $usRb = Get-UsBytes $usF.FullName
+        $usSha = Get-UsBytesSha $usRb
+        $usTx = (Get-UsText $usRb).Text
         $usHas = @($usMarks.Keys | Where-Object { [regex]::IsMatch($usTx, '(?m)^' + $usMarks[$_] + '=2026-12-23T') })
         $usCls = 'none'; if ($usHas.Count -gt 0) { $usCls = $usHas[0] }
         $usDup = $usSeen.ContainsKey($usSha); $usSeen[$usSha] = 1
         $usTake = ($usCls -cne 'none') -and -not $usDup
         if ($usPick.Count -gt 0) { $usTake = (-not $usDup) -and (@($usPick | Where-Object { $usSha.StartsWith($_, [StringComparison]::Ordinal) }).Count -gt 0) }
         $usRows++
-        if ($usRows -le 80) { Write-Us ('S_reply sha12=' + $usSha.Substring(0, 12) + ' bytes=' + $usF.Length + ' lwt_utc=' + $usF.LastWriteTimeUtc.ToString("MM-dd'T'HH:mm:ss", $usInv) + ' marks=' + $(if ($usHas.Count) { $usHas -join '+' } else { 'none' }) + ' dup=' + $usDup + ' take=' + $usTake + ' name=' + $usF.Name) }
+        if ($usRows -le 80) { Write-Us ('S_reply sha12=' + $usSha.Substring(0, 12) + ' bytes=' + $usRb.Length + ' lwt_utc=' + $usF.LastWriteTimeUtc.ToString("MM-dd'T'HH:mm:ss", $usInv) + ' marks=' + $(if ($usHas.Count) { $usHas -join '+' } else { 'none' }) + ' dup=' + $usDup + ' take=' + $usTake + ' name=' + $usF.Name) }
         if ($usTake) {
             $usCount[$(if ($usCls -ceq 'none') { 'BR' } else { $usCls })]++
             $usReplies += $usSha
-            $usAll.Add(@{ Src = $usF.FullName; Rel = $usReplyRel + '/' + $usF.Name; Show = 'private/T20c/' + $usF.Name; Kind = 'reply'; Set = $usReplyRel })
+            $usAll.Add(@{ Src = $usF.FullName; Rel = $usReplyRel + '/' + $usF.Name; Show = 'private/T20c/' + $usF.Name; Kind = 'reply'; Set = $usReplyRel; PickSha = $usSha })
         }
     }
     Write-Us ('S_reply_taken=' + $usReplies.Count + ' ' + (@($usMarks.Keys | ForEach-Object { $_ + '=' + $usCount[$_] }) -join ' '))
@@ -301,7 +323,8 @@ try {
     $usHeld = 0; $usZero = 0; $usNameHits = 0; $usHoldUsed = @{}  # one hold prefix may match several files (same bytes in several test folders)
     foreach ($usIt in $usAll) {
         $usBuf2 = Get-UsBytes $usIt.Src
-        $usIt.Sha = Get-UsSha $usIt.Src; $usIt.Len = $usBuf2.Length
+        $usIt.Sha = Get-UsBytesSha $usBuf2; $usIt.Len = $usBuf2.Length
+        if ($usIt.PickSha -and $usIt.PickSha -cne $usIt.Sha) { Write-Us ('S_source_changed file=' + $usIt.Show); Stop-Us 'source_changed_while_reading' }
         $usInfo = Get-UsText $usBuf2; $usIt.Enc = $usInfo.Enc
         $usExt = [IO.Path]::GetExtension($usIt.Src).ToLowerInvariant()
         $usWhy = ''
@@ -419,6 +442,8 @@ try {
 
     # ---- P : push (plain , never forced) ----
     $usStage = 'P'
+    Write-UsChanged 'P'
+    if ($usChanged -ne 0) { Stop-Us 'source_changed_before_push' }
     $usRem2 = @(Invoke-UsGit $usRepo @('ls-remote', '--heads', 'origin', ('refs/heads/' + $Branch)))
     if ($usGitExit -ne 0) { Stop-Us 'remote_unreachable_before_push' }
     if ($usRem2.Count -ne 0) { Stop-Us 'remote_branch_exists_before_push' }
@@ -439,6 +464,7 @@ try {
     $usCode = 'OK'
 } catch {
     $usMsg = [string]$_.Exception.Message
+    Write-UsReadError $_.Exception
     if ($usMsg.StartsWith('HALT:', [StringComparison]::Ordinal)) { $usReason = $usMsg.Substring(5) }
     else { $usReason = 'exception_' + $_.Exception.GetType().Name + '_line_' + $_.InvocationInfo.ScriptLineNumber }
     Write-Us ('HALT stage=' + $usStage + ' reason=' + $usReason)
@@ -468,11 +494,9 @@ try {
         Write-Us ('Z_repo_copy_state_same=' + $usSame)
         if (-not $usSame) { $usTail += 'repo_copy_state_changed' }
     }
-    $usChanged = 0
-    foreach ($usIt in $usItems) { if ((-not (Test-Path -LiteralPath $usIt.Src -PathType Leaf)) -or ((Get-UsSha $usIt.Src) -cne $usIt.Sha)) { $usChanged++; Write-Us ('Z_source_changed file=' + $usIt.Show) } }
-    Write-Us ('Z_sources_changed=' + $usChanged + ' of ' + $usItems.Count)
+    Write-UsChanged 'Z'
     if ($usChanged -ne 0) { $usTail += 'source_changed_during_run' }
-} catch { Write-Us ('Z_error=' + $_.Exception.GetType().Name + '_line_' + $_.InvocationInfo.ScriptLineNumber); $usTail += 'cleanup_error' }
+} catch { Write-UsReadError $_.Exception; Write-Us ('Z_error=' + $_.Exception.GetType().Name + '_line_' + $_.InvocationInfo.ScriptLineNumber); $usTail += 'cleanup_error' }
 foreach ($usK in $usEnvOld.Keys) { [Environment]::SetEnvironmentVariable($usK, $usEnvOld[$usK], 'Process') }
 if (-not $usPushed) { $usCommit = 'none' }
 if ($usTail.Count -gt 0) { $usCode = 'HALT'; $usReason = (@(@($usReason) + $usTail | Where-Object { $_ -cne 'none' }) -join '+') }
