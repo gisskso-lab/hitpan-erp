@@ -235,18 +235,6 @@ public class TenantsAdminController : ControllerBase
         {
             await using var db = await OpenAsync(ct);
 
-            // 20261223작4 L4 — 상태 가드: 지우기 · DNS 치우기 전에 상태부터 본다. 줄 없음 = 아래 404 그대로.
-            var tenantStatus = await db.QueryFirstOrDefaultAsync<string?>(
-                "SELECT status FROM tenants WHERE tenant_id = @Id",
-                new { Id = id });
-            if (tenantStatus is null)
-                return NotFound(new { success = false, message = "고객사를 찾을 수 없습니다." });
-            if (!DeletableStatuses.Contains(tenantStatus))
-            {
-                _logger.LogWarning("[TenantsAdmin] 삭제 거절 — 정지 · 대기 아님 id={Id} status={Status}", id, tenantStatus);
-                return Conflict(new { success = false, message = "사용 중인 고객사는 바로 삭제할 수 없습니다. 먼저 정지한 뒤 삭제해 주세요." });
-            }
-
             // 도메인 별칭 영역 저장된 영역 먼저 확인
             var domainAlias = await db.QueryFirstOrDefaultAsync<string?>(
                 "SELECT domain_alias FROM tenants WHERE tenant_id = @Id",
@@ -283,6 +271,19 @@ public class TenantsAdminController : ControllerBase
                     await db.ExecuteAsync(
                         "DELETE FROM tenant_payments WHERE signup_token IN @Tokens",
                         new { Tokens = signupTokens });
+            }
+
+            // 🧪 변이(빨강 증명 2 · 머지 금지) — 가드를 자식 DELETE 뒤 · 첫 tenants DELETE 바로 앞으로 옮긴 판
+            // 20261223작4 L4 — 상태 가드: 지우기 · DNS 치우기 전에 상태부터 본다. 줄 없음 = 아래 404 그대로.
+            var tenantStatus = await db.QueryFirstOrDefaultAsync<string?>(
+                "SELECT status FROM tenants WHERE tenant_id = @Id",
+                new { Id = id });
+            if (tenantStatus is null)
+                return NotFound(new { success = false, message = "고객사를 찾을 수 없습니다." });
+            if (!DeletableStatuses.Contains(tenantStatus))
+            {
+                _logger.LogWarning("[TenantsAdmin] 삭제 거절 — 정지 · 대기 아님 id={Id} status={Status}", id, tenantStatus);
+                return Conflict(new { success = false, message = "사용 중인 고객사는 바로 삭제할 수 없습니다. 먼저 정지한 뒤 삭제해 주세요." });
             }
 
             await db.ExecuteAsync("DELETE FROM tenants WHERE tenant_id = @Id", new { Id = id });
