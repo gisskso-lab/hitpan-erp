@@ -315,7 +315,7 @@ public sealed class FsT25CsMaskTimeRetentionGateTests : IDisposable
     private static IConfiguration UnreachableDbConfig() => new ConfigurationBuilder()
         .AddInMemoryCollection(new Dictionary<string, string?>
         {
-            // 닿을 수 없는 자리 — 실물 3306 에 붙지 않는다(#39).
+            // 닿을 수 없는 자리 — 실물 3306 에 붙지 않는다(#39). 비밀번호 칸 없음(자격증명 꼴 0 · CI 비밀 탐지).
             ["ConnectionStrings:BackofficeDb"] = "Server=127.0.0.1;Port=1;Database=t25_none;User=none;Connect Timeout=5;",
         }).Build();
 

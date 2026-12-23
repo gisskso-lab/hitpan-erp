@@ -1422,6 +1422,8 @@ jobs:
           #    · CooltimeRuleGate = DB 없는 순수 규칙(화면 규칙 소스 링크). 음성 대조군 = 시험 안 짝 + 변이 런
           #    (scripts/gates/cooltime-mutation-run.sh · 이 잡 기본 실행 아님). 근거: docs/개발/erp/20261127_쿨타임1b_갈래3_게이트_개발명세서.md
           GATES="$GATES|CooltimeDbGate|CooltimeRuleGate"
+          # 🔴 20261223 F-S PR ① T-25 — FsT25CsMaskTimeRetentionGateTests(식별번호 가려 저장 · CS 기록 시각 UTC · 보관 기한 범위) DB 시험을 CI 에서 돌린다. 근거: PM 결정 12-23 · 작4 §11 선례(GATES 한 줄) · docs/개발/20261223_FS_PR1_T-25_개발명세서.md
+          GATES="$GATES|FsT25CsMaskTimeRetentionGate"
           # §59 고침 1 ④′ 테스트 환경 준비 — 리눅스 닷넷 공용 앱 데이터 뿌리 = /usr/share(루트 소유) · FormYMigrationNoCoordsGateDbTests 가 제품 그림 뿌리에 실제 PNG 를 쓴다
           if [ -w /usr/share ]; then echo "▶ [환경] /usr/share 쓰기 가능($(id -un))"; else echo "▶ [환경] /usr/share 쓰기 불가($(id -un)) → 그림 폴더만 준비"; fi
           sudo mkdir -p /usr/share/HitPan/form-backgrounds
