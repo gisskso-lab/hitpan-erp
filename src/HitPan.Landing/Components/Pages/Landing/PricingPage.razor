@@ -3,6 +3,7 @@
 @rendermode InteractiveServer
 @layout LandingLayout
 @inject HttpClient Http
+@inject ILogger<PricingPage> Logger
 @using System.Net.Http.Json
 @using System.Text.Json
 
@@ -25,8 +26,18 @@
 </section>
 
 <section class="pricing-grid">
+    @if (PlanNotice(_loading, _plans?.Count) is { } notice)
+    {
+        <div class="landing-container" style="text-align:center;">
+            <p>@notice</p>
+            @if (!_loading && _plans is null)
+            {
+                <button type="button" class="btn btn-outline" @onclick="LoadPlansAsync">다시 불러오기</button>
+            }
+        </div>
+    }
     <div class="landing-container grid-3">
-        @foreach (var plan in _plans)
+        @foreach (var plan in _plans ?? new())
         {
             <div class="plan @(plan.PlanId == "pro" ? "plan-featured" : "")">
                 @if (plan.PlanId == "pro")
@@ -80,24 +91,18 @@
 
 @code {
     // 사장님 결재 2026-06-11 B안: 가격은 백오피스 마스터 화면에서 변경, 랜딩은 동적 로드.
-    // API 실패 시 폴백 (사고 영역 차단 — 외부 노출 영역 정합).
-    private List<PlanView> _plans = GetFallback();
+    // ⬛ 앞 글: API 실패 시 폴백(코드 속 세 요금제). 못 읽었을 때 팔지 않는 요금제가 파는 것처럼 보여 카드 대신 한 줄 안내로 바꿈.
+    // ⬛ private List<PlanView> _plans = GetFallback();
+    private List<PlanView>? _plans;   // null = 못 읽음 · 빈 목록 = 파는 요금제 없음
+    private bool _loading = true;
 
-    protected override async Task OnInitializedAsync()
+    protected override Task OnInitializedAsync() => LoadPlansAsync();
+
+    private async Task LoadPlansAsync()
     {
-        try
-        {
-            var resp = await Http.GetFromJsonAsync<PublicPricingResponse>("api/landing/pricing/public");
-            if (resp?.Success == true && resp.Data is { Count: > 0 } rows)
-            {
-                _plans = rows.Select(MapRow).OrderBy(p => p.DisplayOrder).ToList();
-            }
-        }
-        catch (Exception)
-        {
-            // 폴백 유지 — 헌법 #21 정합 (외부 노출 영역 크래시 절대 금지)
-            _plans = GetFallback();
-        }
+        _loading = true;
+        _plans = await ReadPlansAsync(Http, Logger);   // 실패해도 던지지 않는다 — 화면은 멈추지 않는다
+        _loading = false;
     }
 
     private static PlanView MapRow(PublicPlanRow r)
@@ -144,12 +149,13 @@
         _ => new()
     };
 
-    private static List<PlanView> GetFallback() => new()
-    {
-        new PlanView { PlanId = "basic", PlanName = "베이직", MonthlyPrice = 29000, Tagline = GetDefaultTagline("basic"), Features = GetDefaultFeatures("basic"), DisplayOrder = 1 },
-        new PlanView { PlanId = "pro", PlanName = "프로", MonthlyPrice = 49000, Tagline = GetDefaultTagline("pro"), Features = GetDefaultFeatures("pro"), DisplayOrder = 2 },
-        new PlanView { PlanId = "enterprise", PlanName = "엔터프라이즈", MonthlyPrice = 100000, Tagline = GetDefaultTagline("enterprise"), Features = GetDefaultFeatures("enterprise"), DisplayOrder = 3 },
-    };
+    // ⬛ 코드 속 대체값 목록 — 더는 화면에 그리지 않는다(위 LoadPlansAsync).
+    // private static List<PlanView> GetFallback() => new()
+    // {
+    //     new PlanView { PlanId = "basic", PlanName = "베이직", MonthlyPrice = 29000, Tagline = GetDefaultTagline("basic"), Features = GetDefaultFeatures("basic"), DisplayOrder = 1 },
+    //     new PlanView { PlanId = "pro", PlanName = "프로", MonthlyPrice = 49000, Tagline = GetDefaultTagline("pro"), Features = GetDefaultFeatures("pro"), DisplayOrder = 2 },
+    //     new PlanView { PlanId = "enterprise", PlanName = "엔터프라이즈", MonthlyPrice = 100000, Tagline = GetDefaultTagline("enterprise"), Features = GetDefaultFeatures("enterprise"), DisplayOrder = 3 },
+    // };
 
     private class PlanView
     {

@@ -1,9 +1,10 @@
 @*
     PricingSection — 3티어 동적 로드 (사장님 결재 2026-06-11 B안)
-    백오피스 마스터 가격 변경 → 랜딩 즉시 반영. API 실패 시 폴백 (29k/49k/100k).
+    백오피스 마스터 가격 변경 → 랜딩 즉시 반영. 못 읽으면 카드 대신 한 줄 안내(PricingPage.PlanNotice).
 *@
 @rendermode InteractiveServer
 @inject HttpClient Http
+@inject ILogger<PricingSection> Logger
 @using System.Net.Http.Json
 @using System.Text.Json
 
@@ -22,8 +23,18 @@
             <span class="lv2-pricing-addon-text">기기 추가 — <b>PC + 모바일 1+1 세트 월 10,000원</b> (전 티어 공통)</span>
         </div>
 
+        @if (PricingPage.PlanNotice(_loading, _plans?.Count) is { } notice)
+        {
+            <div style="text-align:center;">
+                <p>@notice</p>
+                @if (!_loading && _plans is null)
+                {
+                    <button type="button" class="lv2-pricing-cta lv2-pricing-cta-secondary" @onclick="LoadPlansAsync">다시 불러오기</button>
+                }
+            </div>
+        }
         <div class="lv2-pricing-grid">
-            @foreach (var p in _plans)
+            @foreach (var p in _plans ?? new())
             {
                 <PricingCard Name="@p.PlanName.ToUpper()"
                              Price="@($"₩{p.MonthlyPrice:N0}")"
@@ -40,22 +51,29 @@
 </section>
 
 @code {
-    private List<PlanView> _plans = GetFallback();
+    // ⬛ private List<PlanView> _plans = GetFallback();
+    private List<PlanView>? _plans;   // null = 못 읽음 · 빈 목록 = 파는 요금제 없음
+    private bool _loading = true;
 
-    protected override async Task OnInitializedAsync()
+    protected override Task OnInitializedAsync() => LoadPlansAsync();
+
+    private async Task LoadPlansAsync()
     {
+        _loading = true;
+        _plans = null;
         try
         {
             var resp = await Http.GetFromJsonAsync<PublicPricingResponse>("api/landing/pricing/public");
-            if (resp?.Success == true && resp.Data is { Count: > 0 } rows)
-            {
+            if (resp is { Success: true, Data: { } rows })
                 _plans = rows.Select(MapRow).OrderBy(p => p.DisplayOrder).ToList();
-            }
+            else
+                Logger.LogWarning("[Pricing] 홈 요금표 응답이 성공이 아니다 — 못 읽은 것으로 본다");
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            _plans = GetFallback();
+            Logger.LogWarning(ex, "[Pricing] 홈 요금표 조회 실패");
         }
+        _loading = false;
     }
 
     private static PlanView MapRow(PublicPlanRow r)
@@ -99,12 +117,7 @@
         _ => new()
     };
 
-    private static List<PlanView> GetFallback() => new()
-    {
-        new PlanView { PlanId = "basic", PlanName = "베이직", MonthlyPrice = 29000, Tagline = GetDefaultTagline("basic"), Features = GetDefaultFeatures("basic"), DisplayOrder = 1 },
-        new PlanView { PlanId = "pro", PlanName = "프로", MonthlyPrice = 49000, Tagline = GetDefaultTagline("pro"), Features = GetDefaultFeatures("pro"), DisplayOrder = 2 },
-        new PlanView { PlanId = "enterprise", PlanName = "엔터프라이즈", MonthlyPrice = 100000, Tagline = GetDefaultTagline("enterprise"), Features = GetDefaultFeatures("enterprise"), DisplayOrder = 3 },
-    };
+    // ⬛ 코드 속 대체값 목록 — 더는 화면에 그리지 않는다(요금제 화면과 같음 · 옛 값은 PricingPage.razor 의 ⬛ 줄과 같다).
 
     private class PlanView
     {

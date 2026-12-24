@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using HitPan.Landing.Components.Pages.Landing;
+using HitPan.Landing.Components.Pages.Landing.Components;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.AspNetCore.Components.RenderTree;
@@ -81,6 +82,68 @@ public sealed class SignupPlanRedirectGateTests
         Assert.Contains(" disabled", Assert.Single(page.Markups(), m => m.Contains("서비스 준비중", StringComparison.Ordinal)));
     }
 
+    [Theory(DisplayName = "G-SPR-5 요금표를 못 읽으면 고객을 돌려보내지 않고 고른 요금제로 다시 확인한다 — 확인 전에는 가입을 보내지 않는다")]
+    [InlineData("오류", true)]
+    [InlineData("깨진 글", true)]
+    [InlineData("실패 답", true)]
+    [InlineData("오류", false)]          // 「다시 확인」을 누르지 않고 제출만 다시 누르는 고객
+    public async Task 못_읽으면_돌려보내지_않는다(string failure, bool pressesRetry)
+    {
+        await using var page = await SignupHost.OpenAsync("/signup?plan=PRO", "PRO", priceFailure: failure);
+        Assert.Empty(page.Moves);
+        Assert.Equal(new[] { "다시 확인" }, page.RetryButtons());
+
+        await page.SubmitAsync();
+        Assert.Empty(page.SentPlans);                       // 확인 안 된 요금제는 보내지 않는다
+        Assert.Empty(page.Moves);
+
+        page.RestorePrices();
+        if (pressesRetry) await page.ClickAsync("다시 확인");
+        else await page.SubmitAsync();
+        Assert.Empty(page.RetryButtons());
+        Assert.Contains("이름-PRO · 베타1 기간 무료", page.AttributeValues("value"));
+        Assert.Empty(page.SentPlans);                       // 고객이 이름을 본 뒤 다시 눌러야 간다
+
+        await page.SubmitAsync();
+        Assert.Equal(new[] { "PRO" }, page.SentPlans);      // 처음 고른 그 요금제
+        Assert.Equal(new[] { Verify }, page.Moves);
+    }
+
+    [Theory(DisplayName = "G-SPR-6 요금제가 모두 중지되면 양식을 채우기 전에 요금제 화면으로 보낸다 — 못 읽은 것과 다르다")]
+    [InlineData("/signup?plan=basic")]                       // 코드 속 옛 대체값에 있던 코드
+    [InlineData("/signup")]
+    public async Task 모두_중지면_들어올_때_보낸다(string entry)
+    {
+        await using var page = await SignupHost.OpenAsync(entry, "");
+        Assert.Equal(new[] { Pricing }, page.Moves);
+    }
+
+    [Fact(DisplayName = "G-SPR-7 요금제 화면 · 홈 — 못 읽거나 파는 요금제가 없으면 카드를 그리지 않는다 (대조군 = 다시 읽히면 그린다)")]
+    public async Task 못_읽으면_카드를_그리지_않는다()
+    {
+        await NoCardsAsync<PricingPage>("/pricing", "href");
+        await NoCardsAsync<PricingSection>("/", "Href");
+    }
+
+    private static async Task NoCardsAsync<TPage>(string entry, string linkAttribute) where TPage : IComponent
+    {
+        await using (var none = await SignupHost.OpenAsync<TPage>(entry, ""))
+        {
+            Assert.Empty(none.AttributeValues(linkAttribute));
+            Assert.Empty(none.RetryButtons());               // 다시 눌러도 없는 것은 없다
+            Assert.Contains("지금은 가입할 수 있는 요금제가 없습니다.", none.Texts());
+        }
+
+        await using var unread = await SignupHost.OpenAsync<TPage>(entry, "PRO", priceFailure: "오류");
+        Assert.Empty(unread.AttributeValues(linkAttribute));
+        Assert.Contains("요금제를 불러오지 못했습니다. 잠시 뒤 다시 눌러 주세요.", unread.Texts());
+
+        unread.RestorePrices();
+        await unread.ClickAsync("다시 불러오기");
+        Assert.Equal(new[] { "/signup?plan=PRO" }, unread.AttributeValues(linkAttribute));
+        Assert.Empty(unread.RetryButtons());
+    }
+
     // ══════════════════════════════════════════════════════════════
     // 도구
     // ══════════════════════════════════════════════════════════════
@@ -108,17 +171,26 @@ public sealed class SignupPlanRedirectGateTests
         public string[] SentPlans => _office.SentPlans.ToArray();
         public int PriceReads => _office.PriceReads;
 
-        public static Task<SignupHost> OpenAsync(string entry, string sold, bool holdPrices = false) =>
-            OpenAsync<SignupPage>(entry, sold, holdPrices);
+        public static Task<SignupHost> OpenAsync(string entry, string sold, bool holdPrices = false, string? priceFailure = null) =>
+            OpenAsync<SignupPage>(entry, sold, holdPrices, priceFailure);
 
         public string[] AttributeValues(string name) => _renderer.AttributeValues(name);
         public string[] Markups() => _renderer.Markups();
+        public string[] Texts() => _renderer.Texts();
+        public string[] RetryButtons() => _renderer.ButtonHandlers().Keys.Where(t => t.StartsWith("다시 ", StringComparison.Ordinal)).ToArray();
+        public void RestorePrices() => _office.PriceFailure = null;
 
-        public static async Task<SignupHost> OpenAsync<TPage>(string entry, string sold, bool holdPrices = false)
+        public async Task ClickAsync(string buttonText)
+        {
+            await _renderer.ClickAsync(buttonText);
+            await SettleAsync();
+        }
+
+        public static async Task<SignupHost> OpenAsync<TPage>(string entry, string sold, bool holdPrices = false, string? priceFailure = null)
             where TPage : IComponent
         {
             var nav = new FakeNavigation(entry);
-            var office = new HeadOfficeStub(sold.Split(','), holdPrices);
+            var office = new HeadOfficeStub(sold.Split(',', StringSplitOptions.RemoveEmptyEntries), holdPrices) { PriceFailure = priceFailure };
             var services = new ServiceCollection();
             services.AddLogging();
             services.AddSupplyValueFromQueryProvider();
@@ -239,10 +311,46 @@ public sealed class SignupPlanRedirectGateTests
             return 0;
         }
 
+        // 화면 조각을 안쪽 것까지 이어 붙인다 — 가입 화면의 칸은 양식(EditForm) 안에 그려진다.
+        private RenderTreeFrame[] AllFrames(int componentId)
+        {
+            var frames = GetCurrentRenderTreeFrames(componentId);
+            var own = frames.Array.Take(frames.Count).ToArray();
+            return own.Concat(own.Where(f => f.FrameType == RenderTreeFrameType.Component)
+                .SelectMany(f => AllFrames(f.ComponentId))).ToArray();
+        }
+
+        /// <summary>눌리는 단추의 글 → 누르기 자리.</summary>
+        public Dictionary<string, ulong> ButtonHandlers()
+        {
+            var frames = AllFrames(_pageId);
+            var found = new Dictionary<string, ulong>(StringComparer.Ordinal);
+            for (var i = 0; i < frames.Length; i++)
+            {
+                if (frames[i] is not { FrameType: RenderTreeFrameType.Element, ElementName: "button" } button) continue;
+                var inside = frames.Skip(i).Take(button.ElementSubtreeLength).ToArray();
+                var text = string.Concat(inside.Select(TextOf)).Trim();
+                var click = inside.FirstOrDefault(f => f.FrameType == RenderTreeFrameType.Attribute && f.AttributeName == "onclick");
+                if (click.AttributeEventHandlerId != 0) found[text] = click.AttributeEventHandlerId;
+            }
+            return found;
+        }
+
+        public Task ClickAsync(string buttonText) => Dispatcher.InvokeAsync(() =>
+            DispatchEventAsync(ButtonHandlers()[buttonText], null, new Microsoft.AspNetCore.Components.Web.MouseEventArgs()));
+
+        public string[] Texts() => AllFrames(_pageId).Select(TextOf).Where(t => t.Length > 0).ToArray();
+
+        private static string TextOf(RenderTreeFrame frame) => frame.FrameType switch
+        {
+            RenderTreeFrameType.Text => frame.TextContent,
+            RenderTreeFrameType.Markup => frame.MarkupContent,
+            _ => ""
+        };
+
         public string[] AttributeValues(string name)
         {
-            var frames = GetCurrentRenderTreeFrames(_pageId);
-            return frames.Array.Take(frames.Count)
+            return AllFrames(_pageId)
                 .Where(f => f.FrameType == RenderTreeFrameType.Attribute && f.AttributeName == name)
                 .Select(f => f.AttributeValue?.ToString() ?? "").ToArray();
         }
@@ -299,6 +407,8 @@ public sealed class SignupPlanRedirectGateTests
         private int _priceReads;
         public ConcurrentQueue<string> SentPlans { get; } = new();
         public int PriceReads => Volatile.Read(ref _priceReads);
+        /// <summary>요금표를 못 읽는 판(null = 정상).</summary>
+        public string? PriceFailure { get; set; }
 
         public HeadOfficeStub(string[] sold, bool holdPrices)
         {
@@ -319,7 +429,14 @@ public sealed class SignupPlanRedirectGateTests
                 case "/api/landing/pricing/public":
                     Interlocked.Increment(ref _priceReads);
                     await _gate.Task.WaitAsync(ct);
-                    return Json(_prices);
+                    return PriceFailure switch
+                    {
+                        null => Json(_prices),
+                        "오류" => new HttpResponseMessage(HttpStatusCode.InternalServerError),
+                        "깨진 글" => Json("<html>"),
+                        "실패 답" => Json("{\"success\":false}"),
+                        _ => throw new ArgumentOutOfRangeException(nameof(request), PriceFailure, null)
+                    };
                 case "/api/landing/signup":
                     using (var doc = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct)))
                         SentPlans.Enqueue(doc.RootElement.GetProperty("planType").GetString()!);

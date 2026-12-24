@@ -4,7 +4,7 @@ namespace HitPan.Landing.Components.Pages.Landing;
 
 // 「가입 가능 요금제」 판정 한 곳 (DF-L-004-⑸ F2 · DC-742 · DC-745 · 작업지시서 20261223작2 §3 줄 2).
 //   가입 가능 = 요금제 화면이 그리는 목록 − 서비스 준비중. 가입 화면(SignupPage)이 이 판정을 부른다.
-//   읽기 · 대체값은 PricingPage.razor 의 것을 그 자리에 둔 채 부른다(06-11 결재 파일 — 옮기지 않는다).
+//   요금표는 요금제 화면과 가입 화면이 아래 ReadPlansAsync 하나로 읽는다(같은 응답을 다르게 읽지 않게).
 //   🔴 여기는 고객을 미리 돌려보내는 자리다. 마지막 관문은 본사 LandingSignupController 다.
 public partial class PricingPage
 {
@@ -19,23 +19,43 @@ public partial class PricingPage
         // ⬛ ComingSoonPlanIds.Contains(planId, StringComparer.Ordinal);
         ComingSoonPlanIds.Contains(planId, StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>가입할 수 있는 요금제면 그 이름, 아니면 null. id 는 글자 그대로 맞댄다.</summary>
-    internal static async Task<string?> FindSignupPlanNameAsync(HttpClient http, ILogger logger, string planId)
+    // 요금표 읽기 한 곳. null = 못 읽음 · 빈 목록 = 읽었는데 파는 요금제가 없음 — 고객에게 할 말이 다르므로 섞지 않는다.
+    // ⬛ 앞 글: 못 읽거나 0행이면 코드 속 대체값(GetFallback)으로 판정했다. 운영 요금표의 코드와 글자가 달라
+    //   맞게 고른 고객까지 돌려보냈고, 팔지 않는 요금제가 파는 것처럼 보였다.
+    private static async Task<List<PlanView>?> ReadPlansAsync(HttpClient http, ILogger logger)
     {
-        var plans = GetFallback();
         try
         {
             var resp = await http.GetFromJsonAsync<PublicPricingResponse>("api/landing/pricing/public");
-            if (resp?.Success == true && resp.Data is { Count: > 0 } rows)
-                plans = rows.Select(MapRow).ToList();
+            if (resp is { Success: true, Data: { } rows })
+                return rows.Select(MapRow).OrderBy(p => p.DisplayOrder).ToList();
+            logger.LogWarning("[Pricing] 요금표 응답이 성공이 아니다 — 못 읽은 것으로 본다");
         }
         catch (Exception ex)
         {
-            // 요금제 화면과 같은 대체값으로 판정한다 — 이때 못 거른 것은 본사가 거절한다.
-            logger.LogWarning(ex, "[Signup] 요금표 조회 실패 — 대체값으로 가입 가능 여부를 판정한다");
+            logger.LogWarning(ex, "[Pricing] 요금표 조회 실패");
         }
+        return null;
+    }
 
-        return plans.FirstOrDefault(p =>
-            string.Equals(p.PlanId, planId, StringComparison.Ordinal) && !IsComingSoon(p.PlanId))?.PlanName;
+    /// <summary>카드 대신 보일 한 줄. 카드를 그릴 수 있으면 null. count = 읽은 요금제 수(null = 못 읽음).</summary>
+    internal static string? PlanNotice(bool loading, int? count) => loading
+        ? "요금제를 불러오는 중입니다."
+        : count switch
+        {
+            null => "요금제를 불러오지 못했습니다. 잠시 뒤 다시 눌러 주세요.",
+            0 => "지금은 가입할 수 있는 요금제가 없습니다.",
+            _ => null
+        };
+
+    /// <summary>
+    /// 요금표를 읽었는지와, 가입할 수 있는 요금제면 그 이름(아니면 null). id 는 글자 그대로 맞댄다.
+    /// Read 가 false 면 「없다」가 아니라 「모른다」다 — 돌려보내지도, 가입을 보내지도 않는다.
+    /// </summary>
+    internal static async Task<(bool Read, string? PlanName)> FindSignupPlanNameAsync(HttpClient http, ILogger logger, string planId)
+    {
+        var plans = await ReadPlansAsync(http, logger);
+        return (plans is not null, plans?.FirstOrDefault(p =>
+            string.Equals(p.PlanId, planId, StringComparison.Ordinal) && !IsComingSoon(p.PlanId))?.PlanName);
     }
 }

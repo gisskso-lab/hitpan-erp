@@ -83,6 +83,13 @@
             <div class="field">
                 <label>선택한 요금제</label>
                 <input type="text" value="@_planLabel" readonly />
+                @if (_planUnread)
+                {
+                    <div class="domain-msg warn">
+                        @PlanUnreadText
+                        <button type="button" class="domain-suggest-chip" @onclick="CheckPlanAsync">다시 확인</button>
+                    </div>
+                }
             </div>
 
             <div class="field">
@@ -194,7 +201,12 @@
     private OpenedState _opened = new();
     private bool _submitting;
     private string? _error;
-    private string _planLabel = "프로 · 베타1 기간 무료";
+    // ⬛ private string _planLabel = "프로 · 베타1 기간 무료";
+    private string _planLabel = "";
+    private const string PlanUnreadText = "요금제를 확인하지 못했습니다. 잠시 뒤 다시 눌러 주세요.";
+    private string? _confirmedPlan;   // 본사 요금표에서 확인된 요금제 코드. 이 값과 같을 때만 가입을 보낸다
+    private bool _planUnread;         // 요금표를 못 읽음(= 모른다. 「없다」가 아니다)
+    private int _planCheck;           // 겹쳐 부르면 마지막 확인만 쓴다
     private bool _bizUploaded;
     // _demoMode 필드 제거 — DEMO 영역 완전 저장하지 않음 (사장님 결재 2026-06-08)
 
@@ -413,17 +425,32 @@
     //   plan 이 없으면 제출 때 보내는 기본 id 로 판정한다. 이름은 확인된 요금제 행에서 가져온다.
     //   🔴 다른 화면으로 옮겨 가는 동안에도 이 화면은 잠시 살아서 plan 이 빠진 새 주소를 받는다(V-1).
     //     그때 다시 판정하면 접수까지 끝낸 고객이 요금제 화면으로 끌려간다 — 지금 주소가 가입 화면일 때만 판정한다.
-    protected override async Task OnParametersSetAsync()
+    //   요금표를 못 읽었으면 고객도 고른 요금제(주소의 plan)도 그대로 두고 다시 확인하게 한다 — 돌려보내는 것은 「읽었는데 없음」뿐이다.
+    protected override Task OnParametersSetAsync() => CheckPlanAsync();
+
+    private async Task CheckPlanAsync()
     {
         if (!IsSignupAddress()) return;
-        _planLabel = "";
-        var planName = await PricingPage.FindSignupPlanNameAsync(Http, Logger, Plan ?? "basic");
+        var check = ++_planCheck;
+        var planId = Plan ?? "basic";
+        _confirmedPlan = null;
+        _planUnread = false;
+        _planLabel = "확인 중입니다";
+        var (read, planName) = await PricingPage.FindSignupPlanNameAsync(Http, Logger, planId);
+        if (check != _planCheck) return;
         if (!IsSignupAddress()) return;   // 요금표를 기다리는 사이 나간 고객은 끌어오지 않는다
+        if (!read)
+        {
+            _planUnread = true;
+            _planLabel = "확인 전입니다";
+            return;
+        }
         if (planName is null)
         {
             Nav.NavigateTo("/pricing");
             return;
         }
+        _confirmedPlan = planId;
         _planLabel = $"{planName} · 베타1 기간 무료";
     }
 
@@ -476,6 +503,16 @@
             if (!_domainOk)
             {
                 _error = "ERP 주소 검증을 통과하지 못했습니다. 다른 주소를 시도해주세요.";
+                return;
+            }
+            // 확인 안 된 요금제로는 보내지 않는다. 이제 확인됐어도 고객이 이름을 본 뒤 한 번 더 누르게 한다(본 것 = 보낸 것).
+            if (_confirmedPlan != (Plan ?? "basic"))
+            {
+                await CheckPlanAsync();
+                if (!IsSignupAddress()) return;
+                _error = _confirmedPlan is null
+                    ? PlanUnreadText
+                    : "요금제를 확인했습니다. 「선택한 요금제」를 보시고 한 번 더 눌러 주세요.";
                 return;
             }
             var payload = new
