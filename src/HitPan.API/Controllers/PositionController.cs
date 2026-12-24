@@ -8,7 +8,9 @@ namespace HitPan.API.Controllers;
 /// <summary>직급 마스터 CRUD API.</summary>
 [ApiController]
 [Route("api/positions")]
-[Authorize(Policy = "TenantAdminOnly")]
+// 20261225 DC-753 · DF-E-009-⑤ — 클래스 「대표만」 + 함수 「직원도」는 둘 다 지나야 해서 조회까지 막혔다. 클래스는 회사 직원, 쓰기는 함수마다 대표만
+// ⬛ 이전 클래스 문: [Authorize(Policy = "TenantAdminOnly")]
+[Authorize(Policy = "TenantOnly")]
 public sealed class PositionController : ControllerBase
 {
     private readonly IPositionService _service;
@@ -32,6 +34,7 @@ public sealed class PositionController : ControllerBase
     }
 
     [HttpPost]
+    [Authorize(Policy = "TenantAdminOnly")]
     public async Task<IActionResult> Create([FromBody] CreatePositionRequest request, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -41,6 +44,7 @@ public sealed class PositionController : ControllerBase
     }
 
     [HttpPut("{id}")]
+    [Authorize(Policy = "TenantAdminOnly")]
     public async Task<IActionResult> Update(string id, [FromBody] UpdatePositionRequest request, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -50,6 +54,7 @@ public sealed class PositionController : ControllerBase
     }
 
     [HttpDelete("{id}")]
+    [Authorize(Policy = "TenantAdminOnly")]
     public async Task<IActionResult> Delete(string id, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();

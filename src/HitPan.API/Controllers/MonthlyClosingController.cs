@@ -9,7 +9,9 @@ namespace HitPan.API.Controllers;
 /// <summary>월마감 API — 마감/재오픈/조회</summary>
 [ApiController]
 [Route("api/monthly-closing")]
-[Authorize(Policy = "TenantAdminOnly")]
+// 20261225 DC-753 · DF-E-009-⑤ — 클래스 「대표만」 + 함수 「직원도」는 둘 다 지나야 해서 조회까지 막혔다. 클래스는 회사 직원, 쓰기는 함수마다 대표만
+// ⬛ 이전 클래스 문: [Authorize(Policy = "TenantAdminOnly")]
+[Authorize(Policy = "TenantOnly")]
 public class MonthlyClosingController : ControllerBase
 {
     private readonly IMonthlyClosingService _svc;
@@ -29,6 +31,7 @@ public class MonthlyClosingController : ControllerBase
 
     /// <summary>월마감 처리</summary>
     [HttpPost("close")]
+    [Authorize(Policy = "TenantAdminOnly")]
     public async Task<IActionResult> Close([FromBody] CloseMonthRequest request, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -40,6 +43,7 @@ public class MonthlyClosingController : ControllerBase
 
     /// <summary>월마감 재오픈 (관리자 전용)</summary>
     [HttpPost("reopen")]
+    [Authorize(Policy = "TenantAdminOnly")]
     public async Task<IActionResult> Reopen([FromBody] ReopenMonthRequest request, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();

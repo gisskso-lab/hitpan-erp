@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using HitPan.API.Authorization;
 using HitPan.Application.Common;
 using HitPan.Application.DTOs.Partner;
 using HitPan.Application.Interfaces;
@@ -13,10 +14,35 @@ namespace HitPan.API.Controllers;
 public class PartnerController : ControllerBase
 {
     private readonly IPartnerService _partnerService;
+    private readonly IPermissionService _permission;
+    private readonly ILogger<PartnerController> _logger;
 
-    public PartnerController(IPartnerService partnerService)
+    // ⬛ 이전 생성자: public PartnerController(IPartnerService partnerService)
+    public PartnerController(IPartnerService partnerService, IPermissionService permission, ILogger<PartnerController> logger)
     {
         _partnerService = partnerService;
+        _permission = permission;
+        _logger = logger;
+    }
+
+    /// <summary>
+    /// 20261225 DC-753 · DF-E-030-⑵ — 거래처 잔액을 누가 보나 = 「수금」 보기(미수금 연체와 같은 권한). 대표는 늘 참.
+    /// 403 으로 막지 않는다 — 여러 화면이 이 목록으로 업체를 고른다. 잔액 값만 빠진다.
+    /// 판정이 던지면 잔액을 빼고 기록만 남긴다(#15) — 응답은 200(달력 <c>GetVisibleMoneyAxesAsync</c> 와 같은 방식).
+    /// </summary>
+    private async Task<bool> CanSeeBalanceAsync(string tenantId, CancellationToken ct)
+    {
+        var userId = HttpContext.Items["UserId"]?.ToString();
+        if (string.IsNullOrEmpty(userId)) return false;
+        try
+        {
+            return await _permission.HasPermissionAsync(userId, tenantId, "COLLECTION", "view", ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "[Partner] 잔액 권한 판정 실패 — 잔액을 빼고 보낸다 tenant={TenantId}", tenantId);
+            return false;
+        }
     }
 
     [HttpGet]
@@ -29,7 +55,8 @@ public class PartnerController : ControllerBase
             return Forbid();
         }
 
-        var list = await _partnerService.GetPartnerListAsync(tenantId, search, type, ct).ConfigureAwait(false);
+        var canSeeBalance = await CanSeeBalanceAsync(tenantId, ct).ConfigureAwait(false);
+        var list = await _partnerService.GetPartnerListAsync(tenantId, canSeeBalance, search, type, ct).ConfigureAwait(false);
         return Ok(list);
     }
 
@@ -50,7 +77,8 @@ public class PartnerController : ControllerBase
         if (string.IsNullOrEmpty(tenantId)) return Forbid();
 
         var req = new PagedRequest { Page = page, PageSize = pageSize, Search = search };
-        var result = await _partnerService.GetPartnerListPagedAsync(tenantId, req, type, ct).ConfigureAwait(false);
+        var canSeeBalance = await CanSeeBalanceAsync(tenantId, ct).ConfigureAwait(false);
+        var result = await _partnerService.GetPartnerListPagedAsync(tenantId, canSeeBalance, req, type, ct).ConfigureAwait(false);
         return Ok(result);
     }
 
@@ -78,7 +106,8 @@ public class PartnerController : ControllerBase
             return Forbid();
         }
 
-        var row = await _partnerService.GetPartnerDetailAsync(id, tenantId, ct).ConfigureAwait(false);
+        var canSeeBalance = await CanSeeBalanceAsync(tenantId, ct).ConfigureAwait(false);
+        var row = await _partnerService.GetPartnerDetailAsync(id, tenantId, canSeeBalance, ct).ConfigureAwait(false);
         if (row is null)
         {
             return NotFound();
@@ -186,8 +215,11 @@ public class PartnerController : ControllerBase
     }
 
     /// <summary>AR Aging 연체 버킷 — 전 거래처 or 특정 거래처 연체 현황.</summary>
+    // 20261225 DC-753 · DF-E-009-④ — 미수금은 수금 화면과 같은 숫자라 「수금」 보기로 연다(역할이 아니라 권한 표)
+    // ⬛ 이전 문: [Authorize(Policy = "SalesOnly")]
     [HttpGet("aging")]
-    [Authorize(Policy = "SalesOnly")]
+    [Authorize(Policy = "TenantOnly")]
+    [RequirePermission("COLLECTION", "view")]
     public async Task<IActionResult> GetAging([FromServices] System.Data.IDbConnection db, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
