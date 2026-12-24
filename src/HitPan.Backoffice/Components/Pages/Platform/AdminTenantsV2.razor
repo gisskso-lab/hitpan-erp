@@ -87,7 +87,10 @@ else
                         </MudTooltip>
                     </CellTemplate>
                 </TemplateColumn>
-                <PropertyColumn Property="x => x.CreatedAt" Title="가입일" Format="yyyy-MM-dd" />
+                @* ⬛ 20261225 DF-B-021-⑶ — 옛 줄은 Format="yyyy-MM-dd" 뿐이라 UTC 그대로 보였다. 정렬은 저장 값 그대로 쓴다 *@
+                <PropertyColumn Property="x => x.CreatedAt" Title="가입일">
+                    <CellTemplate>@TenantInstallText.FormatKst(context.Item.CreatedAt, "yyyy-MM-dd")</CellTemplate>
+                </PropertyColumn>
                 <TemplateColumn Title="액션">
                     <CellTemplate>
                         <div style="display:flex;align-items:center;gap:6px;">
@@ -128,10 +131,11 @@ else
 
     protected override async Task OnInitializedAsync() => await LoadAsync();
 
-    private void SetFilter(string f)
+    // ⬛ 20261225 DF-B-026-⑷ — 옛 꼴은 void 에서 LoadAsync 를 버렸다. 자료가 온 뒤 다시 그리지 않아 로딩만 돌았다.
+    private async Task SetFilter(string f)
     {
         _filter = f;
-        _ = LoadAsync();
+        await LoadAsync();
     }
 
     private async Task LoadAsync()

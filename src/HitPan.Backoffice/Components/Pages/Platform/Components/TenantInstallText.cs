@@ -63,4 +63,7 @@ public static class TenantInstallText
 
     /// <summary>재료 시각은 UTC 다. <c>ToLocalTime()</c> 은 서버 시간대를 타므로 쓰지 않는다 — 한국은 서머타임이 없어 고정값이 맞다.</summary>
     public static string FormatKst(DateTime utc) => utc.AddHours(9).ToString("yyyy-MM-dd HH:mm");
+
+    /// <summary>20261225 DF-B-021-⑶ — 위와 같은 변환에 꼴만 받는다(날짜만 · 월일 시분). UTC 로 저장한 칸에만 쓴다.</summary>
+    public static string FormatKst(DateTime utc, string format) => utc.AddHours(9).ToString(format);
 }
