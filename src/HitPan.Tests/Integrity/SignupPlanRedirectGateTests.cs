@@ -43,6 +43,7 @@ public sealed class SignupPlanRedirectGateTests
 
         Assert.Equal(new[] { sentPlan }, page.SentPlans);   // 접수까지 실제로 갔다
         Assert.Equal(new[] { Verify }, page.Moves);         // 그 뒤 인증 안내로 한 번만 옮겼다
+        Assert.Equal(1, page.PriceReads);                   // 옮겨 간 뒤 요금제를 다시 판정하지 않았다
     }
 
     [Theory(DisplayName = "G-SPR-2 고를 수 없는 요금제로 들어오면 요금제 화면으로 보낸다")]
@@ -105,6 +106,7 @@ public sealed class SignupPlanRedirectGateTests
         /// <summary>옮겨 간 주소들(물음표 뒤는 뺀다).</summary>
         public string[] Moves => _nav.Moves.ToArray();
         public string[] SentPlans => _office.SentPlans.ToArray();
+        public int PriceReads => _office.PriceReads;
 
         public static Task<SignupHost> OpenAsync(string entry, string sold, bool holdPrices = false) =>
             OpenAsync<SignupPage>(entry, sold, holdPrices);
@@ -294,7 +296,9 @@ public sealed class SignupPlanRedirectGateTests
     {
         private readonly string _prices;
         private readonly TaskCompletionSource _gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _priceReads;
         public ConcurrentQueue<string> SentPlans { get; } = new();
+        public int PriceReads => Volatile.Read(ref _priceReads);
 
         public HeadOfficeStub(string[] sold, bool holdPrices)
         {
@@ -313,6 +317,7 @@ public sealed class SignupPlanRedirectGateTests
             switch (request.RequestUri!.AbsolutePath)
             {
                 case "/api/landing/pricing/public":
+                    Interlocked.Increment(ref _priceReads);
                     await _gate.Task.WaitAsync(ct);
                     return Json(_prices);
                 case "/api/landing/signup":
