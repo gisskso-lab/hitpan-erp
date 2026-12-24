@@ -4,10 +4,11 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using HitPan.Web.Models;
+using Microsoft.Extensions.Logging;
 
 namespace HitPan.Web.Services;
 
-public sealed class DeliveryService(HttpClient http)
+public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> logger)
 {
     private static readonly Dictionary<string, int> DailyCounter = new();
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
@@ -108,7 +109,8 @@ public sealed class DeliveryService(HttpClient http)
         }
 
         var errBody = await resp.Content.ReadAsStringAsync(ct);
-        return new DeliverySaveResult(false, null, string.IsNullOrWhiteSpace(errBody) ? $"HTTP {(int)resp.StatusCode}" : errBody);
+        // 20261225 (DF-E-200-⑵) — 종전엔 본문이 비면 상태 숫자만, 있으면 서버 응답을 통째로 보였다 → 사람이 읽을 글만.
+        return new DeliverySaveResult(false, null, ApiErrorText.Extract(errBody, (int)resp.StatusCode));
     }
 
     // 봉합 (2026-06-22, 10차 전수조사 P0-1): 종전 SalesOrderPage 신규저장이 SaveAsync→api/sales/deliveries
@@ -153,7 +155,8 @@ public sealed class DeliveryService(HttpClient http)
         }
 
         var errBody = await resp.Content.ReadAsStringAsync(ct);
-        return new DeliverySaveResult(false, null, string.IsNullOrWhiteSpace(errBody) ? $"HTTP {(int)resp.StatusCode}" : errBody);
+        // 20261225 (DF-E-200-⑵) — 종전엔 본문이 비면 상태 숫자만, 있으면 서버 응답을 통째로 보였다 → 사람이 읽을 글만.
+        return new DeliverySaveResult(false, null, ApiErrorText.Extract(errBody, (int)resp.StatusCode));
     }
 
     // 봉합 (2026-06-22, 11차전 수주재편집): 종전 수주 수정이 UpdateAsync→PUT api/sales/deliveries 로 가서
@@ -190,7 +193,8 @@ public sealed class DeliveryService(HttpClient http)
         }
 
         var errBody = await resp.Content.ReadAsStringAsync(ct);
-        return new DeliverySaveResult(false, null, string.IsNullOrWhiteSpace(errBody) ? $"HTTP {(int)resp.StatusCode}" : errBody);
+        // 20261225 (DF-E-200-⑵) — 종전엔 본문이 비면 상태 숫자만, 있으면 서버 응답을 통째로 보였다 → 사람이 읽을 글만.
+        return new DeliverySaveResult(false, null, ApiErrorText.Extract(errBody, (int)resp.StatusCode));
     }
 
     public async Task ConfirmAsync(DeliveryDraftModel draft, CancellationToken ct = default)
@@ -393,6 +397,13 @@ public sealed class DeliveryService(HttpClient http)
         string deliveryId,
         UpdateDeliveryRequest req,
         CancellationToken ct = default)
+        => (await UpdateWithMessageAsync(deliveryId, req, ct)).Success;
+
+    /// <summary>저장된 거래명세서를 고치고, 막혔으면 화면에 보일 글을 함께 돌려준다(DF-E-200-⑵).</summary>
+    public async Task<DeliverySaveResult> UpdateWithMessageAsync(
+        string deliveryId,
+        UpdateDeliveryRequest req,
+        CancellationToken ct = default)
     {
         try
         {
@@ -400,11 +411,14 @@ public sealed class DeliveryService(HttpClient http)
                 $"api/sales/deliveries/{Uri.EscapeDataString(deliveryId)}",
                 req,
                 ct);
-            return res.IsSuccessStatusCode;
+            if (res.IsSuccessStatusCode) return new DeliverySaveResult(true, null, null);
+            return new DeliverySaveResult(false, null,
+                ApiErrorText.Extract(await res.Content.ReadAsStringAsync(ct), (int)res.StatusCode));
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            return false;
+            logger.LogWarning(ex, "거래명세서 고쳐 저장 실패");
+            return new DeliverySaveResult(false, null, "저장하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.");
         }
     }
 

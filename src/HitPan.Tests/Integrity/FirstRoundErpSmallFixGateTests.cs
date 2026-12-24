@@ -1,0 +1,308 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Reflection;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using HitPan.Web.Models;
+using HitPan.Web.Services;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+using UserService = HitPan.Application.Services.UserService;
+
+namespace HitPan.Tests.Integrity;
+
+/// <summary>
+/// 20261225 첫 바퀴 작은 고침(ERP 돈 · 저장) — <c>DF-E-229-⑷</c> · <c>DF-E-003-⑵</c> · <c>DF-E-200-⑵</c>.
+/// </summary>
+/// <remarks>
+/// 화면이 쓰는 서비스를 <b>그대로 불러</b> 가짜 응답으로 잰다(DB 0 · 바깥 통신 0).
+/// 화면 배선은 그려 보는 도구가 없어 소스 글자로 본다 — 이름에 「글자」라고 적었다. 그 몫은 재실측이 잰다.
+/// </remarks>
+public sealed class FirstRoundErpSmallFixGateTests
+{
+    private const string Forbidden = "이 기능에 접근할 권한이 없습니다. 관리자에게 문의하세요.";
+
+    // ── 수금 · 지급 조회 (DF-E-229-⑷) ──
+
+    /// <summary>네 조회를 이름으로 부른다. 돌려주는 값 = (받았나, 건수).</summary>
+    private static async Task<(bool Ok, int Count)> LoadAsync(string which, CollectionPaymentService svc, CancellationToken ct = default)
+    {
+        switch (which)
+        {
+            case "미수금":
+                var r = await svc.LoadReceivablesAsync(ct);
+                return (r.Ok, r.Data.Summary.Count);
+            case "미지급금":
+                var p = await svc.LoadPayablesAsync(ct);
+                return (p.Ok, p.Data.Summary.Count);
+            case "수금 이력":
+                var c = await svc.LoadCollectionsPagedAsync(1, 50, ct: ct);
+                return (c.Ok, c.Data.Items.Count);
+            case "지급 이력":
+                var h = await svc.LoadPaymentsAsync(ct: ct);
+                return (h.Ok, h.Data.Count);
+            default:
+                throw new ArgumentOutOfRangeException(nameof(which), which, "모르는 조회");
+        }
+    }
+
+    public static IEnumerable<object[]> 못받는_꼴() =>
+        from which in new[] { "미수금", "미지급금", "수금 이력", "지급 이력" }
+        from how in new[] { "403", "500", "끊김", "시간초과", "화면글" }
+        select new object[] { which, how };
+
+    [Theory]
+    [MemberData(nameof(못받는_꼴))]
+    public async Task 수금지급_못받으면_실패로_알리고_기록을_남긴다(string which, string how)
+    {
+        var log = new ListLogger<CollectionPaymentService>();
+        var svc = new CollectionPaymentService(Client(how switch
+        {
+            "403" => _ => Respond(HttpStatusCode.Forbidden, ""),
+            "500" => _ => Respond(HttpStatusCode.InternalServerError, "{\"error\":\"서버 오류가 발생했습니다.\"}"),
+            "끊김" => _ => throw new HttpRequestException("TypeError: Failed to fetch"),
+            "시간초과" => _ => throw new TaskCanceledException("timeout"),
+            // 주소를 못 찾으면 서버가 화면 첫 장(HTML)을 200 으로 준다 — 이것도 0건이 아니다.
+            _ => _ => Respond(HttpStatusCode.OK, "<!DOCTYPE html><html></html>", "text/html")
+        }), log);
+
+        var (ok, count) = await LoadAsync(which, svc);
+
+        Assert.False(ok, $"{which}: {how} 인데 받았다고 답했다 — 화면이 「없음」으로 그린다.");
+        Assert.Equal(0, count);
+        Assert.Contains(log.Lines, l => l.Level == LogLevel.Warning);
+    }
+
+    [Theory]
+    [InlineData("미수금", "{\"summary\":[],\"documents\":[],\"legacyBalances\":[]}")]
+    [InlineData("미지급금", "{\"summary\":[],\"documents\":[],\"legacyBalances\":[]}")]
+    [InlineData("수금 이력", "{\"page\":1,\"pageSize\":50,\"totalCount\":0,\"totalPages\":0,\"items\":[]}")]
+    [InlineData("지급 이력", "[]")]
+    public async Task 수금지급_진짜_0건은_성공이다(string which, string body)
+    {
+        var log = new ListLogger<CollectionPaymentService>();
+        var (ok, count) = await LoadAsync(which, new CollectionPaymentService(Client(_ => Respond(HttpStatusCode.OK, body)), log));
+
+        Assert.True(ok, $"{which}: 빈 목록을 실패로 답했다 — 진짜 0건인 회사가 「불러오지 못했습니다」를 본다.");
+        Assert.Equal(0, count);
+        Assert.Empty(log.Lines);
+    }
+
+    [Fact]
+    public async Task 수금지급_받은_금액은_그대로_온다()
+    {
+        const string body = "{\"summary\":[{\"partnerId\":\"P1\",\"partnerName\":\"가나상사\",\"outstanding\":1234567.89}]}";
+        var loaded = await new CollectionPaymentService(
+            Client(_ => Respond(HttpStatusCode.OK, body)), NullLogger<CollectionPaymentService>.Instance).LoadReceivablesAsync();
+
+        Assert.True(loaded.Ok);
+        Assert.Equal(1234567.89m, Assert.Single(loaded.Data.Summary).Outstanding);
+    }
+
+    [Fact]
+    public async Task 화면이_스스로_그만둔_조회는_장애로_기록하지_않는다()
+    {
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        var log = new ListLogger<CollectionPaymentService>();
+        var (ok, _) = await LoadAsync("수금 이력", new CollectionPaymentService(
+            Client(_ => throw new TaskCanceledException("cancelled")), log), cts.Token);
+
+        Assert.False(ok);
+        Assert.DoesNotContain(log.Lines, l => l.Level >= LogLevel.Warning);
+    }
+
+    /// <summary>글자 — 화면이 「받았나」를 보고 그리는가. 동작은 재실측 몫.</summary>
+    [Theory]
+    [InlineData("CollectionPage.razor", "!_receivablesOk", "미수금 없음", "수금 이력 없음", "LoadReceivablesAsync")]
+    [InlineData("PaymentPage.razor", "!_payablesOk", "미지급금 없음", "지급 이력 없음", "LoadPayablesAsync")]
+    public void 글자_화면은_못받음을_없음으로_그리지_않는다(string file, string flag, string none, string noHistory, string load)
+    {
+        var src = TestSource.Read("src", "HitPan.Web", "Pages", "Finance", file).Replace("\r\n", "\n");
+
+        Assert.Matches(FailedThenNone(flag, none), src);
+        Assert.Matches(FailedThenNone("_historyFailed", noHistory), src);
+        Assert.Equal(2, Regex.Matches(src, "OnAction=\"ReloadAsync\"").Count);
+        Assert.Equal(3, Regex.Matches(src, @": ""—""\)""").Count);
+        Assert.Contains($"CollSvc.{load}()", src, StringComparison.Ordinal);
+
+        foreach (var method in new[] { "ExportExcelAsync()", "PrintAsync()" })
+            Assert.Matches(Regex.Escape($"private async Task {method}") + @"\s*\{\s*if \(BlockExportWhenNotLoaded\(\)\) return;", src);
+    }
+
+    private static string FailedThenNone(string flag, string title) =>
+        @"@if \(" + Regex.Escape(flag) + @"\)\s*\{\s*<EmptyState[^>]*LoadFailedTitle[^>]*/>\s*\}\s*else\s*\{\s*<EmptyState[^>]*Title=""" + title + "\"";
+
+    // ── 랜덤생성 (DF-E-003-⑵) ──
+
+    [Fact]
+    public void 랜덤생성_만번_모두_서버_규칙을_지난다()
+    {
+        // 규칙을 여기 옮겨 적지 않는다 — 서버가 쓰는 그 함수를 부른다.
+        var rule = typeof(UserService).GetMethod("ValidatePassword", BindingFlags.NonPublic | BindingFlags.Static);
+        Assert.NotNull(rule);
+        var validate = rule!.CreateDelegate<Action<string>>();
+        Assert.Throws<InvalidOperationException>(() => validate("abcdefgh2345"));   // 규칙이 살아 있나
+
+        var rejected = 0;
+        for (var i = 0; i < 10_000; i++)
+        {
+            try { validate(AccountTempPassword.New()); }
+            catch (InvalidOperationException) { rejected++; }
+        }
+
+        Assert.True(rejected == 0, $"10,000개 가운데 {rejected}개를 서버가 거절한다.");
+    }
+
+    [Fact]
+    public void 랜덤생성_글자모음과_길이는_그대로이고_자리는_섞인다()
+    {
+        const string chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$";
+        var seen = new HashSet<char>();
+        var kindsAt = Enumerable.Range(0, 12).Select(_ => new HashSet<int>()).ToArray();
+
+        for (var i = 0; i < 10_000; i++)
+        {
+            var pw = AccountTempPassword.New();
+            Assert.Equal(12, pw.Length);
+            for (var at = 0; at < pw.Length; at++)
+            {
+                seen.Add(pw[at]);
+                kindsAt[at].Add(char.IsUpper(pw[at]) ? 0 : char.IsLower(pw[at]) ? 1 : char.IsDigit(pw[at]) ? 2 : 3);
+            }
+        }
+
+        Assert.Equal(chars.OrderBy(c => c), seen.OrderBy(c => c));
+        Assert.All(kindsAt, k => Assert.Equal(4, k.Count));
+    }
+
+    // ── 저장이 막혔을 때 글 (DF-E-200-⑵) ──
+
+    [Fact]
+    public void 실패글_본문없는_403은_권한글_나머지는_종전대로()
+    {
+        Assert.Equal(Forbidden, ApiErrorText.Extract("", 403));
+        Assert.Equal(Forbidden, ApiErrorText.Extract(null, 403));
+        Assert.Equal("인증된 기기가 아닙니다.", ApiErrorText.Extract("{\"error\":\"x\",\"message\":\"인증된 기기가 아닙니다.\"}", 403));
+        Assert.Equal("서버 오류 (500)", ApiErrorText.Extract("", 500));
+        Assert.Equal("알 수 없는 오류", ApiErrorText.Extract("", null));
+    }
+
+    /// <summary>저장 여섯 길을 이름으로 부른다. 돌려주는 값 = (됐나, 화면에 보일 글).</summary>
+    private static async Task<(bool Ok, string? Error)> SaveAsync(string which, HttpClient http)
+    {
+        var quotations = new QuotationService(http);
+        var deliveries = new DeliveryService(http, NullLogger<DeliveryService>.Instance);
+        switch (which)
+        {
+            case "견적 새로":
+                var a = await quotations.CreateWithMessageAsync(new QuotationDraftModel());
+                return (a.Success, a.Error);
+            case "견적 고침":
+                var b = await quotations.UpdateWithMessageAsync("Q1", new QuotationDraftModel());
+                return (b.Success, b.Error);
+            case "수주 새로":
+                var c = await deliveries.CreateOrderAsync(new DeliveryDraftModel());
+                return (c.Success, c.Error);
+            case "수주 고침":
+                var d = await deliveries.UpdateOrderAsync("O1", new DeliveryDraftModel());
+                return (d.Success, d.Error);
+            case "명세서 새로":
+                var e = await deliveries.SaveAsync(new DeliveryDraftModel());
+                return (e.Success, e.Error);
+            case "명세서 고침":
+                var f = await deliveries.UpdateWithMessageAsync("D1", new UpdateDeliveryRequest());
+                return (f.Success, f.Error);
+            default:
+                throw new ArgumentOutOfRangeException(nameof(which), which, "모르는 저장 길");
+        }
+    }
+
+    [Theory]
+    [InlineData("견적 새로")]
+    [InlineData("견적 고침")]
+    [InlineData("수주 새로")]
+    [InlineData("수주 고침")]
+    [InlineData("명세서 새로")]
+    [InlineData("명세서 고침")]
+    public async Task 저장이_막히면_까닭이_한글로_온다(string which)
+    {
+        var noRight = await SaveAsync(which, Client(_ => Respond(HttpStatusCode.Forbidden, "")));
+        Assert.False(noRight.Ok);
+        Assert.Equal(Forbidden, noRight.Error);
+
+        // 서버가 까닭을 적어 보내면 그 문장만 — 괄호 · 영문 이름표가 붙은 응답 통째가 아니다.
+        var reason = await SaveAsync(which, Client(_ => Respond(HttpStatusCode.BadRequest, "{\"error\":\"주문 수량을 넘었습니다.\"}")));
+        Assert.False(reason.Ok);
+        Assert.Equal("주문 수량을 넘었습니다.", reason.Error);
+
+        var broken = await SaveAsync(which, Client(_ => Respond(HttpStatusCode.InternalServerError, "")));
+        Assert.False(broken.Ok);
+        Assert.Equal("서버 오류 (500)", broken.Error);
+    }
+
+    [Theory]
+    [InlineData("견적 새로")]
+    [InlineData("견적 고침")]
+    [InlineData("수주 새로")]
+    [InlineData("수주 고침")]
+    [InlineData("명세서 새로")]
+    [InlineData("명세서 고침")]
+    public async Task 저장이_되면_종전대로_성공이다(string which)
+    {
+        var saved = await SaveAsync(which, Client(_ => Respond(HttpStatusCode.OK, "{\"id\":\"X1\",\"documentNumber\":\"번호-001\"}")));
+        Assert.True(saved.Ok, $"{which}: 성공 응답을 실패로 읽었다 — {saved.Error}");
+        Assert.Null(saved.Error);
+    }
+
+    /// <summary>글자 — 두 화면이 까닭을 받아 띄우고, 견적 화면이 예외 글을 띄우지 않는가. 동작은 재실측 몫.</summary>
+    [Fact]
+    public void 글자_화면은_막힌_까닭을_띄우고_예외글은_안띄운다()
+    {
+        var quote = TestSource.Read("src", "HitPan.Web", "Pages", "Sales", "QuotationPage.razor.cs");
+        var start = quote.IndexOf("private async Task SaveAsync()", StringComparison.Ordinal);
+        var end = quote.IndexOf("private async Task CancelAsync()", StringComparison.Ordinal);
+        Assert.True(start >= 0 && end > start, "견적 화면의 저장 함수를 못 찾았다 — 시험이 헛돈다.");
+        var save = quote[start..end];
+        Assert.Contains("{created.Error", save, StringComparison.Ordinal);
+        Assert.Contains("{updated.Error", save, StringComparison.Ordinal);
+        Assert.Contains("Logger.LogWarning(ex", save, StringComparison.Ordinal);
+        Assert.DoesNotContain("ex.Message", save, StringComparison.Ordinal);
+
+        var delivery = TestSource.Read("src", "HitPan.Web", "Pages", "Sales", "DeliveryPage.razor");
+        Assert.Contains("await DeliveryService.UpdateWithMessageAsync(_draft.Id, req)", delivery, StringComparison.Ordinal);
+        Assert.Contains("거래명세서 저장 실패: {updated.Error", delivery, StringComparison.Ordinal);
+    }
+
+    // ── 대역 ──
+
+    private static HttpResponseMessage Respond(HttpStatusCode code, string body, string type = "application/json") =>
+        new(code) { Content = new StringContent(body, Encoding.UTF8, type) };
+
+    private static HttpClient Client(Func<HttpRequestMessage, HttpResponseMessage> answer) =>
+        new(new FakeHandler(answer)) { BaseAddress = new Uri("http://hitpan.test/") };
+
+    private sealed class FakeHandler(Func<HttpRequestMessage, HttpResponseMessage> answer) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            try { return Task.FromResult(answer(request)); }
+            catch (Exception ex) { return Task.FromException<HttpResponseMessage>(ex); }
+        }
+    }
+
+    private sealed class ListLogger<T> : ILogger<T>
+    {
+        public List<(LogLevel Level, string Text)> Lines { get; } = new();
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Lines.Add((logLevel, formatter(state, exception)));
+    }
+}

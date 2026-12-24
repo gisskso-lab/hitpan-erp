@@ -1,24 +1,54 @@
 using System.Net.Http.Json;
 using HitPan.Web.Models;
+using Microsoft.Extensions.Logging;
 
 namespace HitPan.Web.Services;
 
 /// <summary>수금·지급 API 클라이언트 서비스</summary>
-public sealed class CollectionPaymentService(HttpClient http)
+public sealed class CollectionPaymentService(HttpClient http, ILogger<CollectionPaymentService> logger)
 {
+    // ── 20261225 (DF-E-229-⑷) — 「못 받음」과 「0건」을 가르는 조회 ──
+    //   🔴 종전엔 어떤 실패든 빈 자료로 돌려줘 화면이 「미수금 없음」으로 그렸다. 못 받았으면 못 받았다고 알린다.
+
+    /// <summary>자료를 못 받았을 때 화면에 보이는 글.</summary>
+    public const string LoadFailedTitle = "자료를 불러오지 못했습니다";
+
+    /// <summary>자료를 못 받았을 때 그 아래 안내.</summary>
+    public const string LoadFailedHint = "잠시 후 다시 시도해 주세요. 계속되면 관리자에게 문의하세요.";
+
+    /// <summary>못 받은 상태에서 엑셀 · 인쇄를 눌렀을 때 알림.</summary>
+    public const string LoadFailedExport = "자료를 불러오지 못해 엑셀 · 인쇄를 할 수 없습니다. 다시 불러온 뒤 눌러 주세요.";
+
+    private async Task<LoadResultModel<T>> LoadAsync<T>(string url, string caller, CancellationToken ct) where T : class, new()
+    {
+        try
+        {
+            var data = await http.GetFromJsonAsync<T>(url, ct);
+            if (data is not null) return new LoadResultModel<T>(true, data);
+            logger.LogWarning("수금 · 지급 자료 응답이 비어 있다: {Caller}", caller);
+        }
+        catch (OperationCanceledException ex) when (ct.IsCancellationRequested)
+        {
+            // 화면이 스스로 그만둔 요청이다(쪽 넘김 등) — 장애가 아니다.
+            logger.LogDebug(ex, "수금 · 지급 자료 조회를 그만둠: {Caller}", caller);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "수금 · 지급 자료를 받지 못함: {Caller}", caller);
+        }
+        return new LoadResultModel<T>(false, new T());
+    }
+
     // ── 수금 ──
 
     public async Task<List<CollectionModel>> GetCollectionsAsync(DateTime? from = null, DateTime? to = null, string? partnerId = null, CancellationToken ct = default)
     {
-        try
-        {
-            var q = "api/collections?";
-            if (from.HasValue) q += $"from={from:yyyy-MM-dd}&";
-            if (to.HasValue) q += $"to={to:yyyy-MM-dd}&";
-            if (!string.IsNullOrEmpty(partnerId)) q += $"partnerId={Uri.EscapeDataString(partnerId)}&";
-            return await http.GetFromJsonAsync<List<CollectionModel>>(q.TrimEnd('&', '?'), ct) ?? new();
-        }
-        catch { return new(); }
+        var q = "api/collections?";
+        if (from.HasValue) q += $"from={from:yyyy-MM-dd}&";
+        if (to.HasValue) q += $"to={to:yyyy-MM-dd}&";
+        if (!string.IsNullOrEmpty(partnerId)) q += $"partnerId={Uri.EscapeDataString(partnerId)}&";
+        // ⬛ [낡은 줄 · 20261225] catch { return new(); } — 까닭을 남기지 않았다(헌법 #15).
+        return (await LoadAsync<List<CollectionModel>>(q.TrimEnd('&', '?'), nameof(GetCollectionsAsync), ct)).Data;
     }
 
     /// <summary>
@@ -29,16 +59,19 @@ public sealed class CollectionPaymentService(HttpClient http)
         int page, int pageSize,
         DateTime? from = null, DateTime? to = null, string? partnerId = null,
         CancellationToken ct = default)
+        => (await LoadCollectionsPagedAsync(page, pageSize, from, to, partnerId, ct)).Data;
+
+    /// <summary>수금 이력 한 쪽 + 받았는지(DF-E-229-⑷). 화면은 이것을 부른다.</summary>
+    public Task<LoadResultModel<PagedResponse<CollectionModel>>> LoadCollectionsPagedAsync(
+        int page, int pageSize,
+        DateTime? from = null, DateTime? to = null, string? partnerId = null,
+        CancellationToken ct = default)
     {
-        try
-        {
-            var q = $"api/collections/paged?page={page}&pageSize={pageSize}";
-            if (from.HasValue) q += $"&from={from:yyyy-MM-dd}";
-            if (to.HasValue) q += $"&to={to:yyyy-MM-dd}";
-            if (!string.IsNullOrEmpty(partnerId)) q += $"&partnerId={Uri.EscapeDataString(partnerId)}";
-            return await http.GetFromJsonAsync<PagedResponse<CollectionModel>>(q, ct) ?? new();
-        }
-        catch { return new(); }
+        var q = $"api/collections/paged?page={page}&pageSize={pageSize}";
+        if (from.HasValue) q += $"&from={from:yyyy-MM-dd}";
+        if (to.HasValue) q += $"&to={to:yyyy-MM-dd}";
+        if (!string.IsNullOrEmpty(partnerId)) q += $"&partnerId={Uri.EscapeDataString(partnerId)}";
+        return LoadAsync<PagedResponse<CollectionModel>>(q, nameof(LoadCollectionsPagedAsync), ct);
     }
 
     public async Task<bool> CreateCollectionAsync(CreateCollectionModel model, CancellationToken ct = default)
@@ -56,16 +89,16 @@ public sealed class CollectionPaymentService(HttpClient http)
     // ── 지급 ──
 
     public async Task<List<PaymentModel>> GetPaymentsAsync(DateTime? from = null, DateTime? to = null, string? partnerId = null, CancellationToken ct = default)
+        => (await LoadPaymentsAsync(from, to, partnerId, ct)).Data;
+
+    /// <summary>지급 이력 + 받았는지(DF-E-229-⑷). 화면은 이것을 부른다.</summary>
+    public Task<LoadResultModel<List<PaymentModel>>> LoadPaymentsAsync(DateTime? from = null, DateTime? to = null, string? partnerId = null, CancellationToken ct = default)
     {
-        try
-        {
-            var q = "api/payments?";
-            if (from.HasValue) q += $"from={from:yyyy-MM-dd}&";
-            if (to.HasValue) q += $"to={to:yyyy-MM-dd}&";
-            if (!string.IsNullOrEmpty(partnerId)) q += $"partnerId={Uri.EscapeDataString(partnerId)}&";
-            return await http.GetFromJsonAsync<List<PaymentModel>>(q.TrimEnd('&', '?'), ct) ?? new();
-        }
-        catch { return new(); }
+        var q = "api/payments?";
+        if (from.HasValue) q += $"from={from:yyyy-MM-dd}&";
+        if (to.HasValue) q += $"to={to:yyyy-MM-dd}&";
+        if (!string.IsNullOrEmpty(partnerId)) q += $"partnerId={Uri.EscapeDataString(partnerId)}&";
+        return LoadAsync<List<PaymentModel>>(q.TrimEnd('&', '?'), nameof(LoadPaymentsAsync), ct);
     }
 
     public async Task<bool> CreatePaymentAsync(CreatePaymentModel model, CancellationToken ct = default)
@@ -147,14 +180,16 @@ public sealed class CollectionPaymentService(HttpClient http)
     // ── 미수/미지급 정공법 (WS-20260427-04, 사장님 헌법 §20) ──
 
     public async Task<ReceivablesResponseModel> GetReceivablesAsync(CancellationToken ct = default)
-    {
-        try { return await http.GetFromJsonAsync<ReceivablesResponseModel>("api/finance/receivables", ct) ?? new(); }
-        catch { return new(); }
-    }
+        => (await LoadReceivablesAsync(ct)).Data;
+
+    /// <summary>미수금 목록 + 받았는지(DF-E-229-⑷). 화면은 이것을 부른다.</summary>
+    public Task<LoadResultModel<ReceivablesResponseModel>> LoadReceivablesAsync(CancellationToken ct = default)
+        => LoadAsync<ReceivablesResponseModel>("api/finance/receivables", nameof(LoadReceivablesAsync), ct);
 
     public async Task<PayablesResponseModel> GetPayablesAsync(CancellationToken ct = default)
-    {
-        try { return await http.GetFromJsonAsync<PayablesResponseModel>("api/finance/payables", ct) ?? new(); }
-        catch { return new(); }
-    }
+        => (await LoadPayablesAsync(ct)).Data;
+
+    /// <summary>미지급금 목록 + 받았는지(DF-E-229-⑷). 화면은 이것을 부른다.</summary>
+    public Task<LoadResultModel<PayablesResponseModel>> LoadPayablesAsync(CancellationToken ct = default)
+        => LoadAsync<PayablesResponseModel>("api/finance/payables", nameof(LoadPayablesAsync), ct);
 }

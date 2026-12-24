@@ -717,10 +717,11 @@
                         }).ToList()
                 };
 
-                var ok = await DeliveryService.UpdateAsync(_draft.Id, req);
-                if (!ok)
+                // ⬛ [낡은 줄 · 20261225 고침] var ok = await DeliveryService.UpdateAsync(_draft.Id, req); — 막힌 까닭이 화면에 안 갔다(DF-E-200-⑵).
+                var updated = await DeliveryService.UpdateWithMessageAsync(_draft.Id, req);
+                if (!updated.Success)
                 {
-                    Snackbar.Add("저장에 실패했습니다.", Severity.Error);
+                    Snackbar.Add($"거래명세서 저장 실패: {updated.Error ?? "알 수 없는 오류"}", Severity.Error);
                     return;
                 }
 

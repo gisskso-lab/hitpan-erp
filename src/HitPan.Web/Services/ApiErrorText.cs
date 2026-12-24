@@ -21,12 +21,21 @@ namespace HitPan.Web.Services;
 public static class ApiErrorText
 {
     /// <summary>
+    /// 20261225 (DF-E-200-⑵) — 서버가 본문 없이 403 만 줄 때 쓰는 글. 권한 알림(HitPanApiAuthHandler)과 같은 글이다.
+    /// </summary>
+    public const string ForbiddenText = "이 기능에 접근할 권한이 없습니다. 관리자에게 문의하세요.";
+
+    /// <summary>
     /// 실패 본문 → 표시 문장. 서버는 <c>{"message":"…"}</c> 또는 <c>{"error":"…"}</c> 로 준다.
     /// </summary>
     /// <param name="body">응답 본문</param>
     /// <param name="statusCode">HTTP 상태(본문이 비었을 때 대체 표시용)</param>
     public static string Extract(string? body, int? statusCode = null)
     {
+        // 권한 거절은 서버가 본문 없이 403 만 준다 — 「서버 오류 (403)」으로 읽히지 않게(DF-E-200-⑵).
+        if (string.IsNullOrWhiteSpace(body) && statusCode == 403)
+            return ForbiddenText;
+
         if (string.IsNullOrWhiteSpace(body))
             return statusCode is null ? "알 수 없는 오류" : $"서버 오류 ({statusCode})";
 

@@ -19,6 +19,9 @@ public partial class QuotationPage : ComponentBase
     // 견적서 서비스다.
     [Inject] private QuotationService QuotationService { get; set; } = default!;
 
+    // 저장 오류의 까닭을 남긴다(화면에는 한글 안내만 · DF-E-200-⑵).
+    [Inject] private ILogger<QuotationPage> Logger { get; set; } = default!;
+
     // 인증 상태 제공자다.
     [Inject] private AuthenticationStateProvider AuthStateProvider { get; set; } = default!;
 
@@ -247,20 +250,24 @@ public partial class QuotationPage : ComponentBase
             return;
         }
 
+        // 저장은 끝났는데 다시 읽다가 막힌 것을 「저장하지 못했다」고 알리지 않으려고 적어 둔다.
+        var saved = false;
         try
         {
             if (_isNew)
             {
-                var createdId = await QuotationService.CreateAsync(_draft);
-                if (string.IsNullOrWhiteSpace(createdId))
+                // ⬛ [낡은 줄 · 20261225 고침] var createdId = await QuotationService.CreateAsync(_draft); — 막힌 까닭이 화면에 안 갔다.
+                var created = await QuotationService.CreateWithMessageAsync(_draft);
+                if (!created.Success || string.IsNullOrWhiteSpace(created.Id))
                 {
-                    Snackbar.Add("견적서 생성에 실패했습니다.", Severity.Error);
+                    Snackbar.Add($"견적서 저장 실패: {created.Error ?? "알 수 없는 오류"}", Severity.Error);
                     return;
                 }
 
-                _draft.Id = createdId;
+                saved = true;
+                _draft.Id = created.Id;
                 _isNew = false;
-                var reloaded = await QuotationService.GetAsync(createdId);
+                var reloaded = await QuotationService.GetAsync(created.Id);
                 if (reloaded is not null)
                 {
                     _draft = reloaded;
@@ -273,17 +280,21 @@ public partial class QuotationPage : ComponentBase
                     Snackbar.Add("견적서 ID가 없어 갱신이 불가합니다.", Severity.Error);
                     return;
                 }
-                var ok = await QuotationService.UpdateAsync(_draft.Id, _draft);
-                if (!ok)
+                var updated = await QuotationService.UpdateWithMessageAsync(_draft.Id, _draft);
+                if (!updated.Success)
                 {
-                    Snackbar.Add("견적서 저장에 실패했습니다.", Severity.Error);
+                    Snackbar.Add($"견적서 저장 실패: {updated.Error ?? "알 수 없는 오류"}", Severity.Error);
                     return;
                 }
             }
         }
         catch (Exception ex)
         {
-            Snackbar.Add($"저장 중 오류: {ex.Message}", Severity.Error);
+            // ⬛ [낡은 줄 · 20261225 고침] 예외 글(영어)을 그대로 띄웠다 → 까닭은 기록에, 화면에는 한글 안내만.
+            Logger.LogWarning(ex, "견적서 저장 중 오류 (서버 저장 끝남: {Saved})", saved);
+            Snackbar.Add(saved
+                ? "견적서는 저장되었지만 저장한 내용을 다시 불러오지 못했습니다. 견적서 목록에서 확인해 주세요."
+                : "저장하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.", Severity.Error);
             return;
         }
 
