@@ -1,0 +1,439 @@
+using System.Data;
+using System.Net;
+using System.Reflection;
+using System.Security.Claims;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using HitPan.API.Authorization;
+using HitPan.API.Controllers;
+using HitPan.API.Middleware;
+using HitPan.Application.DTOs.Employee;
+using HitPan.Application.Interfaces;
+using HitPan.Infrastructure.Security;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.AspNetCore.Mvc.Routing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Moq;
+using Xunit;
+
+namespace HitPan.Tests.Integrity;
+
+/// <summary>컨트롤러 함수 하나와 거기 붙은 문 · 표식(반사). G-1 과 G-10 이 같은 눈으로 본다.</summary>
+/// <param name="Key"><c>컨트롤러.함수</c></param>
+/// <param name="Verb">HTTP 동사. 동사 속성이 없는 공개 함수는 <c>ANY</c>.</param>
+/// <param name="ClassDoor">클래스 문. 정책 이름 · 로그인만 = <c>Login</c> · 익명 = <c>Anonymous</c> · 없음 = 빈 글.</param>
+/// <param name="MethodDoor">함수 문(꼴은 위와 같음).</param>
+/// <param name="Marks">권한 표식. <c>메뉴:동작</c> 또는 <c>LEVEL:n</c>.</param>
+internal sealed record ApiDoor(string Key, string Verb, string ClassDoor, string MethodDoor, string Marks)
+{
+    /// <summary>권한 표식이 있거나 대표만 지나는 함수. 익명 허용이 붙으면 다른 문이 있어도 열린 것이다.</summary>
+    public bool Closed =>
+        !Has("Anonymous") && (Marks.Length > 0 || Has("TenantAdminOnly"));
+
+    private bool Has(string door) =>
+        (ClassDoor + "," + MethodDoor).Split(',').Contains(door, StringComparer.Ordinal);
+
+    /// <summary>ERP API 의 모든 컨트롤러 함수(반사). <c>[NonAction]</c> 은 주소가 없어 뺀다.</summary>
+    public static IReadOnlyList<ApiDoor> ReadAll() =>
+        typeof(CollectionController).Assembly.GetTypes()
+            .Where(t => t.IsPublic && !t.IsAbstract && typeof(ControllerBase).IsAssignableFrom(t))
+            .SelectMany(t => t.GetMethods(BindingFlags.Instance | BindingFlags.Public)
+                .Where(m => !m.IsSpecialName && m.DeclaringType!.Assembly == typeof(CollectionController).Assembly
+                            && m.GetCustomAttribute<NonActionAttribute>(true) is null)
+                .Select(m => new ApiDoor(
+                    $"{t.Name}.{m.Name}",
+                    string.Join("+", m.GetCustomAttributes(true).OfType<IActionHttpMethodProvider>()
+                        .SelectMany(h => h.HttpMethods).Distinct().OrderBy(x => x, StringComparer.Ordinal).DefaultIfEmpty("ANY")),
+                    DoorOf(t), DoorOf(m), MarksOf(t, m))))
+            .OrderBy(d => d.Key, StringComparer.Ordinal).ThenBy(d => d.Verb, StringComparer.Ordinal)
+            .ToList();
+
+    private static string DoorOf(MemberInfo member) => string.Join(",", member.GetCustomAttributes(true)
+        .Select(a => a switch
+        {
+            IAllowAnonymous => "Anonymous",
+            AuthorizeAttribute z => z.Policy ?? (z.Roles is null ? "Login" : "Roles=" + z.Roles),
+            _ => null
+        })
+        .Where(x => x is not null).OrderBy(x => x, StringComparer.Ordinal));
+
+    private static string MarksOf(params MemberInfo[] members) => string.Join(",", members
+        .SelectMany(x => x.GetCustomAttributes(true))
+        .Select(a => a switch
+        {
+            RequirePermissionAttribute p => string.Join(":", p.Arguments!),
+            RequireUsersLevelAttribute l => "LEVEL:" + l.Level,
+            _ => null
+        })
+        .Where(x => x is not null).OrderBy(x => x, StringComparer.Ordinal));
+}
+
+/// <summary>
+/// 🔴 20261225 DC-753 · DF-E-009-④ · 009-⑤ · 253-⑴ · 260-⑴ · 241-⑶ · 291-⑵ — 직원 권한 문 게이트(설계 §8 G-1 ~ G-3 · DB 불필요).
+/// </summary>
+/// <remarks>
+/// <para><b>G-1</b> 이번에 고친 컨트롤러 11개(업체는 연체 조회 하나만)의 함수마다 「클래스 문 + 함수 문 + 표식」이 손으로 적은 기대표와
+/// 정확히 같다. 표에 없는 새 함수도 빨강. 클래스 문을 내렸으므로 <b>표식을 빠뜨린 함수는 전 직원에게 열린다</b> — 그것을 막는 자리다.</para>
+/// <para><b>G-2 · G-3</b> 같은 함수를 TestHost 위에서 실제 요청으로 부른다. 라우팅 · 정책 · <see cref="TenantMiddleware"/> ·
+/// <see cref="PermissionFilter"/> · <see cref="UsersLevelFilter"/> 는 실물이고, 권한 표(<see cref="IPermissionService"/>)만 가짜다.
+/// 문을 다 지나면 <see cref="DoorPassed"/> 가 본문을 돌리지 않고 <c>299</c> 로 끝낸다 — 「403 이 아님」이 다른 오류 덕분인 거짓 초록을 막는다.</para>
+/// <para>한계: 함수 본문 안의 거절 · 세션 · 약관 미들웨어 · 실제 권한 표 읽기는 여기 없다(G-4 · G-7 · G-9 와 화면 실측 몫).</para>
+/// </remarks>
+public sealed class StaffPermissionDoorGateTests
+{
+    /// <summary>기대표 한 줄. <c>Who</c> = 대표 · 전체허용 · 일부허용(「수금」 보기 · 등록만) · 전체해제 순서로 O 열림 / X 막힘.</summary>
+    internal sealed record Row(string Key, string Verb, string Url, string ClassDoor, string MethodDoor, string Marks, string Who);
+
+    /// <summary>🔴 손으로 적은 기대표(설계 §2 · §4). 코드에서 뽑아 만들지 않는다 — 뽑으면 코드가 틀려도 초록이다.</summary>
+    internal static readonly Row[] Table =
+    {
+        new("CollectionController.GetCollections", "GET", "/api/collections", "TenantOnly", "", "COLLECTION:view", "OOOX"),
+        new("CollectionController.GetCollectionsPaged", "GET", "/api/collections/paged", "TenantOnly", "", "COLLECTION:view", "OOOX"),
+        new("CollectionController.CreateCollection", "POST", "/api/collections", "TenantOnly", "", "COLLECTION:create", "OOOX"),
+        new("CollectionController.DeleteCollection", "DELETE", "/api/collections/x1", "TenantOnly", "", "COLLECTION:delete", "OOXX"),
+        new("CollectionController.GetPayments", "GET", "/api/payments", "TenantOnly", "", "PAYMENT:view", "OOXX"),
+        new("CollectionController.CreatePayment", "POST", "/api/payments", "TenantOnly", "", "PAYMENT:create", "OOXX"),
+        new("CollectionController.DeletePayment", "DELETE", "/api/payments/x1", "TenantOnly", "", "PAYMENT:delete", "OOXX"),
+        new("CollectionController.GetReceivables", "GET", "/api/finance/receivables", "TenantOnly", "", "COLLECTION:view", "OOOX"),
+        new("CollectionController.GetPayables", "GET", "/api/finance/payables", "TenantOnly", "", "PAYMENT:view", "OOXX"),
+        new("FinanceController.GetCashbook", "GET", "/api/finance/cashbook", "TenantOnly", "", "ACCOUNTING:view", "OOXX"),
+        new("FinanceController.CreateCashbook", "POST", "/api/finance/cashbook", "TenantOnly", "", "ACCOUNTING:create", "OOXX"),
+        new("FinanceController.DeleteCashbook", "DELETE", "/api/finance/cashbook/x1", "TenantOnly", "", "ACCOUNTING:delete", "OOXX"),
+        new("FinanceController.GetPurchaseSalesLedger", "GET", "/api/finance/purchase-sales-ledger", "TenantOnly", "", "ACCOUNTING:view", "OOXX"),
+        new("FinanceController.GetVat", "GET", "/api/finance/vat", "TenantOnly", "", "ACCOUNTING:view", "OOXX"),
+        new("FinanceController.GetExpenses", "GET", "/api/finance/expenses", "TenantOnly", "", "ACCOUNTING:view", "OOXX"),
+        new("FinanceController.CreateExpense", "POST", "/api/finance/expenses", "TenantOnly", "", "ACCOUNTING:create", "OOXX"),
+        new("FinanceController.ProcessExpense", "POST", "/api/finance/expenses/x1/process", "TenantOnly", "", "ACCOUNTING:update", "OOXX"),
+        new("FinanceController.CheckIntegrity", "GET", "/api/finance/integrity-check", "TenantOnly", "", "ACCOUNTING:view", "OOXX"),
+        new("FinanceController.GetProfit", "GET", "/api/finance/profit", "TenantOnly", "", "ACCOUNTING:view", "OOXX"),
+        new("FinanceController.GetDashboard", "GET", "/api/finance/dashboard", "TenantOnly", "", "ACCOUNTING:view", "OOXX"),
+        new("FinanceController.GetTrialBalance", "GET", "/api/finance/trial-balance", "TenantOnly", "", "ACCOUNTING:view", "OOXX"),
+        new("FinanceController.GetAccounts", "GET", "/api/finance/accounts", "TenantOnly", "", "ACCOUNTING:view", "OOXX"),
+        new("FinanceController.CreateAccount", "POST", "/api/finance/accounts", "TenantOnly", "", "ACCOUNTING:create", "OOXX"),
+        new("FinanceController.UpdateAccount", "PUT", "/api/finance/accounts/x1", "TenantOnly", "", "ACCOUNTING:update", "OOXX"),
+        new("FinanceController.DeleteAccount", "DELETE", "/api/finance/accounts/x1", "TenantOnly", "", "ACCOUNTING:delete", "OOXX"),
+        new("BillsCardsBankController.ListBills", "GET", "/api/finance/bills", "TenantOnly", "", "ACCOUNTING:view", "OOXX"),
+        new("BillsCardsBankController.CreateBill", "POST", "/api/finance/bills", "TenantOnly", "", "ACCOUNTING:create", "OOXX"),
+        new("BillsCardsBankController.UpdateBillStatus", "PUT", "/api/finance/bills/x1/status", "TenantOnly", "", "ACCOUNTING:update", "OOXX"),
+        new("BillsCardsBankController.ListCardPayments", "GET", "/api/finance/card-payments", "TenantOnly", "", "ACCOUNTING:view", "OOXX"),
+        new("BillsCardsBankController.GetCardPayment", "GET", "/api/finance/card-payments/x1", "TenantOnly", "", "ACCOUNTING:view", "OOXX"),
+        new("BillsCardsBankController.CreateCardPayment", "POST", "/api/finance/card-payments", "TenantOnly", "", "ACCOUNTING:create", "OOXX"),
+        new("BillsCardsBankController.ListBankTx", "GET", "/api/finance/bank-transactions", "TenantOnly", "", "ACCOUNTING:view", "OOXX"),
+        new("BillsCardsBankController.CreateBankTx", "POST", "/api/finance/bank-transactions", "TenantOnly", "", "ACCOUNTING:create", "OOXX"),
+        new("PartnerController.GetAging", "GET", "/api/partners/aging", "Login", "TenantOnly", "COLLECTION:view", "OOOX"),
+        new("WarehouseController.GetList", "GET", "/api/warehouses", "TenantOnly", "TenantOnly", "", "OOOO"),
+        new("WarehouseController.Create", "POST", "/api/warehouses", "TenantOnly", "TenantAdminOnly", "", "OXXX"),
+        new("WarehouseController.Update", "PUT", "/api/warehouses/x1", "TenantOnly", "TenantAdminOnly", "", "OXXX"),
+        new("WarehouseController.Delete", "DELETE", "/api/warehouses/x1", "TenantOnly", "TenantAdminOnly", "", "OXXX"),
+        new("DepartmentController.GetList", "GET", "/api/departments", "TenantOnly", "TenantOnly", "", "OOOO"),
+        new("DepartmentController.Create", "POST", "/api/departments", "TenantOnly", "TenantAdminOnly", "", "OXXX"),
+        new("DepartmentController.Update", "PUT", "/api/departments/x1", "TenantOnly", "TenantAdminOnly", "", "OXXX"),
+        new("DepartmentController.Delete", "DELETE", "/api/departments/x1", "TenantOnly", "TenantAdminOnly", "", "OXXX"),
+        new("PositionController.GetList", "GET", "/api/positions", "TenantOnly", "TenantOnly", "", "OOOO"),
+        new("PositionController.Create", "POST", "/api/positions", "TenantOnly", "TenantAdminOnly", "", "OXXX"),
+        new("PositionController.Update", "PUT", "/api/positions/x1", "TenantOnly", "TenantAdminOnly", "", "OXXX"),
+        new("PositionController.Delete", "DELETE", "/api/positions/x1", "TenantOnly", "TenantAdminOnly", "", "OXXX"),
+        new("EmployeeController.GetList", "GET", "/api/employees", "TenantOnly", "TenantOnly", "HR:view", "OOXX"),
+        new("EmployeeController.GetDepartments", "GET", "/api/employees/departments", "TenantOnly", "TenantOnly", "", "OOOO"),
+        new("EmployeeController.GetApproverCandidates", "GET", "/api/employees/approver-candidates", "TenantOnly", "TenantAdminOnly", "", "OXXX"),
+        new("EmployeeController.Get", "GET", "/api/employees/x1", "TenantOnly", "TenantAdminOnly", "", "OXXX"),
+        new("EmployeeController.Create", "POST", "/api/employees", "TenantOnly", "TenantAdminOnly", "", "OXXX"),
+        new("EmployeeController.Update", "PUT", "/api/employees/x1", "TenantOnly", "TenantAdminOnly", "", "OXXX"),
+        new("EmployeeController.Delete", "DELETE", "/api/employees/x1", "TenantOnly", "TenantAdminOnly", "", "OXXX"),
+        new("EmployeeController.ResignPrecheck", "GET", "/api/employees/x1/resign-precheck", "TenantOnly", "TenantAdminOnly", "", "OXXX"),
+        new("EmployeeController.Resign", "POST", "/api/employees/x1/resign", "TenantOnly", "TenantAdminOnly", "", "OXXX"),
+        new("EmployeeController.UpdateAnnualLeave", "PUT", "/api/employees/x1/annual-leave", "TenantOnly", "TenantAdminOnly", "", "OXXX"),
+        new("MonthlyClosingController.GetStatus", "GET", "/api/monthly-closing", "TenantOnly", "TenantOnly", "MONTHLY_CLOSING:view", "OOXX"),
+        new("MonthlyClosingController.Check", "GET", "/api/monthly-closing/check", "TenantOnly", "TenantOnly", "MONTHLY_CLOSING:view", "OOXX"),
+        new("MonthlyClosingController.Close", "POST", "/api/monthly-closing/close", "TenantOnly", "TenantAdminOnly", "", "OXXX"),
+        new("MonthlyClosingController.Reopen", "POST", "/api/monthly-closing/reopen", "TenantOnly", "TenantAdminOnly", "", "OXXX"),
+        new("CertificateController.GetAll", "GET", "/api/certificates", "TenantOnly", "", "CERTIFICATE:view", "OOXX"),
+        new("CertificateController.Get", "GET", "/api/certificates/x1", "TenantOnly", "", "CERTIFICATE:view", "OOXX"),
+        new("CertificateController.Upload", "POST", "/api/certificates/upload", "TenantOnly", "", "CERTIFICATE:create", "OOXX"),
+        new("CertificateController.UpdateStatus", "PUT", "/api/certificates/x1/status", "TenantOnly", "", "CERTIFICATE:update", "OOXX"),
+        new("CertificateController.SetPrimary", "PUT", "/api/certificates/x1/primary", "TenantOnly", "", "CERTIFICATE:update", "OOXX"),
+        new("CertificateController.Delete", "DELETE", "/api/certificates/x1", "TenantOnly", "", "CERTIFICATE:delete", "OOXX"),
+        new("LeaveRequestController.GetList", "GET", "/api/leave-requests", "Login", "", "", "OOOO"),
+        new("LeaveRequestController.GetCalendar", "GET", "/api/leave-requests/calendar", "Login", "", "HR:view", "OOXX"),
+        new("LeaveRequestController.Create", "POST", "/api/leave-requests", "Login", "", "", "OOOO"),
+        new("LeaveRequestController.Approve", "POST", "/api/leave-requests/x1/approve", "Login", "TenantAdminOnly", "", "OXXX"),
+        new("LeaveRequestController.Reject", "POST", "/api/leave-requests/x1/reject", "Login", "TenantAdminOnly", "", "OXXX"),
+    };
+
+    private static readonly string[] FixedControllers =
+    {
+        nameof(CollectionController), nameof(FinanceController), nameof(BillsCardsBankController), nameof(WarehouseController),
+        nameof(DepartmentController), nameof(PositionController), nameof(EmployeeController), nameof(MonthlyClosingController),
+        nameof(CertificateController), nameof(LeaveRequestController)
+    };
+
+    [Fact(DisplayName = "G-1 🔴 이번에 고친 컨트롤러의 함수마다 클래스 문 · 함수 문 · 권한 표식이 기대표와 정확히 같다(표에 없는 새 함수도 빨강)")]
+    public void G1_문_전수표()
+    {
+        var aging = nameof(PartnerController) + "." + nameof(PartnerController.GetAging);
+        var actual = ApiDoor.ReadAll()
+            .Where(d => d.Key == aging || FixedControllers.Contains(d.Key.Split('.')[0], StringComparer.Ordinal))
+            .Select(d => $"{d.Key} {d.Verb} [{d.ClassDoor}] [{d.MethodDoor}] [{d.Marks}]").ToList();
+        var expected = Table.Select(r => $"{r.Key} {r.Verb} [{r.ClassDoor}] [{r.MethodDoor}] [{r.Marks}]").ToList();
+
+        Assert.Equal(71, Table.Length);
+        var missing = expected.Except(actual, StringComparer.Ordinal).ToList();
+        var extra = actual.Except(expected, StringComparer.Ordinal).ToList();
+        Assert.True(missing.Count == 0 && extra.Count == 0 && actual.Count == expected.Count,
+            "문이 기대표와 다르다.\n기대표에만: " + string.Join("\n  ", missing) + "\n코드에만: " + string.Join("\n  ", extra));
+    }
+
+    // ══ G-2 · G-3 — 실제 요청 ══
+
+    private const string Tenant = "t-door";
+    private const string UserHeader = "X-Gate-User";
+    private const string RoleHeader = "X-Gate-Role";
+    private const string GateScheme = "gate";
+    private const int DoorPassedStatus = 299;
+
+    private static readonly string[] Who = { "owner", "full", "some", "none" };
+
+    /// <summary>문(정책 · 권한 표식)을 다 지난 요청을 컨트롤러 본문 앞에서 끝낸다. 자원 거르개는 권한 거르개 다음에 돈다.</summary>
+    private sealed class DoorPassed : IAsyncResourceFilter
+    {
+        public Task OnResourceExecutionAsync(ResourceExecutingContext context, ResourceExecutionDelegate next)
+        {
+            context.Result = new StatusCodeResult(DoorPassedStatus);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class GateAuthHandler : AuthenticationHandler<AuthenticationSchemeOptions>
+    {
+        public GateAuthHandler(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
+            : base(options, logger, encoder)
+        {
+        }
+
+        protected override Task<AuthenticateResult> HandleAuthenticateAsync()
+        {
+            var user = Request.Headers[UserHeader].ToString();
+            if (user.Length == 0) return Task.FromResult(AuthenticateResult.NoResult());
+            var principal = new ClaimsPrincipal(new ClaimsIdentity(new[]
+            {
+                new Claim("account_type", user == "owner" ? "tenant_admin" : "tenant_user"),
+                new Claim("tenant_id", Tenant),
+                new Claim("user_id", user),
+                new Claim(ClaimTypes.NameIdentifier, user),
+                new Claim(ClaimTypes.Role, Request.Headers[RoleHeader].ToString()),   // AuthService.BuildClaims 와 같은 칸
+            }, GateScheme));
+            return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(principal, GateScheme)));
+        }
+    }
+
+    /// <summary>가짜 권한 표 — 대표는 늘 참 · 전체허용은 모든 칸 · 일부허용은 「수금」 보기 · 등록 · 전체해제는 없음.</summary>
+    private static Mock<IPermissionService> PermissionTable()
+    {
+        var p = new Mock<IPermissionService>();
+        p.Setup(s => s.HasPermissionAsync(It.IsAny<string>(), Tenant, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string user, string _, string menu, string action, CancellationToken _) => user switch
+            {
+                "owner" or "full" => true,
+                "some" => menu == "COLLECTION" && (action is "view" or "create"),
+                _ => false
+            });
+        // 전체허용 직원의 「직원 계정 관리」 단계 = 0 — 그 판정 자체는 PermissionService 몫(G-4). 여기서는 0 이면 문이 막는지만 본다.
+        p.Setup(s => s.GetUsersLevelAsync(It.IsAny<string>(), Tenant, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string user, string _, CancellationToken _) => user == "owner" ? 3 : 0);
+        return p;
+    }
+
+    /// <summary>Program.cs 의 역할 정책을 손으로 베낀 것. <see cref="정책_베낀_글이_원본과_같다"/> 가 원본과 견준다.</summary>
+    private static readonly Dictionary<string, string[]> RolePolicies = new(StringComparer.Ordinal)
+    {
+        ["SalesOnly"] = new[] { "system_admin", "sales_manager", "sales_user", "TenantAdmin", "tenant_admin" },
+        ["SalesManager"] = new[] { "system_admin", "sales_manager", "TenantAdmin", "tenant_admin" },
+        ["PurchaseOnly"] = new[] { "system_admin", "purchase_manager", "TenantAdmin", "tenant_admin" },
+    };
+
+    private static async Task<IHost> StartHostAsync() => await new HostBuilder()
+        .ConfigureWebHost(web =>
+        {
+            web.UseTestServer();
+            web.ConfigureServices(services =>
+            {
+                services.AddLogging();
+                services.AddRouting();
+                services.AddAuthentication(GateScheme).AddScheme<AuthenticationSchemeOptions, GateAuthHandler>(GateScheme, _ => { });
+                services.AddAuthorization(o =>
+                {
+                    foreach (var (name, roles) in RolePolicies) o.AddPolicy(name, p => p.RequireRole(roles));
+                    o.AddPolicy("TenantOnly", p => p.RequireAssertion(ctx =>
+                        ctx.User.HasClaim("account_type", "tenant_admin") || ctx.User.HasClaim("account_type", "tenant_user")));
+                    o.AddPolicy("TenantAdminOnly", p => p.RequireAssertion(ctx => ctx.User.HasClaim("account_type", "tenant_admin")));
+                });
+                services.AddControllers(o => o.Filters.Add(new DoorPassed()))
+                    .AddApplicationPart(typeof(CollectionController).Assembly);
+                services.AddScoped<CurrentTenant>();
+                services.AddScoped<ICurrentTenant>(sp => sp.GetRequiredService<CurrentTenant>());
+                services.AddSingleton(PermissionTable().Object);
+            });
+            web.Configure(app =>
+            {
+                app.UseRouting();
+                app.UseAuthentication();
+                app.UseAuthorization();
+                app.UseMiddleware<TenantMiddleware>();
+                app.UseEndpoints(e => e.MapControllers());
+            });
+        })
+        .StartAsync();
+
+    private static async Task<int> CallAsync(HttpClient client, string verb, string url, string user, string role)
+    {
+        using var req = new HttpRequestMessage(new HttpMethod(verb), url);
+        req.Headers.Add(UserHeader, user);
+        req.Headers.Add(RoleHeader, role);
+        using var res = await client.SendAsync(req);
+        return (int)res.StatusCode;
+    }
+
+    /// <summary>한 줄씩 부르고 틀린 것을 모아 한 번에 보인다. 열림 = 299(문을 다 지남) · 막힘 = 403.</summary>
+    private static async Task AssertDoorsAsync(IEnumerable<(string Verb, string Url, string Who)> rows, params string[] staffRoles)
+    {
+        using var host = await StartHostAsync();
+        using var client = host.GetTestClient();
+        var wrong = new List<string>();
+        foreach (var (verb, url, who) in rows)
+        {
+            for (var i = 0; i < Who.Length; i++)
+            {
+                foreach (var role in Who[i] == "owner" ? new[] { "TenantAdmin" } : staffRoles)
+                {
+                    var want = who[i] == 'O' ? DoorPassedStatus : 403;
+                    var got = await CallAsync(client, verb, url, Who[i], role);
+                    if (got != want) wrong.Add($"{verb} {url} · {Who[i]}/{role} → {got} (기대 {want})");
+                }
+            }
+        }
+
+        Assert.True(wrong.Count == 0, $"틀린 문 {wrong.Count}:\n" + string.Join("\n", wrong));
+    }
+
+    [Fact(DisplayName = "G-2 🔴 실제 요청 — 고친 함수 전부를 네 사람 × 역할 User · Manager · sales_user 로 부르면 권한 표대로만 열린다(어느 화면에서 만든 직원이든 같다)")]
+    public Task G2_권한만_보는_문() =>
+        AssertDoorsAsync(Table.Select(r => (r.Verb, r.Url, r.Who)), "User", "Manager", "sales_user");
+
+    [Fact(DisplayName = "G-2 🔴 실제 요청 — 직원 계정 관리 8곳 · 권한 설정 · 계정 만들기는 단계 0 직원에게 막힌다")]
+    public Task G2_계정_권한_관리() => AssertDoorsAsync(new[]
+    {
+        ("GET", "/api/users", "OXXX"), ("GET", "/api/users/x1", "OXXX"), ("GET", "/api/users/seats", "OXXX"),
+        ("POST", "/api/users/x1/suspend", "OXXX"), ("POST", "/api/users/x1/resume", "OXXX"),
+        ("GET", "/api/users/linkable-employees", "OXXX"), ("POST", "/api/users/for-employee", "OXXX"),
+        ("GET", "/api/users/seat-subscription", "OXXX"),
+        ("GET", "/api/permissions", "OXXX"), ("GET", "/api/permissions/x1", "OXXX"), ("POST", "/api/permissions", "OXXX"),
+        ("POST", "/api/users", "OXXX"), ("PUT", "/api/users/x1", "OXXX"), ("DELETE", "/api/users/x1", "OXXX"),
+        ("POST", "/api/users/x1/reset-password", "OXXX"),
+    }, "User", "sales_user");
+
+    [Fact(DisplayName = "G-3 🔴 실제 요청 — 역할 User 직원은 전체허용이어도 견적 · 매입 등록이 403 그대로(역할 값 · 정책 명단을 넓히지 않았다)")]
+    public Task G3_역할_문은_그대로() => AssertDoorsAsync(new[]
+    {
+        ("POST", "/api/quotations", "OXXX"), ("POST", "/api/purchase/orders", "OXXX"), ("POST", "/api/purchase/receipts", "OXXX"),
+    }, "User", "Manager");
+
+    [Fact(DisplayName = "G-2 바닥 · 시험이 베낀 정책이 Program.cs 원본과 같다")]
+    public void 정책_베낀_글이_원본과_같다()
+    {
+        var src = Regex.Replace(File.ReadAllText(Path.Combine(RepoRoot(), "src", "HitPan.API", "Program.cs")), @"\s+", " ");
+        foreach (var (name, roles) in RolePolicies)
+        {
+            Assert.Contains($"options.AddPolicy(\"{name}\", policy => policy.RequireRole({string.Join(", ", roles.Select(r => $"\"{r}\""))}));", src);
+        }
+
+        Assert.Contains("options.AddPolicy(\"TenantOnly\", policy => policy.RequireAssertion(ctx => ctx.User.HasClaim(\"account_type\", \"tenant_admin\") || ctx.User.HasClaim(\"account_type\", \"tenant_user\")));", src);
+        Assert.Contains("options.AddPolicy(\"TenantAdminOnly\", policy => policy.RequireAssertion(ctx => ctx.User.HasClaim(\"account_type\", \"tenant_admin\")));", src);
+    }
+
+    // ══ 달력 · 연차의 판정(DB 없이) — 값이 실제로 빠지는지는 G-7 · G-9(DB 게이트)가 본다 ══
+
+    private static ControllerContext Ctx(string user, string? employeeId = null)
+    {
+        var http = new DefaultHttpContext();
+        http.Items["TenantId"] = Tenant;
+        http.Items["UserId"] = user;
+        if (employeeId is not null)
+            http.User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim("employee_id", employeeId) }, GateScheme));
+        return new ControllerContext { HttpContext = http };
+    }
+
+    private static Mock<IPermissionService> ThrowingPermission()
+    {
+        var p = new Mock<IPermissionService>();
+        p.Setup(s => s.HasPermissionAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("권한 표를 못 읽음(시험)"));
+        return p;
+    }
+
+    [Theory(DisplayName = "G-7 앞단 🔴 달력 두 주소 — 수금 축 = 「수금」 보기 · 입금 축 = 「회계」 보기 · 판정이 던지면 둘 다 닫고 200")]
+    [InlineData("owner", true, true)]
+    [InlineData("some", true, false)]
+    [InlineData("none", false, false)]
+    [InlineData("throw", false, false)]
+    public async Task 달력_축_판정(string user, bool collection, bool payment)
+    {
+        var db = new Mock<IDbConnection>();
+        db.SetupGet(x => x.State).Returns(ConnectionState.Open);   // 조회는 실패하고 컨트롤러가 빈 값으로 이어 간다 — 여기서는 판정 칸만 본다
+        var permission = user == "throw" ? ThrowingPermission() : PermissionTable();
+        var sut = new UnifiedCalendarController(db.Object, NullLogger<UnifiedCalendarController>.Instance, permission.Object)
+        {
+            ControllerContext = Ctx(user)
+        };
+
+        foreach (var result in new[]
+                 {
+                     await sut.GetMonthly(2026, 12, CancellationToken.None),
+                     await sut.GetDayDetail(new DateTime(2026, 12, 25), CancellationToken.None)
+                 })
+        {
+            var ok = Assert.IsType<OkObjectResult>(result);
+            var json = JsonSerializer.SerializeToElement(ok.Value);
+            Assert.Equal(collection, json.GetProperty("collectionVisible").GetBoolean());
+            Assert.Equal(payment, json.GetProperty("paymentVisible").GetBoolean());
+        }
+    }
+
+    [Theory(DisplayName = "G-9 앞단 🔴 연차 목록 — 「인사」 보기와 토큰의 사원 번호를 서비스에 넘긴다 · 판정이 던지면 남의 것은 안 보임으로 200")]
+    [InlineData("owner", null, true)]
+    [InlineData("full", "e-1", true)]
+    [InlineData("none", "e-1", false)]
+    [InlineData("throw", "e-1", false)]
+    public async Task 연차_목록_판정(string user, string? employeeId, bool canSeeAll)
+    {
+        var leave = new Mock<ILeaveRequestService>(MockBehavior.Strict);
+        leave.Setup(s => s.GetListAsync(Tenant, null, canSeeAll, employeeId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<LeaveRequestListDto>());
+        var permission = user == "throw" ? ThrowingPermission() : PermissionTable();
+        var sut = new LeaveRequestController(leave.Object, permission.Object, NullLogger<LeaveRequestController>.Instance)
+        {
+            ControllerContext = Ctx(user, employeeId)
+        };
+
+        Assert.IsType<OkObjectResult>(await sut.GetList(null, CancellationToken.None));
+        leave.Verify(s => s.GetListAsync(Tenant, null, canSeeAll, employeeId, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    internal static string RepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "src", "HitPan.API", "Program.cs"))) dir = dir.Parent;
+        return dir?.FullName ?? throw new DirectoryNotFoundException("레포 루트를 못 찾았다");
+    }
+}

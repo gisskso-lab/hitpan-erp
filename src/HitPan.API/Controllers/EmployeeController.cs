@@ -1,3 +1,4 @@
+using HitPan.API.Authorization;
 using HitPan.Application.DTOs.Employee;
 using HitPan.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
@@ -10,7 +11,9 @@ namespace HitPan.API.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/employees")]
-[Authorize(Policy = "TenantAdminOnly")]
+// 20261225 DC-753 · DF-E-009-⑤ — 클래스 「대표만」 + 함수 「직원도」는 둘 다 지나야 해서 조회까지 막혔다. 클래스는 회사 직원, 쓰기는 함수마다 대표만
+// ⬛ 이전 클래스 문: [Authorize(Policy = "TenantAdminOnly")]
+[Authorize(Policy = "TenantOnly")]
 public sealed class EmployeeController : ControllerBase
 {
     private readonly IEmployeeService _employeeService;
@@ -34,8 +37,10 @@ public sealed class EmployeeController : ControllerBase
     /// 새 화면을 만들며 깜빡해도 사고가 나지 않는 쪽으로 기울여 둔다.
     /// </para>
     /// </param>
+    // 20261225 DC-753 · DF-E-009-⑤ — 응답에 동료의 전화 · 이메일 · 연차가 있어 「인사」 보기 권한자만(대표는 늘 통과)
     [Authorize(Policy = "TenantOnly")]
     [HttpGet]
+    [RequirePermission("HR", "view")]
     public async Task<IActionResult> GetList([FromQuery] bool includeResigned,
         [FromServices] IPermissionService permission, CancellationToken ct)
     {
@@ -111,7 +116,9 @@ public sealed class EmployeeController : ControllerBase
     /// 결재선을 <b>고치는</b> 것은 종전대로 관리자 전용이다(클래스 정책).
     /// </para>
     /// </remarks>
-    [Authorize(Policy = "TenantOnly")]
+    // 20261225 DC-753 · DF-E-009-⑤ — 클래스 문을 내려도 지금처럼 대표만(동료 개인정보가 응답에 있음)
+    // ⬛ 이전 함수 문(클래스 「대표만」에 막혀 실제로는 대표만 됐다): [Authorize(Policy = "TenantOnly")]
+    [Authorize(Policy = "TenantAdminOnly")]
     [HttpGet("approver-candidates")]
     public async Task<IActionResult> GetApproverCandidates(CancellationToken ct)
     {
@@ -126,6 +133,7 @@ public sealed class EmployeeController : ControllerBase
     }
 
     [HttpGet("{id}")]
+    [Authorize(Policy = "TenantAdminOnly")]
     public async Task<IActionResult> Get(string id, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -144,6 +152,7 @@ public sealed class EmployeeController : ControllerBase
     }
 
     [HttpPost]
+    [Authorize(Policy = "TenantAdminOnly")]
     public async Task<IActionResult> Create([FromBody] CreateEmployeeRequest request, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -157,6 +166,7 @@ public sealed class EmployeeController : ControllerBase
     }
 
     [HttpPut("{id}")]
+    [Authorize(Policy = "TenantAdminOnly")]
     public async Task<IActionResult> Update(string id, [FromBody] UpdateEmployeeRequest request, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -170,6 +180,7 @@ public sealed class EmployeeController : ControllerBase
     }
 
     [HttpDelete("{id}")]
+    [Authorize(Policy = "TenantAdminOnly")]
     public async Task<IActionResult> Delete(string id, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -187,6 +198,7 @@ public sealed class EmployeeController : ControllerBase
     /// 퇴사시키면 무슨 일이 벌어지는지 <b>미리 알려준다</b>. 막지는 않는다(반자동 원칙).
     /// </summary>
     [HttpGet("{id}/resign-precheck")]
+    [Authorize(Policy = "TenantAdminOnly")]
     public async Task<IActionResult> ResignPrecheck(string id, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -209,6 +221,7 @@ public sealed class EmployeeController : ControllerBase
     /// 퇴사일을 받는 이유는 처리한 날과 실제 퇴사일이 다를 수 있기 때문이다(소급 처리).
     /// </remarks>
     [HttpPost("{id}/resign")]
+    [Authorize(Policy = "TenantAdminOnly")]
     public async Task<IActionResult> Resign(string id,
         [FromBody] ResignEmployeeRequest request, CancellationToken ct)
     {
@@ -231,6 +244,7 @@ public sealed class EmployeeController : ControllerBase
     /// 다른 사원 정보는 변경하지 않는다 (워크플로우 영향 0건).
     /// </summary>
     [HttpPut("{id}/annual-leave")]
+    [Authorize(Policy = "TenantAdminOnly")]
     public async Task<IActionResult> UpdateAnnualLeave(string id,
         [FromBody] UpdateAnnualLeaveRequest request, CancellationToken ct)
     {

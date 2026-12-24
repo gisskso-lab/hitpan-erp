@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using HitPan.API.Authorization;
 using HitPan.Application.Common;
 using HitPan.Application.DTOs.Partner;
 using HitPan.Application.Interfaces;
@@ -186,8 +187,11 @@ public class PartnerController : ControllerBase
     }
 
     /// <summary>AR Aging 연체 버킷 — 전 거래처 or 특정 거래처 연체 현황.</summary>
+    // 20261225 DC-753 · DF-E-009-④ — 미수금은 수금 화면과 같은 숫자라 「수금」 보기로 연다(역할이 아니라 권한 표)
+    // ⬛ 이전 문: [Authorize(Policy = "SalesOnly")]
     [HttpGet("aging")]
-    [Authorize(Policy = "SalesOnly")]
+    [Authorize(Policy = "TenantOnly")]
+    [RequirePermission("COLLECTION", "view")]
     public async Task<IActionResult> GetAging([FromServices] System.Data.IDbConnection db, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();

@@ -32,6 +32,19 @@ public sealed class UsersLevelModel
     /// <c>false</c> 일 때만 사이드바가 결재 대기 수를 안 부른다 · <c>null</c>(못 읽음 · 옛 서버) = 옛 동작(부르고 서버가 판정).
     /// </summary>
     public bool? ApprovalView { get; set; }
+
+    /// <summary>
+    /// 20261225 직원 권한 갈래 B §3-2 — 내가 볼 수 있는 메뉴 코드(대표 = 전부 · 직원 = 「조회」 가 켜진 것 · 서버 <c>GetViewableMenusAsync</c>).
+    /// <c>null</c>(못 읽음 · 옛 서버) = 옛 동작(부르고 서버가 판정).
+    /// </summary>
+    public List<string>? ViewMenus { get; set; }
+
+    /// <summary>
+    /// 이 메뉴를 부르기 전에 거를까 — 볼 수 있으면 참. 못 읽었으면(<paramref name="me"/> 또는 목록이 <c>null</c>) 참(부르고 서버가 판정).
+    /// 화면 편의일 뿐 막는 것은 서버다.
+    /// </summary>
+    public static bool CanView(UsersLevelModel? me, string menuCode) =>
+        me?.ViewMenus is not { } menus || menus.Contains(menuCode, StringComparer.OrdinalIgnoreCase);
 }
 
 /// <summary>[구독계정추가] 창이 읽는 숫자(GET api/users/seat-subscription · 3단계 전용).</summary>

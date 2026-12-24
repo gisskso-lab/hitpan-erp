@@ -10,7 +10,9 @@ namespace HitPan.API.Controllers;
 /// <summary>수금·지급 API</summary>
 [ApiController]
 [Route("api")]
-[Authorize(Policy = "SalesOnly")]
+// 20261225 DC-753 · DF-E-009-④ · DF-E-253-⑴ — 클래스 문을 회사 직원으로 내리고 함수마다 권한을 본다(역할이 아니라 권한 표)
+// ⬛ 이전 클래스 문: [Authorize(Policy = "SalesOnly")]
+[Authorize(Policy = "TenantOnly")]
 public class CollectionController : ControllerBase
 {
     private readonly ICollectionService _collectionService;

@@ -2,6 +2,7 @@
 
 > 세움 PM 브라운킴 · 2026-12-01 · 상태 🟡 2판(코드에서 기계로 뽑음 · 🟢 [4] 검증이 잡은 닫힌 입구 14 를 갈라 냄 — 살아 있는 입구 443 · 나머지는 독립 검증 전)
 > 잰 자리 = 바닥 main `eb05fe48` 의 `src/HitPan.API/Controllers`. 동작 미측정.
+> 🟢 고침 2026-12-25(DC-753) — 직원 권한 문 12컨트롤러의 「막는 것」 · 줄 번호와 §2 표식 수(수금 · 회계 · 인사) · §3 숫자를 다시 셌다(코드에서 기계로). 나머지 줄은 `eb05fe48` 그대로. 닫은 번호 = `DF-E-009-④` · `DF-E-009-⑤` · `DF-E-253-⑴` · `DF-E-260-⑴` · `DF-E-241-⑶` · `DF-E-291-⑵`(남은 범위 있음).
 > 🔴 **읽는 법** — 「막는 것」 = 클래스 표식 + 메서드 표식. 표식이 없다고 열린 것이 아니다: 입구 안에서 서버가 다시 판정하는 것(급여의 「본인 것만」 등)은 여기 안 보인다 — 기능정의서의 「업무 규칙」 칸을 본다. 「부르는 화면」 = 화면 · 워치독 · 설치기 소스에서 같은 주소 글자를 찾은 것. **「못 찾음」은 「없다」가 아니다**(조각을 이어 만든 주소는 안 잡힌다).
 > 시스템 사이 인터페이스(랜딩 · 백오피스 · 설치기 · 워치독)는 [`../02_기능정의/통합_기능정의서.md`](../02_기능정의/통합_기능정의서.md), 백오피스 입구 127은 [`../02_기능정의/백오피스_기능정의서.md`](../02_기능정의/백오피스_기능정의서.md) C-6.
 
@@ -29,11 +30,11 @@
 | `BOM` | BOM 자재명세서 | 없음 | 감춤(대표 결재 2026-08-14 — DC-230) |
 | `STOCK` | 재고현황 | 없음 | 감춤(대표 결재 2026-08-14 — DC-230) |
 | `LEDGER` | 원장 | 없음 | 감춤(대표 결재 2026-08-14 — DC-230) |
-| `COLLECTION` | 수금 | 표식 5 | 보임 |
+| `COLLECTION` | 수금 | 표식 6 | 보임 |
 | `PAYMENT` | 지급 | 표식 4 | 보임 |
-| `ACCOUNTING` | 회계 | 표식 15 | 보임 |
+| `ACCOUNTING` | 회계 | 표식 24 | 보임 |
 | `APPROVAL` | 결재 | 표식 10 | 보임 |
-| `HR` | 인사 | 표식 9 | 보임 |
+| `HR` | 인사 | 표식 11 | 보임 |
 | `HR_PROXY` | 근태 대리입력 | 표식 3 | 보임 |
 | `ANNUAL_LEAVE_GRANT` | 연차 부여 | 표식 2 | 보임 |
 | `RESIGNATION` | 입사/퇴사 | 표식 1 | 보임 |
@@ -50,11 +51,11 @@
 
 | 막는 것 | 입구 |
 |---|---|
-| 대표 · 관리자 | 131 |
-| 로그인만 | 75 |
-| 회사 사람 누구나 | 70 |
-| 권한 표식(메뉴 코드) | 70 |
-| 판매 역할 | 42 |
+| 대표 · 관리자 | 126 |
+| 로그인만 | 74 |
+| 회사 사람 누구나 | 66 |
+| 권한 표식(메뉴 코드) | 82 |
+| 판매 역할 | 40 |
 | 구매 역할 | 19 |
 | 익명 | 18 |
 | 닫힘(NonAction) | 14 |
@@ -188,14 +189,14 @@
 
 | 방식 · 주소 | 메서드 | 막는 것 | 부르는 화면 · 프로그램 | 기능 |
 |---|---|---|---|---|
-| GET `/api/finance/bills` | `ListBills` :26 | Authorize(TenantOnly) | `BillsCardsBankService.cs` | 260 |
-| POST `/api/finance/bills` | `CreateBill` :37 | Authorize(TenantOnly) | `BillsCardsBankService.cs` | 260 |
-| PUT `/api/finance/bills/{billId}/status` | `UpdateBillStatus` :45 | Authorize(TenantOnly) | `BillsCardsBankService.cs` | 260 |
-| GET `/api/finance/card-payments` | `ListCardPayments` :54 | Authorize(TenantOnly) | `BillsCardsBankService.cs` | 260 |
-| GET `/api/finance/card-payments/{cardPaymentId}` | `GetCardPayment` :63 | Authorize(TenantOnly) | `BillsCardsBankService.cs` | 260 |
-| POST `/api/finance/card-payments` | `CreateCardPayment` :71 | Authorize(TenantOnly) | `BillsCardsBankService.cs` | 260 |
-| GET `/api/finance/bank-transactions` | `ListBankTx` :80 | Authorize(TenantOnly) | `BillsCardsBankService.cs` | 260 |
-| POST `/api/finance/bank-transactions` | `CreateBankTx` :93 | Authorize(TenantOnly) | `BillsCardsBankService.cs` | 260 |
+| GET `/api/finance/bills` | `ListBills` :29 | Authorize(TenantOnly) + RequirePermission(ACCOUNTING, view) | `BillsCardsBankService.cs` | 260 |
+| POST `/api/finance/bills` | `CreateBill` :41 | Authorize(TenantOnly) + RequirePermission(ACCOUNTING, create) | `BillsCardsBankService.cs` | 260 |
+| PUT `/api/finance/bills/{billId}/status` | `UpdateBillStatus` :50 | Authorize(TenantOnly) + RequirePermission(ACCOUNTING, update) | `BillsCardsBankService.cs` | 260 |
+| GET `/api/finance/card-payments` | `ListCardPayments` :60 | Authorize(TenantOnly) + RequirePermission(ACCOUNTING, view) | `BillsCardsBankService.cs` | 260 |
+| GET `/api/finance/card-payments/{cardPaymentId}` | `GetCardPayment` :70 | Authorize(TenantOnly) + RequirePermission(ACCOUNTING, view) | `BillsCardsBankService.cs` | 260 |
+| POST `/api/finance/card-payments` | `CreateCardPayment` :79 | Authorize(TenantOnly) + RequirePermission(ACCOUNTING, create) | `BillsCardsBankService.cs` | 260 |
+| GET `/api/finance/bank-transactions` | `ListBankTx` :89 | Authorize(TenantOnly) + RequirePermission(ACCOUNTING, view) | `BillsCardsBankService.cs` | 260 |
+| POST `/api/finance/bank-transactions` | `CreateBankTx` :103 | Authorize(TenantOnly) + RequirePermission(ACCOUNTING, create) | `BillsCardsBankService.cs` | 260 |
 
 ### BomController — `BomController.cs`
 
@@ -220,12 +221,12 @@
 
 | 방식 · 주소 | 메서드 | 막는 것 | 부르는 화면 · 프로그램 | 기능 |
 |---|---|---|---|---|
-| GET `/api/certificates` | `GetAll` :22 | Authorize(TenantAdminOnly) + RequirePermission(CERTIFICATE, view) | `CertificatePage.razor` | 225 |
-| GET `/api/certificates/{certId}` | `Get` :31 | Authorize(TenantAdminOnly) + RequirePermission(CERTIFICATE, view) | `CertificatePage.razor` | 225 |
-| POST `/api/certificates/upload` | `Upload` :43 | Authorize(TenantAdminOnly) + RequirePermission(CERTIFICATE, create) | `CertificateUploadDialog.razor` | 225 |
-| PUT `/api/certificates/{certId}/status` | `UpdateStatus` :84 | Authorize(TenantAdminOnly) + RequirePermission(CERTIFICATE, update) | 못 찾음 | 225 |
-| PUT `/api/certificates/{certId}/primary` | `SetPrimary` :95 | Authorize(TenantAdminOnly) + RequirePermission(CERTIFICATE, update) | `CertificatePage.razor` | 225 |
-| DELETE `/api/certificates/{certId}` | `Delete` :113 | Authorize(TenantAdminOnly) + RequirePermission(CERTIFICATE, delete) | `CertificatePage.razor` | 225 |
+| GET `/api/certificates` | `GetAll` :24 | Authorize(TenantOnly) + RequirePermission(CERTIFICATE, view) | `CertificatePage.razor` | 225 |
+| GET `/api/certificates/{certId}` | `Get` :33 | Authorize(TenantOnly) + RequirePermission(CERTIFICATE, view) | `CertificatePage.razor` | 225 |
+| POST `/api/certificates/upload` | `Upload` :45 | Authorize(TenantOnly) + RequirePermission(CERTIFICATE, create) | `CertificateUploadDialog.razor` | 225 |
+| PUT `/api/certificates/{certId}/status` | `UpdateStatus` :86 | Authorize(TenantOnly) + RequirePermission(CERTIFICATE, update) | 못 찾음 | 225 |
+| PUT `/api/certificates/{certId}/primary` | `SetPrimary` :97 | Authorize(TenantOnly) + RequirePermission(CERTIFICATE, update) | `CertificatePage.razor` | 225 |
+| DELETE `/api/certificates/{certId}` | `Delete` :115 | Authorize(TenantOnly) + RequirePermission(CERTIFICATE, delete) | `CertificatePage.razor` | 225 |
 
 ### ChatController — `ChatController.cs`
 
@@ -261,15 +262,15 @@
 
 | 방식 · 주소 | 메서드 | 막는 것 | 부르는 화면 · 프로그램 | 기능 |
 |---|---|---|---|---|
-| GET `/api/collections` | `GetCollections` :28 | Authorize(SalesOnly) + RequirePermission(COLLECTION, view) | `CollectionPaymentService.cs` | 228 (컨트롤러) |
-| GET `/api/collections/paged` | `GetCollectionsPaged` :42 | Authorize(SalesOnly) + RequirePermission(COLLECTION, view) | `CollectionPaymentService.cs` | 228 (컨트롤러) |
-| POST `/api/collections` | `CreateCollection` :61 | Authorize(SalesOnly) + RequirePermission(COLLECTION, create) | `CollectionPaymentService.cs` | 228 (컨트롤러) |
-| DELETE `/api/collections/{id}` | `DeleteCollection` :73 | Authorize(SalesOnly) + RequirePermission(COLLECTION, delete) | `CollectionPaymentService.cs` | 228 (컨트롤러) |
-| GET `/api/payments` | `GetPayments` :86 | Authorize(SalesOnly) + RequirePermission(PAYMENT, view) | `CollectionPaymentService.cs` | 253 |
-| POST `/api/payments` | `CreatePayment` :97 | Authorize(SalesOnly) + RequirePermission(PAYMENT, create) | `CollectionPaymentService.cs` | 253 |
-| DELETE `/api/payments/{id}` | `DeletePayment` :109 | Authorize(SalesOnly) + RequirePermission(PAYMENT, delete) | `CollectionPaymentService.cs` | 253 |
-| GET `/api/finance/receivables` | `GetReceivables` :122 | Authorize(SalesOnly) + RequirePermission(COLLECTION, view) | `CollectionPaymentService.cs` | 229 |
-| GET `/api/finance/payables` | `GetPayables` :132 | Authorize(SalesOnly) + RequirePermission(PAYMENT, view) | `CollectionPaymentService.cs` | 254 |
+| GET `/api/collections` | `GetCollections` :30 | Authorize(TenantOnly) + RequirePermission(COLLECTION, view) | `CollectionPaymentService.cs` | 228 (컨트롤러) |
+| GET `/api/collections/paged` | `GetCollectionsPaged` :44 | Authorize(TenantOnly) + RequirePermission(COLLECTION, view) | `CollectionPaymentService.cs` | 228 (컨트롤러) |
+| POST `/api/collections` | `CreateCollection` :63 | Authorize(TenantOnly) + RequirePermission(COLLECTION, create) | `CollectionPaymentService.cs` | 228 (컨트롤러) |
+| DELETE `/api/collections/{id}` | `DeleteCollection` :75 | Authorize(TenantOnly) + RequirePermission(COLLECTION, delete) | `CollectionPaymentService.cs` | 228 (컨트롤러) |
+| GET `/api/payments` | `GetPayments` :88 | Authorize(TenantOnly) + RequirePermission(PAYMENT, view) | `CollectionPaymentService.cs` | 253 |
+| POST `/api/payments` | `CreatePayment` :99 | Authorize(TenantOnly) + RequirePermission(PAYMENT, create) | `CollectionPaymentService.cs` | 253 |
+| DELETE `/api/payments/{id}` | `DeletePayment` :111 | Authorize(TenantOnly) + RequirePermission(PAYMENT, delete) | `CollectionPaymentService.cs` | 253 |
+| GET `/api/finance/receivables` | `GetReceivables` :124 | Authorize(TenantOnly) + RequirePermission(COLLECTION, view) | `CollectionPaymentService.cs` | 229 |
+| GET `/api/finance/payables` | `GetPayables` :134 | Authorize(TenantOnly) + RequirePermission(PAYMENT, view) | `CollectionPaymentService.cs` | 254 |
 
 ### CompanyBootstrapController — `CompanyBootstrapController.cs`
 
@@ -320,10 +321,10 @@
 
 | 방식 · 주소 | 메서드 | 막는 것 | 부르는 화면 · 프로그램 | 기능 |
 |---|---|---|---|---|
-| GET `/api/departments` | `GetList` :36 | Authorize(TenantAdminOnly) + Authorize(TenantOnly) | `DepartmentService.cs` | 024 · 286 |
-| POST `/api/departments` | `Create` :46 | Authorize(TenantAdminOnly) | `DepartmentService.cs` | 286 |
-| PUT `/api/departments/{id}` | `Update` :65 | Authorize(TenantAdminOnly) | `DepartmentService.cs` | 286 |
-| DELETE `/api/departments/{id}` | `Delete` :85 | Authorize(TenantAdminOnly) | `DepartmentService.cs` | 286 |
+| GET `/api/departments` | `GetList` :38 | Authorize(TenantOnly) + Authorize(TenantOnly) | `DepartmentService.cs` | 024 · 286 |
+| POST `/api/departments` | `Create` :49 | Authorize(TenantOnly) + Authorize(TenantAdminOnly) | `DepartmentService.cs` | 286 |
+| PUT `/api/departments/{id}` | `Update` :69 | Authorize(TenantOnly) + Authorize(TenantAdminOnly) | `DepartmentService.cs` | 286 |
+| DELETE `/api/departments/{id}` | `Delete` :90 | Authorize(TenantOnly) + Authorize(TenantAdminOnly) | `DepartmentService.cs` | 286 |
 
 ### DeviceController — `DeviceController.cs`
 
@@ -382,16 +383,16 @@
 
 | 방식 · 주소 | 메서드 | 막는 것 | 부르는 화면 · 프로그램 | 기능 |
 |---|---|---|---|---|
-| GET `/api/employees` | `GetList` :39 | Authorize(TenantAdminOnly) + Authorize(TenantOnly) | `EmployeeService.cs` | 011 |
-| GET `/api/employees/departments` | `GetDepartments` :83 | Authorize(TenantAdminOnly) + Authorize(TenantOnly) | `EmployeeService.cs` | 011 |
-| GET `/api/employees/approver-candidates` | `GetApproverCandidates` :116 | Authorize(TenantAdminOnly) + Authorize(TenantOnly) | `EmployeeService.cs` | 011 |
-| GET `/api/employees/{id}` | `Get` :129 | Authorize(TenantAdminOnly) | `EmployeeService.cs` | 011 · 012 · 013 |
-| POST `/api/employees` | `Create` :147 | Authorize(TenantAdminOnly) | `EmployeeService.cs` | 011 (컨트롤러) |
-| PUT `/api/employees/{id}` | `Update` :160 | Authorize(TenantAdminOnly) | `EmployeeService.cs` | 011 · 012 · 013 |
-| DELETE `/api/employees/{id}` | `Delete` :173 | Authorize(TenantAdminOnly) | `EmployeeService.cs` | 012 |
-| GET `/api/employees/{id}/resign-precheck` | `ResignPrecheck` :190 | Authorize(TenantAdminOnly) | `EmployeeService.cs` | 012 |
-| POST `/api/employees/{id}/resign` | `Resign` :212 | Authorize(TenantAdminOnly) | `EmployeeService.cs` | 012 |
-| PUT `/api/employees/{id}/annual-leave` | `UpdateAnnualLeave` :234 | Authorize(TenantAdminOnly) | `EmployeeService.cs` | 013 |
+| GET `/api/employees` | `GetList` :44 | Authorize(TenantOnly) + Authorize(TenantOnly) + RequirePermission(HR, view) | `EmployeeService.cs` | 011 |
+| GET `/api/employees/departments` | `GetDepartments` :88 | Authorize(TenantOnly) + Authorize(TenantOnly) | `EmployeeService.cs` | 011 |
+| GET `/api/employees/approver-candidates` | `GetApproverCandidates` :123 | Authorize(TenantOnly) + Authorize(TenantAdminOnly) | `EmployeeService.cs` | 011 |
+| GET `/api/employees/{id}` | `Get` :137 | Authorize(TenantOnly) + Authorize(TenantAdminOnly) | `EmployeeService.cs` | 011 · 012 · 013 |
+| POST `/api/employees` | `Create` :156 | Authorize(TenantOnly) + Authorize(TenantAdminOnly) | `EmployeeService.cs` | 011 (컨트롤러) |
+| PUT `/api/employees/{id}` | `Update` :170 | Authorize(TenantOnly) + Authorize(TenantAdminOnly) | `EmployeeService.cs` | 011 · 012 · 013 |
+| DELETE `/api/employees/{id}` | `Delete` :184 | Authorize(TenantOnly) + Authorize(TenantAdminOnly) | `EmployeeService.cs` | 012 |
+| GET `/api/employees/{id}/resign-precheck` | `ResignPrecheck` :202 | Authorize(TenantOnly) + Authorize(TenantAdminOnly) | `EmployeeService.cs` | 012 |
+| POST `/api/employees/{id}/resign` | `Resign` :225 | Authorize(TenantOnly) + Authorize(TenantAdminOnly) | `EmployeeService.cs` | 012 |
+| PUT `/api/employees/{id}/annual-leave` | `UpdateAnnualLeave` :248 | Authorize(TenantOnly) + Authorize(TenantAdminOnly) | `EmployeeService.cs` | 013 |
 
 ### FaxController — `FaxController.cs`
 
@@ -407,22 +408,22 @@
 
 | 방식 · 주소 | 메서드 | 막는 것 | 부르는 화면 · 프로그램 | 기능 |
 |---|---|---|---|---|
-| GET `/api/finance/cashbook` | `GetCashbook` :23 | Authorize(SalesOnly) + RequirePermission(ACCOUNTING, view) | `FinanceService.cs` | 255 |
-| POST `/api/finance/cashbook` | `CreateCashbook` :32 | Authorize(SalesOnly) + RequirePermission(ACCOUNTING, create) | `FinanceService.cs` | 255 |
-| DELETE `/api/finance/cashbook/{id}` | `DeleteCashbook` :43 | Authorize(SalesOnly) + RequirePermission(ACCOUNTING, delete) | `FinanceService.cs` | 255 |
-| GET `/api/finance/purchase-sales-ledger` | `GetPurchaseSalesLedger` :55 | Authorize(SalesOnly) + RequirePermission(ACCOUNTING, view) | `FinanceService.cs` | 255 · 256 |
-| GET `/api/finance/vat` | `GetVat` :66 | Authorize(SalesOnly) + RequirePermission(ACCOUNTING, view) | `FinanceService.cs` | 257 |
-| GET `/api/finance/expenses` | `GetExpenses` :79 | Authorize(SalesOnly) + RequirePermission(ACCOUNTING, view) | `FinanceService.cs` | 258 |
-| POST `/api/finance/expenses` | `CreateExpense` :89 | Authorize(SalesOnly) + RequirePermission(ACCOUNTING, create) | `FinanceService.cs` | 258 |
-| POST `/api/finance/expenses/{id}/process` | `ProcessExpense` :104 | Authorize(SalesOnly) + RequirePermission(ACCOUNTING, update) | `FinanceService.cs` | 255 · 258 |
-| GET `/api/finance/integrity-check` | `CheckIntegrity` :117 | Authorize(SalesOnly) + RequirePermission(ACCOUNTING, view) | `IntegrityCheckPage.razor.cs` | 252 · 256 |
-| GET `/api/finance/profit` | `GetProfit` :128 | Authorize(SalesOnly) + RequirePermission(ACCOUNTING, view) | `FinanceService.cs` | 259 |
-| GET `/api/finance/dashboard` | `GetDashboard` :139 | Authorize(SalesOnly) | `Dashboard.razor` | 240 |
-| GET `/api/finance/trial-balance` | `GetTrialBalance` :158 | Authorize(SalesOnly) + RequirePermission(ACCOUNTING, view) | `AccountService.cs` | 250 |
-| GET `/api/finance/accounts` | `GetAccounts` :168 | Authorize(SalesOnly) + RequirePermission(ACCOUNTING, view) | `AccountService.cs` | 263 |
-| POST `/api/finance/accounts` | `CreateAccount` :177 | Authorize(SalesOnly) + RequirePermission(ACCOUNTING, create) | `AccountService.cs` | 263 |
-| PUT `/api/finance/accounts/{code}` | `UpdateAccount` :187 | Authorize(SalesOnly) + RequirePermission(ACCOUNTING, update) | `AccountService.cs` | 263 |
-| DELETE `/api/finance/accounts/{code}` | `DeleteAccount` :197 | Authorize(SalesOnly) + RequirePermission(ACCOUNTING, delete) | `AccountService.cs` | 257 · 263 |
+| GET `/api/finance/cashbook` | `GetCashbook` :25 | Authorize(TenantOnly) + RequirePermission(ACCOUNTING, view) | `FinanceService.cs` | 255 |
+| POST `/api/finance/cashbook` | `CreateCashbook` :34 | Authorize(TenantOnly) + RequirePermission(ACCOUNTING, create) | `FinanceService.cs` | 255 |
+| DELETE `/api/finance/cashbook/{id}` | `DeleteCashbook` :45 | Authorize(TenantOnly) + RequirePermission(ACCOUNTING, delete) | `FinanceService.cs` | 255 |
+| GET `/api/finance/purchase-sales-ledger` | `GetPurchaseSalesLedger` :57 | Authorize(TenantOnly) + RequirePermission(ACCOUNTING, view) | `FinanceService.cs` | 255 · 256 |
+| GET `/api/finance/vat` | `GetVat` :68 | Authorize(TenantOnly) + RequirePermission(ACCOUNTING, view) | `FinanceService.cs` | 257 |
+| GET `/api/finance/expenses` | `GetExpenses` :81 | Authorize(TenantOnly) + RequirePermission(ACCOUNTING, view) | `FinanceService.cs` | 258 |
+| POST `/api/finance/expenses` | `CreateExpense` :91 | Authorize(TenantOnly) + RequirePermission(ACCOUNTING, create) | `FinanceService.cs` | 258 |
+| POST `/api/finance/expenses/{id}/process` | `ProcessExpense` :106 | Authorize(TenantOnly) + RequirePermission(ACCOUNTING, update) | `FinanceService.cs` | 255 · 258 |
+| GET `/api/finance/integrity-check` | `CheckIntegrity` :119 | Authorize(TenantOnly) + RequirePermission(ACCOUNTING, view) | `IntegrityCheckPage.razor.cs` | 252 · 256 |
+| GET `/api/finance/profit` | `GetProfit` :130 | Authorize(TenantOnly) + RequirePermission(ACCOUNTING, view) | `FinanceService.cs` | 259 |
+| GET `/api/finance/dashboard` | `GetDashboard` :143 | Authorize(TenantOnly) + RequirePermission(ACCOUNTING, view) | `Dashboard.razor` | 240 |
+| GET `/api/finance/trial-balance` | `GetTrialBalance` :162 | Authorize(TenantOnly) + RequirePermission(ACCOUNTING, view) | `AccountService.cs` | 250 |
+| GET `/api/finance/accounts` | `GetAccounts` :172 | Authorize(TenantOnly) + RequirePermission(ACCOUNTING, view) | `AccountService.cs` | 263 |
+| POST `/api/finance/accounts` | `CreateAccount` :181 | Authorize(TenantOnly) + RequirePermission(ACCOUNTING, create) | `AccountService.cs` | 263 |
+| PUT `/api/finance/accounts/{code}` | `UpdateAccount` :191 | Authorize(TenantOnly) + RequirePermission(ACCOUNTING, update) | `AccountService.cs` | 263 |
+| DELETE `/api/finance/accounts/{code}` | `DeleteAccount` :201 | Authorize(TenantOnly) + RequirePermission(ACCOUNTING, delete) | `AccountService.cs` | 257 · 263 |
 
 ### FormTemplateController — `FormTemplateController.cs`
 
@@ -511,11 +512,11 @@
 
 | 방식 · 주소 | 메서드 | 막는 것 | 부르는 화면 · 프로그램 | 기능 |
 |---|---|---|---|---|
-| GET `/api/leave-requests` | `GetList` :24 | Authorize | `LeaveRequestService.cs` | 291 |
-| GET `/api/leave-requests/calendar` | `GetCalendar` :40 | Authorize | `LeaveRequestService.cs` | 291 |
-| POST `/api/leave-requests` | `Create` :57 | Authorize | `LeaveRequestService.cs` | 291 |
-| POST `/api/leave-requests/{id}/approve` | `Approve` :89 | Authorize + Authorize(TenantAdminOnly) | `LeaveRequestService.cs` | 291 |
-| POST `/api/leave-requests/{id}/reject` | `Reject` :112 | Authorize + Authorize(TenantAdminOnly) | `LeaveRequestService.cs` | 291 |
+| GET `/api/leave-requests` | `GetList` :31 | Authorize | `LeaveRequestService.cs` | 291 |
+| GET `/api/leave-requests/calendar` | `GetCalendar` :67 | Authorize + RequirePermission(HR, view) | `LeaveRequestService.cs` | 291 |
+| POST `/api/leave-requests` | `Create` :84 | Authorize | `LeaveRequestService.cs` | 291 |
+| POST `/api/leave-requests/{id}/approve` | `Approve` :116 | Authorize + Authorize(TenantAdminOnly) | `LeaveRequestService.cs` | 291 |
+| POST `/api/leave-requests/{id}/reject` | `Reject` :139 | Authorize + Authorize(TenantAdminOnly) | `LeaveRequestService.cs` | 291 |
 
 ### LegacyUnpostedDocumentsController — `LegacyUnpostedDocumentsController.cs`
 
@@ -564,31 +565,31 @@
 
 | 방식 · 주소 | 메서드 | 막는 것 | 부르는 화면 · 프로그램 | 기능 |
 |---|---|---|---|---|
-| GET `/api/monthly-closing` | `GetStatus` :23 | Authorize(TenantAdminOnly) + Authorize(TenantOnly) + RequirePermission(MONTHLY_CLOSING, view) | `MonthlyClosingService.cs` | 264 |
-| POST `/api/monthly-closing/close` | `Close` :32 | Authorize(TenantAdminOnly) | `MonthlyClosingService.cs` | 264 |
-| POST `/api/monthly-closing/reopen` | `Reopen` :43 | Authorize(TenantAdminOnly) | `MonthlyClosingService.cs` | 264 |
-| GET `/api/monthly-closing/check` | `Check` :56 | Authorize(TenantAdminOnly) + Authorize(TenantOnly) + RequirePermission(MONTHLY_CLOSING, view) | 못 찾음 | 264 |
+| GET `/api/monthly-closing` | `GetStatus` :25 | Authorize(TenantOnly) + Authorize(TenantOnly) + RequirePermission(MONTHLY_CLOSING, view) | `MonthlyClosingService.cs` | 264 |
+| POST `/api/monthly-closing/close` | `Close` :35 | Authorize(TenantOnly) + Authorize(TenantAdminOnly) | `MonthlyClosingService.cs` | 264 |
+| POST `/api/monthly-closing/reopen` | `Reopen` :47 | Authorize(TenantOnly) + Authorize(TenantAdminOnly) | `MonthlyClosingService.cs` | 264 |
+| GET `/api/monthly-closing/check` | `Check` :60 | Authorize(TenantOnly) + Authorize(TenantOnly) + RequirePermission(MONTHLY_CLOSING, view) | 못 찾음 | 264 |
 
 ### PartnerController — `PartnerController.cs`
 
 | 방식 · 주소 | 메서드 | 막는 것 | 부르는 화면 · 프로그램 | 기능 |
 |---|---|---|---|---|
-| GET `/api/partners` | `GetList` :24 | Authorize + Authorize(TenantOnly) | `PartnerMasterService.cs` · `SpecialPriceService.cs` | 030 |
-| GET `/api/partners/paged` | `GetListPaged` :42 | Authorize + Authorize(TenantOnly) | `PartnerMasterService.cs` | 030 |
-| GET `/api/partners/search` | `SearchPartners` :59 | Authorize + Authorize(SalesOnly) | `DeliveryService.cs` | 030 · 035 |
-| GET `/api/partners/{id}` | `GetDetail` :73 | Authorize + Authorize(TenantOnly) | `PartnerMasterService.cs` · `PriceHintService.cs` | 030 |
-| POST `/api/partners` | `Create` :92 | Authorize + Authorize(TenantAdminOnly) | `PartnerMasterService.cs` · `SpecialPriceService.cs` | 031 |
-| PUT `/api/partners/{id}` | `Update` :113 | Authorize + Authorize(TenantAdminOnly) | `PartnerMasterService.cs` · `PriceHintService.cs` | 031 |
-| DELETE `/api/partners/{id}` | `Delete` :134 | Authorize + Authorize(TenantAdminOnly) | `PartnerMasterService.cs` · `PriceHintService.cs` | 032 |
-| GET `/api/partners/{id}/master-special-prices` | `GetMasterSpecialPrices` :148 | Authorize + Authorize(TenantOnly) | 못 찾음 | 036 |
-| POST `/api/partners/{id}/master-special-prices` | `UpsertMasterSpecialPrice` :162 | Authorize + Authorize(TenantAdminOnly) | 못 찾음 | 035 · 036 |
-| DELETE `/api/partners/master-special-prices/{priceId}` | `DeleteMasterSpecialPrice` :176 | Authorize + Authorize(TenantAdminOnly) | 못 찾음 | 036 |
-| GET `/api/partners/aging` | `GetAging` :191 | Authorize + Authorize(SalesOnly) | `PartnerMasterService.cs` | 039 |
-| GET `/api/partners/{id}/balance` | `GetBalance` :237 | Authorize + Authorize(SalesOnly) | 못 찾음 | 039 |
-| GET `/api/partners/{id}/special-prices` | `GetSpecialPrices` :253 | Authorize + Authorize(SalesOnly) | 못 찾음 | 035 |
-| POST `/api/partners/{id}/special-prices` | `UpsertSpecialPrice` :272 | Authorize + Authorize(SalesManager) | 못 찾음 | 035 |
-| GET `/api/partners/{id}/price-hint/{itemId}` | `GetPriceHint` :303 | Authorize + Authorize(SalesOnly) | 못 찾음 | 037 |
-| DELETE `/api/partners/{id}/special-prices/{itemId}` | `DeleteSpecialPrice` :324 | Authorize + Authorize(SalesManager) | 못 찾음 | 035 |
+| GET `/api/partners` | `GetList` :25 | Authorize + Authorize(TenantOnly) | `PartnerMasterService.cs` · `SpecialPriceService.cs` | 030 |
+| GET `/api/partners/paged` | `GetListPaged` :43 | Authorize + Authorize(TenantOnly) | `PartnerMasterService.cs` | 030 |
+| GET `/api/partners/search` | `SearchPartners` :60 | Authorize + Authorize(SalesOnly) | `DeliveryService.cs` | 030 · 035 |
+| GET `/api/partners/{id}` | `GetDetail` :74 | Authorize + Authorize(TenantOnly) | `PartnerMasterService.cs` · `PriceHintService.cs` | 030 |
+| POST `/api/partners` | `Create` :93 | Authorize + Authorize(TenantAdminOnly) | `PartnerMasterService.cs` · `SpecialPriceService.cs` | 031 |
+| PUT `/api/partners/{id}` | `Update` :114 | Authorize + Authorize(TenantAdminOnly) | `PartnerMasterService.cs` · `PriceHintService.cs` | 031 |
+| DELETE `/api/partners/{id}` | `Delete` :135 | Authorize + Authorize(TenantAdminOnly) | `PartnerMasterService.cs` · `PriceHintService.cs` | 032 |
+| GET `/api/partners/{id}/master-special-prices` | `GetMasterSpecialPrices` :149 | Authorize + Authorize(TenantOnly) | 못 찾음 | 036 |
+| POST `/api/partners/{id}/master-special-prices` | `UpsertMasterSpecialPrice` :163 | Authorize + Authorize(TenantAdminOnly) | 못 찾음 | 035 · 036 |
+| DELETE `/api/partners/master-special-prices/{priceId}` | `DeleteMasterSpecialPrice` :177 | Authorize + Authorize(TenantAdminOnly) | 못 찾음 | 036 |
+| GET `/api/partners/aging` | `GetAging` :195 | Authorize + Authorize(TenantOnly) + RequirePermission(COLLECTION, view) | `PartnerMasterService.cs` | 039 |
+| GET `/api/partners/{id}/balance` | `GetBalance` :241 | Authorize + Authorize(SalesOnly) | 못 찾음 | 039 |
+| GET `/api/partners/{id}/special-prices` | `GetSpecialPrices` :257 | Authorize + Authorize(SalesOnly) | 못 찾음 | 035 |
+| POST `/api/partners/{id}/special-prices` | `UpsertSpecialPrice` :276 | Authorize + Authorize(SalesManager) | 못 찾음 | 035 |
+| GET `/api/partners/{id}/price-hint/{itemId}` | `GetPriceHint` :307 | Authorize + Authorize(SalesOnly) | 못 찾음 | 037 |
+| DELETE `/api/partners/{id}/special-prices/{itemId}` | `DeleteSpecialPrice` :328 | Authorize + Authorize(SalesManager) | 못 찾음 | 035 |
 
 ### PayrollController — `PayrollController.cs`
 
@@ -621,10 +622,10 @@
 
 | 방식 · 주소 | 메서드 | 막는 것 | 부르는 화면 · 프로그램 | 기능 |
 |---|---|---|---|---|
-| GET `/api/positions` | `GetList` :26 | Authorize(TenantAdminOnly) + Authorize(TenantOnly) | `PositionService.cs` | 014 |
-| POST `/api/positions` | `Create` :35 | Authorize(TenantAdminOnly) | `PositionService.cs` | 014 (컨트롤러) |
-| PUT `/api/positions/{id}` | `Update` :44 | Authorize(TenantAdminOnly) | `PositionService.cs` | 014 (컨트롤러) |
-| DELETE `/api/positions/{id}` | `Delete` :53 | Authorize(TenantAdminOnly) | `PositionService.cs` | 014 (컨트롤러) |
+| GET `/api/positions` | `GetList` :28 | Authorize(TenantOnly) + Authorize(TenantOnly) | `PositionService.cs` | 014 |
+| POST `/api/positions` | `Create` :38 | Authorize(TenantOnly) + Authorize(TenantAdminOnly) | `PositionService.cs` | 014 (컨트롤러) |
+| PUT `/api/positions/{id}` | `Update` :48 | Authorize(TenantOnly) + Authorize(TenantAdminOnly) | `PositionService.cs` | 014 (컨트롤러) |
+| DELETE `/api/positions/{id}` | `Delete` :58 | Authorize(TenantOnly) + Authorize(TenantAdminOnly) | `PositionService.cs` | 014 (컨트롤러) |
 
 ### PurchaseController — `PurchaseController.cs`
 
@@ -801,12 +802,12 @@
 
 | 방식 · 주소 | 메서드 | 막는 것 | 부르는 화면 · 프로그램 | 기능 |
 |---|---|---|---|---|
-| GET `/api/dashboard/unified-calendar` | `GetMonthly` :31 | Authorize | `UnifiedCalendarService.cs` | 241 |
-| GET `/api/dashboard/day-detail` | `GetDayDetail` :158 | Authorize | `UnifiedCalendarService.cs` | 241 |
-| POST `/api/dashboard/schedules` | `CreateSchedule` :259 | Authorize | `UnifiedCalendarService.cs` | 241 |
-| PUT `/api/dashboard/schedules/{id}` | `UpdateSchedule` :310 | Authorize | `UnifiedCalendarService.cs` | 241 |
-| DELETE `/api/dashboard/schedules/{id}` | `DeleteSchedule` :359 | Authorize | `UnifiedCalendarService.cs` | 241 |
-| PATCH `/api/dashboard/schedules/{id}/complete` | `ToggleComplete` :386 | Authorize | `UnifiedCalendarService.cs` | 241 |
+| GET `/api/dashboard/unified-calendar` | `GetMonthly` :57 | Authorize | `UnifiedCalendarService.cs` | 241 |
+| GET `/api/dashboard/day-detail` | `GetDayDetail` :199 | Authorize | `UnifiedCalendarService.cs` | 241 |
+| POST `/api/dashboard/schedules` | `CreateSchedule` :308 | Authorize | `UnifiedCalendarService.cs` | 241 |
+| PUT `/api/dashboard/schedules/{id}` | `UpdateSchedule` :359 | Authorize | `UnifiedCalendarService.cs` | 241 |
+| DELETE `/api/dashboard/schedules/{id}` | `DeleteSchedule` :408 | Authorize | `UnifiedCalendarService.cs` | 241 |
+| PATCH `/api/dashboard/schedules/{id}/complete` | `ToggleComplete` :435 | Authorize | `UnifiedCalendarService.cs` | 241 |
 
 ### UserController — `UserController.cs`
 
@@ -834,10 +835,10 @@
 
 | 방식 · 주소 | 메서드 | 막는 것 | 부르는 화면 · 프로그램 | 기능 |
 |---|---|---|---|---|
-| GET `/api/warehouses` | `GetList` :28 | Authorize(TenantAdminOnly) + Authorize(TenantOnly) | `DeliveryBulkEditDialog.razor` · `ItemDetail.razor` · `PurchaseReceiptPage.razor.cs` · `StockAdjustPage.razor` 외 2 | 053 |
-| POST `/api/warehouses` | `Create` :60 | Authorize(TenantAdminOnly) | `DeliveryBulkEditDialog.razor` · `ItemDetail.razor` · `PurchaseReceiptPage.razor.cs` · `StockAdjustPage.razor` 외 2 | 053 |
-| PUT `/api/warehouses/{id}` | `Update` :86 | Authorize(TenantAdminOnly) | `WarehouseManagePage.razor` | 053 |
-| DELETE `/api/warehouses/{id}` | `Delete` :119 | Authorize(TenantAdminOnly) | `WarehouseManagePage.razor` | 053 |
+| GET `/api/warehouses` | `GetList` :30 | Authorize(TenantOnly) + Authorize(TenantOnly) | `DeliveryBulkEditDialog.razor` · `ItemDetail.razor` · `PurchaseReceiptPage.razor.cs` · `StockAdjustPage.razor` 외 2 | 053 |
+| POST `/api/warehouses` | `Create` :63 | Authorize(TenantOnly) + Authorize(TenantAdminOnly) | `DeliveryBulkEditDialog.razor` · `ItemDetail.razor` · `PurchaseReceiptPage.razor.cs` · `StockAdjustPage.razor` 외 2 | 053 |
+| PUT `/api/warehouses/{id}` | `Update` :90 | Authorize(TenantOnly) + Authorize(TenantAdminOnly) | `WarehouseManagePage.razor` | 053 |
+| DELETE `/api/warehouses/{id}` | `Delete` :124 | Authorize(TenantOnly) + Authorize(TenantAdminOnly) | `WarehouseManagePage.razor` | 053 |
 
 ### WebhookInboundController — `WebhookInboundController.cs`
 

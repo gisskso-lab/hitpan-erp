@@ -66,6 +66,40 @@ public class PermissionService : IPermissionService
     /// <summary>20261005작5 — 「직원 계정 관리」 단계 코드(단계 1·2·3 순).</summary>
     public static readonly string[] UsersLevelCodes = ["USERS", "USERS_ACCOUNT", "USERS_SEAT"];
 
+    /// <summary>
+    /// 20261225 직원 권한 갈래 B §3-1 (대표 결재 DC-753) — <c>USERS</c> 줄이 <b>「전체허용」에 딸려 켜진 꼴</b>인가.
+    /// 등록 · 수정 · 삭제 · 내보내기 네 칸이 <b>모두</b> 켜져 있으면 참.
+    /// </summary>
+    /// <remarks>
+    /// 근거: 대표님이 「직원 계정 관리」 한 줄에서 따로 고르면 <b>보기 칸만</b> 바뀐다(PermissionPage SetUsersLevel).
+    /// 네 칸은 「전체허용」 단추만 켠다. 그래서 따로 골라 준 직원은 여기에 걸리지 않는다(DC-753 「막지 않음」).
+    /// </remarks>
+    public static bool IsUsersRowFromSelectAll(MenuPermissionDto? usersRow) =>
+        usersRow is not null
+        && usersRow.CanCreate && usersRow.CanUpdate && usersRow.CanDelete && usersRow.CanExport;
+
+    /// <summary>
+    /// 20261225 §3-1 — 저장된 세 줄 → 단계(0~3). 전체허용에 딸려 켜진 꼴이면 0, 아니면 보기가 켜진 가장 높은 단계.
+    /// 아래 단계 줄이 없어도 위가 포함된다(20261005작5 판정 그대로).
+    /// </summary>
+    public static int UsersLevelFromRows(IEnumerable<MenuPermissionDto> rows)
+    {
+        var list = rows as IReadOnlyCollection<MenuPermissionDto> ?? rows.ToList();
+        if (list.Any(r => string.Equals(r.MenuCode, UsersLevelCodes[0], StringComparison.OrdinalIgnoreCase)
+                          && IsUsersRowFromSelectAll(r)))
+        {
+            return 0;
+        }
+
+        var level = 0;
+        for (var i = 0; i < UsersLevelCodes.Length; i++)
+        {
+            if (list.Any(r => string.Equals(r.MenuCode, UsersLevelCodes[i], StringComparison.OrdinalIgnoreCase) && r.CanView))
+                level = i + 1;
+        }
+        return level;
+    }
+
     public PermissionService(IDbConnection db, ICurrentTenant currentTenant)
     {
         _db = db;
@@ -176,6 +210,16 @@ public class PermissionService : IPermissionService
             """,
             new { UserId = permKey, TenantId = tenantId },
             cancellationToken: ct)).ConfigureAwait(false)).ToDictionary(x => x.MenuCode, StringComparer.OrdinalIgnoreCase);
+
+        // 20261225 직원 권한 갈래 B §3-1 — 전체허용에 딸려 켜진 「직원 계정 관리」 세 줄은 꺼진 값으로 내려 준다.
+        //   권한설정 · 사원관리 · 옛 권한 화면이 고침 없이 「없음」으로 보인다(판정 GetUsersLevelAsync 와 같은 식 = 화면과 서버가 안 어긋남).
+        if (saved.TryGetValue(UsersLevelCodes[0], out var usersRow) && IsUsersRowFromSelectAll(usersRow))
+        {
+            foreach (var code in UsersLevelCodes)
+            {
+                if (saved.TryGetValue(code, out var levelRow)) TurnOffRow(levelRow);
+            }
+        }
 
         var perms = MenuList.Select(m =>
         {
@@ -306,26 +350,82 @@ public class PermissionService : IPermissionService
 
         await EnsureOpenAsync(ct).ConfigureAwait(false);
 
-        var level = await _db.ExecuteScalarAsync<int?>(new CommandDefinition(
+        // ⬛ [낡은 조회 · 20261225 직원 권한 갈래 B §3-1] 보기 칸만 봐서 「전체허용」에 딸려 켜진 세 줄도 3단계가 됐다.
+        // ⬛ var level = await _db.ExecuteScalarAsync<int?>(
+        // ⬛     SELECT MAX(CASE menu_code WHEN 'USERS_SEAT' THEN 3 WHEN 'USERS_ACCOUNT' THEN 2 WHEN 'USERS' THEN 1 ELSE 0 END)
+        // ⬛     FROM user_permissions WHERE user_id = @UserId AND tenant_id = @TenantId
+        // ⬛       AND menu_code IN ('USERS', 'USERS_ACCOUNT', 'USERS_SEAT') AND can_view = 1);
+        // ⬛ return level ?? 0;
+        // 20261225 §3-1 — 세 줄을 칸까지 읽어 같은 판정 함수로 센다(이미 저장된 직원 · 백업에서 되살아난 줄까지 막힘 · 다시 저장할 것 없음).
+        var rows = await _db.QueryAsync<MenuPermissionDto>(new CommandDefinition(
             """
-            SELECT MAX(CASE menu_code
-                         WHEN 'USERS_SEAT'    THEN 3
-                         WHEN 'USERS_ACCOUNT' THEN 2
-                         WHEN 'USERS'         THEN 1
-                         ELSE 0 END)
+            SELECT
+                menu_code AS MenuCode,
+                can_view AS CanView,
+                can_create AS CanCreate,
+                can_update AS CanUpdate,
+                can_delete AS CanDelete,
+                can_export AS CanExport
             FROM user_permissions
             WHERE user_id = @UserId
               AND tenant_id = @TenantId
               AND menu_code IN ('USERS', 'USERS_ACCOUNT', 'USERS_SEAT')
-              AND can_view = 1
             """,
             new { UserId = userId, TenantId = tenantId },
             cancellationToken: ct)).ConfigureAwait(false);
 
-        return level ?? 0;
+        return UsersLevelFromRows(rows);
     }
 
-    /// <summary>20261005작5 V5-05 — 세 줄을 단계 하나로 맞춘다. USERS 줄의 나머지 칸(create 등 · 옛 값)은 온 그대로 둔다.</summary>
+    /// <summary>
+    /// 20261225 직원 권한 갈래 B §3-2 — 내가 볼 수 있는 메뉴 코드. 대표(Layer 0 · <see cref="HasPermissionAsync"/> 와 같은 조건) = <c>MenuList</c> 전부 ·
+    /// 직원 = <c>can_view=1</c> 인 메뉴. 「직원 계정 관리」 세 코드는 <see cref="GetUsersLevelAsync"/> 결과로 넣고 뺀다(전체허용에 딸려 켜진 것은 빠진다).
+    /// </summary>
+    /// <remarks>화면이 「무엇을 그릴지」 고르는 재료일 뿐이다 — 막는 것은 서버 문(<c>[RequirePermission]</c>)이 한다.</remarks>
+    public async Task<List<string>> GetViewableMenusAsync(string userId, string tenantId, CancellationToken ct = default)
+    {
+        if (userId == _currentTenant.UserId &&
+            _currentTenant.AccountType == "tenant_admin")
+        {
+            return MenuList.Select(m => m.Code).ToList();
+        }
+
+        await EnsureOpenAsync(ct).ConfigureAwait(false);
+
+        var viewable = (await _db.QueryAsync<string>(new CommandDefinition(
+            """
+            SELECT menu_code
+            FROM user_permissions
+            WHERE user_id = @UserId
+              AND tenant_id = @TenantId
+              AND can_view = 1
+            """,
+            new { UserId = userId, TenantId = tenantId },
+            cancellationToken: ct)).ConfigureAwait(false)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        viewable.ExceptWith(UsersLevelCodes);
+        var level = await GetUsersLevelAsync(userId, tenantId, ct).ConfigureAwait(false);
+        viewable.UnionWith(UsersLevelCodes.Take(level));
+
+        // 메뉴 목록에 있는 코드만 목록 순서 · 목록 글자로 돌려준다(옛 이름으로 남은 줄은 메뉴가 아니다).
+        return MenuList.Where(m => viewable.Contains(m.Code)).Select(m => m.Code).ToList();
+    }
+
+    /// <summary>20261225 §3-1 — 한 줄의 다섯 칸을 모두 끈다.</summary>
+    private static void TurnOffRow(MenuPermissionDto row)
+    {
+        row.CanView = false;
+        row.CanCreate = false;
+        row.CanUpdate = false;
+        row.CanDelete = false;
+        row.CanExport = false;
+    }
+
+    // ⬛ [낡은 설명 · 20261225 갈래 B §3-1] 세 줄을 단계 하나로 맞춘다. USERS 줄의 나머지 칸(create 등 · 옛 값)은 온 그대로 둔다.
+    /// <summary>
+    /// 20261005작5 V5-05 — 세 줄을 단계 하나로 맞춘다. 20261225 §3-1 — 전체허용에 딸려 켜진 꼴이면 0단계로 저장하고,
+    /// <c>USERS</c> 를 포함한 세 줄의 나머지 네 칸은 늘 0(보기 칸만 뜻을 가진다).
+    /// </summary>
     internal static void NormalizeUsersLevelRows(SavePermissionsDto dto)
     {
         var rows = dto.Permissions
@@ -333,12 +433,14 @@ public class PermissionService : IPermissionService
             .ToList();
         if (rows.Count == 0) return;
 
-        var level = 0;
-        for (var i = 0; i < UsersLevelCodes.Length; i++)
-        {
-            if (rows.Any(r => string.Equals(r.MenuCode, UsersLevelCodes[i], StringComparison.OrdinalIgnoreCase) && r.CanView))
-                level = i + 1;
-        }
+        // ⬛ [낡은 줄 · 20261225 갈래 B §3-1] 보기 칸만으로 단계를 정했다(전체허용이 3단계로 저장됨) → 판정 함수 하나로
+        // ⬛ var level = 0;
+        // ⬛ for (var i = 0; i < UsersLevelCodes.Length; i++)
+        // ⬛ {
+        // ⬛     if (rows.Any(r => string.Equals(r.MenuCode, UsersLevelCodes[i], StringComparison.OrdinalIgnoreCase) && r.CanView))
+        // ⬛         level = i + 1;
+        // ⬛ }
+        var level = UsersLevelFromRows(rows);
 
         for (var i = 0; i < UsersLevelCodes.Length; i++)
         {
@@ -351,14 +453,13 @@ public class PermissionService : IPermissionService
             }
             row.MenuCode = code;
             row.CanView = level >= i + 1;
-            if (i > 0)
-            {
-                // 새 두 코드는 「보기」 한 칸만 뜻을 가진다 — 나머지 칸은 늘 0(안 먹는 값을 남기지 않는다).
-                row.CanCreate = false;
-                row.CanUpdate = false;
-                row.CanDelete = false;
-                row.CanExport = false;
-            }
+            // ⬛ [낡은 줄 · 20261225 갈래 B §3-1] if (i > 0) — USERS 줄만 네 칸을 온 그대로 뒀다. 이제 세 줄 모두 끈다
+            //   (남겨 두면 대표님이 따로 고른 단계가 다음에 읽을 때 「전체허용에 딸려 켜진 것」으로 잘못 읽힌다).
+            // 세 코드는 「보기」 한 칸만 뜻을 가진다 — 나머지 칸은 늘 0(안 먹는 값을 남기지 않는다).
+            row.CanCreate = false;
+            row.CanUpdate = false;
+            row.CanDelete = false;
+            row.CanExport = false;
         }
     }
 

@@ -177,7 +177,9 @@ public partial class PermissionPage : ComponentBase
     private void ToggleAll(bool value)
     {
         if (_selectedUser is null) return;
-        foreach (var p in _selectedUser.Permissions)
+        // ⬛ [낡은 줄 · 20261225 직원 권한 갈래 B §3-1] foreach (var p in _selectedUser.Permissions)
+        //   「직원 계정 관리」 세 줄은 표에 체크 칸이 없는데 함께 켜져, 전체허용만 눌러도 계정 관리가 3단계가 됐다(대표 결재 DC-753).
+        foreach (var p in _selectedUser.Permissions.Where(p => !IsUsersLevelCode(p.MenuCode)))
         {
             p.CanView = value;
             p.CanCreate = value;
@@ -185,6 +187,8 @@ public partial class PermissionPage : ComponentBase
             p.CanDelete = value;
             p.CanExport = value;
         }
+        // 전체허용 · 전체해제 둘 다 「직원 계정 관리 = 없음」. 필요하면 대표님이 그 한 줄에서 따로 고른다.
+        SetUsersLevel(_selectedUser, 0);
     }
 
     /// <summary>
@@ -286,6 +290,11 @@ public partial class PermissionPage : ComponentBase
                 user.Permissions.Add(row);
             }
             row.CanView = level >= i + 1;
+            // 20261225 갈래 B §3-1 — 나머지 네 칸은 늘 끈다. 네 칸이 모두 켜진 것은 서버가 「전체허용에 딸려 켜진 것」으로 읽어 0단계로 본다.
+            row.CanCreate = false;
+            row.CanUpdate = false;
+            row.CanDelete = false;
+            row.CanExport = false;
         }
     }
 

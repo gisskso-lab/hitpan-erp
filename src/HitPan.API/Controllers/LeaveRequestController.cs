@@ -1,3 +1,4 @@
+using HitPan.API.Authorization;
 using HitPan.Application.DTOs.Employee;
 using HitPan.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
@@ -14,10 +15,16 @@ namespace HitPan.API.Controllers;
 public sealed class LeaveRequestController : ControllerBase
 {
     private readonly ILeaveRequestService _leaveRequestService;
+    private readonly IPermissionService _permission;
+    private readonly ILogger<LeaveRequestController> _logger;
 
-    public LeaveRequestController(ILeaveRequestService leaveRequestService)
+    // ⬛ 이전 생성자: public LeaveRequestController(ILeaveRequestService leaveRequestService)
+    public LeaveRequestController(ILeaveRequestService leaveRequestService, IPermissionService permission,
+        ILogger<LeaveRequestController> logger)
     {
         _leaveRequestService = leaveRequestService;
+        _permission = permission;
+        _logger = logger;
     }
 
     [HttpGet]
@@ -29,14 +36,34 @@ public sealed class LeaveRequestController : ControllerBase
             return Forbid();
         }
 
-        var list = await _leaveRequestService.GetListAsync(tenantId, employeeId, ct).ConfigureAwait(false);
+        // 20261225 DC-753 · DF-E-291-⑵ — 보이는 줄 수는 그대로, 남의 반려 사유만 「인사」 보기 권한자(대표는 늘 참)에게.
+        //   본인 확인 = 신청 함수와 같은 employee_id 클레임. 판정이 던지면 남의 것은 안 보임 · 응답은 200(#15).
+        var canSeeAllRejectReasons = false;
+        var userId = HttpContext.Items["UserId"]?.ToString();
+        if (!string.IsNullOrEmpty(userId))
+        {
+            try
+            {
+                canSeeAllRejectReasons = await _permission.HasPermissionAsync(userId, tenantId, "HR", "view", ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "[LeaveRequest.GetList] 인사 보기 판정 실패 — 남의 반려 사유를 가린다 tenant={TenantId}", tenantId);
+            }
+        }
+
+        // ⬛ 이전: var list = await _leaveRequestService.GetListAsync(tenantId, employeeId, ct).ConfigureAwait(false);
+        var list = await _leaveRequestService.GetListAsync(
+            tenantId, employeeId, canSeeAllRejectReasons, User.FindFirst("employee_id")?.Value, ct).ConfigureAwait(false);
         return Ok(list);
     }
 
     /// <summary>
     /// 작20260429 (사장님 결재): 대시보드 월간 연차 캘린더.
     /// </summary>
+    // 20261225 DC-753 · DF-E-291-⑵ — 전 직원의 부여 · 사용 연차를 주는 주소. 「인사」 보기 권한자만(부르는 화면 0)
     [HttpGet("calendar")]
+    [RequirePermission("HR", "view")]
     public async Task<IActionResult> GetCalendar([FromQuery] int? year, [FromQuery] int? month, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();

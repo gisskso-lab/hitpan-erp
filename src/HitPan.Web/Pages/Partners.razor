@@ -7,6 +7,10 @@
 @inject ISnackbar Snackbar
 @inject IJSRuntime Js
 @inject IDialogService DialogService
+@* 20261225 직원 권한 갈래 B §3-3 — 볼 수 있는 메뉴 읽기(AccountLinkApi · DI 등록 없이 · Sidebar 와 같은 꼴) *@
+@inject HttpClient Http
+@inject ILogger<AccountLinkApi> LinkLog
+@inject AuthenticationStateProvider AuthState
 
 <PageTitle>업체 마스터</PageTitle>
 
@@ -129,7 +133,28 @@
     protected override async Task OnInitializedAsync()
     {
         // aging 데이터만 별도 로드 (페이지네이션 무관, 작은 데이터)
-        _aging = await PartnersApi.GetAgingAsync();
+        // ⬛ [낡은 줄 · 20261225 갈래 B §3-3] _aging = await PartnersApi.GetAgingAsync();
+        //   이 주소의 문은 「수금」 조회다. 권한이 없는 직원이 부르면 업체 화면을 열 때마다 권한 없음 알림이 뜬다 → 부르기 전에 거른다.
+        if (await CanSeeAgingAsync())
+        {
+            _aging = await PartnersApi.GetAgingAsync();
+        }
+    }
+
+    /// <summary>「수금」 조회를 볼 수 있나. 대표는 늘 참 · 못 읽으면 참(부르고 서버가 판정).</summary>
+    private async Task<bool> CanSeeAgingAsync()
+    {
+        try
+        {
+            var auth = await AuthState.GetAuthenticationStateAsync();
+            if (HitPan.Web.Helpers.AccountTypeHelper.IsTenantAdmin(auth.User)) return true;
+            return UsersLevelModel.CanView(await new AccountLinkApi(Http, LinkLog).GetMyLevelAsync(), "COLLECTION");
+        }
+        catch (Exception ex)
+        {
+            LinkLog.LogWarning(ex, "[Partners.CanSeeAgingAsync] 권한 읽기 실패 — 옛 동작으로 부름");
+            return true;
+        }
     }
 
     /// <summary>
