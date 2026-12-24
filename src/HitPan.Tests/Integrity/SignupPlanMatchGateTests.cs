@@ -20,6 +20,8 @@ public sealed class SignupPlanMatchGateTests
     private const string SignupApiPath = "src/HitPan.Backoffice.API/Controllers/LandingSignupController.cs";
     private const string PublicApiPath = "src/HitPan.Backoffice.API/Controllers/LandingPublicController.cs";
 
+    private const string AdminPricingPath = "src/HitPan.Backoffice/Components/Pages/Platform/AdminPricing.razor";
+
     private const string ComingSoon = "준비중 목록";
     private const string Comparison = "준비중 비교 방식";
     private const string DefaultId = "기본 id";
@@ -60,6 +62,15 @@ public sealed class SignupPlanMatchGateTests
         };
 
         Assert.Equal(new[] { expected }, Mismatches(mutated));
+    }
+
+    // 본사 요금제 화면의 계정 수 칸 이름 — ERP 는 대표를 포함해 센다(DC-055). 「자식계정 수」로 적으면 본사가 넣은 수보다
+    //   자식 한 명이 덜 만들어진다. 등록 · 수정 두 칸 모두 본다.
+    [Fact(DisplayName = "G-SPM-2 본사 요금제 화면의 계정 수 칸은 「기본 계정 수(대표 포함)」이다 (등록 · 수정 두 칸)")]
+    public void 본사_계정_수_칸_이름은_대표를_포함한다()
+    {
+        var labels = Captures(Read(AdminPricingPath), @"@bind-Value=""(?:_new|plan)\.MaxUsers""[^>]*? Label=""([^""]*)""");
+        Assert.Equal(new[] { "기본 계정 수(대표 포함)", "기본 계정 수(대표 포함)" }, labels);
     }
 
     private static List<string> Mismatches(Sources s)
