@@ -296,6 +296,74 @@ public sealed class BackofficePricingCreateGateTests
     }
 
     // ══════════════════════════════════════════════════════════════
+    // G-D1-R — 담을 수 없는 계정 수는 등록 · 수정 두 입구에서 거절 (D-1 짝 · DC-747 줄 9)
+    //   이 값이 가입 때 본사 고객 정보(tinyint unsigned)로 그대로 간다 — 넘치면 그 요금제의 가입이 저장에서 깨진다.
+    // ══════════════════════════════════════════════════════════════
+
+    private static PricingAdminController.UpdatePlanRequest UpdateReq(int maxUsers) => new()
+    {
+        PlanName = "gate seats", MonthlyPrice = 1m, YearlyPrice = 1m, PriceDisplay = "number",
+        MaxUsers = maxUsers, MaxDevices = 5, AiTokenMonthly = 1, IsVisible = true, DisplayOrder = 1, Reason = "gate",
+    };
+
+    [Theory(DisplayName = "G-D1-R1(DB 없음) 계정 수 0 이하 · 상한 초과는 등록 · 수정 모두 400 (대조군 = 1 · 255 는 거절을 지나 DB 까지 간다)")]
+    [InlineData(-1, 400)]
+    [InlineData(0, 400)]
+    [InlineData(1, 500)]
+    [InlineData(255, 500)]
+    [InlineData(256, 400)]
+    [InlineData(int.MaxValue, 400)]
+    public async Task G_D1_R1_계정_수_범위(int maxUsers, int expected)
+    {
+        // 닫힌 포트 — 거절을 지나친 값은 DB 접속에서 멈춰 500 이 된다.
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:BackofficeDb"] = "Server=127.0.0.1;Port=1;Database=hitpan_gate_nonexistent",
+        }).Build();
+        var c = new PricingAdminController(config, NullLogger<PricingAdminController>.Instance) { ControllerContext = OwnerContext() };
+
+        var create = Req("gateseats", "gate seats", 1m, 1m);
+        create.MaxUsers = maxUsers;
+        Assert.Equal(expected, StatusOf(await c.CreatePlan(create, default)));
+        Assert.Equal(expected, StatusOf(await c.UpdatePlan("gateseats", UpdateReq(maxUsers), default)));
+    }
+
+    [Fact(DisplayName = "G-D1-R2 계정 수 1 · 255 는 저장되고, 0 · 256 은 등록 · 수정 모두 거절되어 요금표가 그대로다")]
+    public async Task G_D1_R2_계정_수_경계_저장()
+    {
+        const string gate = "G-D1-R2";
+        await using var env = await GateDb.TryCreateAsync(gate, "hitpan_gate_d1_seats");
+        if (env is null) return;
+
+        var c = Controller(env);
+        await using var db = await env.OpenAsync();
+        Task<int?> Stored(string id) => db.ExecuteScalarAsync<int?>(
+            "SELECT max_users FROM pricing_plans WHERE plan_id = @Id", new { Id = id });
+
+        foreach (var n in new[] { 1, 255 })
+        {
+            var id = $"gateseats{n}";
+            var create = Req(id, "gate seats", 1m, 1m);
+            create.MaxUsers = n;
+            Assert.Equal(201, StatusOf(await c.CreatePlan(create, default)));
+            Assert.Equal(n, await Stored(id));
+        }
+
+        Assert.Equal(200, StatusOf(await c.UpdatePlan("gateseats1", UpdateReq(255), default)));
+        Assert.Equal(255, await Stored("gateseats1"));
+
+        foreach (var n in new[] { 0, 256 })
+        {
+            var create = Req($"gatebad{n}", "gate seats", 1m, 1m);
+            create.MaxUsers = n;
+            Assert.Equal(400, StatusOf(await c.CreatePlan(create, default)));
+            Assert.Null(await Stored($"gatebad{n}"));
+            Assert.Equal(400, StatusOf(await c.UpdatePlan("gateseats1", UpdateReq(n), default)));
+            Assert.Equal(255, await Stored("gateseats1"));
+        }
+    }
+
+    // ══════════════════════════════════════════════════════════════
     // G-W2-5 — 🔴 대조군. 중복 등록은 409 이고 기존 행은 무변경
     // ══════════════════════════════════════════════════════════════
 

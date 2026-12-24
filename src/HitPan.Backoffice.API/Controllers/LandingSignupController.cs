@@ -310,21 +310,34 @@ public class LandingSignupController : ControllerBase
             //       (ERP /setup/license Step1에서 사용자가 입력한 biz_no를 그대로 ERP가 보관 → 길 B)
             //   백오피스 tenants 보유 = 계정·연락처·구독 메타만 (헌법 #22 본사 데이터 최소주의 정합).
             //   개인정보보호법 리스크 차단: 본사가 사업자번호·대표자명을 안 가지면 본사가 털릴 일 없다.
+            // 요금제 · 기본 계정 수 (D-1 · DC-747 · DC-753) — 위에서 가입 가능을 확인한 바로 그 요금표 행의 값을 적는다.
+            //   적지 않으면 칸 기본값(basic · 3)이 들어가 고른 요금제와 다른 값이 설치 증표를 타고 ERP 까지 간다.
+            //   담을 수 없는 계정 수는 여기서 막지 않고 요금표 저장 입구(PricingAdminController)가 막는다.
+            // ⬛ [D-1 전]
+            // INSERT INTO tenants
+            //   (tenant_id, tenant_code, domain_alias, company_name, tel,
+            //    reseller_id, status, trial_ends_at, db_host, db_name, license_key_hash,
+            //    reseller_tier, created_at, updated_at)
+            // VALUES
+            //   (@TenantId, @TenantCode, @DomainAlias, @CompanyName, @Phone,
+            //    NULL, 'pending', NULL, '', '', '', 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())
             await db.ExecuteAsync(@"
                 INSERT INTO tenants
                   (tenant_id, tenant_code, domain_alias, company_name, tel,
                    reseller_id, status, trial_ends_at, db_host, db_name, license_key_hash,
-                   reseller_tier, created_at, updated_at)
+                   reseller_tier, max_users, subscription_tier, created_at, updated_at)
                 VALUES
                   (@TenantId, @TenantCode, @DomainAlias, @CompanyName, @Phone,
-                   NULL, 'pending', NULL, '', '', '', 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())",
+                   NULL, 'pending', NULL, '', '', '', 0, @MaxUsers, @PlanId, UTC_TIMESTAMP(), UTC_TIMESTAMP())",
                 new
                 {
                     TenantId = tenantId,
                     TenantCode = tenantCode,
                     DomainAlias = desiredDomain,
                     req.CompanyName,
-                    req.Phone
+                    req.Phone,
+                    signupPlan.MaxUsers,
+                    signupPlan.PlanId
                 });
 
             // S-2 대표 이메일 수집 (작14 B-0 · F-10 — 「가입 시 이메일」 칸 · 10/5 사장님 「명심」).
@@ -501,7 +514,7 @@ public class LandingSignupController : ControllerBase
     // ⬛ private static readonly string[] ComingSoonPlanIds = { "enterprise" };
     private static readonly string[] ComingSoonPlanIds = { "enterprise", "enterprice" };
 
-    // 가입 가능 확인이 읽은 요금표 행. MaxUsers 는 갈래 ⓑ(D-1)가 이어 쓴다(두 번 읽지 않음 · 설계 §4).
+    // 가입 가능 확인이 읽은 요금표 행. 두 값 모두 회사 대기행에 그대로 적는다(D-1 · 두 번 읽지 않음 · 설계 §4 · §8).
     private class SignupPlanRow
     {
         public string PlanId { get; set; } = "";
