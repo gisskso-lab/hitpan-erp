@@ -245,7 +245,7 @@ public partial class SalesOrderPage : ComponentBase
                 var result = await DeliveryService.CreateOrderAsync(_draft);
                 if (!result.Success || string.IsNullOrWhiteSpace(result.DocumentNumber))
                 {
-                    Snackbar.Add($"수주서 생성 실패: {result.Error ?? "알 수 없는 오류"}", Severity.Error);
+                    Snackbar.Add(ApiErrorText.NewSaveNotice("수주서 생성 실패", result.Error), Severity.Error);
                     return;
                 }
 
@@ -274,7 +274,7 @@ public partial class SalesOrderPage : ComponentBase
         {
             // ⬛ [낡은 줄 · 20261225 고침] 예외 글(영어)을 그대로 띄웠다 → 까닭은 기록에, 화면에는 한글 안내만(DF-E-200-⑵).
             Logger.LogWarning(ex, "수주서 저장 중 오류");
-            Snackbar.Add(ApiErrorText.SaveConnectionText, Severity.Error);
+            Snackbar.Add(_isNew ? ApiErrorText.NewSaveUnknownText : ApiErrorText.SaveConnectionText, Severity.Error);
             return;
         }
 

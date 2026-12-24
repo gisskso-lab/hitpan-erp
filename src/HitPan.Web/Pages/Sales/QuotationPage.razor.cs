@@ -260,7 +260,7 @@ public partial class QuotationPage : ComponentBase
                 var created = await QuotationService.CreateWithMessageAsync(_draft);
                 if (!created.Success || string.IsNullOrWhiteSpace(created.Id))
                 {
-                    Snackbar.Add($"견적서 저장 실패: {created.Error ?? "알 수 없는 오류"}", Severity.Error);
+                    Snackbar.Add(ApiErrorText.NewSaveNotice("견적서 저장 실패", created.Error), Severity.Error);
                     return;
                 }
 
@@ -294,7 +294,7 @@ public partial class QuotationPage : ComponentBase
             Logger.LogWarning(ex, "견적서 저장 중 오류 (서버 저장 끝남: {Saved})", saved);
             Snackbar.Add(saved
                 ? "견적서는 저장되었지만 저장한 내용을 다시 불러오지 못했습니다. 견적서 목록에서 확인해 주세요."
-                : ApiErrorText.SaveConnectionText, Severity.Error);
+                : _isNew ? ApiErrorText.NewSaveUnknownText : ApiErrorText.SaveConnectionText, Severity.Error);
             return;
         }
 

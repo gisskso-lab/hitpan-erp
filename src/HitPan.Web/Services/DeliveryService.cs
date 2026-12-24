@@ -42,7 +42,7 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
     }
 
     /// <summary>
-    /// 20261225 (DF-E-200-⑵) — 저장 요청을 보낸다. 서버에 닿지 못하면(끊김 · 시간초과) 까닭을 기록하고 <c>null</c>.
+    /// 20261225 (DF-E-200-⑵) — 저장 요청을 보낸다. 답을 받지 못하면(끊김 · 시간초과) 까닭을 기록하고 <c>null</c>.
     /// 종전엔 예외가 화면까지 올라가 그 영어 글이 그대로 떴다.
     /// </summary>
     private async Task<HttpResponseMessage?> TrySendSaveAsync(Func<Task<HttpResponseMessage>> send, string caller)
@@ -53,7 +53,7 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "저장 요청이 서버에 닿지 못함: {Caller}", caller);
+            logger.LogWarning(ex, "저장 요청의 답을 받지 못함: {Caller}", caller);
             return null;
         }
     }
@@ -100,7 +100,7 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
         using var req = new HttpRequestMessage(HttpMethod.Post, "api/sales/deliveries") { Content = content };
         req.Headers.TryAddWithoutValidation("Idempotency-Key", idemKey);
         using var resp = await TrySendSaveAsync(() => http.SendAsync(req, ct), nameof(SaveAsync));
-        if (resp is null) return new DeliverySaveResult(false, null, ApiErrorText.SaveConnectionText);
+        if (resp is null) return new DeliverySaveResult(false, null, ApiErrorText.NewSaveUnknownText);
 
         if (resp.IsSuccessStatusCode)
         {
@@ -128,7 +128,7 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
 
         var errBody = await resp.Content.ReadAsStringAsync(ct);
         // 20261225 (DF-E-200-⑵) — 종전엔 본문이 비면 상태 숫자만, 있으면 서버 응답을 통째로 보였다 → 사람이 읽을 글만.
-        return new DeliverySaveResult(false, null, ApiErrorText.Extract(errBody, (int)resp.StatusCode));
+        return new DeliverySaveResult(false, null, ApiErrorText.ExtractNewSave(errBody, (int)resp.StatusCode));
     }
 
     // 봉합 (2026-06-22, 10차 전수조사 P0-1): 종전 SalesOrderPage 신규저장이 SaveAsync→api/sales/deliveries
@@ -155,7 +155,7 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
         };
 
         using var resp = await TrySendSaveAsync(() => http.PostAsJsonAsync("api/sales/orders", payload, PostJsonOptions, ct), nameof(CreateOrderAsync));
-        if (resp is null) return new DeliverySaveResult(false, null, ApiErrorText.SaveConnectionText);
+        if (resp is null) return new DeliverySaveResult(false, null, ApiErrorText.NewSaveUnknownText);
         if (resp.IsSuccessStatusCode)
         {
             var body = await resp.Content.ReadFromJsonAsync<DeliverySaveApiResponse>(JsonOptions, ct);
@@ -175,7 +175,7 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
 
         var errBody = await resp.Content.ReadAsStringAsync(ct);
         // 20261225 (DF-E-200-⑵) — 종전엔 본문이 비면 상태 숫자만, 있으면 서버 응답을 통째로 보였다 → 사람이 읽을 글만.
-        return new DeliverySaveResult(false, null, ApiErrorText.Extract(errBody, (int)resp.StatusCode));
+        return new DeliverySaveResult(false, null, ApiErrorText.ExtractNewSave(errBody, (int)resp.StatusCode));
     }
 
     // 봉합 (2026-06-22, 11차전 수주재편집): 종전 수주 수정이 UpdateAsync→PUT api/sales/deliveries 로 가서

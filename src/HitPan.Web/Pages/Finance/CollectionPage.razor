@@ -607,8 +607,8 @@ else
         try
         {
             var targets = _dialogDocs.Where(d => _checkedDocIds.Contains(d.DeliveryId)).ToList();
-            int success = 0, fail = 0;
-            string? firstError = null;
+            int success = 0;
+            var notDone = new List<(string DocNo, string? Error)>();
             foreach (var doc in targets)
             {
                 var model = new CreateCollectionModel
@@ -624,16 +624,16 @@ else
                 // 20260915작1 3판 R4 — 실패 이유(서버 문구)를 버리지 않는다.
                 var result = await CollSvc.CreateCollectionWithMessageAsync(model);
                 if (result.Ok) success++;
-                else { fail++; firstError ??= $"{doc.DeliveryNo}: {result.ErrorMessage}"; }
+                else notDone.Add((doc.DeliveryNo, result.ErrorMessage));
             }
 
-            if (fail == 0)
+            if (notDone.Count == 0)
             {
                 Snackbar.Add($"{success}건 일괄 수금 처리되었습니다 (합계 {CheckedTotal:N0}원).", Severity.Success);
             }
             else
             {
-                Snackbar.Add($"{success}건 성공, {fail}건 실패. {firstError}", Severity.Warning);
+                Snackbar.Add(CollectionPaymentService.BulkNotice(success, notDone), Severity.Warning);
             }
             CloseBulkCollectDialog();
             CloseDocsDialog();

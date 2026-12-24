@@ -36,6 +36,9 @@ namespace HitPan.Tests.Integrity;
 public sealed class FirstRoundErpSmallFixGateTests
 {
     private const string Forbidden = "이 기능에 접근할 권한이 없습니다. 관리자에게 문의하세요.";
+    private const string NotSaved = "저장하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.";
+    private const string Unknown = "저장되었는지 확인하지 못했습니다. 목록을 먼저 본 뒤 없을 때만 다시 저장해 주세요.";
+    private const string Unreachable = "서버에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.";
 
     // ── 수금 · 지급 조회 (DF-E-229-⑷) ──
 
@@ -125,6 +128,66 @@ public sealed class FirstRoundErpSmallFixGateTests
 
         Assert.False(ok);
         Assert.DoesNotContain(log.Lines, l => l.Level >= LogLevel.Warning);
+    }
+
+    // ── 수금 · 지급 등록의 응답 끊김 (CTO 조건) ──
+
+    private const string MoneyUnknown = "처리되었는지 확인하지 못했습니다. 이력을 먼저 본 뒤 없을 때만 다시 등록해 주세요.";
+    private const string MoneyNotDone = "처리하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.";
+
+    private static Task<SaveResultModel> MoneyAsync(string which, HttpClient http)
+    {
+        var svc = new CollectionPaymentService(http, NullLogger<CollectionPaymentService>.Instance);
+        return which switch
+        {
+            "수금 등록" => svc.CreateCollectionWithMessageAsync(new CreateCollectionModel()),
+            "지급 등록" => svc.CreatePaymentWithMessageAsync(new CreatePaymentModel()),
+            "수금 삭제" => svc.DeleteCollectionWithMessageAsync("C1"),
+            "지급 삭제" => svc.DeletePaymentWithMessageAsync("P1"),
+            _ => throw new ArgumentOutOfRangeException(nameof(which), which, "모르는 길")
+        };
+    }
+
+    [Theory]
+    [InlineData("수금 등록", MoneyUnknown)]
+    [InlineData("지급 등록", MoneyUnknown)]
+    [InlineData("수금 삭제", MoneyNotDone)]
+    [InlineData("지급 삭제", MoneyNotDone)]
+    public async Task 수금지급_답을_못받으면_등록은_단정하지_않는다(string which, string expected)
+    {
+        foreach (var answer in new Func<HttpRequestMessage, HttpResponseMessage>[]
+                 {
+                     _ => throw new HttpRequestException("TypeError: Failed to fetch"),
+                     _ => throw new TaskCanceledException("timeout"),
+                     _ => Respond((HttpStatusCode)504, "<html></html>", "text/html"),
+                     _ => Respond((HttpStatusCode)524, "error code: 524", "text/plain")
+                 })
+        {
+            var arrived = 0;
+            var result = await MoneyAsync(which, Client(r => { arrived++; return answer(r); }));
+            Assert.Equal(1, arrived);
+            Assert.False(result.Ok);
+            Assert.Equal(expected, result.ErrorMessage);
+        }
+
+        // 서버가 답한 거절은 종전대로 그 문장이고, 되면 성공이다.
+        var refused = await MoneyAsync(which, Client(_ => Respond(HttpStatusCode.BadRequest, "{\"error\":\"마감된 달입니다.\"}")));
+        Assert.Equal("마감된 달입니다.", refused.ErrorMessage);
+        Assert.True((await MoneyAsync(which, Client(_ => Respond(HttpStatusCode.OK, "{}")))).Ok);
+    }
+
+    [Fact]
+    public void 일괄등록_알림은_모르는_건을_실패로_세지_않고_번호를_모두_적는다()
+    {
+        Assert.Equal("2건 성공, 1건 실패. 명-1: 마감된 달입니다.",
+            CollectionPaymentService.BulkNotice(2, new[] { ("명-1", (string?)"마감된 달입니다.") }));
+        Assert.Equal("1건 성공, 1건 실패, 2건 확인 필요. 명-1: 마감된 달입니다. 명-2, 명-3: " + MoneyUnknown,
+            CollectionPaymentService.BulkNotice(1, new[] { ("명-1", (string?)"마감된 달입니다."), ("명-2", MoneyUnknown), ("명-3", MoneyUnknown) }));
+
+        // 글자 — 두 화면의 일괄 등록이 이 알림을 쓰나.
+        foreach (var file in new[] { "CollectionPage.razor", "PaymentPage.razor" })
+            Assert.Contains("CollectionPaymentService.BulkNotice(success, notDone)",
+                TestSource.Read("src", "HitPan.Web", "Pages", "Finance", file), StringComparison.Ordinal);
     }
 
     /// <summary>글자 — 화면이 「받았나」를 보고 그리는가. 동작은 재실측 몫.</summary>
@@ -261,21 +324,112 @@ public sealed class FirstRoundErpSmallFixGateTests
         Assert.Equal("먼저 온 문장", ApiErrorText.Extract("{\"message\":\"먼저 온 문장\",\"errors\":{\"PartnerId\":[\"x\"]}}", 400));
     }
 
+    // 견적 고침의 끊김은 화면이 받아 알린다 — 아래 글자 시험이 본다.
     [Theory]
-    [InlineData("수주 새로")]
-    [InlineData("수주 고침")]
-    [InlineData("명세서 새로")]
-    [InlineData("명세서 고침")]
-    public async Task 저장중_인터넷이_끊기면_한글로_알리고_기록을_남긴다(string which)
+    [InlineData("견적 새로", Unknown)]
+    [InlineData("수주 새로", Unknown)]
+    [InlineData("수주 고침", NotSaved)]
+    [InlineData("명세서 새로", Unknown)]
+    [InlineData("명세서 고침", NotSaved)]
+    public async Task 저장중_끊기면_새로저장은_단정하지_않고_기록을_남긴다(string which, string expected)
     {
         foreach (var broken in new Exception[] { new HttpRequestException("TypeError: Failed to fetch"), new TaskCanceledException("timeout") })
         {
             var log = new ListLogger<DeliveryService>();
-            var saved = await SaveAsync(which, Client(_ => throw broken), log);
+            var quoteLog = new ListLogger<QuotationService>();
+            var arrived = 0;   // 요청은 서버에 갔고 답만 못 받은 꼴
+            var saved = await SaveAsync(which, Client(_ => { arrived++; throw broken; }), log, quoteLog);
+            Assert.Equal(1, arrived);
             Assert.False(saved.Ok);
-            Assert.Equal("저장하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.", saved.Error);
-            Assert.Contains(log.Lines, l => l.Level == LogLevel.Warning);
+            Assert.Equal(expected, saved.Error);
+            Assert.Contains(log.Lines.Concat(quoteLog.Lines), l => l.Level == LogLevel.Warning);
         }
+    }
+
+    [Theory]
+    [InlineData("견적 새로", 504, Unknown)]
+    [InlineData("견적 새로", 524, Unknown)]
+    [InlineData("견적 새로", 502, Unreachable)]
+    [InlineData("견적 새로", 530, Unreachable)]
+    [InlineData("견적 고침", 504, Unreachable)]
+    [InlineData("견적 고침", 524, Unreachable)]
+    [InlineData("수주 새로", 504, Unknown)]
+    [InlineData("수주 새로", 524, Unknown)]
+    [InlineData("수주 새로", 502, Unreachable)]
+    [InlineData("수주 고침", 524, Unreachable)]
+    [InlineData("명세서 새로", 504, Unknown)]
+    [InlineData("명세서 새로", 524, Unknown)]
+    [InlineData("명세서 새로", 502, Unreachable)]
+    [InlineData("명세서 고침", 524, Unreachable)]
+    public async Task 저장에_중간이_답하면_영문도_화면글도_안_보인다(string which, int status, string expected)
+    {
+        foreach (var (body, type) in new[]
+                 {
+                     ("<!DOCTYPE html><html><title>hitpan.kr | " + status + "</title></html>", "text/html"),
+                     ("error code: " + status, "text/plain"),
+                     ("{\"title\":\"Error " + status + "\",\"detail\":\"The origin web server timed out.\"}", "application/json")
+                 })
+        {
+            var saved = await SaveAsync(which, Client(_ => Respond((HttpStatusCode)status, body, type)));
+            Assert.False(saved.Ok);
+            Assert.Equal(expected, saved.Error);
+        }
+    }
+
+    [Theory]
+    [InlineData("<!DOCTYPE html><html><body>Bad gateway</body></html>", 502, Unreachable)]
+    [InlineData("\n <html><body>잠시 뒤 다시</body></html>", 503, Unreachable)]
+    [InlineData("error code: 1033", 530, Unreachable)]
+    [InlineData("<html></html>", 400, "요청을 처리하지 못했습니다. (400)")]
+    [InlineData("<html></html>", null, "요청을 처리하지 못했습니다.")]
+    [InlineData("Bad Request", 400, "요청을 처리하지 못했습니다. (400)")]
+    [InlineData("Forbidden", 403, Forbidden)]
+    [InlineData("{\"title\":\"Not Found\",\"status\":404}", 404, "요청을 처리하지 못했습니다. (404)")]
+    [InlineData("{\"message\":\"some_code\",\"error\":\"품목이 없습니다.\"}", 400, "품목이 없습니다.")]
+    [InlineData("점검 중입니다.", 503, "점검 중입니다.")]
+    public void 실패글_한글이_없거나_화면글이면_안내로_바꾼다(string body, int? status, string expected) =>
+        Assert.Equal(expected, ApiErrorText.Extract(body, status));
+
+    [Fact]
+    public void 새로저장_알림은_됐는지_모를때_실패라고_붙이지_않는다()
+    {
+        Assert.Equal(Unknown, ApiErrorText.NewSaveNotice("견적서 저장 실패", Unknown));
+        Assert.Equal("견적서 저장 실패: 거래처 칸을 확인해 주세요.", ApiErrorText.NewSaveNotice("견적서 저장 실패", "거래처 칸을 확인해 주세요."));
+        Assert.Equal("견적서 저장 실패: 알 수 없는 오류", ApiErrorText.NewSaveNotice("견적서 저장 실패", null));
+    }
+
+    /// <summary>
+    /// 저장은 됐는데 다시 읽기만 막힌 갈래. 앞은 동작(저장 성공 뒤 다시 읽기가 정말 예외로 오나),
+    /// 뒤는 글자(화면이 저장 끝을 다시 읽기 <b>앞에서</b> 적고 그때의 글을 따로 쓰나)다.
+    /// </summary>
+    [Fact]
+    public async Task 저장은_됐는데_다시읽기만_막히면_저장됐다고_알린다()
+    {
+        var svc = new QuotationService(Client(r => r.Method == HttpMethod.Post
+            ? Respond(HttpStatusCode.OK, "{\"id\":\"Q1\"}")
+            : throw new HttpRequestException("TypeError: Failed to fetch")), NullLogger<QuotationService>.Instance);
+        var created = await svc.CreateWithMessageAsync(new QuotationDraftModel());
+        Assert.True(created.Success);
+        Assert.Equal("Q1", created.Id);
+        await Assert.ThrowsAsync<HttpRequestException>(() => svc.GetAsync("Q1"));   // 화면의 catch 로 간다
+
+        var quote = SaveMethod("QuotationPage.razor.cs");
+        Assert.Matches(@"created\.Error\), Severity\.Error\);\s*return;\s*\}\s*saved = true;[\s\S]*QuotationService\.GetAsync\(created\.Id\)", quote);
+        Assert.Matches(@"Snackbar\.Add\(saved\s*\? ""견적서는 저장되었지만 저장한 내용을 다시 불러오지 못했습니다\. 견적서 목록에서 확인해 주세요\.""\s*: _isNew", quote);
+
+        var delivery = SaveMethod("DeliveryPage.razor");
+        Assert.Matches(@"result\.Error\), Severity\.Error\);\s*return;\s*\}\s*saved = true;", delivery);
+        Assert.Matches(@"updated\.Error[^;]*;\s*return;\s*\}\s*saved = true;", delivery);
+        Assert.Matches(@"Snackbar\.Add\(saved\s*\? ""거래명세서는 저장되었지만[^""]*""\s*: _isNew", delivery);
+    }
+
+    /// <summary>화면의 저장 함수 글자만 잘라 준다.</summary>
+    private static string SaveMethod(string file)
+    {
+        var src = TestSource.Read("src", "HitPan.Web", "Pages", "Sales", file);
+        var start = src.IndexOf("private async Task SaveAsync()", StringComparison.Ordinal);
+        Assert.True(start >= 0, "저장 함수를 못 찾았다 — 시험이 헛돈다.");
+        return src[start..src.IndexOf("    private ", start + 20, StringComparison.Ordinal)];
     }
 
     /// <summary>글자 — 세 화면의 저장이 예외 글을 띄우지 않고 기록에 남기는가. 동작은 재실측 몫.</summary>
@@ -285,20 +439,18 @@ public sealed class FirstRoundErpSmallFixGateTests
     [InlineData("DeliveryPage.razor")]
     public void 글자_저장_화면은_예외글을_안띄운다(string file)
     {
-        var src = TestSource.Read("src", "HitPan.Web", "Pages", "Sales", file);
-        var start = src.IndexOf("private async Task SaveAsync()", StringComparison.Ordinal);
-        Assert.True(start >= 0, "저장 함수를 못 찾았다 — 시험이 헛돈다.");
-        var end = src.IndexOf("    private ", start + 20, StringComparison.Ordinal);
-        var save = src[start..end];
+        var save = SaveMethod(file);
         Assert.Contains("Logger.LogWarning(ex", save, StringComparison.Ordinal);
-        Assert.Contains("ApiErrorText.SaveConnectionText", save, StringComparison.Ordinal);
+        Assert.Contains("_isNew ? ApiErrorText.NewSaveUnknownText : ApiErrorText.SaveConnectionText", save, StringComparison.Ordinal);
+        Assert.Matches(@"ApiErrorText\.NewSaveNotice\(""[^""]+ 실패"", (created|result)\.Error\)", save);
         Assert.DoesNotContain("ex.Message", save, StringComparison.Ordinal);
     }
 
     /// <summary>저장 여섯 길을 이름으로 부른다. 돌려주는 값 = (됐나, 화면에 보일 글).</summary>
-    private static async Task<(bool Ok, string? Error)> SaveAsync(string which, HttpClient http, ILogger<DeliveryService>? log = null)
+    private static async Task<(bool Ok, string? Error)> SaveAsync(string which, HttpClient http, ILogger<DeliveryService>? log = null,
+        ILogger<QuotationService>? quoteLog = null)
     {
-        var quotations = new QuotationService(http);
+        var quotations = new QuotationService(http, quoteLog ?? NullLogger<QuotationService>.Instance);
         var deliveries = new DeliveryService(http, log ?? NullLogger<DeliveryService>.Instance);
         switch (which)
         {
@@ -371,7 +523,7 @@ public sealed class FirstRoundErpSmallFixGateTests
         var end = quote.IndexOf("private async Task CancelAsync()", StringComparison.Ordinal);
         Assert.True(start >= 0 && end > start, "견적 화면의 저장 함수를 못 찾았다 — 시험이 헛돈다.");
         var save = quote[start..end];
-        Assert.Contains("{created.Error", save, StringComparison.Ordinal);
+        Assert.Contains("\"견적서 저장 실패\", created.Error", save, StringComparison.Ordinal);
         Assert.Contains("{updated.Error", save, StringComparison.Ordinal);
         Assert.Contains("Logger.LogWarning(ex", save, StringComparison.Ordinal);
         Assert.DoesNotContain("ex.Message", save, StringComparison.Ordinal);

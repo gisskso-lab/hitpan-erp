@@ -25,8 +25,20 @@ public static class ApiErrorText
     /// </summary>
     public const string ForbiddenText = "이 기능에 접근할 권한이 없습니다. 관리자에게 문의하세요.";
 
-    /// <summary>20261225 (DF-E-200-⑵) — 저장 요청이 서버에 닿지 못했을 때 쓰는 글(견적 · 수주 · 거래명세서 같은 글).</summary>
+    /// <summary>
+    /// 20261225 (DF-E-200-⑵) — <b>고쳐 저장</b>이 끊겼을 때 쓰는 글(견적 · 수주 · 거래명세서 같은 글).
+    /// 같은 전표를 덮으므로 다시 눌러도 한 장이다. 새로 저장은 <see cref="NewSaveUnknownText"/>.
+    /// </summary>
     public const string SaveConnectionText = "저장하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.";
+
+    /// <summary>
+    /// 20261225 (DF-E-200-⑵) — <b>새로 저장</b>이 끊겼을 때 쓰는 글. 「못 보냈다」와 「저장은 됐는데 답을 못 받았다」를
+    /// 화면이 가릴 수 없어 저장이 안 됐다고 단정하지 않는다. 단정하면 다시 눌러 전표가 두 장이 된다.
+    /// </summary>
+    public const string NewSaveUnknownText = "저장되었는지 확인하지 못했습니다. 목록을 먼저 본 뒤 없을 때만 다시 저장해 주세요.";
+
+    /// <summary>서버 PC 가 꺼졌거나 중간에서 끊겨, 서버가 아닌 곳이 답했을 때 쓰는 글.</summary>
+    public const string ServerUnreachableText = "서버에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.";
 
     /// <summary>서버 기본 검사에 걸렸는데 어느 칸인지 모를 때 쓰는 글.</summary>
     public const string CheckInputText = "빠진 칸이 없는지 확인해 주세요.";
@@ -106,6 +118,25 @@ public static class ApiErrorText
 
     private static bool HasHangul(string text) => text.Any(c => c is >= '가' and <= '힣');
 
+    /// <summary>본문에 보여 줄 한글이 없을 때 상태 숫자로 고르는 글.</summary>
+    private static string NoReadableText(int? statusCode) => statusCode switch
+    {
+        null => "요청을 처리하지 못했습니다.",
+        502 or 503 or 504 or (>= 520 and <= 530) => ServerUnreachableText,
+        _ => $"요청을 처리하지 못했습니다. ({statusCode})"
+    };
+
+    /// <summary>
+    /// <b>새로 저장</b>의 실패 본문 → 표시 문장. 504 · 524 는 서버가 저장을 끝냈는데 답만 늦었을 수 있어
+    /// <see cref="NewSaveUnknownText"/>, 나머지는 <see cref="Extract"/> 와 같다.
+    /// </summary>
+    public static string ExtractNewSave(string? body, int statusCode) =>
+        statusCode is 504 or 524 ? NewSaveUnknownText : Extract(body, statusCode);
+
+    /// <summary>새로 저장이 안 된 알림 한 줄. 됐는지 모를 때는 앞에 「저장 실패」를 붙이지 않는다.</summary>
+    public static string NewSaveNotice(string failedTitle, string? error) =>
+        error == NewSaveUnknownText ? error : $"{failedTitle}: {error ?? "알 수 없는 오류"}";
+
     /// <summary>
     /// 실패 본문 → 표시 문장. 서버는 <c>{"message":"…"}</c> 또는 <c>{"error":"…"}</c> 로 준다.
     /// </summary>
@@ -137,22 +168,27 @@ public static class ApiErrorText
                         && v.ValueKind == System.Text.Json.JsonValueKind.String)
                     {
                         var s = v.GetString();
-                        if (!string.IsNullOrWhiteSpace(s))
-                            return CodeTexts.TryGetValue(s!.Trim(), out var known) ? known : s!.Trim();
+                        if (string.IsNullOrWhiteSpace(s)) continue;
+                        if (CodeTexts.TryGetValue(s.Trim(), out var known)) return known;
+                        // 한글이 없는 글(영문 이름표 · 영어 글)은 화면에 보이지 않고 다음 칸을 본다(DF-E-200-⑵).
+                        if (HasHangul(s)) return s.Trim();
                     }
                 }
             }
         }
         catch (System.Text.Json.JsonException)
         {
-            // JSON 이 아니면 원문을 쓴다 — 아무것도 안 보여주는 것보다 낫다.
+            // JSON 이 아니면 아래에서 원문을 본다 — 한글로 적힌 글이면 그대로 쓴다.
         }
 
         // 🔴 파싱 실패 본문이 JSON 모양이면 그대로 뿌리지 않는다.
         //    고객 화면에 개발 흔적이 보이면 안 된다(헌법 #23 계열).
         var raw = body.Trim();
-        if (raw.StartsWith('{') || raw.StartsWith('['))
-            return statusCode is null ? "요청을 처리하지 못했습니다." : $"요청을 처리하지 못했습니다. ({statusCode})";
+        // 20261225 (DF-E-200-⑵) — 중간에서 답한 화면글(HTML)과 한글이 없는 글도 뿌리지 않는다.
+        if (raw.StartsWith('{') || raw.StartsWith('[') || raw.StartsWith('<'))
+            return NoReadableText(statusCode);
+        if (!HasHangul(raw))
+            return statusCode == 403 ? ForbiddenText : NoReadableText(statusCode);
 
         return raw.Length > 200 ? raw[..200] : raw;
     }

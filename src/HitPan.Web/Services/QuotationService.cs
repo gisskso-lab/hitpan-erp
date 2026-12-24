@@ -2,13 +2,14 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using HitPan.Web.Models;
+using Microsoft.Extensions.Logging;
 
 namespace HitPan.Web.Services;
 
 /// <summary>
 /// 견적서 API 연동 서비스다.
 /// </summary>
-public sealed class QuotationService(HttpClient http)
+public sealed class QuotationService(HttpClient http, ILogger<QuotationService> logger)
 {
     // JSON 역직렬화 옵션이다.
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -150,10 +151,23 @@ public sealed class QuotationService(HttpClient http)
             Items = BuildItems(draft.Lines)
         };
 
-        using var response = await http.PostAsJsonAsync("api/quotations", request, PostJsonOptions, ct);
+        HttpResponseMessage sent;
+        try
+        {
+            sent = await http.PostAsJsonAsync("api/quotations", request, PostJsonOptions, ct);
+        }
+        catch (Exception ex)
+        {
+            // 끊김 · 시간초과 — 서버는 저장을 끝냈을 수 있다. 안 됐다고 단정하지 않는다(DF-E-200-⑵).
+            logger.LogWarning(ex, "견적서 새로 저장의 답을 받지 못함");
+            return new QuotationSaveResult(false, null, ApiErrorText.NewSaveUnknownText);
+        }
+
+        using var response = sent;
         // ⬛ [낡은 줄 · 20261225 고침] 여기서 상태 코드만 보고 예외를 던져, 그 영어 글이 화면에 그대로 나왔다.
         if (!response.IsSuccessStatusCode)
-            return new QuotationSaveResult(false, null, await ReadErrorAsync(response, ct));
+            return new QuotationSaveResult(false, null,
+                ApiErrorText.ExtractNewSave(await response.Content.ReadAsStringAsync(ct), (int)response.StatusCode));
 
         var created = await response.Content.ReadFromJsonAsync<CreateResponse>(JsonOptions, ct);
         return string.IsNullOrWhiteSpace(created?.Id)

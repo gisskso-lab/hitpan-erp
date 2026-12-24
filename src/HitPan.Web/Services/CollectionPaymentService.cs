@@ -120,19 +120,43 @@ public sealed class CollectionPaymentService(HttpClient http, ILogger<Collection
     /// <summary>서버가 문구를 못 보냈을 때(연결 끊김 등) 쓰는 기본 안내.</summary>
     public const string FallbackSaveError = "처리하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.";
 
+    /// <summary>
+    /// 20261225 (DF-E-200-⑵ · CTO 조건) — <b>등록</b>의 답을 못 받았을 때 쓰는 글. 서버는 등록을 끝냈을 수 있어
+    /// 안 됐다고 단정하지 않는다. 단정하면 다시 눌러 같은 돈이 두 번 들어간다. 삭제는 다시 해도 같아서 종전 글을 쓴다.
+    /// </summary>
+    public const string CreateUnknownError = "처리되었는지 확인하지 못했습니다. 이력을 먼저 본 뒤 없을 때만 다시 등록해 주세요.";
+
+    /// <summary>
+    /// 일괄 등록에서 일부가 안 됐을 때 알림 한 줄. 됐는지 모르는 건은 「실패」로 세지 않고 전표 번호를 모두 적는다
+    /// — 앞의 다른 까닭에 가려지면 그 건을 확인 없이 다시 등록하게 된다.
+    /// </summary>
+    public static string BulkNotice(int success, IReadOnlyList<(string DocNo, string? Error)> notDone)
+    {
+        var unknown = notDone.Where(x => x.Error == CreateUnknownError).Select(x => x.DocNo).ToList();
+        var failed = notDone.Where(x => x.Error != CreateUnknownError).ToList();
+        var text = $"{success}건 성공";
+        if (failed.Count > 0) text += $", {failed.Count}건 실패";
+        if (unknown.Count > 0) text += $", {unknown.Count}건 확인 필요";
+        text += ".";
+        if (failed.Count > 0) text += $" {failed[0].DocNo}: {failed[0].Error}";
+        if (unknown.Count > 0) text += $" {string.Join(", ", unknown)}: {CreateUnknownError}";
+        return text;
+    }
+
     public Task<SaveResultModel> CreateCollectionWithMessageAsync(CreateCollectionModel model, CancellationToken ct = default)
-        => SendWithMessageAsync(() => http.PostAsJsonAsync("api/collections", model, ct), nameof(CreateCollectionWithMessageAsync), ct);
+        => SendWithMessageAsync(() => http.PostAsJsonAsync("api/collections", model, ct), nameof(CreateCollectionWithMessageAsync), CreateUnknownError, ct);
 
     public Task<SaveResultModel> DeleteCollectionWithMessageAsync(string id, CancellationToken ct = default)
-        => SendWithMessageAsync(() => http.DeleteAsync($"api/collections/{Uri.EscapeDataString(id)}", ct), nameof(DeleteCollectionWithMessageAsync), ct);
+        => SendWithMessageAsync(() => http.DeleteAsync($"api/collections/{Uri.EscapeDataString(id)}", ct), nameof(DeleteCollectionWithMessageAsync), FallbackSaveError, ct);
 
     public Task<SaveResultModel> CreatePaymentWithMessageAsync(CreatePaymentModel model, CancellationToken ct = default)
-        => SendWithMessageAsync(() => http.PostAsJsonAsync("api/payments", model, ct), nameof(CreatePaymentWithMessageAsync), ct);
+        => SendWithMessageAsync(() => http.PostAsJsonAsync("api/payments", model, ct), nameof(CreatePaymentWithMessageAsync), CreateUnknownError, ct);
 
     public Task<SaveResultModel> DeletePaymentWithMessageAsync(string id, CancellationToken ct = default)
-        => SendWithMessageAsync(() => http.DeleteAsync($"api/payments/{Uri.EscapeDataString(id)}", ct), nameof(DeletePaymentWithMessageAsync), ct);
+        => SendWithMessageAsync(() => http.DeleteAsync($"api/payments/{Uri.EscapeDataString(id)}", ct), nameof(DeletePaymentWithMessageAsync), FallbackSaveError, ct);
 
-    private static async Task<SaveResultModel> SendWithMessageAsync(Func<Task<HttpResponseMessage>> send, string caller, CancellationToken ct)
+    /// <param name="noAnswerText">답을 못 받았을 때(끊김 · 시간초과 · 중간에서 끊은 504 · 524) 쓰는 글.</param>
+    private static async Task<SaveResultModel> SendWithMessageAsync(Func<Task<HttpResponseMessage>> send, string caller, string noAnswerText, CancellationToken ct)
     {
         try
         {
@@ -140,17 +164,18 @@ public sealed class CollectionPaymentService(HttpClient http, ILogger<Collection
             if (r.IsSuccessStatusCode) return new SaveResultModel(true, null);
             var body = await r.Content.ReadAsStringAsync(ct);
             Console.WriteLine($"[CollectionPaymentService.{caller}] {(int)r.StatusCode}: {body}");
+            if ((int)r.StatusCode is 504 or 524) return new SaveResultModel(false, noAnswerText);
             return new SaveResultModel(false, ExtractServerError(body) ?? FallbackSaveError);
         }
         catch (HttpRequestException ex)
         {
             Console.WriteLine($"[CollectionPaymentService.{caller}] 연결 오류: {ex.Message}");
-            return new SaveResultModel(false, FallbackSaveError);
+            return new SaveResultModel(false, noAnswerText);
         }
         catch (TaskCanceledException ex)
         {
             Console.WriteLine($"[CollectionPaymentService.{caller}] 취소·시간 초과: {ex.Message}");
-            return new SaveResultModel(false, FallbackSaveError);
+            return new SaveResultModel(false, noAnswerText);
         }
     }
 
