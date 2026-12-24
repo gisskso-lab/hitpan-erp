@@ -230,6 +230,7 @@ public sealed class TermsConsentGateTests
         Assert.Contains("OnClick=\"LogoutAsync\"", page);
         Assert.Contains("await AuthService.LogoutAsync()", page);
         Assert.Contains("NavigateTo(\"/login\", forceLoad: true)", page);
+        Assert.Contains("if (status?.HasAgreed == true && !_busy)", page); // 늦게 온 상태 답이 로그아웃을 되돌리지 않는다
         Assert.DoesNotContain("ex.Message", page);
     }
 }

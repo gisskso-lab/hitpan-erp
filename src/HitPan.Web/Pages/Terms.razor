@@ -96,7 +96,7 @@
         try
         {
             var status = await Http.GetFromJsonAsync<TermsConsentStatusDto>("api/auth/terms/status");
-            if (status?.HasAgreed == true)
+            if (status?.HasAgreed == true && !_busy) // 로그아웃을 누른 뒤 늦게 온 답은 본 화면으로 보내지 않는다
             {
                 _alreadyAgreed = true;
                 _ = Task.Delay(800).ContinueWith(_ => InvokeAsync(() => Navigation.NavigateTo("/", forceLoad: true)));
