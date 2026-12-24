@@ -88,7 +88,7 @@
                 {
                     <div class="domain-msg warn">
                         @PlanUnreadText
-                        <button type="button" class="domain-suggest-chip" @onclick="CheckPlanAsync">다시 확인</button>
+                        <button type="button" class="domain-suggest-chip" @onclick="@(() => CheckPlanAsync(tellIfGone: true))">다시 확인</button>
                     </div>
                 }
             </div>
@@ -432,9 +432,10 @@
     //   🔴 다른 화면으로 옮겨 가는 동안에도 이 화면은 잠시 살아서 plan 이 빠진 새 주소를 받는다(V-1).
     //     그때 다시 판정하면 접수까지 끝낸 고객이 요금제 화면으로 끌려간다 — 지금 주소가 가입 화면일 때만 판정한다.
     //   요금표를 못 읽었으면 고객도 고른 요금제(주소의 plan)도 그대로 두고 다시 확인하게 한다 — 돌려보내는 것은 「읽었는데 없음」뿐이다.
-    protected override Task OnParametersSetAsync() => CheckPlanAsync();
+    protected override Task OnParametersSetAsync() => CheckPlanAsync(tellIfGone: false);
 
-    private async Task CheckPlanAsync()
+    // tellIfGone = 고객이 화면에서 직접 누른 확인(다시 확인 · 제출). 적던 것이 말없이 사라지지 않게 까닭을 보인다.
+    private async Task CheckPlanAsync(bool tellIfGone)
     {
         if (!IsSignupAddress()) return;
         var check = ++_planCheck;
@@ -459,8 +460,8 @@
         if (planName is null)
         {
             _planGone = true;
-            // 양식을 다 채우고 보낸 고객에게는 까닭을 먼저 보인다. 기다리지 않아도 창이 닫힌 뒤에 옮겨 간다(브라우저가 온 차례대로 한다).
-            if (_submitting) _ = TellPlanGoneAsync();
+            // 까닭을 먼저 보인다. 기다리지 않아도 창이 닫힌 뒤에 옮겨 간다(브라우저가 온 차례대로 한다).
+            if (tellIfGone) _ = TellPlanGoneAsync();
             Nav.NavigateTo("/pricing");
             return;
         }
@@ -535,7 +536,7 @@
             // 확인 안 된 요금제로는 보내지 않는다. 이제 확인됐어도 고객이 이름을 본 뒤 한 번 더 누르게 한다(본 것 = 보낸 것).
             if (_confirmedPlan != (Plan ?? "basic"))
             {
-                await CheckPlanAsync();
+                await CheckPlanAsync(tellIfGone: true);
                 if (!IsSignupAddress()) return;
                 _error = _planGone ? PlanGoneText : _confirmedPlan is null
                     ? PlanUnreadText

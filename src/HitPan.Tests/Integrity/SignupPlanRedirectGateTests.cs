@@ -194,16 +194,18 @@ public sealed class SignupPlanRedirectGateTests
         Assert.DoesNotContain(Unread, page.Texts());
     }
 
-    [Theory(DisplayName = "G-SPR-11 다 채우고 보냈는데 고를 수 없는 요금제면 까닭을 먼저 보이고 요금제 화면으로 보낸다")]
-    [InlineData("/signup")]                                  // 큰 단추 — 기본 요금제를 팔지 않는 판
-    [InlineData("/signup?plan=zzz")]
-    public async Task 보낼_때_없는_요금제면_까닭을_보인다(string entry)
+    [Theory(DisplayName = "G-SPR-11 보내거나 「다시 확인」을 눌렀는데 고를 수 없는 요금제면 까닭을 먼저 보이고 요금제 화면으로 보낸다")]
+    [InlineData("/signup", false)]                           // 큰 단추 — 기본 요금제를 팔지 않는 판
+    [InlineData("/signup?plan=zzz", false)]
+    [InlineData("/signup?plan=zzz", true)]                   // 제출하지 않고 「다시 확인」 단추만 누른 고객
+    public async Task 누른_뒤_없는_요금제면_까닭을_보인다(string entry, bool pressesRetry)
     {
         await using var page = await SignupHost.OpenAsync(entry, "PRO", priceFailure: "오류");
         Assert.Empty(page.Alerts);
         page.RestorePrices();
 
-        await page.SubmitAsync();
+        if (pressesRetry) await page.ClickAsync("다시 확인");
+        else await page.SubmitAsync();
 
         Assert.Equal(new[] { ("지금은 가입할 수 없는 요금제입니다. 요금제 화면에서 다시 골라 주세요.", 0) }, page.Alerts); // 0 = 옮기기 전
         Assert.Equal(new[] { Pricing }, page.Moves);
