@@ -30,12 +30,14 @@ public interface IPartnerService
 
     Task<List<PartnerSearchDto>> SearchPartnersAsync(string tenantId, string keyword, CancellationToken ct = default);
 
-    Task<List<PartnerListDto>> GetPartnerListAsync(string tenantId, string? search = null, string? type = null, CancellationToken ct = default);
+    // 20261225 DC-753 · DF-E-030-⑵ — 세 조회의 canSeeBalance: 거짓이면 잔액을 읽지 않고 Balance = null(줄 수는 그대로).
+    //   기본값을 두지 않는다 — 부르는 쪽이 빠뜨리면 빌드에서 걸린다.
+    Task<List<PartnerListDto>> GetPartnerListAsync(string tenantId, bool canSeeBalance, string? search = null, string? type = null, CancellationToken ct = default);
 
     /// <summary>서버 페이지네이션 버전 (2026-05-13 야간 신규).</summary>
-    Task<PagedResult<PartnerListDto>> GetPartnerListPagedAsync(string tenantId, PagedRequest req, string? type = null, CancellationToken ct = default);
+    Task<PagedResult<PartnerListDto>> GetPartnerListPagedAsync(string tenantId, bool canSeeBalance, PagedRequest req, string? type = null, CancellationToken ct = default);
 
-    Task<PartnerDetailDto?> GetPartnerDetailAsync(string partnerId, string tenantId, CancellationToken ct = default);
+    Task<PartnerDetailDto?> GetPartnerDetailAsync(string partnerId, string tenantId, bool canSeeBalance, CancellationToken ct = default);
 
     Task<string> CreatePartnerAsync(CreatePartnerDto dto, string tenantId, CancellationToken ct = default);
 

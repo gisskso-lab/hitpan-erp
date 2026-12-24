@@ -2937,7 +2937,7 @@
 | 입력 | 검색어 · 종류 · 쪽 번호 |
 | 처리 | `GET api/partners`(전체) · `paged`(쪽 나눔) · `{id}`(한 건) — 지움 표시가 없는 업체만(`S/PartnerService.cs:247` · `:285` · `:385`). 줄마다 **잔액 = 거래처 잔액 표의 값 + 옛 프로그램 이월 잔액(0 이상일 때)**을 붙인다(`:236~:240`). 화면은 연령 분석(FN-E-039)을 함께 불러 연체를 표시한다(`Partners.razor:132`). 전표용 찾기 `search` 는 따로(판매 역할) |
 | 결과(남기는 것) | 없음(읽기) |
-| 업무 규칙 | 조회 = 회사 직원 누구나(`C/PartnerController.cs:23` · `:41` · `:72`) · 전표용 찾기 = 판매 역할(`:58`) |
+| 업무 규칙 | 조회 = 회사 직원 누구나(`C/PartnerController.cs:23` · `:41` · `:72`) · 전표용 찾기 = 판매 역할(`:58`) · 🟢 고침 12-25(DC-753) `DF-E-030-⑵`: 목록 둘과 한 건 조회의 **잔액은 대표와 「수금」 보기 권한자만** 본다. 없으면 응답은 200 이고 줄 수도 그대로이며 잔액 칸만 빠진다. 화면 · 엑셀 · 모바일은 0원이 아니라 「권한 없음」으로 적는다 |
 | 구현 자리 | `PartnerController` `C/PartnerController.cs:22` · `:40` · `:57` · `:71` → `PartnerService.GetPartnerListAsync` `:219` · `GetPartnerListPagedAsync` `:271` · `SearchPartnersAsync` `:185` · `GetPartnerDetailAsync` `:343` · 테이블 `partners` · `partner_balance` · `partner_legacy_balances` |
 | 🔴 구현 상태 | 🟢 |
 | 🔴 검증 상태 | 없음 |
@@ -8138,7 +8138,7 @@
 | 입력 | 검색어 · 유형 칩 |
 | 처리 | 화면이 열릴 때 목록을 한 번 읽는다 — 상품 `ItemSvc.GetListAsync(type)`(`MobileItemsPage.razor:121`) · 업체 `PartnerSvc.GetListAsync(search: null, type)`(`MobilePartnersPage.razor:130`) = **데스크톱과 같은 서버 입구**(FN-E-040 · FN-E-030). 검색은 받아 온 목록 안에서 거른다(서버에 검색어를 넘기지 않는다 — 업체 화면 `:130`). 카드 목록. 오른쪽 아래 둥근 단추 = 「새로 등록」 → **데스크톱 등록 화면 주소**(`/items/new` — `MobileItemsPage.razor:92`)로 간다(모바일 전용 등록 화면은 없다) |
 | 결과(남기는 것) | 없음(읽기) |
-| 업무 규칙 | 서버 쪽 권한은 데스크톱 입구의 것 그대로 |
+| 업무 규칙 | 서버 쪽 권한은 데스크톱 입구의 것 그대로 · 업체 잔액도 같다(「수금」 보기가 없으면 「잔액 권한 없음」 · 🟢 고침 12-25 DC-753) |
 | 구현 자리 | 위 두 화면 → `C/ItemController` · `C/PartnerController` 의 목록 문 |
 | 🔴 구현 상태 | 🟢 |
 | 🔴 검증 상태 | **없음** |
