@@ -160,7 +160,9 @@ public sealed class FirstRoundErpSmallFixGateTests
                      _ => throw new HttpRequestException("TypeError: Failed to fetch"),
                      _ => throw new TaskCanceledException("timeout"),
                      _ => Respond((HttpStatusCode)504, "<html></html>", "text/html"),
-                     _ => Respond((HttpStatusCode)524, "error code: 524", "text/plain")
+                     _ => Respond((HttpStatusCode)524, "error code: 524", "text/plain"),
+                     _ => Respond((HttpStatusCode)502, "<html>Bad gateway</html>", "text/html"),
+                     _ => Respond((HttpStatusCode)520, "error code: 520", "text/plain")
                  })
         {
             var arrived = 0;
@@ -174,6 +176,39 @@ public sealed class FirstRoundErpSmallFixGateTests
         var refused = await MoneyAsync(which, Client(_ => Respond(HttpStatusCode.BadRequest, "{\"error\":\"마감된 달입니다.\"}")));
         Assert.Equal("마감된 달입니다.", refused.ErrorMessage);
         Assert.True((await MoneyAsync(which, Client(_ => Respond(HttpStatusCode.OK, "{}")))).Ok);
+    }
+
+    [Theory]
+    [InlineData("수금 등록")]
+    [InlineData("지급 등록")]
+    [InlineData("수금 삭제")]
+    [InlineData("지급 삭제")]
+    public async Task 수금지급_서버에_못닿은_답은_종전_글이고_영문_이름표는_안_보인다(string which)
+    {
+        foreach (var status in new[] { 521, 522, 523, 530 })
+            Assert.Equal(MoneyNotDone, (await MoneyAsync(which,
+                Client(_ => Respond((HttpStatusCode)status, "error code: " + status, "text/plain")))).ErrorMessage);
+
+        Assert.Equal("약관 동의가 필요합니다. 약관에 동의한 뒤 다시 시도해 주세요.", (await MoneyAsync(which,
+            Client(_ => Respond(HttpStatusCode.Forbidden, "{\"error\":\"forbidden_terms_consent\",\"required_version\":\"v1\",\"redirect\":\"/terms\"}")))).ErrorMessage);
+        Assert.Equal(Forbidden, (await MoneyAsync(which, Client(_ => Respond(HttpStatusCode.Forbidden, "")))).ErrorMessage);
+        Assert.Equal("요청을 처리하지 못했습니다. (400)", (await MoneyAsync(which,
+            Client(_ => Respond(HttpStatusCode.BadRequest, "{\"error\":\"some_code\"}")))).ErrorMessage);
+    }
+
+    /// <summary>등록이 돌려준 글을 그대로 일괄 알림에 넣어, 됐는지 모르는 상태가 「확인 필요」로 세지나 본다.</summary>
+    [Theory]
+    [InlineData("수금 등록")]
+    [InlineData("지급 등록")]
+    public async Task 일괄등록은_서버에_닿았을수있는_상태를_확인필요로_센다(string which)
+    {
+        var notDone = new List<(string DocNo, string? Error)>();
+        foreach (var status in new[] { 502, 504, 520, 524, 521 })
+            notDone.Add(("명-" + status, (await MoneyAsync(which,
+                Client(_ => Respond((HttpStatusCode)status, "<html></html>", "text/html")))).ErrorMessage));
+
+        Assert.Equal("0건 성공, 1건 실패, 4건 확인 필요. 명-521: " + MoneyNotDone + " 명-502, 명-504, 명-520, 명-524: " + MoneyUnknown,
+            CollectionPaymentService.BulkNotice(0, notDone));
     }
 
     [Fact]
@@ -349,17 +384,23 @@ public sealed class FirstRoundErpSmallFixGateTests
     [Theory]
     [InlineData("견적 새로", 504, Unknown)]
     [InlineData("견적 새로", 524, Unknown)]
-    [InlineData("견적 새로", 502, Unreachable)]
+    [InlineData("견적 새로", 502, Unknown)]
+    [InlineData("견적 새로", 520, Unknown)]
+    [InlineData("견적 새로", 521, Unreachable)]
     [InlineData("견적 새로", 530, Unreachable)]
+    [InlineData("견적 고침", 502, Unreachable)]
     [InlineData("견적 고침", 504, Unreachable)]
     [InlineData("견적 고침", 524, Unreachable)]
     [InlineData("수주 새로", 504, Unknown)]
     [InlineData("수주 새로", 524, Unknown)]
-    [InlineData("수주 새로", 502, Unreachable)]
+    [InlineData("수주 새로", 502, Unknown)]
+    [InlineData("수주 새로", 520, Unknown)]
     [InlineData("수주 고침", 524, Unreachable)]
     [InlineData("명세서 새로", 504, Unknown)]
     [InlineData("명세서 새로", 524, Unknown)]
-    [InlineData("명세서 새로", 502, Unreachable)]
+    [InlineData("명세서 새로", 502, Unknown)]
+    [InlineData("명세서 새로", 520, Unknown)]
+    [InlineData("명세서 고침", 520, Unreachable)]
     [InlineData("명세서 고침", 524, Unreachable)]
     public async Task 저장에_중간이_답하면_영문도_화면글도_안_보인다(string which, int status, string expected)
     {

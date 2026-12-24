@@ -155,7 +155,7 @@ public sealed class CollectionPaymentService(HttpClient http, ILogger<Collection
     public Task<SaveResultModel> DeletePaymentWithMessageAsync(string id, CancellationToken ct = default)
         => SendWithMessageAsync(() => http.DeleteAsync($"api/payments/{Uri.EscapeDataString(id)}", ct), nameof(DeletePaymentWithMessageAsync), FallbackSaveError, ct);
 
-    /// <param name="noAnswerText">답을 못 받았을 때(끊김 · 시간초과 · 중간에서 끊은 504 · 524) 쓰는 글.</param>
+    /// <param name="noAnswerText">답을 못 받았을 때(끊김 · 시간초과 · 중간이 대신 답한 502 · 504 · 520 · 524) 쓰는 글.</param>
     private static async Task<SaveResultModel> SendWithMessageAsync(Func<Task<HttpResponseMessage>> send, string caller, string noAnswerText, CancellationToken ct)
     {
         try
@@ -164,8 +164,12 @@ public sealed class CollectionPaymentService(HttpClient http, ILogger<Collection
             if (r.IsSuccessStatusCode) return new SaveResultModel(true, null);
             var body = await r.Content.ReadAsStringAsync(ct);
             Console.WriteLine($"[CollectionPaymentService.{caller}] {(int)r.StatusCode}: {body}");
-            if ((int)r.StatusCode is 504 or 524) return new SaveResultModel(false, noAnswerText);
-            return new SaveResultModel(false, ExtractServerError(body) ?? FallbackSaveError);
+            var status = (int)r.StatusCode;
+            if (ApiErrorText.MayHaveReachedServer(status)) return new SaveResultModel(false, noAnswerText);
+            // 서버에 못 닿은 답은 종전 글 그대로. 나머지는 견적 · 수주와 같은 읽기를 쓴다 — 영문 이름표가 화면에 안 뜬다.
+            return new SaveResultModel(false, status is 521 or 522 or 523 or 530
+                ? FallbackSaveError
+                : ApiErrorText.Extract(body, status));
         }
         catch (HttpRequestException ex)
         {
@@ -179,28 +183,7 @@ public sealed class CollectionPaymentService(HttpClient http, ILogger<Collection
         }
     }
 
-    /// <summary>서버 응답 <c>{"error":"…"}</c>(GlobalExceptionMiddleware) 또는 <c>{"message":"…"}</c> 에서 문구를 꺼낸다.</summary>
-    private static string? ExtractServerError(string? body)
-    {
-        if (string.IsNullOrWhiteSpace(body)) return null;
-        try
-        {
-            using var doc = System.Text.Json.JsonDocument.Parse(body);
-            if (doc.RootElement.ValueKind != System.Text.Json.JsonValueKind.Object) return null;
-            foreach (var name in new[] { "error", "message" })
-            {
-                if (doc.RootElement.TryGetProperty(name, out var el)
-                    && el.ValueKind == System.Text.Json.JsonValueKind.String
-                    && !string.IsNullOrWhiteSpace(el.GetString()))
-                    return el.GetString();
-            }
-        }
-        catch (System.Text.Json.JsonException ex)
-        {
-            Console.WriteLine($"[CollectionPaymentService.ExtractServerError] JSON 아닌 응답: {ex.Message}");
-        }
-        return null;
-    }
+    // ⬛ [지운 함수 · 20261225] ExtractServerError — 영문 이름표를 그대로 돌려줬다. ApiErrorText.Extract 로 바꿨다.
 
     // ── 미수/미지급 정공법 (WS-20260427-04, 사장님 헌법 §20) ──
 

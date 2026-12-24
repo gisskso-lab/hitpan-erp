@@ -127,11 +127,17 @@ public static class ApiErrorText
     };
 
     /// <summary>
-    /// <b>새로 저장</b>의 실패 본문 → 표시 문장. 504 · 524 는 서버가 저장을 끝냈는데 답만 늦었을 수 있어
+    /// 중간(터널)이 대신 답했지만 요청은 서버에 닿았을 수 있는 상태인가. 502 · 520 은 답을 받기 전에 끊긴 것,
+    /// 504 · 524 는 답이 늦은 것이라 서버가 일을 끝냈을 수 있다. 521 · 522 · 523 · 530 은 서버에 못 닿은 것이라 뺀다.
+    /// </summary>
+    public static bool MayHaveReachedServer(int statusCode) => statusCode is 502 or 504 or 520 or 524;
+
+    /// <summary>
+    /// <b>새로 저장</b>의 실패 본문 → 표시 문장. 서버가 저장을 끝냈을 수 있으면(<see cref="MayHaveReachedServer"/>)
     /// <see cref="NewSaveUnknownText"/>, 나머지는 <see cref="Extract"/> 와 같다.
     /// </summary>
     public static string ExtractNewSave(string? body, int statusCode) =>
-        statusCode is 504 or 524 ? NewSaveUnknownText : Extract(body, statusCode);
+        MayHaveReachedServer(statusCode) ? NewSaveUnknownText : Extract(body, statusCode);
 
     /// <summary>새로 저장이 안 된 알림 한 줄. 됐는지 모를 때는 앞에 「저장 실패」를 붙이지 않는다.</summary>
     public static string NewSaveNotice(string failedTitle, string? error) =>
