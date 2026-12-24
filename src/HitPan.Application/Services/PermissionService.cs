@@ -66,39 +66,59 @@ public class PermissionService : IPermissionService
     /// <summary>20261005작5 — 「직원 계정 관리」 단계 코드(단계 1·2·3 순).</summary>
     public static readonly string[] UsersLevelCodes = ["USERS", "USERS_ACCOUNT", "USERS_SEAT"];
 
+    // ⬛ [틀린 설명 · 20261225 고침] 「네 칸은 전체허용 단추만 켠다. 그래서 따로 골라 준 직원은 여기에 걸리지 않는다」
+    //    — 전체허용을 누른 뒤에 단계를 고르면 옛 화면은 보기 칸만 바꿔 네 칸이 그대로 남았다. 이 표시 하나로는 판정하지 않는다.
     /// <summary>
-    /// 20261225 직원 권한 갈래 B §3-1 (대표 결재 DC-753) — <c>USERS</c> 줄이 <b>「전체허용」에 딸려 켜진 꼴</b>인가.
-    /// 등록 · 수정 · 삭제 · 내보내기 네 칸이 <b>모두</b> 켜져 있으면 참.
+    /// 20261225 직원 권한 갈래 B §3-1 (대표 결재 DC-753) — <c>USERS</c> 줄에 <b>「전체허용」을 누른 자국</b>이 있나.
+    /// 등록 · 수정 · 삭제 · 내보내기 네 칸이 <b>모두</b> 켜져 있으면 참. 단계 판정은 <see cref="UsersLevelFromRows"/> 가 한다.
     /// </summary>
-    /// <remarks>
-    /// 근거: 대표님이 「직원 계정 관리」 한 줄에서 따로 고르면 <b>보기 칸만</b> 바뀐다(PermissionPage SetUsersLevel).
-    /// 네 칸은 「전체허용」 단추만 켠다. 그래서 따로 골라 준 직원은 여기에 걸리지 않는다(DC-753 「막지 않음」).
-    /// </remarks>
     public static bool IsUsersRowFromSelectAll(MenuPermissionDto? usersRow) =>
         usersRow is not null
         && usersRow.CanCreate && usersRow.CanUpdate && usersRow.CanDelete && usersRow.CanExport;
 
     /// <summary>
-    /// 20261225 §3-1 — 저장된 세 줄 → 단계(0~3). 전체허용에 딸려 켜진 꼴이면 0, 아니면 보기가 켜진 가장 높은 단계.
+    /// 20261225 §3-1 — 세 줄 → 단계(0~3). <b>판정 · 저장 · 화면에 내려 주는 값이 모두 이 함수 하나를 쓴다.</b>
+    /// 전체허용에 딸려 켜진 꼴이면 0, 아니면 보기가 켜진 가장 높은 단계.
     /// 아래 단계 줄이 없어도 위가 포함된다(20261005작5 판정 그대로).
     /// </summary>
+    /// <remarks>
+    /// 전체허용을 누른 자국(네 칸)이 있어도 <b>2단계 보기 켜짐 + 3단계 보기 꺼짐</b>이면 고른 단계 그대로 2다 —
+    /// 전체허용은 두 줄을 함께 켜므로 이 꼴은 대표님이 그 뒤에 따로 골라야만 생긴다(DC-753 「막지 않음」).
+    /// 전체허용 뒤에 고른 1 · 3단계는 자료가 전체허용만 누른 것과 똑같아 가를 수 없다(3 = 세 줄 모두 보기 ·
+    /// 1 = 단계가 생기기 전에 전체허용을 받고 그 뒤 다시 저장한 직원, 또는 옛 권한 화면의 전체 허용 — 두 줄이 꺼져 있다). 막는 쪽(0)으로 둔다(CTO 판정 12-25). 대표님이 다시 고르면 네 칸이 지워져 그 뒤로는 모호하지 않다.
+    /// 🔴 고치면 바로 아래 <see cref="HasUsersLevelSql"/> 도 같이 고친다.
+    /// </remarks>
     public static int UsersLevelFromRows(IEnumerable<MenuPermissionDto> rows)
     {
         var list = rows as IReadOnlyCollection<MenuPermissionDto> ?? rows.ToList();
-        if (list.Any(r => string.Equals(r.MenuCode, UsersLevelCodes[0], StringComparison.OrdinalIgnoreCase)
-                          && IsUsersRowFromSelectAll(r)))
-        {
-            return 0;
-        }
+        bool ViewOn(int i) =>
+            list.Any(r => string.Equals(r.MenuCode, UsersLevelCodes[i], StringComparison.OrdinalIgnoreCase) && r.CanView);
+
+        // ⬛ [낡은 조건 · 20261225 고침] 네 칸만 보고 0 — 전체허용 뒤에 2단계를 따로 고른 직원까지 0이 됐다.
+        // ⬛ if (list.Any(r => string.Equals(r.MenuCode, UsersLevelCodes[0], …) && IsUsersRowFromSelectAll(r))) return 0;
+        var selectAllMark = list.Any(r => string.Equals(r.MenuCode, UsersLevelCodes[0], StringComparison.OrdinalIgnoreCase)
+                                          && IsUsersRowFromSelectAll(r));
+        if (selectAllMark && !(ViewOn(1) && !ViewOn(2))) return 0;
 
         var level = 0;
         for (var i = 0; i < UsersLevelCodes.Length; i++)
         {
-            if (list.Any(r => string.Equals(r.MenuCode, UsersLevelCodes[i], StringComparison.OrdinalIgnoreCase) && r.CanView))
-                level = i + 1;
+            if (ViewOn(i)) level = i + 1;
         }
         return level;
     }
+
+    /// <summary>
+    /// 20261225 — <see cref="UsersLevelFromRows"/> 의 「단계가 1 이상인가」를 SQL 로 옮긴 참/거짓 식(별칭 <c>u</c> = users).
+    /// 바꾸기(UPDATE)의 조건 안에서 판정해야 하는 자리(<c>UserService</c>)가 쓴다 — 읽고 나서 바꾸면 그 사이가 벌어진다.
+    /// </summary>
+    public const string HasUsersLevelSql =
+        "COALESCE((SELECT MAX(CASE WHEN p.can_view = 1 THEN 1 ELSE 0 END) = 1 "
+        + "AND (MAX(CASE WHEN p.menu_code = 'USERS' AND p.can_create = 1 AND p.can_update = 1 AND p.can_delete = 1 AND p.can_export = 1 THEN 1 ELSE 0 END) = 0 "
+        + "OR (MAX(CASE WHEN p.menu_code = 'USERS_ACCOUNT' AND p.can_view = 1 THEN 1 ELSE 0 END) = 1 "
+        + "AND MAX(CASE WHEN p.menu_code = 'USERS_SEAT' AND p.can_view = 1 THEN 1 ELSE 0 END) = 0)) "
+        + "FROM user_permissions p WHERE p.user_id = u.user_id AND p.tenant_id = u.tenant_id "
+        + "AND p.menu_code IN ('USERS', 'USERS_ACCOUNT', 'USERS_SEAT')), 0) = 1";
 
     public PermissionService(IDbConnection db, ICurrentTenant currentTenant)
     {
@@ -211,15 +231,9 @@ public class PermissionService : IPermissionService
             new { UserId = permKey, TenantId = tenantId },
             cancellationToken: ct)).ConfigureAwait(false)).ToDictionary(x => x.MenuCode, StringComparer.OrdinalIgnoreCase);
 
-        // 20261225 직원 권한 갈래 B §3-1 — 전체허용에 딸려 켜진 「직원 계정 관리」 세 줄은 꺼진 값으로 내려 준다.
-        //   권한설정 · 사원관리 · 옛 권한 화면이 고침 없이 「없음」으로 보인다(판정 GetUsersLevelAsync 와 같은 식 = 화면과 서버가 안 어긋남).
-        if (saved.TryGetValue(UsersLevelCodes[0], out var usersRow) && IsUsersRowFromSelectAll(usersRow))
-        {
-            foreach (var code in UsersLevelCodes)
-            {
-                if (saved.TryGetValue(code, out var levelRow)) TurnOffRow(levelRow);
-            }
-        }
+        // ⬛ [낡은 줄 · 20261225 고침] 네 칸만 보고 세 줄을 껐다 → 아래에서 판정 함수 하나로 맞춘다.
+        // ⬛ if (saved.TryGetValue(UsersLevelCodes[0], out var usersRow) && IsUsersRowFromSelectAll(usersRow))
+        // ⬛     foreach (var code in UsersLevelCodes) if (saved.TryGetValue(code, out var levelRow)) TurnOffRow(levelRow);
 
         var perms = MenuList.Select(m =>
         {
@@ -235,6 +249,10 @@ public class PermissionService : IPermissionService
                 MenuName = m.Name
             };
         }).ToList();
+
+        // 20261225 직원 권한 갈래 B §3-1 — 「직원 계정 관리」 세 줄은 판정(GetUsersLevelAsync)과 같은 단계로 맞춰 내려 준다.
+        //   권한설정 · 사원관리 · 옛 권한 화면이 고침 없이 같은 단계를 보인다. 네 칸을 끄므로 받은 값을 그대로 다시 저장해도 단계가 안 바뀐다.
+        ApplyUsersLevel(perms, UsersLevelFromRows(perms));
 
         return new UserPermissionDto
         {
@@ -421,6 +439,19 @@ public class PermissionService : IPermissionService
         row.CanExport = false;
     }
 
+    /// <summary>20261225 — 「직원 계정 관리」 세 줄을 단계 하나로 맞춘다(보기 칸만 뜻을 가짐 · 나머지 네 칸은 늘 끔). 다른 메뉴 줄은 손대지 않는다.</summary>
+    private static void ApplyUsersLevel(IEnumerable<MenuPermissionDto> rows, int level)
+    {
+        foreach (var row in rows)
+        {
+            var i = Array.FindIndex(UsersLevelCodes, c => string.Equals(c, row.MenuCode, StringComparison.OrdinalIgnoreCase));
+            if (i < 0) continue;
+            row.MenuCode = UsersLevelCodes[i];
+            TurnOffRow(row);
+            row.CanView = level >= i + 1;
+        }
+    }
+
     // ⬛ [낡은 설명 · 20261225 갈래 B §3-1] 세 줄을 단계 하나로 맞춘다. USERS 줄의 나머지 칸(create 등 · 옛 값)은 온 그대로 둔다.
     /// <summary>
     /// 20261005작5 V5-05 — 세 줄을 단계 하나로 맞춘다. 20261225 §3-1 — 전체허용에 딸려 켜진 꼴이면 0단계로 저장하고,
@@ -442,25 +473,15 @@ public class PermissionService : IPermissionService
         // ⬛ }
         var level = UsersLevelFromRows(rows);
 
-        for (var i = 0; i < UsersLevelCodes.Length; i++)
+        foreach (var code in UsersLevelCodes)
         {
-            var code = UsersLevelCodes[i];
-            var row = rows.FirstOrDefault(r => string.Equals(r.MenuCode, code, StringComparison.OrdinalIgnoreCase));
-            if (row is null)
-            {
-                row = new MenuPermissionDto { MenuCode = code };
-                dto.Permissions.Add(row);
-            }
-            row.MenuCode = code;
-            row.CanView = level >= i + 1;
-            // ⬛ [낡은 줄 · 20261225 갈래 B §3-1] if (i > 0) — USERS 줄만 네 칸을 온 그대로 뒀다. 이제 세 줄 모두 끈다
-            //   (남겨 두면 대표님이 따로 고른 단계가 다음에 읽을 때 「전체허용에 딸려 켜진 것」으로 잘못 읽힌다).
-            // 세 코드는 「보기」 한 칸만 뜻을 가진다 — 나머지 칸은 늘 0(안 먹는 값을 남기지 않는다).
-            row.CanCreate = false;
-            row.CanUpdate = false;
-            row.CanDelete = false;
-            row.CanExport = false;
+            if (!rows.Any(r => string.Equals(r.MenuCode, code, StringComparison.OrdinalIgnoreCase)))
+                dto.Permissions.Add(new MenuPermissionDto { MenuCode = code });
         }
+        // ⬛ [낡은 줄 · 20261225 갈래 B §3-1] if (i > 0) { 네 칸 끔 } — USERS 줄만 네 칸을 온 그대로 뒀다. 이제 세 줄 모두 끈다
+        //   (남겨 두면 대표님이 따로 고른 단계가 다음에 읽을 때 「전체허용에 딸려 켜진 것」으로 잘못 읽힌다).
+        // 세 코드는 「보기」 한 칸만 뜻을 가진다 — 나머지 칸은 늘 0(안 먹는 값을 남기지 않는다).
+        ApplyUsersLevel(dto.Permissions, level);
     }
 
     private async Task EnsureOpenAsync(CancellationToken ct)

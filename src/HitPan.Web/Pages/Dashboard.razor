@@ -471,7 +471,8 @@ else if (_vizMode == "aging")
     private const string FinanceMenu = "ACCOUNTING";
     private const string AgingMenu = "COLLECTION";
 
-    // null = 아직 못 읽음(그 자리 비움) · true = 그림 · false = 안 그리고 안 부름.
+    // null = 아직 못 읽음 또는 판정을 못 받음(그 자리 비움) · true = 그림 · false = 안 그리고 안 부름.
+    // 20261225 고침 — 판정을 못 받은(null) 채로 부른 값은 받았을 때만 true 로 바꿔 그린다. 못 받으면 비워 둔다(「₩0」과 구별).
     private bool? _canSeeFinance;
     private bool? _canSeeAging;
     // 세금계산서 바로가기 — 아래 역할 명단 그대로(이번 범위 밖 · 손 0).
@@ -494,17 +495,19 @@ else if (_vizMode == "aging")
             }
 
             _canSeeTaxInvoice = SalesFinanceRoles.Any(r => user.IsInRole(r));
-            // 못 읽으면(null) 옛 동작 = 부르고 서버가 판정.
+            // 칸이 없는 옛 서버 = 옛 동작(부르고 서버가 판정). 판정을 못 받으면 null = 부르되 받은 값만 그림.
             var me = await new AccountLinkApi(Http, LinkLog).GetMyLevelAsync();
-            _canSeeFinance = UsersLevelModel.CanView(me, FinanceMenu);
-            _canSeeAging = UsersLevelModel.CanView(me, AgingMenu);
+            // ⬛ [낡은 줄 · 20261225 고침] _canSeeFinance = UsersLevelModel.CanView(me, FinanceMenu); _canSeeAging = UsersLevelModel.CanView(me, AgingMenu);
+            _canSeeFinance = UsersLevelModel.CanViewOrUnknown(me, FinanceMenu);
+            _canSeeAging = UsersLevelModel.CanViewOrUnknown(me, AgingMenu);
             _noViewableWork = !_canSeeTaxInvoice && me?.ViewMenus is { Count: 0 };
         }
         catch (Exception ex)
         {
-            Logger.LogWarning(ex, "[Dashboard.ResolveCardAccessAsync] 볼 권한 읽기 실패 — 옛 동작으로 부름");
-            _canSeeFinance = true;
-            _canSeeAging = true;
+            Logger.LogWarning(ex, "[Dashboard.ResolveCardAccessAsync] 볼 권한 읽기 실패 — 부르되 받은 값만 그림");
+            // ⬛ [낡은 줄 · 20261225 고침] _canSeeFinance = true; _canSeeAging = true;
+            _canSeeFinance = null;
+            _canSeeAging = null;
         }
     }
 
@@ -549,9 +552,10 @@ else if (_vizMode == "aging")
         // ⬛ await Task.WhenAll(LoadDashboardAsync(), LoadAgingAsync());
         //    ← 20261128 갈래 B3: 볼 역할일 때만 부른다. 아니면 두 주소를 부르지 않는다(403 0).
         // ⬛ [낡은 줄 · 20261225 갈래 B §3-3] if (_canSeeSalesFinance == true) { await Task.WhenAll(LoadDashboardAsync(), LoadAgingAsync()); }
+        // ⬛ [낡은 줄 · 20261225 고침] _canSeeFinance == true ? … · _canSeeAging == true ? … — 판정을 못 받은(null) 것도 부른다(서버가 판정)
         await Task.WhenAll(
-            _canSeeFinance == true ? LoadDashboardAsync() : Task.CompletedTask,
-            _canSeeAging == true ? LoadAgingAsync() : Task.CompletedTask);
+            _canSeeFinance != false ? LoadDashboardAsync() : Task.CompletedTask,
+            _canSeeAging != false ? LoadAgingAsync() : Task.CompletedTask);
     }
 
     private async Task LoadUserNameAsync()
@@ -625,6 +629,8 @@ else if (_vizMode == "aging")
                 .OrderByDescending(x => x.Bucket90Plus)
                 .ThenByDescending(x => x.TotalUnpaid)
                 .ToList();
+            // 20261225 고침 — PartnerSvc 는 실패해도 빈 목록을 준다. 판정을 못 받았을 때 빈 목록은 「0건」인지 「못 받음」인지 몰라 비워 둔다.
+            if (_aging.Count > 0) _canSeeAging ??= true;
         }
         // ⬛ catch (Exception ex) { _aging = new(); Snackbar.Add($"미수금 연체 조회 실패: {ex.Message}", Severity.Warning); }
         //    ← 20261128 갈래 B5(D6): 날 예외 글을 화면에 안 냄 · 쉬운 한 줄 · 원문은 기록으로(B2 꼴).
@@ -688,6 +694,7 @@ else if (_vizMode == "aging")
             if (result != null)
             {
                 _data = result;
+                _canSeeFinance ??= true; // 20261225 고침 — 판정을 못 받았어도 값을 받았으면 그린다
             }
         }
         catch (HttpRequestException ex)
