@@ -2935,10 +2935,10 @@
 | 한 줄 정의 | 직원이 거래처를 찾아본다. 이름 · 종류(매입처 / 매출처)로 거르고, 줄마다 지금 잔액과 연체 표시를 본다 |
 | 들어가는 길 | 업체관리 > 업체 마스터 `/partners` · `W/Pages/Partners.razor`(285줄 · 화면 권한 = 로그인만) |
 | 입력 | 검색어 · 종류 · 쪽 번호 |
-| 처리 | `GET api/partners`(전체) · `paged`(쪽 나눔) · `{id}`(한 건) — 지움 표시가 없는 업체만(`S/PartnerService.cs:247` · `:285` · `:385`). 줄마다 **잔액 = 거래처 잔액 표의 값 + 옛 프로그램 이월 잔액(0 이상일 때)**을 붙인다(`:236~:240`). 화면은 연령 분석(FN-E-039)을 함께 불러 연체를 표시한다(`Partners.razor:132`). 전표용 찾기 `search` 는 따로(판매 역할) |
+| 처리 | `GET api/partners`(전체) · `paged`(쪽 나눔) · `{id}`(한 건) — 지움 표시가 없는 업체만(`S/PartnerService.cs:248` · `:286` · `:387`). 줄마다 **잔액 = 거래처 잔액 표의 값 + 옛 프로그램 이월 잔액(0 이상일 때)**을 붙인다(`:236~:240`). 화면은 연령 분석(FN-E-039)을 함께 불러 연체를 표시한다(`Partners.razor:132`). 전표용 찾기 `search` 는 따로(판매 역할) |
 | 결과(남기는 것) | 없음(읽기) |
-| 업무 규칙 | 조회 = 회사 직원 누구나(`C/PartnerController.cs:23` · `:41` · `:72`) · 전표용 찾기 = 판매 역할(`:58`) · 🟢 고침 12-25(DC-753) `DF-E-030-⑵`: 목록 둘과 한 건 조회의 **잔액은 대표와 「수금」 보기 권한자만** 본다. 없으면 응답은 200 이고 줄 수도 그대로이며 잔액 칸만 빠진다. 화면 · 엑셀 · 모바일은 0원이 아니라 「권한 없음」으로 적는다 |
-| 구현 자리 | `PartnerController` `C/PartnerController.cs:22` · `:40` · `:57` · `:71` → `PartnerService.GetPartnerListAsync` `:219` · `GetPartnerListPagedAsync` `:271` · `SearchPartnersAsync` `:185` · `GetPartnerDetailAsync` `:343` · 테이블 `partners` · `partner_balance` · `partner_legacy_balances` |
+| 업무 규칙 | 조회 = 회사 직원 누구나(`C/PartnerController.cs:49` · `:68` · `:100`) · 전표용 찾기 = 판매 역할(`:86`) · 🟢 고침 12-25(DC-753) `DF-E-030-⑵`: 목록 둘과 한 건 조회의 **잔액은 대표와 「수금」 보기 권한자만** 본다. 없으면 응답은 200 이고 줄 수도 그대로이며 잔액 칸만 빠진다. 화면 · 엑셀 · 모바일은 0원이 아니라 「권한 없음」으로 적는다 |
+| 구현 자리 | `PartnerController` `C/PartnerController.cs:48` · `:67` · `:85` · `:99` → `PartnerService.GetPartnerListAsync` `:220` · `GetPartnerListPagedAsync` `:272` · `SearchPartnersAsync` `:185` · `GetPartnerDetailAsync` `:345` · 테이블 `partners` · `partner_balance` · `partner_legacy_balances` |
 | 🔴 구현 상태 | 🟢 |
 | 🔴 검증 상태 | 없음 |
 | WBS 상태 | 개발완료/미검증 |
