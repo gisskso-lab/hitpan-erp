@@ -2,7 +2,9 @@
    가림이 아니다. 안쪽 컴포넌트가 생기지 않으므로 그 화면의 조회 요청도 나가지 않는다.
    · 묻는 주소는 약관 화면(Terms.razor)과 같은 api/auth/terms/status 하나다. 기준이 갈리면 두 화면을 끝없이 오간다.
    · 문서를 새로 읽을 때 한 번만 묻는다. 메뉴를 옮길 때는 묻지 않는다(MainLayout 이 살아 있는 동안 이 문도 산다).
+   · 확인하지 못해 열었는데 서버가 업무 요청을 「약관 미동의」로 거절하면 그때 약관 화면으로 보낸다(TermsDeniedSignal).
    · 판정은 TermsGateRule 에만 있다. *@
+@implements IDisposable
 @inject HttpClient Http
 @inject NavigationManager Nav
 @inject ILogger<TermsConsentGate> Logger
@@ -38,14 +40,29 @@ else
 
     protected override async Task OnInitializedAsync()
     {
-        _state = await TermsGateRule.AskAsync(
-            ct => Http.GetFromJsonAsync<TermsGateAnswer>("api/auth/terms/status", ct),
+        TermsDeniedSignal.Denied += OnDenied;
+
+        var answer = await TermsGateRule.AskAsync(
+            () => Http.GetFromJsonAsync<TermsGateAnswer>("api/auth/terms/status"),
             TermsGateRule.WaitLimit,
             ex => Logger.LogWarning(ex, "약관 동의 상태를 확인하지 못해 본 화면을 엽니다."));
 
+        if (_state == TermsGateState.Blocked) return; // 기다리는 사이 서버가 거절해 이미 보내는 중
+        _state = answer;
         if (_state == TermsGateState.Blocked) GoTerms();
     }
 
+    // 업무 요청 여러 개가 한꺼번에 거절돼도 한 번만 보낸다.
+    private void OnDenied() => _ = InvokeAsync(() =>
+    {
+        if (_state == TermsGateState.Blocked) return;
+        _state = TermsGateState.Blocked;
+        StateHasChanged();
+        GoTerms();
+    });
+
     // replace — 뒤로 가기를 눌러 약관 화면과 이 자리를 오가지 않게 한다.
     private void GoTerms() => Nav.NavigateTo("/terms", forceLoad: true, replace: true);
+
+    public void Dispose() => TermsDeniedSignal.Denied -= OnDenied;
 }

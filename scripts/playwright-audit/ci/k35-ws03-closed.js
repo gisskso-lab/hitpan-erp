@@ -72,7 +72,7 @@ const TERMS_ID = 'ci-s3terms'; // 약관 미동의 직원(측정 M T1 과 같은
 const TERMS_NAME = '시험 약관미동의';
 const TERMS_PATH = '/terms';
 // DF-E-323-⑷ (12-25) — 약관 문 장면
-const BIZ_PATH = 'C:/Program Files/Git/quotations'; // 업무 화면 주소 하나(주소 직접 입력)
+const BIZ_PATH = '/quotations'; // 업무 화면 주소 하나(주소 직접 입력)
 const CHAT_PATH = '/chat-window'; // 메뉴 없는 메신저 창(MainLayout 을 안 거친다)
 const GATE_WAYS = 5;
 const GATE_WAIT_MIN_MS = 4500; // TermsGateRule.WaitLimit 5초 — 답을 안 기다리고 그리면 이보다 빠르다
@@ -403,12 +403,14 @@ const KEY = {
   // DF-E-323-⑷ (12-25) — judge.js EXPECT_S3_ROWS 와 같은 줄
   termsGate: key('K35-S3-12', 'S3', 'terms-gate'),
   termsGateOpen: key('K35-S3-12', 'S3', 'terms-gate-open'),
+  termsLogout: key('K35-S3-12', 'S3', 'terms-logout'),
   termsSaveFail: key('K35-S3-12', 'S3', 'terms-save-fail'),
 };
 const WHAT = {
   termsGate: '약관 미동의 직원 · 로그인된 채 첫 화면 주소 · 업무 주소 · /login 다시 열기 · 메신저 창 · 새로고침 → 다섯 길 다 약관 화면 · 본 화면 틀이 한 번도 안 그려짐 · 403 0 · 흰 띠 0',
-  termsGateOpen: '약관 미동의 직원 · 약관 상태가 「확인 못 함」 / 답이 안 옴(시험 장치 가로챔 · 앱 손 0) → 둘 다 본 화면 틀이 열림(약관 화면에 갇히지 않음)',
-  termsSaveFail: '동의 누름 · 연결 끊김 / 저장 500(시험 장치 가로챔) → 약관 화면 그대로 · 읽을 수 있는 글 · 「기록되었습니다」 0 · 체크 넷 남음 → 다시 누름 → 첫 화면 · 그 뒤 업무 주소가 바로 열림',
+  termsGateOpen: '약관 미동의 직원 · 약관 상태가 「확인 못 함」 / 답이 안 옴(시험 장치 가로챔 · 앱 손 0) → 둘 다 본 화면 틀이 열림 → 서버가 업무 요청을 미동의로 거절 → 약관 화면으로 한 번만 감(문서 이동 / → /terms 두 건)',
+  termsLogout: '약관 화면에서 [로그아웃] → 서버 로그아웃 200 · 로그인 입력 화면 → 같은 직원 다시 로그인 → 다시 약관 화면',
+  termsSaveFail: '동의 누름 · 연결 끊김 / 저장 500(시험 장치 가로챔) → 약관 화면 그대로 · 읽을 수 있는 글 · 「기록되었습니다」 0 · 체크 넷 남음 → 다시 누름 → 첫 화면 · 그 뒤 업무 주소가 바로 열림 · 동의한 뒤에는 상태가 「확인 못 함」이어도 본 화면에 그대로',
   // ⬛ [낡은 줄 · 고침 3] home: '새 직원 첫 로그인(로그인 응답 첫 로그인=참 · 약관 동의됨) → 첫 화면 / · 환영 화면(/welcome) 이동 0 · 본 화면 자리 잡음 · 흰 띠 0',
   // ⬛ [낡은 줄 · 고침 3] update: '새 직원 첫 로그인 + [최신버젼업데이트] 누름 → 수동 업데이트 화면(/data/update)으로 이동 · 환영 화면 이동 0 · 흰 띠 0',
   // 🔴 갈래 T — 대장 닫음 · 설계 G1 · G7 · G10 / G2 · G10 을 동작으로
@@ -940,12 +942,17 @@ const JUDGE = Object.freeze({
   // DF-E-323-⑷ (12-25 · 첫 바퀴 설계 §4 ⑤) — 끝 자리만 재면 깜빡임을 못 잡는다. 감시가 산 문서에서 「틀이 그려진 적 0」 을 같이 잰다
   termsGate: (o) => Array.isArray(o.ways) && o.ways.length === GATE_WAYS && o.ways.every((w) => w.where === 'terms' && w.path === TERMS_PATH
     && w.watch >= 1 && w.shell === 0 && w.f403n === 0 && w.band === false),
-  termsGateOpen: (o) => [o.unknown, o.hang].every((w) => !!w && w.hits >= 1 && w.where === 'main' && w.path === HOME_PATH && w.shell >= 1)
+  // 열리되(틀 그려짐), 서버가 미동의로 거절하면 약관 화면으로 간다. 문서 이동이 정확히 두 건 = 두 화면을 오가지 않음
+  termsGateOpen: (o) => [o.unknown, o.hang].every((w) => !!w && w.hits >= 1 && w.shell >= 1 && w.f403n >= 1 && w.where === 'terms' && w.path === TERMS_PATH
+    && Array.isArray(w.docs) && w.docs.join() === `${HOME_PATH}=200,${TERMS_PATH}=200`)
     && o.hang.waitedMs >= GATE_WAIT_MIN_MS,
+  termsLogout: (o) => o.status === 200 && o.path === LOGIN_PATH && o.form === true && o.band === false
+    && !!o.again && o.again.terms === true && o.again.where === 'terms' && o.again.path === TERMS_PATH,
   // DF-E-323-⑷ — 실패 둘 다: 그 자리 · 글 보임 · 개발 흔적 0 · 성공 글 0 · 체크 넷 그대로 · 단추 켜짐 / 다시 누름: 첫 화면 문서 1건 · 틀 그려짐(감시가 살아 있다는 대조)
   termsSaveFail: (o) => [o.cut, o.s500].every((w) => !!w && w.hits >= 1 && w.path === TERMS_PATH && w.said === true && w.raw === 0 && w.saved === 0
     && w.checked === 4 && w.btnOn === true) && !!o.retry && o.retry.where === 'main' && oneDoc(o.retry.docs, HOME_PATH) && o.retry.shell >= 1
-    && !!o.after && o.after.where === 'main' && o.after.path === BIZ_PATH,
+    && !!o.after && o.after.where === 'main' && o.after.path === BIZ_PATH
+    && !!o.stay && o.stay.hits >= 1 && o.stay.where === 'main' && oneDoc(o.stay.docs, HOME_PATH),
   // G1 · G7 · G10
   // ⬛ [낡은 줄 · 갈래 B2 이전] home: (o) => o.where === 'main' && o.path === HOME_PATH && oneDoc(o.docs, HOME_PATH) && navsOk(o) && cleanScreen(o)
   // ⬛ [낡은 줄 · 갈래 B2 이전]   && o.sf403 === 0 && o.notice === true && o.hero === 0,
@@ -1474,6 +1481,7 @@ async function sceneTermsGate(st) {
     return { where: s.where, path: s.path, watch: sh.on, shell: sh.seen, f403n: kb.gt.f403n, band: (await look(kb.page)).band };
   };
   const go = (p) => () => kb.page.goto(`${K.BASE}${p}`, { waitUntil: 'commit', timeout: 60000 });
+  const UNKNOWN = { status: 200, contentType: 'application/json', body: '{"hasAgreed":false,"checkFailed":true}' };
   try {
     if (!st.termsOk) throw new K.KitStepError(`준비 실패 — ${st.termsWhy}`);
     step.now = '브라우저 열기 · 화면 로그인';
@@ -1508,20 +1516,20 @@ async function sceneTermsGate(st) {
     if (!kb || !kb.tok.access) throw new K.KitStepError(`로그인 세션 없음 — 앞 장면이 섰다(${step.now})`);
     const o = {};
     for (const [name, handler] of [
-      ['unknown', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{"hasAgreed":false,"checkFailed":true}' })],
-      ['hang', (route) => { held.push(route); }], // 답을 안 준다
+      ['unknown', (route) => route.fulfill(UNKNOWN)],
+      ['hang', (route, n) => (n === 1 ? held.push(route) : route.continue())], // 첫 물음에만 답을 안 준다(늦게 켜진 서버 꼴)
     ]) {
       step2.now = `약관 상태 ${name}`;
       let hits = 0;
       let askedAt = null;
       let shellAt = null;
-      const h = (route) => { hits += 1; askedAt = askedAt ?? Date.now(); return handler(route); };
+      const h = (route) => { hits += 1; askedAt = askedAt ?? Date.now(); return handler(route, hits); };
       const onShell = (msg) => { if (String(msg.text()) === `${SHELL_TAG} seen`) shellAt = shellAt ?? Date.now(); };
       await kb.page.route(IS_TERMS_STATUS, h);
       kb.page.on('console', onShell);
       try {
         const w = await visit(go(HOME_PATH));
-        o[name] = { hits, where: w.where, path: w.path, shell: w.shell, waitedMs: askedAt && shellAt ? shellAt - askedAt : null };
+        o[name] = { hits, where: w.where, path: w.path, shell: w.shell, f403n: w.f403n, docs: await docsNow(kb), waitedMs: askedAt && shellAt ? shellAt - askedAt : null };
       } finally {
         kb.page.off('console', onShell);
         for (const r of held.splice(0)) await r.abort().catch((e) => console.log(`K 닫힌문 붙잡은 상태 요청 놓기 ${L.errorName(e)}(화면이 먼저 끊었으면 생김)`));
@@ -1533,6 +1541,29 @@ async function sceneTermsGate(st) {
     rec(st, 'termsGateOpen', { pass, got: pass ? o : { ...o, dx: diag(kb) } });
   } catch (e) {
     dev(st, 'termsGateOpen', step2, e);
+  }
+  const stepOut = { now: '약관 화면 열기' };
+  try {
+    if (!kb || !kb.tok.access) throw new K.KitStepError(`로그인 세션 없음 — 앞 장면이 섰다(${step.now})`);
+    const page = kb.page;
+    await visit(go(TERMS_PATH));
+    stepOut.now = '로그아웃 누름';
+    const answered = page.waitForResponse((r) => /\/api\/auth\/logout(\?|$)/i.test(r.url()), { timeout: 30000 });
+    await page.getByRole('button', { name: '로그아웃', exact: true }).click({ timeout: 30000 });
+    const o = { status: (await answered).status() };
+    kb.tok.access = null; // 이미 끝난 세션 — 닫을 때 다시 로그아웃하지 않는다. 아래 다시 로그인이 새로 채운다
+    o.form = await page.getByRole('button', { name: '로그인', exact: true }).waitFor({ state: 'visible', timeout: 60000 }).then(() => true, () => false);
+    o.path = K.pathOf(page.url()).split('?')[0];
+    o.band = (await look(page)).band;
+    stepOut.now = '다시 로그인';
+    kb.login.terms = null;
+    const s = await loginScreen(kb, TERMS_ID, st.termsPw);
+    o.again = { terms: kb.login.terms, where: s.where, path: s.path };
+    const pass = JUDGE.termsLogout(o);
+    console.log(`K 닫힌문 장면 terms-logout 판정=${pass} · ${JSON.stringify(o)}`);
+    rec(st, 'termsLogout', { pass, got: pass ? o : { ...o, dx: diag(kb) } });
+  } catch (e) {
+    dev(st, 'termsLogout', stepOut, e);
   }
   const step3 = { now: '약관 화면 열기 · 필수 넷 체크' };
   let hAgree = null;
@@ -1573,6 +1604,11 @@ async function sceneTermsGate(st) {
     step3.now = '동의 뒤 업무 주소';
     const af = await visit(go(BIZ_PATH));
     o.after = { where: af.where, path: af.path };
+    step3.now = '동의 뒤 약관 상태 「확인 못 함」';
+    let stayHits = 0;
+    await page.route(IS_TERMS_STATUS, (route) => { stayHits += 1; return route.fulfill(UNKNOWN); }); // 이 창의 마지막 걸음 — 창을 닫으며 풀린다
+    const sy = await visit(go(HOME_PATH));
+    o.stay = { hits: stayHits, where: sy.where, docs: await docsNow(kb) };
     const pass = JUDGE.termsSaveFail(o);
     console.log(`K 닫힌문 장면 terms-save-fail 판정=${pass} · ${L.sanitize(JSON.stringify(o), 600)}`);
     rec(st, 'termsSaveFail', { pass, got: pass ? o : { ...o, dx: diag(kb) } });
@@ -2539,7 +2575,7 @@ async function main() {
     K.fillDevice(st.r, [KEY.home, KEY.update, KEY.welcome, KEY.phone, KEY.gate,
       KEY.termsFirst, KEY.termsSlow, KEY.relogin, KEY.loginDirect, KEY.dialog, KEY.owner, KEY.owner503, KEY.sales,
       // ⬛ [낡은 줄 · HQA 보류 고침 전]   KEY.ownerJson], `단언 전 실패 — ${pre}`); // 🔴 갈래 B2 — 새 키 owner-json
-      KEY.ownerJson, KEY.termsSlowProg, KEY.stopAfterLogin, KEY.backRestore, KEY.termsGate, KEY.termsGateOpen, KEY.termsSaveFail], `단언 전 실패 — ${pre}`); // 🔴 갈래 B2 — 새 키 owner-json · 🔴 HQA 보류 고침 — 새 키 셋
+      KEY.ownerJson, KEY.termsSlowProg, KEY.stopAfterLogin, KEY.backRestore, KEY.termsGate, KEY.termsGateOpen, KEY.termsLogout, KEY.termsSaveFail], `단언 전 실패 — ${pre}`); // 🔴 갈래 B2 — 새 키 owner-json · 🔴 HQA 보류 고침 — 새 키 셋
   } else {
     await sceneHome(st);
     await sceneUpdate(st);
@@ -2628,3 +2664,4 @@ module.exports.closeKb = closeKb;
 module.exports.CAL_JUDGE = CAL_JUDGE;
 // DF-E-323-⑷ (12-25) — 틀 감시 스크립트를 자체시험(K-C32a)이 실제로 돌린다(덧붙임만)
 module.exports.SHELL_INIT = SHELL_INIT;
+module.exports.PATHS = Object.freeze({ HOME_PATH, UPDATE_PATH, WELCOME_PATH, TERMS_PATH, BIZ_PATH, CHAT_PATH, LOGIN_PATH }); // 자체시험 K-C32b

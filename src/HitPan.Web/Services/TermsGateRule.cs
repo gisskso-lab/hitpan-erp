@@ -37,6 +37,9 @@ public static class TermsGateRule
     /// <summary>연결이 끊겨 저장 요청이 서버에 닿지 못했을 때 고객이 읽는 글.</summary>
     public const string SaveNotConnectedText = "연결이 되지 않아 동의를 저장하지 못했습니다. 잠시 후 다시 눌러 주세요.";
 
+    /// <summary>약관 화면이 동의 상태를 읽지 못했을 때 고객이 읽는 글. 이때도 동의는 누를 수 있다.</summary>
+    public const string StatusUnknownText = "동의 여부를 확인하지 못했습니다. 이미 동의하셨어도 아래에서 다시 동의하시면 계속할 수 있습니다.";
+
     /// <summary>답이 없으면(null) 확인 못 함.</summary>
     public static TermsGateState Decide(TermsGateAnswer? answer)
     {
@@ -47,17 +50,20 @@ public static class TermsGateRule
     /// <summary>
     /// 한 번 묻고 판정한다. 던지거나 <paramref name="limit"/> 안에 답이 없으면 「확인 못 함」.
     /// </summary>
-    /// <param name="ask">상태를 묻는 호출. 취소를 안 들어도 상한은 지켜진다.</param>
+    /// <param name="ask">
+    /// 상태를 묻는 호출. 상한을 넘겨도 끊지 않는다. 이 요청이 토큰 재발급을 기다리는 중일 수 있고,
+    /// 재발급까지 끊으면 서버는 새 토큰을 냈는데 화면은 못 받아 로그인이 풀린다.
+    /// </param>
     /// <param name="onUnknown">확인 못 한 까닭을 남기는 자리(null = 시간 초과).</param>
     public static async Task<TermsGateState> AskAsync(
-        Func<CancellationToken, Task<TermsGateAnswer?>> ask,
+        Func<Task<TermsGateAnswer?>> ask,
         TimeSpan limit,
         Action<Exception?> onUnknown)
     {
         using var stop = new CancellationTokenSource();
         try
         {
-            var asking = ask(stop.Token);
+            var asking = ask();
             if (await Task.WhenAny(asking, Task.Delay(limit, stop.Token)) != asking)
             {
                 // 늦게 실패해도 관찰되지 않은 예외로 남지 않게 한다. 판정은 이미 「확인 못 함」이다.
@@ -76,7 +82,7 @@ public static class TermsGateRule
         }
         finally
         {
-            await stop.CancelAsync(); // 남은 기다림(시계 또는 늦는 요청)을 놓는다
+            await stop.CancelAsync(); // 남은 시계만 놓는다(늦는 요청은 끊지 않는다)
         }
     }
 
@@ -85,4 +91,42 @@ public static class TermsGateRule
     /// </summary>
     public static string SaveFailureText(string? body, int statusCode)
         => body?.TrimStart().StartsWith('<') == true ? SaveNotConnectedText : ApiErrorText.Extract(body, statusCode);
+}
+
+/// <summary>
+/// 본 화면이 열린 뒤 서버가 「약관 미동의」로 거절했다는 신호 (DF-E-323-⑷). 요청 쪽(HitPanApiAuthHandler)이 알리고 약관 문이 듣는다.
+/// </summary>
+/// <remarks>
+/// 듣는 쪽은 약관 문뿐이다. 약관 화면과 로그인 화면에는 문이 없어 거기서는 다시 보내지 않는다.
+/// 약관 기록을 읽지 못한 서버는 거절하지 않고 통과시키므로 약관 표가 없는 PC 에서는 이 신호가 나지 않는다.
+/// </remarks>
+public static class TermsDeniedSignal
+{
+    public static event Action? Denied;
+
+    /// <summary>403 답이 약관 미동의 거절인가(TermsConsentMiddleware 의 <c>error</c> 칸). 권한 없음 403 은 아니다.</summary>
+    public static bool IsDenied(string? body)
+    {
+        if (string.IsNullOrWhiteSpace(body)) return false;
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(body);
+            return doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object
+                   && doc.RootElement.TryGetProperty("error", out var error)
+                   && error.ValueKind == System.Text.Json.JsonValueKind.String
+                   && error.GetString() == "forbidden_terms_consent";
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return false; // JSON 이 아닌 403(중간 연결의 오류 화면 등) — 평소 403 으로 다룬다
+        }
+    }
+
+    /// <summary>듣는 문이 있으면 알리고 true. 없으면 false — 부르는 쪽이 평소 403 안내를 한다.</summary>
+    public static bool Raise()
+    {
+        var listeners = Denied;
+        listeners?.Invoke();
+        return listeners is not null;
+    }
 }

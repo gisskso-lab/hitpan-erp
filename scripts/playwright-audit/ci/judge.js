@@ -171,9 +171,10 @@ const EXPECT_S3_ROWS = [
   ['K35-S3-5', 'S3', 'terms-slow-prog', 'chromium'], // PM 덧 — terms-slow-doc 의 「늦춤 중 +5초 진행 그림」 기록을 판정으로(막대 보임 · 아이디 칸 0) · 변이 Y2 CI 빨강
   ['K35-S3-10', 'S3', 'stop-after-login', 'chromium'], // 길 A2 — 첫 문서 붙잡음 → 중지(CDP Page.stopLoading) → 45초 → 빈 로그인 입력 화면 · 새 문서 0
   ['K35-S3-10', 'S3', 'back-restore', 'chromium'], // 길 B — 복원 캐시 켠 브라우저 · / 착지 → 뒤로 가기 → 45초 → 빈 로그인 입력 화면 · 복원 뒤 문서 0
-  // DF-E-323-⑷ (12-25 · 첫 바퀴 설계 §4 ⑤) — 같은 K 본문에 3 더함(판정기 44 → 47) · 선택 키 0 · N4 0. 자체시험 따로 적은 목록 · K-C22k 수 같은 커밋에서.
+  // DF-E-323-⑷ (12-25 · 첫 바퀴 설계 §4 ⑤) — 같은 K 본문에 4 더함(판정기 44 → 48) · 선택 키 0 · N4 0. 자체시험 따로 적은 목록 · K-C22k 수 같은 커밋에서.
   ['K35-S3-12', 'S3', 'terms-gate', 'chromium'], // 미동의 직원 · 첫 화면 주소 · 업무 주소 · /login 다시 열기 · 메신저 창 · 새로고침 → 다섯 길 다 약관 화면 · 본 화면 틀이 그려진 적 0 · 403 0
-  ['K35-S3-12', 'S3', 'terms-gate-open', 'chromium'], // 상태를 못 읽음 · 답이 안 옴(5초) → 본 화면이 열림(갇히지 않음)
+  ['K35-S3-12', 'S3', 'terms-gate-open', 'chromium'], // 상태를 못 읽음 · 답이 안 옴(5초) → 본 화면이 열림 → 서버가 미동의로 거절하면 약관 화면으로 한 번만
+  ['K35-S3-12', 'S3', 'terms-logout', 'chromium'], // 약관 화면 [로그아웃] → 로그인 화면 → 다시 로그인 → 약관 화면
   ['K35-S3-12', 'S3', 'terms-save-fail', 'chromium'], // 동의 저장 실패(연결 끊김 · 500) → 그 자리 · 읽을 수 있는 글 · 다시 누르면 첫 화면
 ];
 // ⬛ [낡은 줄 · K 연결 1~3차] const EXPECT_G = EXPECT_G_ROWS.map(([id, g, p, browser]) => rowKey({ scope: 'K', id, g, path: p, browser }));

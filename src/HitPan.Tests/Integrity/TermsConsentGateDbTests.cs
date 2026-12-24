@@ -60,6 +60,7 @@ public sealed class TermsConsentGateDbTests : IDisposable
         var work = await SendAsync(db, accountType, "GET", "/api/gate-probe");
         var blocked = work.Status == 403 && work.Body.Contains("forbidden_terms_consent", StringComparison.Ordinal);
         Assert.True(blocked || work.Status == 200, $"업무 요청 답이 뜻밖이다 — {work.Status} {work.Body}");
+        Assert.Equal(blocked, TermsDeniedSignal.IsDenied(work.Body)); // 화면이 실물 거절 답을 알아본다
         return (TermsGateRule.Decide(answer), blocked);
     }
 

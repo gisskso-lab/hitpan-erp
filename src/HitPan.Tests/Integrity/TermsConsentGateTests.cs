@@ -17,8 +17,8 @@ namespace HitPan.Tests.Integrity;
 /// 약관 문(DF-E-323-⑷ · DC-753)과 동의 저장 — DB 없이 재는 몫. DB 몫은 <see cref="TermsConsentGateDbTests"/>.
 /// </summary>
 /// <remarks>
-/// G-TG-1 ~ 6 은 제품 함수를 실제로 부른다. G-TG-7 은 글자 대조다 — 본 화면이 정말 한 번도 안 그려지는지는
-/// CI 화면 장면 K35-S3-12(terms-gate · terms-gate-open · terms-save-fail)가 맡는다.
+/// G-TG-1 ~ 6 · 8 은 제품 함수를 실제로 부른다. G-TG-7 · 9 는 글자 대조다 — 본 화면이 정말 한 번도 안 그려지는지는
+/// CI 화면 장면 K35-S3-12(terms-gate · terms-gate-open · terms-logout · terms-save-fail)가 맡는다.
 /// </remarks>
 public sealed class TermsConsentGateTests
 {
@@ -65,7 +65,7 @@ public sealed class TermsConsentGateTests
 
         var never = new TaskCompletionSource<TermsGateAnswer?>();
         var unknown = new List<Exception?>();
-        var asked = TermsGateRule.AskAsync(_ => never.Task, TimeSpan.FromMilliseconds(50), unknown.Add);
+        var asked = TermsGateRule.AskAsync(() => never.Task, TimeSpan.FromMilliseconds(50), unknown.Add);
 
         Assert.Same(asked, await Task.WhenAny(asked, Task.Delay(TimeSpan.FromSeconds(20))));
         Assert.Equal(TermsGateState.Open, await asked);
@@ -77,13 +77,13 @@ public sealed class TermsConsentGateTests
     {
         var unknown = new List<Exception?>();
         var boom = new HttpRequestException("gate");
-        Assert.Equal(TermsGateState.Open, await TermsGateRule.AskAsync(_ => throw boom, TermsGateRule.WaitLimit, unknown.Add));
+        Assert.Equal(TermsGateState.Open, await TermsGateRule.AskAsync(() => throw boom, TermsGateRule.WaitLimit, unknown.Add));
         Assert.Equal(TermsGateState.Open,
-            await TermsGateRule.AskAsync(_ => Task.FromException<TermsGateAnswer?>(boom), TermsGateRule.WaitLimit, unknown.Add));
+            await TermsGateRule.AskAsync(() => Task.FromException<TermsGateAnswer?>(boom), TermsGateRule.WaitLimit, unknown.Add));
         Assert.Equal(new Exception?[] { boom, boom }, unknown);
 
         Assert.Equal(TermsGateState.Blocked,
-            await TermsGateRule.AskAsync(_ => Task.FromResult<TermsGateAnswer?>(new TermsGateAnswer()), TermsGateRule.WaitLimit, unknown.Add));
+            await TermsGateRule.AskAsync(() => Task.FromResult<TermsGateAnswer?>(new TermsGateAnswer()), TermsGateRule.WaitLimit, unknown.Add));
         Assert.Equal(2, unknown.Count);
     }
 
@@ -143,6 +143,43 @@ public sealed class TermsConsentGateTests
     public void G_TG_6_실패_글(string body, int status, string want)
         => Assert.Equal(want, TermsGateRule.SaveFailureText(body, status));
 
+    // ── 본 화면이 열린 뒤의 서버 거절 ──
+
+    [Theory(DisplayName = "G-TG-8 약관 미동의 403 만 약관 거절로 본다 — 권한 없음 · 기기 · 회사 서버 · 빈 답 · JSON 아닌 답은 전과 같다")]
+    [InlineData("{\"error\":\"forbidden_terms_consent\",\"required_version\":\"v2.0.0\",\"redirect\":\"/terms\"}", true)]
+    [InlineData("{\"error\":\"forbidden\",\"message\":\"이 기능에 접근할 권한이 없습니다.\"}", false)]
+    [InlineData("{\"error\":\"forbidden_device_auth\"}", false)]
+    [InlineData("{\"error\":\"main_pc_only\"}", false)]
+    [InlineData("{\"message\":\"forbidden_terms_consent\"}", false)]
+    [InlineData("{\"error\":403}", false)]
+    [InlineData("[\"forbidden_terms_consent\"]", false)]
+    [InlineData("<html>403 Forbidden</html>", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void G_TG_8_약관_거절만_가른다(string? body, bool want)
+        => Assert.Equal(want, TermsDeniedSignal.IsDenied(body));
+
+    [Fact(DisplayName = "G-TG-8b 듣는 문이 있을 때만 알림을 가져간다 — 없으면(약관 · 로그인 화면) 평소 403 안내로 남는다")]
+    public void G_TG_8b_문이_없으면_보내지_않는다()
+    {
+        var heard = 0;
+        void Listen() => heard++;
+
+        Assert.False(TermsDeniedSignal.Raise());
+        TermsDeniedSignal.Denied += Listen;
+        try
+        {
+            Assert.True(TermsDeniedSignal.Raise());
+        }
+        finally
+        {
+            TermsDeniedSignal.Denied -= Listen;
+        }
+
+        Assert.False(TermsDeniedSignal.Raise());
+        Assert.Equal(1, heard);
+    }
+
     // ── 이음새(글자) ──
 
     private static string WebSource(params string[] parts)
@@ -174,5 +211,25 @@ public sealed class TermsConsentGateTests
         const string address = "\"api/auth/terms/status\"";
         Assert.Contains(address, WebSource("Components", "Common", "TermsConsentGate.razor"));
         Assert.Contains(address, WebSource("Pages", "Terms.razor"));
+    }
+
+    [Fact(DisplayName = "G-TG-9 (글자) 서버의 약관 거절은 공통 응답 처리 한 곳에서 알리고 약관 문만 듣는다 · 약관 화면에 로그아웃이 있고 안쪽 오류 글이 없다")]
+    public void G_TG_9_거절과_로그아웃_이음새()
+    {
+        var handler = WebSource("Services", "HitPanApiAuthHandler.cs");
+        var terms = handler.IndexOf("IsTermsDeniedAsync(response).ConfigureAwait(false) && TermsDeniedSignal.Raise()", StringComparison.Ordinal);
+        var plain = handler.IndexOf("이 기능에 접근할 권한이 없습니다. 관리자에게 문의하세요.", StringComparison.Ordinal);
+        Assert.True(terms >= 0 && terms < plain, "약관 거절을 평소 403 안내보다 먼저 가르지 않는다");
+
+        var gate = WebSource("Components", "Common", "TermsConsentGate.razor");
+        Assert.Contains("TermsDeniedSignal.Denied += OnDenied", gate);
+        Assert.Contains("TermsDeniedSignal.Denied -= OnDenied", gate);
+
+        var page = WebSource("Pages", "Terms.razor");
+        Assert.DoesNotContain("TermsDeniedSignal", page); // 약관 화면에서는 다시 보내지 않는다
+        Assert.Contains("OnClick=\"LogoutAsync\"", page);
+        Assert.Contains("await AuthService.LogoutAsync()", page);
+        Assert.Contains("NavigateTo(\"/login\", forceLoad: true)", page);
+        Assert.DoesNotContain("ex.Message", page);
     }
 }
