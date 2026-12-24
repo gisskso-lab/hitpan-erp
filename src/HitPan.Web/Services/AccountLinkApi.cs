@@ -37,7 +37,27 @@ public sealed class UsersLevelModel
     /// 20261225 직원 권한 갈래 B §3-2 — 내가 볼 수 있는 메뉴 코드(대표 = 전부 · 직원 = 「조회」 가 켜진 것 · 서버 <c>GetViewableMenusAsync</c>).
     /// <c>null</c>(못 읽음 · 옛 서버) = 옛 동작(부르고 서버가 판정).
     /// </summary>
-    public List<string>? ViewMenus { get; set; }
+    // ⬛ [낡은 줄 · 20261225 고침] public List<string>? ViewMenus { get; set; } — 칸이 없는 것(옛 서버)과 null 로 온 것(판정 실패)이 같아 보였다.
+    public List<string>? ViewMenus
+    {
+        get => _viewMenus;
+        set
+        {
+            _viewMenus = value;
+            _viewMenusFailed = value is null;
+        }
+    }
+
+    private List<string>? _viewMenus;
+    // 서버가 칸을 보냈는데 값이 null = 판정을 못 했다. 칸이 아예 없으면(옛 서버) 위 set 이 안 불려 false 그대로다.
+    private bool _viewMenusFailed;
+
+    /// <summary>
+    /// 20261225 — 금액을 그리는 화면용. 참 = 볼 수 있음(칸이 없는 옛 서버 포함 = 옛 동작) · 거짓 = 못 봄 ·
+    /// <c>null</c> = <b>판정을 못 받음</b>(응답 실패 또는 서버 판정 실패) → 부르되, 값을 받은 뒤에만 그린다.
+    /// </summary>
+    public static bool? CanViewOrUnknown(UsersLevelModel? me, string menuCode) =>
+        me is null || me._viewMenusFailed ? null : CanView(me, menuCode);
 
     /// <summary>
     /// 이 메뉴를 부르기 전에 거를까 — 볼 수 있으면 참. 못 읽었으면(<paramref name="me"/> 또는 목록이 <c>null</c>) 참(부르고 서버가 판정).

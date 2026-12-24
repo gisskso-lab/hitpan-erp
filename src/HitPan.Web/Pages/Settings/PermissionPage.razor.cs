@@ -290,7 +290,7 @@ public partial class PermissionPage : ComponentBase
                 user.Permissions.Add(row);
             }
             row.CanView = level >= i + 1;
-            // 20261225 갈래 B §3-1 — 나머지 네 칸은 늘 끈다. 네 칸이 모두 켜진 것은 서버가 「전체허용에 딸려 켜진 것」으로 읽어 0단계로 본다.
+            // 20261225 갈래 B §3-1 — 나머지 네 칸은 늘 끈다. 네 칸이 남으면 서버가 「전체허용에 딸려 켜진 것」과 「따로 고른 것」을 못 가른다.
             row.CanCreate = false;
             row.CanUpdate = false;
             row.CanDelete = false;

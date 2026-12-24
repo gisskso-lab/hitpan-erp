@@ -8,7 +8,9 @@ using System.Text.RegularExpressions;
 using HitPan.API.Authorization;
 using HitPan.API.Controllers;
 using HitPan.API.Middleware;
+using HitPan.Application.Common;
 using HitPan.Application.DTOs.Employee;
+using HitPan.Application.DTOs.Partner;
 using HitPan.Application.Interfaces;
 using HitPan.Infrastructure.Security;
 using Microsoft.AspNetCore.Authentication;
@@ -429,6 +431,49 @@ public sealed class StaffPermissionDoorGateTests
         Assert.IsType<OkObjectResult>(await sut.GetList(null, CancellationToken.None));
         leave.Verify(s => s.GetListAsync(Tenant, null, canSeeAll, employeeId, It.IsAny<CancellationToken>()), Times.Once);
     }
+
+    [Theory(DisplayName = "G-11 앞단 🔴 업체 목록 둘 · 한 건 조회 — 「수금」 보기 판정을 서비스에 넘기고 200 · 판정이 던지면 잔액을 빼고 경고 기록을 남긴다")]
+    [InlineData("owner", true)]
+    [InlineData("some", true)]
+    [InlineData("none", false)]
+    [InlineData("throw", false)]
+    public async Task 업체_잔액_판정(string user, bool canSeeBalance)
+    {
+        var svc = new Mock<IPartnerService>(MockBehavior.Strict);
+        svc.Setup(s => s.GetPartnerListAsync(Tenant, canSeeBalance, null, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<PartnerListDto> { new() });
+        svc.Setup(s => s.GetPartnerListPagedAsync(Tenant, canSeeBalance, It.IsAny<PagedRequest>(), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PagedResult<PartnerListDto> { TotalCount = 1, Items = new List<PartnerListDto> { new() } });
+        svc.Setup(s => s.GetPartnerDetailAsync("p-1", Tenant, canSeeBalance, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PartnerDetailDto());
+        var permission = user == "throw" ? ThrowingPermission() : PermissionTable();
+        var log = new Mock<ILogger<PartnerController>>();
+        var sut = new PartnerController(svc.Object, permission.Object, log.Object) { ControllerContext = Ctx(user) };
+
+        Assert.IsType<OkObjectResult>(await sut.GetList(null, null, CancellationToken.None));
+        Assert.IsType<OkObjectResult>(await sut.GetListPaged(ct: CancellationToken.None));
+        Assert.IsType<OkObjectResult>(await sut.GetDetail("p-1", CancellationToken.None));
+        svc.VerifyAll();
+        permission.Verify(p => p.HasPermissionAsync(user, Tenant, "COLLECTION", "view", It.IsAny<CancellationToken>()), Times.Exactly(3));
+        Assert.Equal(user == "throw" ? 3 : 0, log.Invocations.Count(i =>
+            i.Method.Name == nameof(ILogger.Log) && i.Arguments[0] is LogLevel.Warning));
+    }
+
+    [Fact(DisplayName = "G-11 앞단 🔴 못 보는 잔액은 응답에 칸이 없고 화면 모델에서 빈 값 · 진짜 0원은 0으로 간다 · 업데이트 전에 열어 둔 화면도 목록을 읽는다")]
+    public void 못_보는_잔액과_0원은_다르다()
+    {
+        var web = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        var hidden = JsonSerializer.Serialize(new PartnerDetailDto { PartnerId = "p", Balance = null }, web);
+        var zero = JsonSerializer.Serialize(new PartnerDetailDto { PartnerId = "p", Balance = 0m }, web);
+
+        Assert.DoesNotContain("\"balance\"", hidden, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(JsonSerializer.Deserialize<HitPan.Web.Models.PartnerListRow>(hidden, web)!.Balance);
+        Assert.Equal(0m, JsonSerializer.Deserialize<HitPan.Web.Models.PartnerListRow>(zero, web)!.Balance);
+        Assert.Equal("p", JsonSerializer.Deserialize<OldScreenRow>(hidden, web)!.PartnerId);
+    }
+
+    /// <summary>업데이트 전 화면의 모델 꼴(잔액이 빈 값을 못 받음).</summary>
+    private sealed record OldScreenRow { public string PartnerId { get; init; } = ""; public decimal Balance { get; init; } }
 
     internal static string RepoRoot()
     {

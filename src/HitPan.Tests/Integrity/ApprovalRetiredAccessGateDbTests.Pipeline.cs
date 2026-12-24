@@ -167,6 +167,10 @@ public sealed partial class ApprovalRetiredAccessGateDbTests
         else services.AddSingleton(permission);   // 「판정이 던지면」 장면에서만 준다
         services.AddScoped<ILeaveRequestService, LeaveRequestService>();
         services.AddSingleton(Moq.Mock.Of<INotificationService>());
+        // 20261225 DF-E-030-⑵ — 업체 목록 · 한 건 조회(G-11). 업체 서비스는 실물 · 단건 잔액 저장소와 좌표 찾기만 대역(이 세 길은 안 씀).
+        services.AddScoped<IPartnerService, PartnerService>();
+        services.AddSingleton(Moq.Mock.Of<IPartnerBalanceRepository>());
+        services.AddSingleton(Moq.Mock.Of<IGeocodingService>());
 
         await using var sp = services.BuildServiceProvider();
         var app = new ApplicationBuilder(sp);
