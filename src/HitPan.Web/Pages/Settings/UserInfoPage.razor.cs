@@ -4,6 +4,7 @@ using HitPan.Web.Models;
 using HitPan.Web.Services;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
+using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
 using MudBlazor;
 
@@ -22,6 +23,9 @@ public partial class UserInfoPage : ComponentBase, IDisposable
     [Inject] private IHttpClientFactory HttpFactory { get; set; } = default!;
     // 작(2026-08-13) 단계4: 상시근로자수를 '제안' 하기 위해 재직자 수를 읽는다.
     [Inject] private EmployeeService EmployeeSvc { get; set; } = default!;
+    // DF-E-001-⑥ (12-25) — 요금제 · 인원을 계정 화면과 같은 주소에서 읽는다(AccountSeatApi 는 DI 등록 없이 화면이 만든다).
+    [Inject] private HttpClient Http { get; set; } = default!;
+    [Inject] private ILogger<AccountSeatApi> SeatLog { get; set; } = default!;
 
     private bool _loading = true;
     private bool _saving;
@@ -264,7 +268,9 @@ public partial class UserInfoPage : ComponentBase, IDisposable
             // 실제 구독 정보를 불러온다. 종전에는 "Business / 7·10" 이 코드에 적혀 있어
             // 모든 회사에 같은 거짓 정보가 보였다(사장님 지적 2026-08-09).
             // 못 불러오면 null 로 두고 화면이 "확인할 수 없습니다" 를 띄운다.
-            _subscription = await BillingSvc.GetSubscriptionAsync().ConfigureAwait(false);
+            // ⬛ [낡은 줄 · DF-E-001-⑥ (12-25)] 이 주소가 읽는 표에는 값을 넣는 곳이 없어 모든 회사에서 늘 비어 있었다.
+            // ⬛ _subscription = await BillingSvc.GetSubscriptionAsync().ConfigureAwait(false);
+            _subscription = await new AccountSeatApi(Http, SeatLog).GetCompanyPlanAsync().ConfigureAwait(false);
         }
         catch (Exception ex)
         {

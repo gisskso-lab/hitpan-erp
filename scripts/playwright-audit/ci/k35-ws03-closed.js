@@ -51,6 +51,9 @@ const PHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWe
 const NOTICE_TITLE = '이 화면은 정식 판에서 열립니다'; // BetaClosedRoutes.NoticeTitle
 const WELCOME_OLD = '온보딩(Phase 2'; // Welcome.razor 옛 글 — 보이면 옛 환영 화면이 살아남
 const PHONE_NOTICE = '이제 등록 없이 휴대폰에서 로그인하시면 됩니다.'; // MobileDeviceRegisterPage.razor 안내
+const PLAN_FALLBACK = '구독정보를 확인할 수 없습니다'; // UserInfoPage.razor — 못 읽었을 때 글
+const DEVICE_OLD_TEXTS = ['요금제에 포함된 기기 수', '자동으로 등록됩니다', '이 컴퓨터 등록']; // UserInfoPage.razor 옛 기기 등록 글(DF-E-001-③)
+const IS_SEATS = /\/api\/users\/seats(\?|$)/i;
 const PHONE_OLD_ASK = '모바일 기기 등록을 하시겠습니까?'; // 옛 QR 등록 화면 물음 — 보이면 옛 화면이 살아남
 const UPDATE_NOTICE = '「최신 버전 확인/업데이트」 화면으로 바로 이동합니다'; // LocalSwapUiText.LoginButtonNotice 일부
 const UPDATE_BTN = /^최신버젼업데이트/; // Login.razor 수동 업데이트 단추(문구가 상태에 따라 꼬리만 바뀜)
@@ -368,6 +371,9 @@ const KEY = {
   termsSlowProg: key('K35-S3-5', 'S3', 'terms-slow-prog'),
   stopAfterLogin: key('K35-S3-10', 'S3', 'stop-after-login'),
   backRestore: key('K35-S3-10', 'S3', 'back-restore'),
+  // DF-E-001-⑥ · ③ (12-25) — judge.js EXPECT_S3_ROWS 와 같은 줄
+  companyPlan: key('K35-S3-11', 'S3', 'company-plan'),
+  companyPlan503: key('K35-S3-11', 'S3', 'company-plan-503'),
 };
 const WHAT = {
   // ⬛ [낡은 줄 · 고침 3] home: '새 직원 첫 로그인(로그인 응답 첫 로그인=참 · 약관 동의됨) → 첫 화면 / · 환영 화면(/welcome) 이동 0 · 본 화면 자리 잡음 · 흰 띠 0',
@@ -397,7 +403,11 @@ const WHAT = {
   //   🔴 고침 2(런 46118135957 · 개발명세서 「고침 2」 ③) — 설계 §4 「안내 + [로그인]」 은 화면 손 0 이다. 그 화면은 기본 틀 MainLayout
   //   (MainLayout.razor:2 [Authorize] · :106 ~ :108 NotAuthorized → RedirectToLogin)을 써서 로그인 없으면 /login 으로 간다(main 과 같음).
   //   ⇒ 로그인 없음 = /login 착지 · 로그인한 휴대폰 = 안내 — 둘 다 잰다(키 그대로 · 약하게 하지 않음).
-  phone: '휴대폰 화면 크기 · /m/device-register(옛 QR 주소) — 로그인 없음 → /login 착지(MainLayout 문 · 화면 손 0) · 로그인한 휴대폰 → 「등록 없이 로그인」 안내 · 두 번 다 옛 등록 물음 0 · 옛 등록 요청 0 · 흰 띠 0',
+  // DF-E-001-③ (12-25 · PL-206) — 그 주소를 닫았다. 로그인한 휴대폰 = 처음 화면 / 로(기기 등록 안내 0).
+  phone: '휴대폰 화면 크기 · /m/device-register(옛 QR 주소) — 로그인 없음 → /login 착지 · 로그인한 휴대폰 → 처음 화면 / · 두 번 다 기기 등록 안내 0 · 옛 등록 물음 0 · 옛 등록 요청 0 · 흰 띠 0',
+  companyPlan: '대표 회사 정보 → 요금제 · 사용 가능 인원 = 계정 화면(/users) 값 · 「구독정보를 확인할 수 없습니다」 0 · 옛 기기 등록 글 0 · [접속기기 확인] 보임 · 흰 띠 0',
+  companyPlan503: '대표 회사 정보 · 계정 한도 조회만 503(시험 장치 가로챔 · 앱 손 0) → 「구독정보를 확인할 수 없습니다」 보임 · 요금제 칸 0 · 흰 띠 0',
+  // ⬛ [낡은 줄 · 12-25 주소 닫음] phone: '휴대폰 화면 크기 · /m/device-register(옛 QR 주소) — 로그인 없음 → /login 착지(MainLayout 문 · 화면 손 0) · 로그인한 휴대폰 → 「등록 없이 로그인」 안내 · 두 번 다 옛 등록 물음 0 · 옛 등록 요청 0 · 흰 띠 0',
   // ⬛ [낡은 줄 · DF-E-382 (PL-206 · PL-247 · 3-V V3-09)] gate: '기기 관문 · 메인PC 확인 길 그대로 — 새 직원 브라우저 세션으로 GET api/devices/gate-status · is-main-pc 둘 다 200',
   // ⬛ [낡은 줄 · DF-E-382 v2 CI ui-k35 S3-3 (12-21 런 50704466947)] gate: '기기 관문 닫힘 · 메인PC 확인 길 그대로 — 새 직원 브라우저 세션으로 GET api/devices/gate-status = 404(승인 라우트 [NonAction] · DF-E-382) · is-main-pc = 200',
   //   🔴 이 호스트는 API 가 화면(Blazor)도 같이 낸다(Program.cs:786 hasBlazor · :853 MapFallbackToFile("index.html")) → 라우트 없는 api 주소 = 404 가 아니라 폴백 index.html 200.
@@ -873,6 +883,11 @@ const no403 = (o) => o.f403n === 0 && o.h403 === 0 && o.forbidSeen === 0 && o.se
 // 🔴 B2 고침 1 ①(N1) — 직원은 메인PC 확인 표 요청 0(서버 403 과 독립인 직접 셈) · 대표는 1 이상(owner 판정)
 const noMc = (o) => o.mcReq === 0;
 const JUDGE = Object.freeze({
+  // DF-E-001-⑥ · ③ (12-25 · 첫 바퀴 설계 §5 ⑤ · §6 ⑤) — 값을 못 읽은 칸(null)끼리 같다고 통과시키지 않는다
+  companyPlan: (o) => typeof o.tier === 'string' && o.tier.length > 0 && Number.isInteger(o.limit) && o.plan === o.tier && o.seats === o.limit
+    && o.fallback === 0 && o.oldText === 0 && o.deviceBtn === true && o.band === false,
+  companyPlan503: (o) => o.routeHits >= 1 && o.fallback === 1 && o.plan === null && o.seats === null && o.band === false,
+  phoneSigned: (o) => o.path === HOME_PATH && o.notice === 0 && o.oldAsk === 0 && o.oldRequests === 0 && o.errBand === false,
   // G1 · G7 · G10
   // ⬛ [낡은 줄 · 갈래 B2 이전] home: (o) => o.where === 'main' && o.path === HOME_PATH && oneDoc(o.docs, HOME_PATH) && navsOk(o) && cleanScreen(o)
   // ⬛ [낡은 줄 · 갈래 B2 이전]   && o.sf403 === 0 && o.notice === true && o.hero === 0,
@@ -1998,7 +2013,68 @@ async function sceneOwner(st) {
   } finally {
     if (kb && hJson) await kb.page.unroute(IS_DASH, hJson).catch((e) => console.log(`K 닫힌문 JSON 아닌 본문 가로챔 풀기 실패 ${L.errorName(e)}`));
     if (kb && hCtl) await kb.page.unroute(IS_APPROVAL_PENDING, hCtl).catch((e) => console.log(`K 닫힌문 결재 대기 403 가로챔 풀기 실패 ${L.errorName(e)}`));
+    await sceneCompanyPlan(st, kb); // DF-E-001-⑥ — 같은 대표 세션(새 로그인 0) · 세션은 아래에서 닫는다
     if (kb) await closeKb(st, kb);
+  }
+}
+
+// ── DF-E-001-⑥ · ③ (12-25) 회사 정보의 요금제 · 인원 = 계정 화면 값 · 옛 기기 등록 글 0 · 조회 실패면 기존 글 ──
+async function companyLook(page) {
+  await page.goto(`${K.BASE}/settings/user-info`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await page.getByText('구독정보 (읽기 전용)', { exact: true }).waitFor({ state: 'visible', timeout: 60000 });
+  return K.withTimeout(page.evaluate(({ fallback, olds }) => {
+    const text = (sel) => { const e = document.querySelector(sel); return e ? String(e.textContent || '').replace(/\s+/g, ' ').trim() : null; };
+    const body = String(document.body.innerText || '');
+    const seats = /^(\d+) ?명$/.exec(text('[data-testid="company-plan-seats"]') || '');
+    return {
+      plan: text('[data-testid="company-plan-name"]'),
+      seats: seats ? Number(seats[1]) : null,
+      fallback: body.includes(fallback) ? 1 : 0,
+      oldText: olds.filter((t) => body.includes(t)).length,
+      deviceBtn: Array.from(document.querySelectorAll('button')).some((b) => b.getClientRects().length > 0 && String(b.innerText || '').includes('접속기기 확인')),
+    };
+  }, { fallback: PLAN_FALLBACK, olds: DEVICE_OLD_TEXTS }), K.EVAL_MS, '회사 정보 보기');
+}
+async function sceneCompanyPlan(st, kb) {
+  const step = { now: '계정 화면 값 읽기' };
+  try {
+    if (!kb || !kb.tok.access) throw new K.KitStepError('로그인 세션 없음 — 대표 장면이 앞에서 섰다');
+    await kb.page.goto(`${K.BASE}/users`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    await kb.page.locator('.hitpan-kpi-label', { hasText: '구독티어' }).first().waitFor({ state: 'visible', timeout: 60000 });
+    const users = await K.withTimeout(kb.page.evaluate(() => {
+      const val = (label) => {
+        const l = Array.from(document.querySelectorAll('.hitpan-kpi-label')).find((e) => String(e.textContent || '').trim() === label);
+        const v = l && l.parentElement ? l.parentElement.querySelector('.hitpan-kpi-value') : null;
+        return v ? String(v.textContent || '').trim() : null;
+      };
+      const m = /^\d+ \/ (\d+)$/.exec(val('계정사용한도') || '');
+      return { tier: val('구독티어'), limit: m ? Number(m[1]) : null };
+    }), K.EVAL_MS, '계정 화면 보기');
+    step.now = '회사 정보 열기';
+    const o = { ...users, ...(await companyLook(kb.page)), band: await errBand(kb.page) };
+    const pass = JUDGE.companyPlan(o);
+    rec(st, 'companyPlan', { pass, got: pass ? o : { ...o, dx: diag(kb) } });
+  } catch (e) {
+    dev(st, 'companyPlan', step, e);
+  }
+  const step2 = { now: '계정 한도 조회 503 가로챔 · 회사 정보 다시 열기' };
+  let h503 = null;
+  try {
+    if (!kb || !kb.tok.access) throw new K.KitStepError('로그인 세션 없음 — 대표 장면이 앞에서 섰다');
+    let hits = 0;
+    h503 = (route) => {
+      hits += 1;
+      return route.fulfill({ status: 503, contentType: 'application/json', body: '{}' });
+    };
+    await kb.page.route(IS_SEATS, h503);
+    const look503 = await companyLook(kb.page);
+    const o = { routeHits: hits, ...look503, band: await errBand(kb.page) };
+    const pass = JUDGE.companyPlan503(o);
+    rec(st, 'companyPlan503', { pass, got: pass ? o : { ...o, dx: diag(kb) } });
+  } catch (e) {
+    dev(st, 'companyPlan503', step2, e);
+  } finally {
+    if (kb && h503) await kb.page.unroute(IS_SEATS, h503).catch((e) => console.log(`K 닫힌문 계정 한도 503 가로챔 풀기 실패 ${L.errorName(e)}`));
   }
 }
 
@@ -2129,16 +2205,19 @@ async function scenePhone(st) {
     step.now = '로그인한 휴대폰 옛 주소';
     const before = kb.oldReq;
     await kb.page.goto(`${K.BASE}/m/device-register?t=${t}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
-    const notice = await seen(kb.page, PHONE_NOTICE);
+    // ⬛ [낡은 줄 · 12-25 주소 닫음(DF-E-001-③)] const notice = await seen(kb.page, PHONE_NOTICE);
+    const homeEnd = Date.now() + TEXT_MS;
+    while (K.pathOf(kb.page.url()).split('?')[0] !== HOME_PATH && Date.now() < homeEnd) await K.sleep(250);
     await K.sleep(2000);
     const signed = {
       path: K.pathOf(kb.page.url()).split('?')[0],
-      notice,
+      notice: await kb.page.getByText(PHONE_NOTICE, { exact: false }).count(),
       oldAsk: await kb.page.getByText(PHONE_OLD_ASK, { exact: false }).count(),
       oldRequests: kb.oldReq - before,
       errBand: await errBand(kb.page),
     };
-    const signedPass = signed.notice && signed.oldAsk === 0 && signed.oldRequests === 0 && signed.errBand === false;
+    // ⬛ [낡은 줄 · 12-25 주소 닫음] const signedPass = signed.notice && signed.oldAsk === 0 && signed.oldRequests === 0 && signed.errBand === false;
+    const signedPass = JUDGE.phoneSigned(signed);
     const pass = anonPass && signedPass;
     rec(st, 'phone', { pass, got: pass ? { anon, signed } : { anon, signed, dx: diag(kb) } });
   } catch (e) {
@@ -2279,7 +2358,7 @@ async function main() {
     K.fillDevice(st.r, [KEY.home, KEY.update, KEY.welcome, KEY.phone, KEY.gate,
       KEY.termsFirst, KEY.termsSlow, KEY.relogin, KEY.loginDirect, KEY.dialog, KEY.owner, KEY.owner503, KEY.sales,
       // ⬛ [낡은 줄 · HQA 보류 고침 전]   KEY.ownerJson], `단언 전 실패 — ${pre}`); // 🔴 갈래 B2 — 새 키 owner-json
-      KEY.ownerJson, KEY.termsSlowProg, KEY.stopAfterLogin, KEY.backRestore], `단언 전 실패 — ${pre}`); // 🔴 갈래 B2 — 새 키 owner-json · 🔴 HQA 보류 고침 — 새 키 셋
+      KEY.ownerJson, KEY.termsSlowProg, KEY.stopAfterLogin, KEY.backRestore, KEY.companyPlan, KEY.companyPlan503], `단언 전 실패 — ${pre}`); // 🔴 갈래 B2 — 새 키 owner-json · 🔴 HQA 보류 고침 — 새 키 셋
   } else {
     await sceneHome(st);
     await sceneUpdate(st);

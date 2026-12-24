@@ -19,6 +19,9 @@ namespace HitPan.Web.Services;
 /// 🔴 W-S-03 (2026-11-28 · 작업지시서 20261128작 §2 · 설계 §2-2) — 17·S18 첫 방문 환영(<c>/welcome</c>)을 더했다(닫힌 주소 6).
 /// 메뉴 · 바로가기 0 · 로그인 분기 1(<see cref="AfterLoginPath"/>) · 직접 주소 1(안내 화면). 서버 손 0(<c>RedirectToWelcome</c> 칸은 계속 내려옴 · #37).
 /// </para>
+/// <para>
+/// DF-E-001-③ (2026-12-25 · PL-206 · PL-279) — 옛 휴대폰 기기 등록(<c>/m/device-register</c>)을 더했다(닫힌 주소 7). 이 주소만 「다시 열지 않음」이다(<see cref="IsRetired"/>).
+/// </para>
 /// </remarks>
 public static class BetaClosedRoutes
 {
@@ -40,6 +43,12 @@ public static class BetaClosedRoutes
     /// <summary>17·S18 첫 방문 환영(W-S-03 · 로그인 분기는 <see cref="AfterLoginPath"/> 가 이 목록을 본다).</summary>
     public const string Welcome = "/welcome";
 
+    /// <summary>
+    /// 옛 휴대폰 QR 기기 등록(DF-E-001-③ · 12-25). 위 화면들과 달리 <b>정식 판에서도 열지 않는다</b> —
+    /// 기기 등록 자체를 하지 않기로 했다(PL-206). 그래서 안내 글 대신 처음 화면으로 보낸다(<see cref="IsRetired"/>).
+    /// </summary>
+    public const string MobileDeviceRegister = "/m/device-register";
+
     /// <summary>닫힌 주소 전부(순서 = 행 순서).</summary>
     public static IReadOnlyList<string> All { get; } = new[]
     {
@@ -50,7 +59,11 @@ public static class BetaClosedRoutes
         TaxExport,
         // 🔴 W-S-03 (2026-11-28 · 설계 §2-2 ①) — 다시 열 때 = 이 한 줄 뗌 + 안내 화면 @page "/welcome" 뗌 + Welcome.razor ⬛ 줄 되살림.
         Welcome,
+        MobileDeviceRegister,
     };
+
+    /// <summary>참 = 다시 열지 않는 주소 — 「정식 판에서 열립니다」 안내를 보이면 거짓이 되므로 처음 화면으로 보낸다.</summary>
+    public static bool IsRetired(string? href) => Matches(href, new[] { MobileDeviceRegister });
 
     /// <summary>
     /// 🔴 W-S-03 (2026-11-28 · 작업지시서 20261128작 §2 · 설계 §2-2 ②) — 로그인 뒤 갈 곳.
@@ -77,7 +90,9 @@ public static class BetaClosedRoutes
     /// 참 = 닫힌 주소. 쿼리(<c>?</c>) · 조각(<c>#</c>) · 끝 빗금 · 대소문자는 가리지 않는다(Blazor 라우팅과 같음).
     /// 닫힌 주소 아래의 다른 주소(<c>/settings/devices</c> 등)는 닫힌 것이 아니다 — 정확히 같은 주소만 닫힌다.
     /// </summary>
-    public static bool IsClosed(string? href)
+    public static bool IsClosed(string? href) => Matches(href, All);
+
+    private static bool Matches(string? href, IReadOnlyList<string> routes)
     {
         if (string.IsNullOrWhiteSpace(href))
         {
@@ -96,7 +111,7 @@ public static class BetaClosedRoutes
             path = path.TrimEnd('/');
         }
 
-        foreach (var closed in All)
+        foreach (var closed in routes)
         {
             if (string.Equals(path, closed, StringComparison.OrdinalIgnoreCase))
             {
