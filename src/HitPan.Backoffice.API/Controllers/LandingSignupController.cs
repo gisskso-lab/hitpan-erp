@@ -199,7 +199,8 @@ public class LandingSignupController : ControllerBase
             // DB 정렬(utf8mb4_unicode_ci)은 대소문자 · 끝 공백을 안 가리므로 여기서 글자 그대로 한 번 더 맞댄다.
             if (signupPlan is null
                 || !string.Equals(signupPlan.PlanId, req.PlanType, StringComparison.Ordinal)
-                || ComingSoonPlanIds.Contains(signupPlan.PlanId, StringComparer.Ordinal))
+                // ⬛ || ComingSoonPlanIds.Contains(signupPlan.PlanId, StringComparer.Ordinal))
+                || ComingSoonPlanIds.Contains(signupPlan.PlanId, StringComparer.OrdinalIgnoreCase))
             {
                 // 받은 값 원문은 남기지 않는다 — 길이만.
                 _logger.LogWarning("[LandingSignup] 가입할 수 없는 요금제 — 거절(쓰기 0) planIdLength={Length}",
@@ -496,7 +497,9 @@ public class LandingSignupController : ControllerBase
 
     // 서비스 준비중 요금제 id (DC-745) — 랜딩 PricingPage.razor.cs 의 같은 이름 목록과 늘 같아야 한다.
     //   둘이 어긋나면 SignupPlanMatchGateTests 가 빨강이 된다. 서비스를 시작하면 두 곳에서 함께 뺀다.
-    private static readonly string[] ComingSoonPlanIds = { "enterprise" };
+    //   두 철자를 두고 대소문자를 가리지 않는 까닭도 그 파일에 적었다.
+    // ⬛ private static readonly string[] ComingSoonPlanIds = { "enterprise" };
+    private static readonly string[] ComingSoonPlanIds = { "enterprise", "enterprice" };
 
     // 가입 가능 확인이 읽은 요금표 행. MaxUsers 는 갈래 ⓑ(D-1)가 이어 쓴다(두 번 읽지 않음 · 설계 §4).
     private class SignupPlanRow

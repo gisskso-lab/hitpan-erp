@@ -7,10 +7,11 @@ namespace HitPan.Tests.Integrity;
 /// 랜딩과 본사가 「가입 가능 요금제」를 같은 뜻으로 읽는가 (DF-L-004-⑸ · 설계 20261223 §3-3 · 작업지시서 20261223작2 §3 줄 5).
 ///
 /// <para>랜딩과 본사 API 는 서로 프로젝트 참조가 없어 같은 값을 두 자리에 적는다. 원본 파일을 읽어 셋을 맞댄다:
-/// ① 서비스 준비중 id 목록 ② plan 이 없을 때의 기본 id ③ 「사용 중 + 보이기」 조건.
+/// ① 서비스 준비중 id 목록과 그 비교 방식 ② plan 이 없을 때의 기본 id ③ 「사용 중 + 보이기」 조건.
 /// ②가 어긋나면 큰 단추 가입이 서버에서 다른 요금제로 적히거나 전부 거절된다.</para>
 ///
-/// <para>DB 가 없어도 돈다. 실제 거절(400 · 쓰기 0)은 여기서 재지 않는다 — 시험 환경 실측 몫이다.</para>
+/// <para>DB 가 없어도 돈다. 실제 거절(400 · 쓰기 0)은 <see cref="BackofficeAnonymousEntrySealGateTests"/> 가,
+/// 랜딩의 돌려보냄은 <see cref="SignupPlanRedirectGateTests"/> 가 잰다.</para>
 /// </summary>
 public sealed class SignupPlanMatchGateTests
 {
@@ -20,6 +21,7 @@ public sealed class SignupPlanMatchGateTests
     private const string PublicApiPath = "src/HitPan.Backoffice.API/Controllers/LandingPublicController.cs";
 
     private const string ComingSoon = "준비중 목록";
+    private const string Comparison = "준비중 비교 방식";
     private const string DefaultId = "기본 id";
     private const string Condition = "사용 중 + 보이기 조건";
 
@@ -35,6 +37,8 @@ public sealed class SignupPlanMatchGateTests
     [Theory(DisplayName = "G-SPM-1n 음성 대조군 — 한쪽만 바꾼 사본은 바로 그 항목이 잡힌다")]
     [InlineData("랜딩 목록 비움", ComingSoon)]
     [InlineData("본사 목록 비움", ComingSoon)]
+    [InlineData("랜딩 비교 방식 바꿈", Comparison)]
+    [InlineData("본사 비교 방식 바꿈", Comparison)]
     [InlineData("랜딩 기본 id 바꿈", DefaultId)]
     [InlineData("본사 기본 id 바꿈", DefaultId)]
     [InlineData("가입 확인에서 보이기 조건 뺌", Condition)]
@@ -46,6 +50,8 @@ public sealed class SignupPlanMatchGateTests
         {
             "랜딩 목록 비움" => s with { LandingPlans = Change(s.LandingPlans, @"(ComingSoonPlanIds = \{)[^}]*(\})", "$1 $2") },
             "본사 목록 비움" => s with { SignupApi = Change(s.SignupApi, @"(ComingSoonPlanIds = \{)[^}]*(\})", "$1 $2") },
+            "랜딩 비교 방식 바꿈" => s with { LandingPlans = Change(s.LandingPlans, ComparerPattern, "${1}Ordinal)") },
+            "본사 비교 방식 바꿈" => s with { SignupApi = Change(s.SignupApi, ComparerPattern, "${1}Ordinal)") },
             "랜딩 기본 id 바꿈" => s with { SignupPage = Change(s.SignupPage, @"Plan \?\? ""[^""]*""", @"Plan ?? ""gate-other""") },
             "본사 기본 id 바꿈" => s with { SignupApi = Change(s.SignupApi, @"(string PlanType \{ get; set; \} = )""[^""]*""", @"$1""gate-other""") },
             "가입 확인에서 보이기 조건 뺌" => s with { SignupApi = Change(s.SignupApi, @" AND is_visible = 1", "") },
@@ -63,6 +69,10 @@ public sealed class SignupPlanMatchGateTests
         if (!ComingSoonIds(s.LandingPlans).SetEquals(ComingSoonIds(s.SignupApi)))
             found.Add(ComingSoon);
 
+        // 대소문자만 다른 코드도 막아야 한다(운영 코드는 대문자다) — 두 쪽 모두 가리지 않는 비교여야 한다.
+        if (Comparer(s.LandingPlans) != "OrdinalIgnoreCase" || Comparer(s.SignupApi) != "OrdinalIgnoreCase")
+            found.Add(Comparison);
+
         // 가입 화면은 판정 때와 제출 때 두 번 기본 id 를 채운다 — 그 둘과 본사 기본값이 모두 하나여야 한다.
         var defaults = Captures(s.SignupPage, @"Plan \?\? ""([^""]*)""")
             .Concat(Captures(s.SignupApi, @"string PlanType \{ get; set; \} = ""([^""]*)"""));
@@ -75,6 +85,14 @@ public sealed class SignupPlanMatchGateTests
             found.Add(Condition);
 
         return found;
+    }
+
+    private const string ComparerPattern = @"(ComingSoonPlanIds\.Contains\([^)]*StringComparer\.)(\w+)\)";
+
+    private static string Comparer(string source)
+    {
+        var m = Assert.Single(Regex.Matches(source, ComparerPattern));
+        return m.Groups[2].Value;
     }
 
     private static HashSet<string> ComingSoonIds(string source) =>

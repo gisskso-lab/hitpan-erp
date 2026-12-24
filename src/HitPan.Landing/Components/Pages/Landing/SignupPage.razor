@@ -411,16 +411,28 @@
 
     // 고를 수 없는 요금제(요금제 화면에 없음 · 서비스 준비중)로 들어오면 요금제 화면으로 돌려보낸다 (DC-742 · DC-745).
     //   plan 이 없으면 제출 때 보내는 기본 id 로 판정한다. 이름은 확인된 요금제 행에서 가져온다.
+    //   🔴 다른 화면으로 옮겨 가는 동안에도 이 화면은 잠시 살아서 plan 이 빠진 새 주소를 받는다(V-1).
+    //     그때 다시 판정하면 접수까지 끝낸 고객이 요금제 화면으로 끌려간다 — 지금 주소가 가입 화면일 때만 판정한다.
     protected override async Task OnParametersSetAsync()
     {
+        if (!IsSignupAddress()) return;
         _planLabel = "";
         var planName = await PricingPage.FindSignupPlanNameAsync(Http, Logger, Plan ?? "basic");
+        if (!IsSignupAddress()) return;   // 요금표를 기다리는 사이 나간 고객은 끌어오지 않는다
         if (planName is null)
         {
             Nav.NavigateTo("/pricing");
             return;
         }
         _planLabel = $"{planName} · 베타1 기간 무료";
+    }
+
+    // 이 파일 맨 위 @page 두 주소만 가입 화면이다. /signup/verify 는 가입 화면이 아니다.
+    private bool IsSignupAddress()
+    {
+        var path = Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0].Trim('/');
+        return path.Equals("signup", StringComparison.OrdinalIgnoreCase)
+            || path.Equals("landing/signup", StringComparison.OrdinalIgnoreCase);
     }
 
     private async Task HandleSubmit()

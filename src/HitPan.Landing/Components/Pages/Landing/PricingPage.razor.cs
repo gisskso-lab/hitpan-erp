@@ -10,10 +10,14 @@ public partial class PricingPage
 {
     // 서비스 준비중 요금제 id (DC-745) — 본사 LandingSignupController 의 같은 이름 목록과 늘 같아야 한다.
     //   둘이 어긋나면 SignupPlanMatchGateTests 가 빨강이 된다. 서비스를 시작하면 두 곳에서 함께 뺀다.
-    internal static readonly string[] ComingSoonPlanIds = { "enterprise" };
+    //   운영 요금표의 코드는 철자가 다른 ENTERPRICE 다(12-24 공개 요금제 화면으로 확인). 본사가 나중에 철자나 대소문자를
+    //   바로잡아도 계속 막히게 두 철자를 다 두고 대소문자를 가리지 않는다. 비교 방식도 두 쪽이 같아야 한다.
+    // ⬛ internal static readonly string[] ComingSoonPlanIds = { "enterprise" };
+    internal static readonly string[] ComingSoonPlanIds = { "enterprise", "enterprice" };
 
     internal static bool IsComingSoon(string planId) =>
-        ComingSoonPlanIds.Contains(planId, StringComparer.Ordinal);
+        // ⬛ ComingSoonPlanIds.Contains(planId, StringComparer.Ordinal);
+        ComingSoonPlanIds.Contains(planId, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>가입할 수 있는 요금제면 그 이름, 아니면 null. id 는 글자 그대로 맞댄다.</summary>
     internal static async Task<string?> FindSignupPlanNameAsync(HttpClient http, ILogger logger, string planId)
