@@ -153,6 +153,8 @@
     <Compile Include="..\HitPan.Web\Models\QuotationModels.cs" Link="Linked\QuotationModels.cs" />
     <Compile Include="..\HitPan.Web\Models\DeliveryModels.cs" Link="Linked\DeliveryModels.cs" />
     <Compile Include="..\HitPan.Web\Models\WorkTabModels.cs" Link="Linked\WorkTabModels.cs" />
+    <!-- 🔴 20261225 업체 잔액(G-11 앞단) — 화면이 읽는 그 형으로 「권한 없음」과 0원이 갈리는지 본다(순수 POCO). -->
+    <Compile Include="..\HitPan.Web\Models\PartnerModels.cs" Link="Linked\PartnerModels.cs" />
 
     <!-- 🔴 20261013작1 갈래③ (G-W7-6) — 「히트판공지 전송」 화면이 읽는 **그 형**을 게이트가 본다.
          베낀 모양으로 재면 화면이 바뀌어도 게이트는 초록이다(2026-10-12 사고: 게이트는 사전으로 읽어

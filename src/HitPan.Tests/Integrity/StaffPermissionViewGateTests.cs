@@ -161,7 +161,7 @@ public sealed class StaffPermissionViewGateTests
 
     [Theory(DisplayName = "G-4 ⓔ 🔴 옛 판에서 전체허용 뒤 단계를 따로 고른 직원 — 2단계는 그대로 · 1 · 3단계는 전체허용만 누른 것과 자료가 같아 0 · 판정 = 화면 = 그대로 다시 저장한 뒤")]
     [InlineData(0, 0)]
-    [InlineData(1, 0)] // 계정설정 줄이 없던 때의 전체허용(USERS 한 줄만 다 켜짐)과 같은 꼴 → 막는 쪽
+    [InlineData(1, 0)] // 단계가 생기기 전의 전체허용을 다시 저장한 직원 · 옛 권한 화면의 전체 허용과 같은 꼴 → 막는 쪽
     [InlineData(2, 2)] // 전체허용은 두 줄을 함께 켠다 → 2 켜짐 · 3 꺼짐은 따로 골라야만 생긴다(DC-753 「막지 않음」)
     [InlineData(3, 0)] // 전체허용만 누른 것과 세 줄이 똑같다 → 막는 쪽
     public async Task G4e_전체허용_뒤에_고른_단계(int picked, int expected)

@@ -69,10 +69,15 @@
                             </div>
                         </div>
                         <div class="hpm-master-badge-wrap">
-                            @if (row.Balance != 0)
+                            @* ⬛ [낡은 줄 · 20261225 DF-E-030-⑵] @if (row.Balance != 0) — 0원은 안 그린다(그대로). 못 보는 것은 글자로 구별한다 *@
+                            @if (row.Balance is not { } balance)
                             {
-                                <span class="hpm-master-balance @(row.Balance > 0 ? "hpm-balance-pos" : "hpm-balance-neg")">
-                                    @row.Balance.ToString("N0")원
+                                <span class="hpm-master-sub">잔액 @PartnerListRow.BalanceHiddenText</span>
+                            }
+                            else if (balance != 0)
+                            {
+                                <span class="hpm-master-balance @(balance > 0 ? "hpm-balance-pos" : "hpm-balance-neg")">
+                                    @balance.ToString("N0")원
                                 </span>
                             }
                         </div>
