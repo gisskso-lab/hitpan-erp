@@ -663,6 +663,8 @@
             }
         }
 
+        // 저장은 끝났는데 그 뒤가 막힌 것을 「저장하지 못했다」고 알리지 않으려고 적어 둔다(DF-E-200-⑵).
+        var saved = false;
         try
         {
             if (_isNew)
@@ -674,6 +676,7 @@
                     return;
                 }
 
+                saved = true;
                 _isNew = false;
                 Snackbar.Add($"저장 완료: {result.DocumentNumber}", Severity.Success);
 
@@ -725,6 +728,7 @@
                     return;
                 }
 
+                saved = true;
                 Snackbar.Add("저장되었습니다.", Severity.Success);
             }
 
@@ -743,7 +747,11 @@
         }
         catch (Exception ex)
         {
-            Snackbar.Add($"저장 중 오류: {ex.Message}", Severity.Error);
+            // ⬛ [낡은 줄 · 20261225 고침] 예외 글(영어)을 그대로 띄웠다 → 까닭은 기록에, 화면에는 한글 안내만(DF-E-200-⑵).
+            Logger.LogWarning(ex, "거래명세서 저장 중 오류 (서버 저장 끝남: {Saved})", saved);
+            Snackbar.Add(saved
+                ? "거래명세서는 저장되었지만 화면을 새로 고치지 못했습니다. 거래명세서 목록에서 확인해 주세요."
+                : ApiErrorText.SaveConnectionText, Severity.Error);
         }
     }
 

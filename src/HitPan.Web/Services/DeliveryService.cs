@@ -41,6 +41,23 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
         return Task.FromResult(draft);
     }
 
+    /// <summary>
+    /// 20261225 (DF-E-200-⑵) — 저장 요청을 보낸다. 서버에 닿지 못하면(끊김 · 시간초과) 까닭을 기록하고 <c>null</c>.
+    /// 종전엔 예외가 화면까지 올라가 그 영어 글이 그대로 떴다.
+    /// </summary>
+    private async Task<HttpResponseMessage?> TrySendSaveAsync(Func<Task<HttpResponseMessage>> send, string caller)
+    {
+        try
+        {
+            return await send();
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "저장 요청이 서버에 닿지 못함: {Caller}", caller);
+            return null;
+        }
+    }
+
     public async Task<DeliverySaveResult> SaveAsync(DeliveryDraftModel draft, CancellationToken ct = default)
     {
         // 서버 CreateDeliveryRequest 스키마에 맞춰 명시적으로 매핑한다.
@@ -82,7 +99,8 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
         using var content = JsonContent.Create(payload, options: PostJsonOptions);
         using var req = new HttpRequestMessage(HttpMethod.Post, "api/sales/deliveries") { Content = content };
         req.Headers.TryAddWithoutValidation("Idempotency-Key", idemKey);
-        using var resp = await http.SendAsync(req, ct);
+        using var resp = await TrySendSaveAsync(() => http.SendAsync(req, ct), nameof(SaveAsync));
+        if (resp is null) return new DeliverySaveResult(false, null, ApiErrorText.SaveConnectionText);
 
         if (resp.IsSuccessStatusCode)
         {
@@ -136,7 +154,8 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
                 }).ToList()
         };
 
-        using var resp = await http.PostAsJsonAsync("api/sales/orders", payload, PostJsonOptions, ct);
+        using var resp = await TrySendSaveAsync(() => http.PostAsJsonAsync("api/sales/orders", payload, PostJsonOptions, ct), nameof(CreateOrderAsync));
+        if (resp is null) return new DeliverySaveResult(false, null, ApiErrorText.SaveConnectionText);
         if (resp.IsSuccessStatusCode)
         {
             var body = await resp.Content.ReadFromJsonAsync<DeliverySaveApiResponse>(JsonOptions, ct);
@@ -186,7 +205,8 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
                 }).ToList()
         };
 
-        using var resp = await http.PutAsJsonAsync($"api/sales/orders/{Uri.EscapeDataString(orderId)}", payload, PostJsonOptions, ct);
+        using var resp = await TrySendSaveAsync(() => http.PutAsJsonAsync($"api/sales/orders/{Uri.EscapeDataString(orderId)}", payload, PostJsonOptions, ct), nameof(UpdateOrderAsync));
+        if (resp is null) return new DeliverySaveResult(false, null, ApiErrorText.SaveConnectionText);
         if (resp.IsSuccessStatusCode)
         {
             return new DeliverySaveResult(true, draft.DocumentNumber ?? orderId, null);
@@ -418,7 +438,7 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
         catch (Exception ex)
         {
             logger.LogWarning(ex, "거래명세서 고쳐 저장 실패");
-            return new DeliverySaveResult(false, null, "저장하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.");
+            return new DeliverySaveResult(false, null, ApiErrorText.SaveConnectionText);
         }
     }
 

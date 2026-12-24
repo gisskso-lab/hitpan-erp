@@ -5,13 +5,22 @@ using System.Net;
 using System.Net.Http;
 using System.Reflection;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using HitPan.Application.DTOs.Sales;
 using HitPan.Web.Models;
 using HitPan.Web.Services;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Abstractions;
+using Microsoft.AspNetCore.Mvc.ModelBinding.Validation;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Xunit;
 using UserService = HitPan.Application.Services.UserService;
 
@@ -194,11 +203,103 @@ public sealed class FirstRoundErpSmallFixGateTests
         Assert.Equal("알 수 없는 오류", ApiErrorText.Extract("", null));
     }
 
+    /// <summary>
+    /// 서버가 실제로 쓰는 요청 형 · 기본 검사 · 응답 만들기를 그대로 돌려 본문을 얻는다(손으로 지은 본문이 아니다).
+    /// </summary>
+    private static string ServerValidationBody(object request)
+    {
+        using var sp = new ServiceCollection().AddLogging().AddControllers().Services.BuildServiceProvider();
+        var ctx = new ActionContext(new DefaultHttpContext { RequestServices = sp }, new RouteData(), new ActionDescriptor());
+        sp.GetRequiredService<IObjectModelValidator>().Validate(ctx, null, "", request);
+        Assert.False(ctx.ModelState.IsValid, "검사에 걸려야 할 요청이 그냥 지나갔다 — 시험이 헛돈다.");
+
+        var result = Assert.IsAssignableFrom<ObjectResult>(
+            sp.GetRequiredService<IOptions<ApiBehaviorOptions>>().Value.InvalidModelStateResponseFactory(ctx));
+        return JsonSerializer.Serialize(result.Value, result.Value!.GetType(),
+            sp.GetRequiredService<IOptions<JsonOptions>>().Value.JsonSerializerOptions);
+    }
+
+    [Fact]
+    public void 실패글_서버_기본검사는_어느_칸인지_한글로()
+    {
+        var line = new CreateSalesOrderItemRequest { ItemId = "I1", OrderedQty = 1 };
+
+        var noPartner = ServerValidationBody(new CreateQuotationRequest { Items = { new QuotationItemDto { ItemId = "I1", Qty = 1 } } });
+        Assert.Contains("One or more validation errors occurred.", noPartner, StringComparison.Ordinal);   // 영어 본문이 맞나
+        Assert.Equal("거래처 칸을 확인해 주세요.", ApiErrorText.Extract(noPartner, 400));
+
+        Assert.Equal("품목 · 거래처 칸을 확인해 주세요.",
+            ApiErrorText.Extract(ServerValidationBody(new CreateSalesOrderRequest()), 400));
+        Assert.Equal("2번째 줄 품목 칸을 확인해 주세요. 2번째 줄 수량은 0보다 커야 합니다.",
+            ApiErrorText.Extract(ServerValidationBody(new CreateSalesOrderRequest
+            {
+                PartnerId = "P1",
+                Items = { line, new CreateSalesOrderItemRequest() }
+            }), 400));
+        Assert.Equal("할인금액은 음수일 수 없습니다.",
+            ApiErrorText.Extract(ServerValidationBody(new UpdateDeliveryDto { DiscountAmount = -1 }), 400));
+    }
+
+    [Theory]
+    [InlineData("{\"$.quoteDate\":[\"The JSON value could not be converted to System.DateTime.\"],\"request\":[\"The request field is required.\"]}", "일자 칸을 확인해 주세요.")]
+    [InlineData("{\"$.items[0].qty\":[\"The JSON value could not be converted.\"]}", "1번째 줄 수량 칸을 확인해 주세요.")]
+    [InlineData("{\"SomethingNew\":[\"The SomethingNew field is required.\"]}", "빠진 칸이 없는지 확인해 주세요.")]
+    [InlineData("{}", "빠진 칸이 없는지 확인해 주세요.")]
+    [InlineData("{\"A.PartnerId\":[\"x\"],\"Qty\":[\"x\"],\"UnitPrice\":[\"x\"],\"Memo\":[\"x\"]}", "거래처 · 수량 · 단가 칸 등을 확인해 주세요.")]
+    public void 실패글_기본검사_본문의_다른_꼴(string errors, string expected) =>
+        Assert.Equal(expected, ApiErrorText.Extract(
+            "{\"title\":\"One or more validation errors occurred.\",\"status\":400,\"errors\":" + errors + "}", 400));
+
+    [Fact]
+    public void 실패글_약관_거절은_한글이고_서버가_적은_문장은_그대로()
+    {
+        // 서버가 보내는 이름표를 소스에서 확인한다 — 서버가 이름을 바꾸면 여기서 드러난다.
+        Assert.Contains("forbidden_terms_consent",
+            TestSource.Read("src", "HitPan.API", "Middleware", "TermsConsentMiddleware.cs"), StringComparison.Ordinal);
+        Assert.Equal("약관 동의가 필요합니다. 약관에 동의한 뒤 다시 시도해 주세요.",
+            ApiErrorText.Extract("{\"error\":\"forbidden_terms_consent\",\"required_version\":\"v1\",\"redirect\":\"/terms\"}", 403));
+        Assert.Equal("먼저 온 문장", ApiErrorText.Extract("{\"message\":\"먼저 온 문장\",\"errors\":{\"PartnerId\":[\"x\"]}}", 400));
+    }
+
+    [Theory]
+    [InlineData("수주 새로")]
+    [InlineData("수주 고침")]
+    [InlineData("명세서 새로")]
+    [InlineData("명세서 고침")]
+    public async Task 저장중_인터넷이_끊기면_한글로_알리고_기록을_남긴다(string which)
+    {
+        foreach (var broken in new Exception[] { new HttpRequestException("TypeError: Failed to fetch"), new TaskCanceledException("timeout") })
+        {
+            var log = new ListLogger<DeliveryService>();
+            var saved = await SaveAsync(which, Client(_ => throw broken), log);
+            Assert.False(saved.Ok);
+            Assert.Equal("저장하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.", saved.Error);
+            Assert.Contains(log.Lines, l => l.Level == LogLevel.Warning);
+        }
+    }
+
+    /// <summary>글자 — 세 화면의 저장이 예외 글을 띄우지 않고 기록에 남기는가. 동작은 재실측 몫.</summary>
+    [Theory]
+    [InlineData("QuotationPage.razor.cs")]
+    [InlineData("SalesOrderPage.razor.cs")]
+    [InlineData("DeliveryPage.razor")]
+    public void 글자_저장_화면은_예외글을_안띄운다(string file)
+    {
+        var src = TestSource.Read("src", "HitPan.Web", "Pages", "Sales", file);
+        var start = src.IndexOf("private async Task SaveAsync()", StringComparison.Ordinal);
+        Assert.True(start >= 0, "저장 함수를 못 찾았다 — 시험이 헛돈다.");
+        var end = src.IndexOf("    private ", start + 20, StringComparison.Ordinal);
+        var save = src[start..end];
+        Assert.Contains("Logger.LogWarning(ex", save, StringComparison.Ordinal);
+        Assert.Contains("ApiErrorText.SaveConnectionText", save, StringComparison.Ordinal);
+        Assert.DoesNotContain("ex.Message", save, StringComparison.Ordinal);
+    }
+
     /// <summary>저장 여섯 길을 이름으로 부른다. 돌려주는 값 = (됐나, 화면에 보일 글).</summary>
-    private static async Task<(bool Ok, string? Error)> SaveAsync(string which, HttpClient http)
+    private static async Task<(bool Ok, string? Error)> SaveAsync(string which, HttpClient http, ILogger<DeliveryService>? log = null)
     {
         var quotations = new QuotationService(http);
-        var deliveries = new DeliveryService(http, NullLogger<DeliveryService>.Instance);
+        var deliveries = new DeliveryService(http, log ?? NullLogger<DeliveryService>.Instance);
         switch (which)
         {
             case "견적 새로":

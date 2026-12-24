@@ -25,6 +25,87 @@ public static class ApiErrorText
     /// </summary>
     public const string ForbiddenText = "이 기능에 접근할 권한이 없습니다. 관리자에게 문의하세요.";
 
+    /// <summary>20261225 (DF-E-200-⑵) — 저장 요청이 서버에 닿지 못했을 때 쓰는 글(견적 · 수주 · 거래명세서 같은 글).</summary>
+    public const string SaveConnectionText = "저장하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.";
+
+    /// <summary>서버 기본 검사에 걸렸는데 어느 칸인지 모를 때 쓰는 글.</summary>
+    public const string CheckInputText = "빠진 칸이 없는지 확인해 주세요.";
+
+    /// <summary>약관에 동의하지 않아 서버가 거절했을 때 쓰는 글. 약관 화면으로 보내는 일은 여기서 하지 않는다.</summary>
+    public const string TermsRequiredText = "약관 동의가 필요합니다. 약관에 동의한 뒤 다시 시도해 주세요.";
+
+    /// <summary>서버가 문장 없이 영문 이름표만 주는 거절 → 화면 글.</summary>
+    private static readonly Dictionary<string, string> CodeTexts = new(StringComparer.Ordinal)
+    {
+        ["forbidden_terms_consent"] = TermsRequiredText
+    };
+
+    /// <summary>서버 기본 검사가 알려 주는 칸 이름(영문) → 화면에서 부르는 이름.</summary>
+    private static readonly Dictionary<string, string> FieldNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["PartnerId"] = "거래처",
+        ["EmployeeId"] = "담당자",
+        ["QuoteDate"] = "일자",
+        ["OrderDate"] = "일자",
+        ["DeliveryDate"] = "일자",
+        ["ValidUntil"] = "유효기간",
+        ["Items"] = "품목",
+        ["ItemId"] = "품목",
+        ["ItemName"] = "품목",
+        ["Qty"] = "수량",
+        ["OrderedQty"] = "수량",
+        ["UnitPrice"] = "단가",
+        ["DiscountRate"] = "할인율",
+        ["Amount"] = "공급가액",
+        ["SupplyAmount"] = "공급가액",
+        ["VatAmount"] = "부가세",
+        ["WarehouseId"] = "창고",
+        ["Memo"] = "비고"
+    };
+
+    /// <summary>
+    /// 서버 기본 검사 응답의 <c>errors</c>(칸 → 글 목록)를 한글 한 줄로. 서버가 한글로 적은 글은 그대로 쓰고,
+    /// 영어 글이면 칸 이름만 옮긴다. 아는 칸이 하나도 없으면 <see cref="CheckInputText"/>.
+    /// </summary>
+    private static string ValidationText(System.Text.Json.JsonElement errors)
+    {
+        const int Shown = 3;   // 품목이 수십 줄이면 알림이 화면을 덮는다
+        var sentences = new List<string>();
+        var fields = new List<string>();
+
+        foreach (var entry in errors.EnumerateObject())
+        {
+            // 「Items[2].Qty」 · 「$.items[2].qty」 → 3번째 줄 · Qty
+            var row = System.Text.RegularExpressions.Regex.Match(entry.Name, @"\[(\d{1,6})\]");
+            var line = row.Success ? $"{int.Parse(row.Groups[1].Value) + 1}번째 줄 " : "";
+            var name = entry.Name[(entry.Name.LastIndexOf('.') + 1)..];
+            var bracket = name.IndexOf('[');
+            if (bracket >= 0) name = name[..bracket];
+
+            var korean = entry.Value.ValueKind == System.Text.Json.JsonValueKind.Array
+                ? entry.Value.EnumerateArray()
+                    .Where(m => m.ValueKind == System.Text.Json.JsonValueKind.String)
+                    .Select(m => m.GetString()!.Trim())
+                    .FirstOrDefault(HasHangul)
+                : null;
+
+            if (korean is not null) sentences.Add(line + korean);
+            else if (FieldNames.TryGetValue(name, out var label)) fields.Add(line + label);
+        }
+
+        sentences = sentences.Distinct().ToList();
+        fields = fields.Distinct().ToList();
+        if (sentences.Count == 0 && fields.Count == 0) return CheckInputText;
+
+        var parts = new List<string>();
+        if (fields.Count > 0)
+            parts.Add(string.Join(" · ", fields.Take(Shown)) + (fields.Count > Shown ? " 칸 등을" : " 칸을") + " 확인해 주세요.");
+        parts.AddRange(sentences.Take(Shown));
+        return string.Join(" ", parts);
+    }
+
+    private static bool HasHangul(string text) => text.Any(c => c is >= '가' and <= '힣');
+
     /// <summary>
     /// 실패 본문 → 표시 문장. 서버는 <c>{"message":"…"}</c> 또는 <c>{"error":"…"}</c> 로 준다.
     /// </summary>
@@ -46,11 +127,18 @@ public static class ApiErrorText
             {
                 foreach (var key in new[] { "message", "error", "title", "detail" })
                 {
+                    // 서버 기본 검사 응답의 title 은 늘 같은 영어 한 줄이다 → 그 앞에서 칸별 까닭을 읽는다(DF-E-200-⑵).
+                    if (key == "title"
+                        && doc.RootElement.TryGetProperty("errors", out var errors)
+                        && errors.ValueKind == System.Text.Json.JsonValueKind.Object)
+                        return ValidationText(errors);
+
                     if (doc.RootElement.TryGetProperty(key, out var v)
                         && v.ValueKind == System.Text.Json.JsonValueKind.String)
                     {
                         var s = v.GetString();
-                        if (!string.IsNullOrWhiteSpace(s)) return s!.Trim();
+                        if (!string.IsNullOrWhiteSpace(s))
+                            return CodeTexts.TryGetValue(s!.Trim(), out var known) ? known : s!.Trim();
                     }
                 }
             }

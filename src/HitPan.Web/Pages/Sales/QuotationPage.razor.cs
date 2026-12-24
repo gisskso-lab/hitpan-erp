@@ -294,7 +294,7 @@ public partial class QuotationPage : ComponentBase
             Logger.LogWarning(ex, "견적서 저장 중 오류 (서버 저장 끝남: {Saved})", saved);
             Snackbar.Add(saved
                 ? "견적서는 저장되었지만 저장한 내용을 다시 불러오지 못했습니다. 견적서 목록에서 확인해 주세요."
-                : "저장하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.", Severity.Error);
+                : ApiErrorText.SaveConnectionText, Severity.Error);
             return;
         }
 
