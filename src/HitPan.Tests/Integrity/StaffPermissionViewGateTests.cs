@@ -146,6 +146,84 @@ public sealed class StaffPermissionViewGateTests
             "🔴 USERS 줄의 네 칸이 남았다 — 다음에 「전체허용에 딸려 켜진 것」으로 잘못 읽힐 수 있다.");
     }
 
+    // ══ G-4 ⓔ — 옛 판에서 전체허용을 누른 뒤 단계를 따로 고른 직원 ══
+
+    /// <summary>
+    /// 옛 판이 남긴 자료 꼴: 전체허용은 세 줄 다섯 칸을 모두 켰고, 그 뒤 단계를 고르면 보기 칸만 바뀌었다.
+    /// 옛 저장은 뒤 두 줄의 네 칸만 껐다. 그래서 <c>USERS</c> 줄의 네 칸이 남는다.
+    /// </summary>
+    private static MenuPermissionDto[] OldSelectAllThenLevel(int level) =>
+    [
+        Row("USERS", level >= 1, true, true, true, true),
+        Row("USERS_ACCOUNT", view: level >= 2),
+        Row("USERS_SEAT", view: level >= 3),
+    ];
+
+    [Theory(DisplayName = "G-4 ⓔ 🔴 옛 판에서 전체허용 뒤 단계를 따로 고른 직원 — 2단계는 그대로 · 1 · 3단계는 전체허용만 누른 것과 자료가 같아 0 · 판정 = 화면 = 그대로 다시 저장한 뒤")]
+    [InlineData(0, 0)]
+    [InlineData(1, 0)] // 계정설정 줄이 없던 때의 전체허용(USERS 한 줄만 다 켜짐)과 같은 꼴 → 막는 쪽
+    [InlineData(2, 2)] // 전체허용은 두 줄을 함께 켠다 → 2 켜짐 · 3 꺼짐은 따로 골라야만 생긴다(DC-753 「막지 않음」)
+    [InlineData(3, 0)] // 전체허용만 누른 것과 세 줄이 똑같다 → 막는 쪽
+    public async Task G4e_전체허용_뒤에_고른_단계(int picked, int expected)
+    {
+        var db = new MemoryDb();
+        foreach (var r in OldSelectAllThenLevel(picked)) db.Put(Tenant, Staff, r);
+        db.Put(Tenant, Staff, AllOn("COLLECTION"));
+
+        var svc = Service(db);
+        Assert.Equal(expected, await svc.GetUsersLevelAsync(Staff, Tenant));
+        Assert.Equal(PermissionService.UsersLevelCodes.Take(expected).Append("COLLECTION").Order(StringComparer.Ordinal),
+            (await svc.GetViewableMenusAsync(Staff, Tenant)).Order(StringComparer.Ordinal));
+
+        var shown = await svc.GetAsync(Staff, Tenant);
+        Assert.NotNull(shown);
+        AssertClean(expected, code => shown.Permissions.Single(p => p.MenuCode == code), "화면에 내려 주는 값");
+
+        // 대표님이 다른 권한만 고치려고 받은 값을 그대로 저장해도 단계가 안 바뀐다 · 저장 뒤에는 네 칸이 안 남는다
+        await svc.SaveAsync(new SavePermissionsDto { UserId = Staff, Permissions = shown.Permissions }, Tenant);
+        Assert.Equal(expected, await svc.GetUsersLevelAsync(Staff, Tenant));
+        AssertClean(expected, code => db.Find(Tenant, Staff, code)!, "저장된 값");
+    }
+
+    [Fact(DisplayName = "G-4 ⓔ2 🔴 네 칸이 켜진 채 보낸 저장(업데이트 전에 열어 둔 화면) — 2단계는 2로 저장 · 네 칸은 지워짐 / 0으로 보이던 직원에게 1 · 3을 다시 고르면 그 단계")]
+    public async Task G4e2_다시_고르면_모호하지_않다()
+    {
+        var db = new MemoryDb();
+        var svc = Service(db);
+        await svc.SaveAsync(new SavePermissionsDto
+        {
+            UserId = Staff,
+            Permissions =
+            {
+                AllOn("USERS"), AllOn("USERS_ACCOUNT"), Row("USERS_SEAT", false, true, true, true, true)
+            }
+        }, Tenant);
+        Assert.Equal(2, await svc.GetUsersLevelAsync(Staff, Tenant));
+        AssertClean(2, code => db.Find(Tenant, Staff, code)!, "저장된 값");
+
+        foreach (var level in new[] { 1, 3 })
+        {
+            foreach (var r in OldSelectAllThenLevel(level)) db.Put(Tenant, Staff, r);
+            var shown = (await svc.GetAsync(Staff, Tenant))!.Permissions;
+            for (var i = 0; i < 3; i++) shown.Single(p => p.MenuCode == PermissionService.UsersLevelCodes[i]).CanView = level >= i + 1;
+            await svc.SaveAsync(new SavePermissionsDto { UserId = Staff, Permissions = shown }, Tenant);
+            Assert.Equal(level, await svc.GetUsersLevelAsync(Staff, Tenant));
+        }
+    }
+
+    /// <summary>세 줄이 단계와 같고(보기 칸) 나머지 네 칸은 꺼져 있나.</summary>
+    private static void AssertClean(int level, Func<string, MenuPermissionDto> row, string where)
+    {
+        for (var i = 0; i < 3; i++)
+        {
+            var code = PermissionService.UsersLevelCodes[i];
+            var r = row(code);
+            Assert.True(r.CanView == level >= i + 1, $"🔴 {where} — {code} 보기 칸이 판정({level}단계)과 다르다.");
+            Assert.False(r.CanCreate || r.CanUpdate || r.CanDelete || r.CanExport,
+                $"🔴 {where} — {code} 의 네 칸이 남았다. 다음에 읽을 때 단계가 모호해진다.");
+        }
+    }
+
     // ══ G-4 ⓓ — 대표계정은 늘 3단계 ══
 
     [Fact(DisplayName = "G-4 ⓓ 🔴 대표계정 — 저장된 줄과 상관없이 단계 3(권한표를 읽지 않음)")]
@@ -243,6 +321,22 @@ public sealed class StaffPermissionViewGateTests
             asked++;
             return Task.FromException<List<string>>(new InvalidOperationException("g5 판정 실패"));
         }
+    }
+
+    [Theory(DisplayName = "G-5 ⓕ 🔴 첫 화면이 읽는 판정 — 옛 서버(칸 없음) = 옛 동작 · 칸이 null(서버 판정 실패) = 「못 받음」 · 목록 = 켠 메뉴만")]
+    [InlineData("{\"level\":0}", true)]
+    [InlineData("{\"level\":0,\"viewMenus\":null}", null)]
+    [InlineData("{\"level\":0,\"viewMenus\":[]}", false)]
+    [InlineData("{\"level\":0,\"viewMenus\":[\"HR\"]}", false)]
+    [InlineData("{\"level\":0,\"viewMenus\":[\"accounting\"]}", true)]
+    public void G5f_못_받음과_권한없음은_다르다(string json, bool? expected)
+    {
+        var web = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
+        var me = System.Text.Json.JsonSerializer.Deserialize<HitPan.Web.Services.UsersLevelModel>(json, web);
+        Assert.Equal(expected, HitPan.Web.Services.UsersLevelModel.CanViewOrUnknown(me, "ACCOUNTING"));
+        Assert.Null(HitPan.Web.Services.UsersLevelModel.CanViewOrUnknown(null, "ACCOUNTING")); // my-level 자체를 못 받음
+        // 돈을 안 그리는 자리(업체 화면)의 옛 동작은 그대로 — 못 받으면 부르고 서버가 판정
+        Assert.Equal(expected ?? true, HitPan.Web.Services.UsersLevelModel.CanView(me, "ACCOUNTING"));
     }
 
     // ══ 받침 ══
