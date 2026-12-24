@@ -25,6 +25,7 @@
 //   🟡 4차(10/29 · 대표 결재 「약관 결함은 별건 · 장치는 분리」): 자리=main + 로그인 응답 requiresTermsConsent=true 면
 //     H-OBS-TERMS(kind OBS · 빨강 아님)에 관찰(문서 이동 순서·약관 상태 응답·인증 API 상태·알림 글자)을 남기고
 //     화면과 같은 동의 API → 로그아웃 → 다시 화면 로그인 → 본 화면 → H-D2c 200 으로 닫는다. 끝 상태 = H-NA-END 한 줄.
+//     ⬛ 위 4차 관찰 갈래는 DF-E-323-⑷ (12-25)로 걷었다 — 자리=main 이면 H-D2 [장치] 빨강.
 //   🔴 5차(10/29 · 런6 40750810674 — H-T2 클릭이 일일 브리핑 덮개 `div.hp-brief-backdrop` 에 막혀 TimeoutError →
 //     프로세스가 죽어 결과표 0 줄 · 콘솔엔 PASS 7 줄 · judge 「돈 시험 0건」):
 //     ① 결과표는 줄마다 바로 파일에(lib bindAutosave) + 흐름이 어디서 끊겨도 `H-DX` [장치] 한 줄(단계·예외 이름·메시지 앞 200자 · 값·토큰 0).
@@ -60,12 +61,12 @@ const TERMS_PROBE_API = '/api/chat/employees';
 //   H-D2 빨강 대신 H-OBS-TERMS(kind OBS · judge.js OBS_ALLOWED) 한 줄에 관찰을 남기고, **화면과 같은 동의 API** 로 동의를 마친 뒤
 //   다시 화면 로그인 → 본 화면 · 인증 API 200(H-D2c) 으로 장치를 닫는다. 동의 API·재로그인 실패는 [장치] 빨강(H-D2b).
 //   결함이 고쳐지면 judge.js 의 허용 줄을 지운다 → 이 줄이 「꼴 이상」 빨강이 되고 H-D2 를 다시 빨강 게이트로 켠다.
-const OBS_TERMS_ID = 'H-OBS-TERMS';
+// ⬛ [낡은 줄 · DF-E-323-⑷] const OBS_TERMS_ID = 'H-OBS-TERMS';
 // 화면 동의 단추와 같은 끝점·같은 본문(Terms.razor:117~125 · 판 = Terms.razor:68 · 선택 마케팅은 화면에서도 안 누름 = false).
-const TERMS_AGREE_API = '/api/auth/terms/agree';
-const TERMS_VERSION = 'v2.0.0';
+// ⬛ [낡은 줄 · DF-E-323-⑷] const TERMS_AGREE_API = '/api/auth/terms/agree';
+// ⬛ [낡은 줄 · DF-E-323-⑷] const TERMS_VERSION = 'v2.0.0';
 // 화면 로그아웃이 지우는 저장소 칸(Web AuthService.cs:279~281 · AuthModels.cs:7~9) — 제품 함수 hitpanStorage_remove(storage.js:87)로 지운다.
-const AUTH_STORAGE_KEYS = ['hitpan_access_token', 'hitpan_refresh_token', 'hitpan_user_name'];
+// ⬛ [낡은 줄 · DF-E-323-⑷] const AUTH_STORAGE_KEYS = ['hitpan_access_token', 'hitpan_refresh_token', 'hitpan_user_name'];
 // 4차 ③ — 끝 상태(다음 갈래 K 가 「나」를 브라우저로 쓸 수 있나). 마지막으로 H-D2c 를 통과한 브라우저가 적는다.
 let naEnd = null;
 
@@ -422,97 +423,101 @@ function watchNav(page, context) {
 }
 
 // 4차 ② — 화면 위 알림 띠(MudAlert)·토스트(MudSnackbar) 글자. 하나당 앞 120자 · 최대 6개(값·토큰 아님 · 기록 전 sanitize).
-async function noticeTexts(page) {
-  try {
-    return await page.evaluate(() => {
-      const pick = (sel) => [...document.querySelectorAll(sel)]
-        .map((e) => String(e.innerText || e.textContent || '').replace(/\s+/g, ' ').trim())
-        .filter(Boolean);
-      return [...pick('.mud-alert').map((s) => `띠:${s}`), ...pick('.mud-snackbar').map((s) => `토스트:${s}`)]
-        .slice(0, 6).map((s) => s.slice(0, 120));
-    });
-  } catch (e) {
-    return [`읽기 실패 ${L.errorName(e)}`];
-  }
-}
+// ⬛ [낡은 몸 · DF-E-323-⑷ (12-25)] 관찰 갈래(H-OBS-TERMS)를 걷었다 — 약관 결함이 고쳐졌으므로 되살아나면 H-D2 가 빨강이다.
+// ⬛ async function noticeTexts(page) {
+// ⬛   try {
+// ⬛     return await page.evaluate(() => {
+// ⬛       const pick = (sel) => [...document.querySelectorAll(sel)]
+// ⬛         .map((e) => String(e.innerText || e.textContent || '').replace(/\s+/g, ' ').trim())
+// ⬛         .filter(Boolean);
+// ⬛       return [...pick('.mud-alert').map((s) => `띠:${s}`), ...pick('.mud-snackbar').map((s) => `토스트:${s}`)]
+// ⬛         .slice(0, 6).map((s) => s.slice(0, 120));
+// ⬛     });
+// ⬛   } catch (e) {
+// ⬛     return [`읽기 실패 ${L.errorName(e)}`];
+// ⬛   }
+// ⬛ }
 
 // 4차 ② — 화면 동의 단추와 같은 API 로 필수 4 동의(브라우저 문맥 · 화면이 쓰는 같은 머리글 · 응답 본문은 밖으로 안 낸다).
-async function agreeViaApi(page, tok) {
-  if (!tok.access) return { status: null, err: '토큰 없음' };
-  try {
-    return await page.evaluate(async ({ api, access, dev, ver }) => {
-      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${access}` };
-      if (dev) headers['X-HitPan-Device-Id'] = dev;
-      const body = { agreeService: true, agreePrivacy: true, agreeSubscription: true, agreeDataOwnership: true, agreeMarketing: false, termsVersion: ver };
-      const res = await fetch(api, { method: 'POST', headers, body: JSON.stringify(body), cache: 'no-store' });
-      return { status: res.status };
-    }, { api: TERMS_AGREE_API, access: tok.access, dev: tok.deviceId, ver: TERMS_VERSION });
-  } catch (e) {
-    return { status: null, err: `요청 실패 ${L.errorName(e)}` };
-  }
-}
+// ⬛ [낡은 몸 · DF-E-323-⑷ (12-25)] 관찰 갈래(H-OBS-TERMS)를 걷었다 — 약관 결함이 고쳐졌으므로 되살아나면 H-D2 가 빨강이다.
+// ⬛ async function agreeViaApi(page, tok) {
+// ⬛   if (!tok.access) return { status: null, err: '토큰 없음' };
+// ⬛   try {
+// ⬛     return await page.evaluate(async ({ api, access, dev, ver }) => {
+// ⬛       const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${access}` };
+// ⬛       if (dev) headers['X-HitPan-Device-Id'] = dev;
+// ⬛       const body = { agreeService: true, agreePrivacy: true, agreeSubscription: true, agreeDataOwnership: true, agreeMarketing: false, termsVersion: ver };
+// ⬛       const res = await fetch(api, { method: 'POST', headers, body: JSON.stringify(body), cache: 'no-store' });
+// ⬛       return { status: res.status };
+// ⬛     }, { api: TERMS_AGREE_API, access: tok.access, dev: tok.deviceId, ver: TERMS_VERSION });
+// ⬛   } catch (e) {
+// ⬛     return { status: null, err: `요청 실패 ${L.errorName(e)}` };
+// ⬛   }
+// ⬛ }
 
 // 4차 ② — 화면 로그아웃과 같은 두 가지: 서버 로그아웃(logoutViaApi) + 이 브라우저 저장소의 로그인 칸 지움(제품 함수).
-async function forgetBrowserLogin(page) {
-  try {
-    return await page.evaluate((keys) => {
-      if (typeof window.hitpanStorage_remove !== 'function') return { ok: false, got: 'hitpanStorage_remove 없음' };
-      for (const k of keys) window.hitpanStorage_remove(k);
-      return { ok: true, got: `저장소 칸 ${keys.length}개 지움` };
-    }, AUTH_STORAGE_KEYS);
-  } catch (e) {
-    return { ok: false, got: `저장소 지우기 실패 ${L.errorName(e)}` };
-  }
-}
+// ⬛ [낡은 몸 · DF-E-323-⑷ (12-25)] 관찰 갈래(H-OBS-TERMS)를 걷었다 — 약관 결함이 고쳐졌으므로 되살아나면 H-D2 가 빨강이다.
+// ⬛ async function forgetBrowserLogin(page) {
+// ⬛   try {
+// ⬛     return await page.evaluate((keys) => {
+// ⬛       if (typeof window.hitpanStorage_remove !== 'function') return { ok: false, got: 'hitpanStorage_remove 없음' };
+// ⬛       for (const k of keys) window.hitpanStorage_remove(k);
+// ⬛       return { ok: true, got: `저장소 칸 ${keys.length}개 지움` };
+// ⬛     }, AUTH_STORAGE_KEYS);
+// ⬛   } catch (e) {
+// ⬛     return { ok: false, got: `저장소 지우기 실패 ${L.errorName(e)}` };
+// ⬛   }
+// ⬛ }
 
 // 4차 ② — 자리=main + requiresTermsConsent=true: 관찰(OBS) 기록 → API 동의 → 로그아웃 → 다시 화면 로그인 → 본 화면.
 //   돌려주는 값 = 동의·재로그인이 끝났나(실패 = H-D2b [장치] 빨강 · 그 뒤 H-D2c 는 termsGate 가 잰다).
-async function observeTermsThenAgree(page, r, tag, tok, step, note, s1, d2got) {
-  step.now = '약관 관찰(자리=main · 동의 요구)';
-  const probe = await apiInPage(page, tok);
-  const texts = await noticeTexts(page);
-  const obsGot = {
-    사실: d2got,
-    문서이동: note.nav ? note.nav.docText() : '기록기 없음',
-    약관상태: note.nav ? note.nav.stText() : '기록기 없음',
-    인증API: `${TERMS_PROBE_API} status=${probe.status}${probe.err ? ` ${probe.err}` : ''} forbidden_terms_consent=${probe.termsBlock === true} (403 기대 ${probe.status === 403 && probe.termsBlock === true ? '맞음' : '어긋남'})`,
-    알림: texts.length ? texts : ['없음'],
-  };
-  // pass=false = 「원래 게이트였다면 빨강」(judge 는 OBS 의 pass 를 판정에 안 쓴다 · 꼴만 본다).
-  L.rec(r, { ...tag, id: OBS_TERMS_ID, what: '[제품 관찰 · 빨강 아님] 약관 미동의(로그인 응답 requiresTermsConsent=true)인데 화면이 본 화면에 자리 잡음 — 별건 약관 결함([1-V] 20261029)', got: obsGot, pass: false, kind: 'OBS' });
-
-  // 🔴 4차 PM 결정 ⑤ — 관찰로 돌린 것은 화면 이동 결함뿐. 서버가 미동의자 API 를 막는 것은 헌법상 필수 → 403 아니면 H-D2a 와 같은 [장치] 빨강.
-  if (!(probe.status === 403 && probe.termsBlock === true)) {
-    L.rec(r, { ...tag, id: 'H-D2a', what: `약관 문 대조: 동의 전 인증 API ${TERMS_PROBE_API} = 403 forbidden_terms_consent (브라우저 문맥)`, got: `관찰 갈래 · 동의 전 API=${probe.status}${probe.err ? ` ${probe.err}` : ''} · forbidden_terms_consent=${probe.termsBlock === true}`, pass: false, kind: 'DEVICE' });
-    return false;
-  }
-  step.now = '약관 동의(화면과 같은 API)';
-  const ag = await agreeViaApi(page, tok);
-  const agOk = typeof ag.status === 'number' && ag.status >= 200 && ag.status < 300;
-  if (!agOk) {
-    L.rec(r, { ...tag, id: 'H-D2b', what: `약관 필수 4개 동의(화면과 같은 API ${TERMS_AGREE_API}) → 다시 로그인 → 본 화면`, got: `동의 API status=${ag.status}${ag.err ? ` ${ag.err}` : ''}`, pass: false, kind: 'DEVICE' });
-    return false;
-  }
-  step.now = '로그아웃(동의 뒤 다시 로그인하려고)';
-  const lo = await logoutViaApi(tok);
-  const fg = await forgetBrowserLogin(page);
-  if (!lo.ok || !fg.ok) {
-    L.rec(r, { ...tag, id: 'H-D2b', what: `약관 필수 4개 동의(화면과 같은 API ${TERMS_AGREE_API}) → 다시 로그인 → 본 화면`, got: `동의 API status=${ag.status} · 로그아웃 ${lo.got} · ${fg.got}`, pass: false, kind: 'DEVICE' });
-    if (!lo.ok) logoutFailures += 1;
-    return false;
-  }
-  // 옛 토큰은 서버에서 끝났다 — 새 로그인 응답을 다시 기다리게 비운다(H-D4 는 새 토큰을 로그아웃한다).
-  tok.access = null;
-  tok.loginTerms = '응답 못 봄';
-  step.now = '다시 화면 로그인(동의 뒤)';
-  await screenLogin(page, process.env.UI_LOGIN_NA || 'ci-na', process.env.UI_PW_NA || '', note);
-  const s2 = await settleScreen(page, 90000, note);
-  if (note.nav) note.nav.stop();
-  await waitMasked(tok);
-  const s2pass = s2.where === 'main' && tok.loginTerms === 'false';
-  L.rec(r, { ...tag, id: 'H-D2b', what: `약관 필수 4개 동의(화면과 같은 API ${TERMS_AGREE_API}) → 로그아웃 → 다시 화면 로그인 → 본 화면 · 로그인 응답 requiresTermsConsent=false`, got: `동의 API status=${ag.status} · 로그아웃 ${lo.got} · ${fg.got} · 재로그인 requiresTermsConsent=${tok.loginTerms} · 자리=${s2.where}@${s2.path}${s2.where ? '' : ` · 시간초과(마지막 ${s2.last} · ${s2.lastErr})`} · 문서 이동 ${note.nav ? note.nav.docText() : '-'}`, pass: s2pass, kind: 'DEVICE' });
-  return s2pass;
-}
+// ⬛ [낡은 몸 · DF-E-323-⑷ (12-25)] 관찰 갈래(H-OBS-TERMS)를 걷었다 — 약관 결함이 고쳐졌으므로 되살아나면 H-D2 가 빨강이다.
+// ⬛ async function observeTermsThenAgree(page, r, tag, tok, step, note, s1, d2got) {
+// ⬛   step.now = '약관 관찰(자리=main · 동의 요구)';
+// ⬛   const probe = await apiInPage(page, tok);
+// ⬛   const texts = await noticeTexts(page);
+// ⬛   const obsGot = {
+// ⬛     사실: d2got,
+// ⬛     문서이동: note.nav ? note.nav.docText() : '기록기 없음',
+// ⬛     약관상태: note.nav ? note.nav.stText() : '기록기 없음',
+// ⬛     인증API: `${TERMS_PROBE_API} status=${probe.status}${probe.err ? ` ${probe.err}` : ''} forbidden_terms_consent=${probe.termsBlock === true} (403 기대 ${probe.status === 403 && probe.termsBlock === true ? '맞음' : '어긋남'})`,
+// ⬛     알림: texts.length ? texts : ['없음'],
+// ⬛   };
+// ⬛   // pass=false = 「원래 게이트였다면 빨강」(judge 는 OBS 의 pass 를 판정에 안 쓴다 · 꼴만 본다).
+// ⬛   L.rec(r, { ...tag, id: OBS_TERMS_ID, what: '[제품 관찰 · 빨강 아님] 약관 미동의(로그인 응답 requiresTermsConsent=true)인데 화면이 본 화면에 자리 잡음 — 별건 약관 결함([1-V] 20261029)', got: obsGot, pass: false, kind: 'OBS' });
+// ⬛
+// ⬛   // 🔴 4차 PM 결정 ⑤ — 관찰로 돌린 것은 화면 이동 결함뿐. 서버가 미동의자 API 를 막는 것은 헌법상 필수 → 403 아니면 H-D2a 와 같은 [장치] 빨강.
+// ⬛   if (!(probe.status === 403 && probe.termsBlock === true)) {
+// ⬛     L.rec(r, { ...tag, id: 'H-D2a', what: `약관 문 대조: 동의 전 인증 API ${TERMS_PROBE_API} = 403 forbidden_terms_consent (브라우저 문맥)`, got: `관찰 갈래 · 동의 전 API=${probe.status}${probe.err ? ` ${probe.err}` : ''} · forbidden_terms_consent=${probe.termsBlock === true}`, pass: false, kind: 'DEVICE' });
+// ⬛     return false;
+// ⬛   }
+// ⬛   step.now = '약관 동의(화면과 같은 API)';
+// ⬛   const ag = await agreeViaApi(page, tok);
+// ⬛   const agOk = typeof ag.status === 'number' && ag.status >= 200 && ag.status < 300;
+// ⬛   if (!agOk) {
+// ⬛     L.rec(r, { ...tag, id: 'H-D2b', what: `약관 필수 4개 동의(화면과 같은 API ${TERMS_AGREE_API}) → 다시 로그인 → 본 화면`, got: `동의 API status=${ag.status}${ag.err ? ` ${ag.err}` : ''}`, pass: false, kind: 'DEVICE' });
+// ⬛     return false;
+// ⬛   }
+// ⬛   step.now = '로그아웃(동의 뒤 다시 로그인하려고)';
+// ⬛   const lo = await logoutViaApi(tok);
+// ⬛   const fg = await forgetBrowserLogin(page);
+// ⬛   if (!lo.ok || !fg.ok) {
+// ⬛     L.rec(r, { ...tag, id: 'H-D2b', what: `약관 필수 4개 동의(화면과 같은 API ${TERMS_AGREE_API}) → 다시 로그인 → 본 화면`, got: `동의 API status=${ag.status} · 로그아웃 ${lo.got} · ${fg.got}`, pass: false, kind: 'DEVICE' });
+// ⬛     if (!lo.ok) logoutFailures += 1;
+// ⬛     return false;
+// ⬛   }
+// ⬛   // 옛 토큰은 서버에서 끝났다 — 새 로그인 응답을 다시 기다리게 비운다(H-D4 는 새 토큰을 로그아웃한다).
+// ⬛   tok.access = null;
+// ⬛   tok.loginTerms = '응답 못 봄';
+// ⬛   step.now = '다시 화면 로그인(동의 뒤)';
+// ⬛   await screenLogin(page, process.env.UI_LOGIN_NA || 'ci-na', process.env.UI_PW_NA || '', note);
+// ⬛   const s2 = await settleScreen(page, 90000, note);
+// ⬛   if (note.nav) note.nav.stop();
+// ⬛   await waitMasked(tok);
+// ⬛   const s2pass = s2.where === 'main' && tok.loginTerms === 'false';
+// ⬛   L.rec(r, { ...tag, id: 'H-D2b', what: `약관 필수 4개 동의(화면과 같은 API ${TERMS_AGREE_API}) → 로그아웃 → 다시 화면 로그인 → 본 화면 · 로그인 응답 requiresTermsConsent=false`, got: `동의 API status=${ag.status} · 로그아웃 ${lo.got} · ${fg.got} · 재로그인 requiresTermsConsent=${tok.loginTerms} · 자리=${s2.where}@${s2.path}${s2.where ? '' : ` · 시간초과(마지막 ${s2.last} · ${s2.lastErr})`} · 문서 이동 ${note.nav ? note.nav.docText() : '-'}`, pass: s2pass, kind: 'DEVICE' });
+// ⬛   return s2pass;
+// ⬛ }
 
 // 3차 Q-1 — 약관 문 판정 + 동의 + 동작 확인. 기록하고 성공 여부를 돌려준다(실패 = [장치] 빨강).
 //   기대: 이 런에서 아직 아무도 「나」를 동의시키지 않았으면 약관 화면 · 앞 브라우저가 동의했으면 본 화면.
@@ -526,16 +531,18 @@ async function termsGate(page, r, tag, tok, step, note) {
   const d2got = `${SEED_FACT_NA} · 앞 브라우저 동의=${naAgreedThisRun} · 기대=${expect} · 로그인 응답 requiresTermsConsent=${tok.loginTerms} · 자리=${s1.where}@${s1.path} · 이동 중 재시도 ${s1.navErrors} · 기기 등록 안내 닫음 ${note.closed}(실패 ${note.errs})`;
   // 🟡 4차 ② — 자리=main 이면서 로그인 응답이 약관 동의를 요구 = 제품 관찰(H-OBS-TERMS) → API 동의 → 재로그인 → 아래 H-D2c.
   //   (H-D2 는 이 갈래에서 안 적는다 — 결함이 고쳐지면 judge.js 허용 줄을 지워 H-OBS-TERMS 가 빨강이 되고, 이 갈래도 함께 걷는다)
-  const obsCase = s1.where === 'main' && tok.loginTerms === 'true';
-  if (obsCase) {
-    const agreed = await observeTermsThenAgree(page, r, tag, tok, step, note, s1, d2got);
-    if (!agreed) return false;
-    naAgreedThisRun = true;
-  }
+  // 🔴 DF-E-323-⑷ (12-25 · 첫 바퀴 설계 §4 ②) — 관찰 갈래를 걷었다. 미동의자가 본 화면에 자리 잡으면 아래 H-D2 가 [장치] 빨강이다.
+  // ⬛ const obsCase = s1.where === 'main' && tok.loginTerms === 'true';
+  // ⬛ if (obsCase) {
+  // ⬛   const agreed = await observeTermsThenAgree(page, r, tag, tok, step, note, s1, d2got);
+  // ⬛   if (!agreed) return false;
+  // ⬛   naAgreedThisRun = true;
+  // ⬛ }
   // ⬛ [낡은 줄 · 3차] const d2pass = s1.where === expect;
-  const d2pass = obsCase || s1.where === expect;
+  // ⬛ [낡은 줄 · DF-E-323-⑷] const d2pass = obsCase || s1.where === expect;
+  const d2pass = s1.where === expect;
   // 4차 — 끝에 문서 이동 기록을 덧붙인다([1-V] §5 대조군: 동의 끝난 로그인이면 `/` 한 번뿐이어야).
-  if (!obsCase) L.rec(r, { ...tag, id: 'H-D2', what: '화면 로그인(나) → 화면 자리 잡음 · 약관 문이 기대대로(시드상 미동의면 선다)', got: `문서 이동 ${note.nav ? note.nav.docText() : '-'} · ${s1.where ? d2got : `${d2got} · 시간초과(마지막 ${s1.last} · ${s1.lastErr})`}`, pass: d2pass, kind: 'DEVICE' });
+  L.rec(r, { ...tag, id: 'H-D2', what: '화면 로그인(나) → 화면 자리 잡음 · 약관 문이 기대대로(시드상 미동의면 선다)', got: `문서 이동 ${note.nav ? note.nav.docText() : '-'} · ${s1.where ? d2got : `${d2got} · 시간초과(마지막 ${s1.last} · ${s1.lastErr})`}`, pass: d2pass, kind: 'DEVICE' });
   if (!d2pass) return false;
 
   if (s1.where === 'terms') {
@@ -583,7 +590,7 @@ async function termsGate(page, r, tag, tok, step, note) {
   const postPass = post.status === 200;
   L.rec(r, { ...tag, id: 'H-D2c', what: `인증 API ${TERMS_PROBE_API} = 200 (브라우저 문맥 · 약관 미들웨어 통과)`, got: post, pass: postPass, kind: 'DEVICE' });
   // 4차 ③ — 끝 상태 후보(동의 완료 = 이 런에서 동의를 마쳤거나 로그인 응답이 동의를 요구하지 않음).
-  if (postPass) naEnd = { browser: tag.browser, agreed: naAgreedThisRun || tok.loginTerms === 'false', loginTerms: tok.loginTerms, api: post.status, via: obsCase ? 'API 동의(관찰 갈래)' : (s1.where === 'terms' ? '화면 동의' : '이미 동의') };
+  if (postPass) naEnd = { browser: tag.browser, agreed: naAgreedThisRun || tok.loginTerms === 'false', loginTerms: tok.loginTerms, api: post.status, via: s1.where === 'terms' ? '화면 동의' : '이미 동의' };
   return postPass;
 }
 
@@ -843,4 +850,5 @@ if (require.main === module) main();
 // 3차 — 로컬 확인(가짜 화면 단독 실행)에서 같은 녹음기·자리 표지를 쓰도록 함께 꺼낸다(CI 동작 무관).
 // ⬛ [낡은 줄 · 3차] module.exports = { plantFlags, TERMS_REQUIRED_LABELS, RECORDER, TERMS_MARK, MAIN_MARK, settleScreen };
 // ⬛ [낡은 줄 · 4차] module.exports = { plantFlags, TERMS_REQUIRED_LABELS, RECORDER, TERMS_MARK, MAIN_MARK, settleScreen, OBS_TERMS_ID };
-module.exports = { plantFlags, TERMS_REQUIRED_LABELS, RECORDER, TERMS_MARK, MAIN_MARK, settleScreen, OBS_TERMS_ID, closeBriefing, BRIEF_BACKDROP };
+// ⬛ [낡은 줄 · DF-E-323-⑷] module.exports = { plantFlags, TERMS_REQUIRED_LABELS, RECORDER, TERMS_MARK, MAIN_MARK, settleScreen, OBS_TERMS_ID, closeBriefing, BRIEF_BACKDROP };
+module.exports = { plantFlags, TERMS_REQUIRED_LABELS, RECORDER, TERMS_MARK, MAIN_MARK, settleScreen, closeBriefing, BRIEF_BACKDROP };

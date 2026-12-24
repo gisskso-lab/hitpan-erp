@@ -4,6 +4,7 @@
 @inject HttpClient Http
 @inject NavigationManager Navigation
 @inject ISnackbar Snackbar
+@inject ILogger<Terms> Logger
 @using System.Net.Http.Json
 
 <PageTitle>약관 동의 — 히트판 ERP</PageTitle>
@@ -132,12 +133,15 @@
             else
             {
                 var body = await resp.Content.ReadAsStringAsync();
-                _error = $"동의 처리 실패 ({(int)resp.StatusCode}): {body}";
+                // ⬛ [낡은 줄 · DF-E-323-⑷] _error = $"동의 처리 실패 ({(int)resp.StatusCode}): {body}";
+                _error = TermsGateRule.SaveFailureText(body, (int)resp.StatusCode);
             }
         }
         catch (Exception ex)
         {
-            _error = $"동의 처리 실패: {ex.Message}";
+            // ⬛ [낡은 줄 · DF-E-323-⑷] _error = $"동의 처리 실패: {ex.Message}";
+            Logger.LogWarning(ex, "약관 동의 요청이 서버에 닿지 못했습니다.");
+            _error = TermsGateRule.SaveNotConnectedText;
         }
         finally
         {
