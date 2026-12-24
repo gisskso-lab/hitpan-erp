@@ -6,6 +6,7 @@
 @inject NavigationManager Nav
 @inject IJSRuntime JS
 @inject HttpClient Http
+@inject IHttpClientFactory HttpFactory
 @inject ILogger<SignupPage> Logger
 @using HitPan.Landing.Components.Pages.Landing.Components
 
@@ -207,6 +208,11 @@
     private string? _confirmedPlan;   // 본사 요금표에서 확인된 요금제 코드. 이 값과 같을 때만 가입을 보낸다
     private bool _planUnread;         // 요금표를 못 읽음(= 모른다. 「없다」가 아니다)
     private int _planCheck;           // 겹쳐 부르면 마지막 확인만 쓴다
+    // 본사가 답 없이 매달려도 가입 화면이 열리게 요금표 읽기를 이만큼만 기다린다. 넘으면 「못 읽음」이다.
+    private static readonly TimeSpan PlanReadLimit = TimeSpan.FromSeconds(5);
+    private TimeSpan _planReadLimit = PlanReadLimit;
+    private const string PlanGoneText = "지금은 가입할 수 없는 요금제입니다. 요금제 화면에서 다시 골라 주세요.";
+    private bool _planGone;           // 요금표는 읽었는데 그 요금제를 고를 수 없음
     private bool _bizUploaded;
     // _demoMode 필드 제거 — DEMO 영역 완전 저장하지 않음 (사장님 결재 2026-06-08)
 
@@ -435,8 +441,13 @@
         var planId = Plan ?? "basic";
         _confirmedPlan = null;
         _planUnread = false;
+        _planGone = false;
         _planLabel = "확인 중입니다";
-        var (read, planName) = await PricingPage.FindSignupPlanNameAsync(Http, Logger, planId);
+        // 제한 시간은 이 읽기에만 건다 — 함께 쓰는 Http 에 걸면 사업자번호 확인 · 가입 접수까지 짧아진다.
+        // ⬛ var (read, planName) = await PricingPage.FindSignupPlanNameAsync(Http, Logger, planId);
+        using var priceHttp = HttpFactory.CreateClient("backoffice");
+        priceHttp.Timeout = _planReadLimit;
+        var (read, planName) = await PricingPage.FindSignupPlanNameAsync(priceHttp, Logger, planId);
         if (check != _planCheck) return;
         if (!IsSignupAddress()) return;   // 요금표를 기다리는 사이 나간 고객은 끌어오지 않는다
         if (!read)
@@ -447,11 +458,27 @@
         }
         if (planName is null)
         {
+            _planGone = true;
+            // 양식을 다 채우고 보낸 고객에게는 까닭을 먼저 보인다. 기다리지 않아도 창이 닫힌 뒤에 옮겨 간다(브라우저가 온 차례대로 한다).
+            if (_submitting) _ = TellPlanGoneAsync();
             Nav.NavigateTo("/pricing");
             return;
         }
+        if (_error == PlanUnreadText) _error = null;   // 확인됐으니 앞의 실패 글만 거둔다. 다른 오류 글은 둔다
         _confirmedPlan = planId;
         _planLabel = $"{planName} · 베타1 기간 무료";
+    }
+
+    private async Task TellPlanGoneAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("alert", PlanGoneText);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "[Signup] 요금제 안내 창의 응답을 받지 못했다");
+        }
     }
 
     // 이 파일 맨 위 @page 두 주소만 가입 화면이다. /signup/verify 는 가입 화면이 아니다.
@@ -510,7 +537,7 @@
             {
                 await CheckPlanAsync();
                 if (!IsSignupAddress()) return;
-                _error = _confirmedPlan is null
+                _error = _planGone ? PlanGoneText : _confirmedPlan is null
                     ? PlanUnreadText
                     : "요금제를 확인했습니다. 「선택한 요금제」를 보시고 한 번 더 눌러 주세요.";
                 return;

@@ -57,6 +57,7 @@ public sealed class SignupPlanRedirectGateTests
     {
         await using var page = await SignupHost.OpenAsync(entry, sold);
         Assert.Equal(new[] { Pricing }, page.Moves);
+        Assert.Empty(page.Alerts);                          // 아직 채운 것이 없는 고객에게는 창을 띄우지 않는다
     }
 
     [Fact(DisplayName = "G-SPR-3 요금표를 기다리는 사이 다른 화면으로 나간 고객은 끌어오지 않는다 (대조군 = 남아 있으면 보낸다)")]
@@ -144,6 +145,73 @@ public sealed class SignupPlanRedirectGateTests
         Assert.Empty(unread.RetryButtons());
     }
 
+    [Fact(DisplayName = "G-SPR-8 본사가 답 없이 매달리면 정한 시간 뒤 「못 읽음」으로 열리고, 다시 읽히면 가입된다")]
+    public async Task 매달리면_정한_시간_뒤_못_읽음이다()
+    {
+        await using var page = await SignupHost.OpenAsync("/signup?plan=PRO", "PRO", holdPrices: true, readLimit: TimeSpan.FromMilliseconds(50));
+        await page.WaitForAsync(() => page.RetryButtons().Length > 0);
+        Assert.Equal(new[] { "다시 확인" }, page.RetryButtons());
+        Assert.Equal(1, page.PriceReadsStopped);            // 매달린 요청을 남겨 두지 않고 끊었다
+        Assert.Empty(page.Moves);
+
+        await page.SubmitAsync();
+        await page.WaitForAsync(() => page.PriceReadsStopped == 2);
+        Assert.Empty(page.SentPlans);
+        Assert.Empty(page.Moves);
+
+        page.SetReadLimit(page.ShippedReadLimit);
+        await page.ReleasePricesAsync();
+        await page.ClickAsync("다시 확인");
+        await page.SubmitAsync();
+        Assert.Equal(new[] { "PRO" }, page.SentPlans);
+        Assert.Equal(new[] { Verify }, page.Moves);
+    }
+
+    [Fact(DisplayName = "G-SPR-9 실제로 쓰는 제한은 몇 초다 — 그 안에 온 답은 받는다")]
+    public async Task 제한은_몇_초다()
+    {
+        await using var page = await SignupHost.OpenAsync("/signup?plan=PRO", "PRO", holdPrices: true);
+        Assert.InRange(page.ShippedReadLimit, TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(10));
+        Assert.Empty(page.RetryButtons());                  // 아직 기다리는 중
+        await page.ReleasePricesAsync();
+        Assert.Contains("이름-PRO · 베타1 기간 무료", page.AttributeValues("value"));
+        Assert.Equal(0, page.PriceReadsStopped);
+    }
+
+    [Theory(DisplayName = "G-SPR-10 다시 확인이 되면 「확인하지 못했습니다」 글만 거두고 다른 오류 글은 둔다")]
+    [InlineData(true, 0)]
+    [InlineData(false, 1)]
+    public async Task 확인되면_앞의_실패_글만_거둔다(bool filled, int errorsLeft)
+    {
+        await using var page = await SignupHost.OpenAsync("/signup?plan=PRO", "PRO", priceFailure: "오류");
+        await page.SubmitAsync(filled);
+        Assert.Contains(filled ? Unread : "필수 약관 3건의 전문(全文)을 모두 열어보신 후 동의해주세요.", page.Errors());
+
+        page.RestorePrices();
+        await page.ClickAsync("다시 확인");
+        Assert.Contains("이름-PRO · 베타1 기간 무료", page.AttributeValues("value"));
+        Assert.Equal(errorsLeft, page.Errors().Length);
+        Assert.DoesNotContain(Unread, page.Texts());
+    }
+
+    [Theory(DisplayName = "G-SPR-11 다 채우고 보냈는데 고를 수 없는 요금제면 까닭을 먼저 보이고 요금제 화면으로 보낸다")]
+    [InlineData("/signup")]                                  // 큰 단추 — 기본 요금제를 팔지 않는 판
+    [InlineData("/signup?plan=zzz")]
+    public async Task 보낼_때_없는_요금제면_까닭을_보인다(string entry)
+    {
+        await using var page = await SignupHost.OpenAsync(entry, "PRO", priceFailure: "오류");
+        Assert.Empty(page.Alerts);
+        page.RestorePrices();
+
+        await page.SubmitAsync();
+
+        Assert.Equal(new[] { ("지금은 가입할 수 없는 요금제입니다. 요금제 화면에서 다시 골라 주세요.", 0) }, page.Alerts); // 0 = 옮기기 전
+        Assert.Equal(new[] { Pricing }, page.Moves);
+        Assert.Empty(page.SentPlans);
+    }
+
+    private const string Unread = "요금제를 확인하지 못했습니다. 잠시 뒤 다시 눌러 주세요.";
+
     // ══════════════════════════════════════════════════════════════
     // 도구
     // ══════════════════════════════════════════════════════════════
@@ -157,22 +225,38 @@ public sealed class SignupPlanRedirectGateTests
         private readonly PageRenderer _renderer;
         private readonly FakeNavigation _nav;
         private readonly HeadOfficeStub _office;
+        private readonly NoBrowser _browser;
 
-        private SignupHost(ServiceProvider services, PageRenderer renderer, FakeNavigation nav, HeadOfficeStub office)
+        private SignupHost(ServiceProvider services, PageRenderer renderer, FakeNavigation nav, HeadOfficeStub office, NoBrowser browser)
         {
             _services = services;
             _renderer = renderer;
             _nav = nav;
             _office = office;
+            _browser = browser;
         }
 
         /// <summary>옮겨 간 주소들(물음표 뒤는 뺀다).</summary>
         public string[] Moves => _nav.Moves.ToArray();
         public string[] SentPlans => _office.SentPlans.ToArray();
         public int PriceReads => _office.PriceReads;
+        public int PriceReadsStopped => _office.PriceReadsStopped;
+        /// <summary>고객에게 띄운 창의 글과, 그때까지 옮겨 간 횟수.</summary>
+        public (string Text, int MovesBefore)[] Alerts => _browser.Alerts.ToArray();
+        public string[] Errors() => _renderer.TextsInside("error");
+        public TimeSpan ShippedReadLimit => (TimeSpan)typeof(SignupPage)
+            .GetField("PlanReadLimit", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+        public void SetReadLimit(TimeSpan limit) => Field(_renderer.Page, "_planReadLimit").SetValue(_renderer.Page, limit);
 
-        public static Task<SignupHost> OpenAsync(string entry, string sold, bool holdPrices = false, string? priceFailure = null) =>
-            OpenAsync<SignupPage>(entry, sold, holdPrices, priceFailure);
+        /// <summary>느린 판에서도 흔들리지 않게 그 일이 보일 때까지 기다린다(길어야 10초). 안 보이면 뒤의 단언이 빨강을 낸다.</summary>
+        public async Task WaitForAsync(Func<bool> seen)
+        {
+            for (var i = 0; i < 100 && !await _renderer.Dispatcher.InvokeAsync(seen); i++) await Task.Delay(100);
+            await SettleAsync();
+        }
+
+        public static Task<SignupHost> OpenAsync(string entry, string sold, bool holdPrices = false, string? priceFailure = null, TimeSpan? readLimit = null) =>
+            OpenAsync<SignupPage>(entry, sold, holdPrices, priceFailure, readLimit);
 
         public string[] AttributeValues(string name) => _renderer.AttributeValues(name);
         public string[] Markups() => _renderer.Markups();
@@ -186,7 +270,7 @@ public sealed class SignupPlanRedirectGateTests
             await SettleAsync();
         }
 
-        public static async Task<SignupHost> OpenAsync<TPage>(string entry, string sold, bool holdPrices = false, string? priceFailure = null)
+        public static async Task<SignupHost> OpenAsync<TPage>(string entry, string sold, bool holdPrices = false, string? priceFailure = null, TimeSpan? readLimit = null)
             where TPage : IComponent
         {
             var nav = new FakeNavigation(entry);
@@ -195,19 +279,22 @@ public sealed class SignupPlanRedirectGateTests
             services.AddLogging();
             services.AddSupplyValueFromQueryProvider();
             services.AddSingleton<NavigationManager>(nav);
-            services.AddSingleton<IJSRuntime, NoBrowser>();
-            services.AddSingleton(new HttpClient(office) { BaseAddress = new Uri("http://office.invalid/") });
+            var browser = new NoBrowser(nav);
+            services.AddSingleton<IJSRuntime>(browser);
+            // 랜딩 Program.cs 와 같은 꼴 — 이름 붙인 연결 하나를 화면마다 새로 받아 쓴다.
+            services.AddSingleton<IHttpClientFactory>(new OfficeClients(office));
+            services.AddSingleton(sp => sp.GetRequiredService<IHttpClientFactory>().CreateClient("backoffice"));
             var provider = services.BuildServiceProvider();
 
-            var host = new SignupHost(provider, new PageRenderer(provider), nav, office);
-            await host._renderer.ShowAsync<TPage>();
+            var host = new SignupHost(provider, new PageRenderer(provider), nav, office, browser);
+            await host._renderer.ShowAsync<TPage>(() => { if (readLimit is { } limit) host.SetReadLimit(limit); });
             await host.SettleAsync();
             return host;
         }
 
-        public async Task SubmitAsync()
+        public async Task SubmitAsync(bool filled = true)
         {
-            await _renderer.Dispatcher.InvokeAsync(() => FillForm(_renderer.Page));
+            if (filled) await _renderer.Dispatcher.InvokeAsync(() => FillForm(_renderer.Page));
             await _renderer.RaiseAsync("onsubmit");
             await SettleAsync();
         }
@@ -280,9 +367,10 @@ public sealed class SignupPlanRedirectGateTests
         public IComponent Page { get; private set; } = null!;
 
         // 요금표를 붙잡아 둔 판에서는 첫 그리기가 끝나지 않으므로 기다리지 않고 시작만 시킨다.
-        public Task ShowAsync<T>() where T : IComponent => Dispatcher.InvokeAsync(() =>
+        public Task ShowAsync<T>(Action beforeFirstRender) where T : IComponent => Dispatcher.InvokeAsync(() =>
         {
             Page = InstantiateComponent(typeof(T));
+            beforeFirstRender();
             _pageId = AssignRootComponentId(Page);
             _ = RenderRootComponentAsync(_pageId).ContinueWith(
                 t => _errors.Enqueue(t.Exception!), TaskContinuationOptions.OnlyOnFaulted);
@@ -341,6 +429,18 @@ public sealed class SignupPlanRedirectGateTests
 
         public string[] Texts() => AllFrames(_pageId).Select(TextOf).Where(t => t.Length > 0).ToArray();
 
+        /// <summary>그 이름(class)을 단 칸마다 안에 적힌 글.</summary>
+        public string[] TextsInside(string cssClass)
+        {
+            var frames = AllFrames(_pageId);
+            return frames.Select((f, i) => (f, i))
+                .Where(x => x.f.FrameType == RenderTreeFrameType.Element)
+                .Select(x => frames.Skip(x.i).Take(x.f.ElementSubtreeLength).ToArray())
+                .Where(inside => inside.Length > 1 && inside[1].FrameType == RenderTreeFrameType.Attribute
+                    && inside[1].AttributeName == "class" && (inside[1].AttributeValue as string) == cssClass)
+                .Select(inside => string.Concat(inside.Select(TextOf)).Trim()).ToArray();
+        }
+
         private static string TextOf(RenderTreeFrame frame) => frame.FrameType switch
         {
             RenderTreeFrameType.Text => frame.TextContent,
@@ -393,10 +493,26 @@ public sealed class SignupPlanRedirectGateTests
         }
     }
 
-    private sealed class NoBrowser : IJSRuntime
+    private sealed class NoBrowser(FakeNavigation nav) : IJSRuntime
     {
-        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) => default;
+        public ConcurrentQueue<(string, int)> Alerts { get; } = new();
+
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args)
+        {
+            if (identifier == "alert") Alerts.Enqueue(((string)args![0]!, nav.Moves.Count()));
+            return default;
+        }
+
         public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) => default;
+    }
+
+    private sealed class OfficeClients(HeadOfficeStub office) : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name)
+        {
+            Assert.Equal("backoffice", name);
+            return new HttpClient(office, disposeHandler: false) { BaseAddress = new Uri("http://office.invalid/") };
+        }
     }
 
     /// <summary>본사 대역 — 공개 요금표와 가입 접수 둘만 답한다. 받은 요금제 코드를 적어 둔다.</summary>
@@ -405,8 +521,11 @@ public sealed class SignupPlanRedirectGateTests
         private readonly string _prices;
         private readonly TaskCompletionSource _gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _priceReads;
+        private int _priceReadsStopped;
         public ConcurrentQueue<string> SentPlans { get; } = new();
         public int PriceReads => Volatile.Read(ref _priceReads);
+        /// <summary>답을 못 받고 부른 쪽이 끊은 요금표 요청.</summary>
+        public int PriceReadsStopped => Volatile.Read(ref _priceReadsStopped);
         /// <summary>요금표를 못 읽는 판(null = 정상).</summary>
         public string? PriceFailure { get; set; }
 
@@ -428,7 +547,15 @@ public sealed class SignupPlanRedirectGateTests
             {
                 case "/api/landing/pricing/public":
                     Interlocked.Increment(ref _priceReads);
-                    await _gate.Task.WaitAsync(ct);
+                    try
+                    {
+                        await _gate.Task.WaitAsync(ct);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        Interlocked.Increment(ref _priceReadsStopped);
+                        throw;
+                    }
                     return PriceFailure switch
                     {
                         null => Json(_prices),
