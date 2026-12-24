@@ -170,6 +170,63 @@ public sealed class BackofficeAnonymousEntrySealGateTests : IDisposable
     }
 
     // ══════════════════════════════════════════════════════════════
+    // G0S-PLAN — 고를 수 없는 요금제 가입은 거절 · 쓰기 0 (DF-L-004-⑸ · 작업리뷰서 V-2)
+    // ══════════════════════════════════════════════════════════════
+
+    [Theory(DisplayName = "G0S-PLAN 고를 수 없는 요금제 가입은 400 · 신청 · 고객사 행 그대로 · 옛 신청 그대로 · 메일 0 (대조군 = 파는 요금제 200)")]
+    [InlineData("gatehidden")]      // 보이기 꺼짐
+    [InlineData("gatestopped")]     // 사용 중지
+    [InlineData("gate-none")]       // 요금표에 없음
+    [InlineData("enterprise")]      // 서비스 준비중
+    [InlineData("ENTERPRICE")]      // 서비스 준비중 — 운영 요금표의 철자
+    [InlineData("GatePro")]         // 파는 요금제와 대소문자만 다름
+    public async Task G0S_PLAN_고를_수_없는_요금제는_거절되고_쓰기가_없다(string planType)
+    {
+        var gate = $"G0S-PLAN 요금제 거절({planType})";
+        if (!await TrySetUpDbAsync(gate)) return;
+
+        await using (var seed = new MySqlConnection(DbConnString()))
+        {
+            // 준비중 두 행도 「사용 중 + 보이기」로 둔다 — 준비중 목록이 막는지를 재야 한다.
+            await seed.ExecuteAsync(@"
+                INSERT INTO pricing_plans (plan_id, plan_name, is_active, is_visible) VALUES
+                  ('gatepro', 'g0s-gate', 1, 1), ('gatehidden', 'g0s-gate', 1, 0), ('gatestopped', 'g0s-gate', 0, 1),
+                  ('enterprise', 'g0s-gate', 1, 1), ('ENTERPRICE', 'g0s-gate', 1, 1)");
+        }
+
+        await using var host = new EntryGateFactory(DbConnString());
+        using var http = host.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        // 같은 사업자의 반려된 옛 신청 1건 — 거절된 요청이 이것을 지우면 안 된다.
+        var old = NewSignupProbe();
+        var (oldCode, oldToken) = await PostSignupAsync(http, old);
+        Assert.True(oldCode == HttpStatusCode.OK, $"{gate} 준비 가입이 실패했다(HTTP {(int)oldCode}).");
+        await using var db = new MySqlConnection(DbConnString());
+        Assert.Equal(1, await db.ExecuteAsync(
+            "UPDATE landing_signups SET status = 'rejected' WHERE signup_token = @T", new { T = oldToken }));
+
+        var before = await SnapshotAsync();
+        var mailBefore = host.Mail.Count;
+
+        // 희망 주소는 새것으로 — 「이미 쓰는 주소」로 거절되면 요금제를 잰 것이 아니다.
+        var again = old with { Domain = NewSignupProbe().Domain };
+        var (code, _) = await PostSignupAsync(http, again, planType);
+
+        Assert.True(code == HttpStatusCode.BadRequest, $"{gate} 기대 400 · 실제 {(int)code}.");
+        Assert.Equal(before, await SnapshotAsync());
+        Assert.Equal(mailBefore, host.Mail.Count);
+        Assert.Equal("rejected", await db.ExecuteScalarAsync<string?>(
+            "SELECT status FROM landing_signups WHERE signup_token = @T", new { T = oldToken }));
+
+        // 양성 대조 — 요금제만 바꾸면 같은 요청이 접수된다. 위 400 은 요금제 때문이다.
+        var (okCode, okToken) = await PostSignupAsync(http, again, "gatepro");
+        Assert.True(okCode == HttpStatusCode.OK, $"{gate} 대조군 가입이 실패했다(HTTP {(int)okCode}).");
+        Assert.Equal("gatepro", await db.ExecuteScalarAsync<string?>(
+            "SELECT plan_type FROM landing_signups WHERE signup_token = @T", new { T = okToken }));
+        Assert.Equal(mailBefore + 1, host.Mail.Count);
+    }
+
+    // ══════════════════════════════════════════════════════════════
     // 도구
     // ══════════════════════════════════════════════════════════════
 
@@ -183,7 +240,8 @@ public sealed class BackofficeAnonymousEntrySealGateTests : IDisposable
         return new SignupProbe($"g0s-gate-{id[..8]}", digits, $"g0s-{id[..8]}@gate.invalid", $"g0s{id[..10]}");
     }
 
-    private static async Task<(HttpStatusCode code, string? token)> PostSignupAsync(HttpClient http, SignupProbe p)
+    private static async Task<(HttpStatusCode code, string? token)> PostSignupAsync(
+        HttpClient http, SignupProbe p, string planType = "basic")
     {
         var body = JsonSerializer.Serialize(new
         {
@@ -192,7 +250,7 @@ public sealed class BackofficeAnonymousEntrySealGateTests : IDisposable
             ceoName = "g0s-gate",
             email = p.Email,
             phone = "0",
-            planType = "basic",
+            planType,
             desiredDomain = p.Domain,
             agreeTerms = true,
             agreePrivacy = true
@@ -278,7 +336,7 @@ public sealed class BackofficeAnonymousEntrySealGateTests : IDisposable
             await migrator.ApplyAsync();
 
             // 가입은 본사 요금표에 있는 요금제만 받는다(DF-L-004-⑸ · 20261223작2 갈래 ⓐ). 새로 세운 본사 요금표는
-            //   0행이라, 이 시험의 가입(PostSignupAsync 의 planType)이 쓰는 요금제 한 행을 먼저 넣는다.
+            //   0행이라, 이 시험의 가입(PostSignupAsync 의 planType 기본값)이 쓰는 요금제 한 행을 먼저 넣는다.
             await using var seed = new MySqlConnection(DbConnString());
             await seed.ExecuteAsync(
                 "INSERT INTO pricing_plans (plan_id, plan_name, is_active, is_visible) VALUES ('basic', 'g0s-gate', 1, 1)");
