@@ -41,6 +41,11 @@
          불러 ExtraAccounts 전환을 payload·수신 반영까지 동작으로 잰다. -->
 
     <ProjectReference Include="..\HitPan.Backoffice.API\HitPan.Backoffice.API.csproj" />
+    <!-- 20261225작5 (DF-B-003-⑺) — BackofficeFirstLoginLinkGateTests 가 빌드된 백오피스 화면을 불러 그린다.
+         빌드 순서만 묶는다: 형은 참조하지 않으므로 아래 소스 링크들과 겹치지 않고(CS0436 0),
+         Private=false 라 백오피스 설정 파일이 시험 출력 폴더를 덮지 않는다. -->
+    <ProjectReference Include="..\HitPan.Backoffice\HitPan.Backoffice.csproj"
+                      ReferenceOutputAssembly="false" Private="false" />
   </ItemGroup>
 
   <ItemGroup>
