@@ -268,7 +268,7 @@ public sealed class LegacyBalanceFormulaGateTests : IClassFixture<LegacyBalanceF
         Assert.True(dA!.PrevReceivable == 90_000m, $"🔴 #7 전잔액 {dA.PrevReceivable:N0} ≠ 90,000");
 
         // #8 — PA = R 60,000(사람 명세서는 수금이 붙어 빠짐) · PC 70,000 · PB 없음
-        var ctl = new PartnerController(null!) { ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() } };
+        var ctl = new PartnerController(null!, null!, null!) { ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() } };
         ctl.HttpContext.Items["TenantId"] = t;
         var ok = Assert.IsType<OkObjectResult>(await ctl.GetAging(db, CancellationToken.None));
         var aging = ((IEnumerable<object>)ok.Value!).Cast<IDictionary<string, object>>().ToList();
@@ -359,7 +359,7 @@ public sealed class LegacyBalanceFormulaGateTests : IClassFixture<LegacyBalanceF
         Assert.Single(warnings, w => w.Contains("미수금 1곳"));
         Assert.Contains("0보다 작은 거래처 1곳", items.Single(i => i.Key == "receivable_remaining").Detail);
 
-        var ctl = new PartnerController(null!) { ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() } };
+        var ctl = new PartnerController(null!, null!, null!) { ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() } };
         ctl.HttpContext.Items["TenantId"] = t;
         var ok = Assert.IsType<OkObjectResult>(await ctl.GetAging(db, CancellationToken.None));
         Assert.Empty((IEnumerable<object>)ok.Value!);
@@ -381,11 +381,11 @@ public sealed class LegacyBalanceFormulaGateTests : IClassFixture<LegacyBalanceF
         await using var ef = new AppDbContext(opts, tenantMock.Object, Mock.Of<IEncryptionService>());
         var ps = new PartnerService(tenantMock.Object, new PartnerBalanceRepository(ef), db, Mock.Of<IGeocodingService>());
 
-        var before = (await ps.GetPartnerListAsync(t)).Single(p => p.PartnerId == PA).Balance;
+        var before = (await ps.GetPartnerListAsync(t, canSeeBalance: true)).Single(p => p.PartnerId == PA).Balance;
         await Col(db).CreateCollectionAsync(new CreateCollectionRequest { PartnerId = PA, CollectionDate = After, Amount = 30_000m, CollectionMethod = "cash", RefDocType = LegacyBalanceMatching.RefType, RefDocId = PA }, t, "g9");
-        var after = (await ps.GetPartnerListAsync(t)).Single(p => p.PartnerId == PA).Balance;
+        var after = (await ps.GetPartnerListAsync(t, canSeeBalance: true)).Single(p => p.PartnerId == PA).Balance;
         Assert.True(before - after == 30_000m, $"🔴 #5 잔액 감소 {before - after:N0} ≠ 30,000 (60,000 이면 R 을 또 뺀 두 번 빼기)");
-        Assert.Equal(after, (await ps.GetPartnerDetailAsync(PA, t))!.Balance);
+        Assert.Equal(after, (await ps.GetPartnerDetailAsync(PA, t, canSeeBalance: true))!.Balance);
     }
 
     // ── #11 + 병렬이슈45 ──

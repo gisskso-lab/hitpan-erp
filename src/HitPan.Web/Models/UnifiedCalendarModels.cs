@@ -9,6 +9,10 @@ public sealed class UnifiedCalendarModel
     public int Year { get; set; }
     public int Month { get; set; }
     public int DayCount { get; set; }
+    /// <summary>20261225 DC-753 · DF-E-241-⑶ — 「수금」 보기 권한이 있나. <c>false</c> 일 때만 「권한 없음」으로 그린다(칸이 없으면 지금처럼).</summary>
+    public bool? CollectionVisible { get; set; }
+    /// <summary>20261225 DC-753 · DF-E-241-⑶ — 입금 축 = 「회계」 보기 권한이 있나. 읽는 법은 위와 같다.</summary>
+    public bool? PaymentVisible { get; set; }
     public List<UnifiedCalendarDay> Days { get; set; } = new();
     public UnifiedCalendarTotals Totals { get; set; } = new();
 }
@@ -36,6 +40,10 @@ public sealed class UnifiedCalendarTotals
 public sealed class UnifiedDayDetailModel
 {
     public DateTime Date { get; set; }
+    /// <summary>20261225 DC-753 · DF-E-241-⑶ — 「수금」 보기 권한이 있나. <c>false</c> 일 때만 「권한 없음」으로 그린다(칸이 없으면 지금처럼).</summary>
+    public bool? CollectionVisible { get; set; }
+    /// <summary>20261225 DC-753 · DF-E-241-⑶ — 입금 축 = 「회계」 보기 권한이 있나. 읽는 법은 위와 같다.</summary>
+    public bool? PaymentVisible { get; set; }
     public List<CollectionItem> Collections { get; set; } = new();
     public List<PaymentItem> Payments { get; set; } = new();
     public List<LeaveItem> Leaves { get; set; } = new();

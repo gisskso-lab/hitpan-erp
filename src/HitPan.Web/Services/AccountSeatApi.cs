@@ -47,6 +47,19 @@ public sealed class AccountSeatApi(HttpClient http, ILogger logger)
         }
     }
 
+    /// <summary>
+    /// DF-E-001-⑥ (12-25 · 설계 첫 바퀴 §5) — 회사 정보 화면의 「현재 요금제 · 사용 가능 인원」.
+    /// 계정 화면(/users) 카드와 <b>같은 응답 하나</b>를 읽어 두 화면이 어긋나지 않게 한다.
+    /// 못 읽으면 null(화면이 「확인할 수 없습니다」를 보인다). 만료일은 이 응답에 없어 비운다(화면은 「-」).
+    /// </summary>
+    public async Task<SubscriptionModel?> GetCompanyPlanAsync(CancellationToken ct = default)
+    {
+        var seats = await GetSeatsAsync(ct).ConfigureAwait(false);
+        return seats is null
+            ? null
+            : new SubscriptionModel { PlanName = seats.Tier.ToUpperInvariant(), LicenseCount = seats.Limit };
+    }
+
     public Task<AccountSeatCallResult> CreateAsync(CreateUserModel model, CancellationToken ct = default) =>
         SendAsync(() => http.PostAsJsonAsync("api/users", model, ct), ct);
 
