@@ -25,8 +25,16 @@
     [Inject] private Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider AuthState { get; set; } = default!;
     [Inject] private NavigationManager Nav { get; set; } = default!;
 
-    protected override async Task OnInitializedAsync()
+    // 🔴 20261225 (CTO 판정 PR #1464 §3) — 이동은 화면이 뜬 뒤 한 번만 한다. 서버가 먼저 그리는 단계에서는 이동하지 않는다.
+    //    그래서 로그인한 사람에게도 소개 화면이 잠깐 보인 뒤 옮겨 간다(받아들인 손해).
+    //    두 이동의 forceLoad = 도착 화면의 문서를 서버에서 새로 받음 · replace = 뒤로 가기에 / 를 남기지 않음. 까닭 = V-3 · DF-B-134
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (!firstRender)
+        {
+            return;
+        }
+
         var state = await AuthState.GetAuthenticationStateAsync();
         if (state.User.Identity?.IsAuthenticated != true)
         {
@@ -36,11 +44,11 @@
         var accountType = state.User.FindFirst("account_type")?.Value;
         if (accountType is "platform_admin" or "platform_owner")
         {
-            Nav.NavigateTo("/admin/tenants");
+            Nav.NavigateTo("/admin/tenants", forceLoad: true, replace: true);
         }
         else if (accountType is "reseller_admin" or "reseller")
         {
-            Nav.NavigateTo("/reseller/customers");
+            Nav.NavigateTo("/reseller/customers", forceLoad: true, replace: true);
         }
         // 그 밖의 값(판정 못 함) → 소개 화면 그대로 — 모르는 계정을 어느 화면으로도 보내지 않는다
     }
