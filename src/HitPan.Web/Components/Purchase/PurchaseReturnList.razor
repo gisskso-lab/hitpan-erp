@@ -15,6 +15,16 @@
         </MudStack>
     </MudPaper>
 
+    @if (_loadFailed)
+    {
+        @* 20261225 — 못 받은 것을 「조회된 매입반품이 없습니다」로 보이지 않는다. *@
+        <HitPan.Web.Components.Common.LoadFailedState Title="@DeliveryService.ReturnLoadFailedTitle"
+                                                      Subtitle="@DeliveryService.ReturnLoadFailedHint"
+                                                      Retrying="@_loading"
+                                                      OnRetry="LoadAsync" />
+    }
+    else
+    {
     <MudTable T="PurchaseReturnListItem" Items="_rows" Dense="true" Hover="true" Striped="true" FixedHeader="true" Height="calc(100vh - 360px)">
         <HeaderContent>
             <MudTh Style="width:48px">
@@ -99,4 +109,5 @@
             <MudText Typo="Typo.body2" Class="pa-4">조회된 @(IsSalesReturn ? "매출반품" : "매입반품")이 없습니다.</MudText>
         </NoRecordsContent>
     </MudTable>
+    }
 </div>
