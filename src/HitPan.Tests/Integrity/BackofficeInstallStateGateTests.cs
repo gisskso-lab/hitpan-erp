@@ -528,6 +528,32 @@ public sealed class BackofficeInstallStateGateTests : IDisposable
         Assert.Equal("확인 불가", TenantInstallText.Label("모르는값"));
     }
 
+    // 20261225 DF-B-021-⑶ — 같은 변환에 꼴만 받는 함수. 화면 13자리가 부른다(자리 전수 = BackofficeSmallFixGateTests).
+    [Theory(DisplayName = "G-7 한국 시각 — 날짜가 넘어가는 자리 · 날짜만 · 월일 꼴 · DateTimeKind 가 달라도 같다")]
+    [InlineData("2026-12-09T21:09:00", "yyyy-MM-dd HH:mm", "2026-12-10 06:09")]
+    [InlineData("2026-12-09T15:30:00", "yyyy-MM-dd HH:mm", "2026-12-10 00:30")]
+    [InlineData("2026-12-09T15:00:00", "yyyy-MM-dd", "2026-12-10")]
+    [InlineData("2026-12-09T14:59:59", "yyyy-MM-dd", "2026-12-09")]
+    [InlineData("2026-12-31T23:59:00", "MM-dd HH:mm", "01-01 08:59")]
+    public void G7_FormatKst_With_Format(string utcText, string format, string expected)
+    {
+        var utc = DateTime.Parse(utcText, System.Globalization.CultureInfo.InvariantCulture);
+        foreach (var kind in new[] { DateTimeKind.Unspecified, DateTimeKind.Utc, DateTimeKind.Local })
+            Assert.Equal(expected, TenantInstallText.FormatKst(DateTime.SpecifyKind(utc, kind), format));
+        Assert.Equal(TenantInstallText.FormatKst(utc), TenantInstallText.FormatKst(utc, "yyyy-MM-dd HH:mm"));
+    }
+
+    // 한국 시각 PC 에서는 ToLocalTime() 으로 잘못 고쳐도 위 시험이 초록이다. CI 리눅스가 그 오답을 가리는 자리이므로
+    // 그 자리의 시간대가 한국이 되면 대조가 사라진다 ⇒ 건너뛰지 않고 빨강으로 알린다(설계 §7 T1′).
+    [Fact(DisplayName = "G-7 한국 시각 대조군 — CI 리눅스의 시간대는 +9 가 아니다")]
+    public void G7_FormatKst_Control_Zone_Is_Not_Kst()
+    {
+        var offset = TimeZoneInfo.Local.GetUtcOffset(OwnerAt);
+        _out.WriteLine($"[G-7] 시간대 {TimeZoneInfo.Local.Id} · 오프셋 {offset}");
+        if (OperatingSystem.IsLinux() && Environment.GetEnvironmentVariable("CI") == "true")
+            Assert.NotEqual(TimeSpan.FromHours(9), offset);
+    }
+
     [Fact(DisplayName = "G-7 시각 — UTC 00:30 → 09:30 · 설치 시작은 시각을 안 쓴다 · 이전 판 안내가 있다")]
     public void G7_Time_And_Help()
     {

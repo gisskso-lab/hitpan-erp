@@ -67,7 +67,8 @@ else
                     <CellTemplate>@(context.Item.TrialEndsAt?.ToString("yyyy-MM-dd") ?? "—")</CellTemplate>
                 </TemplateColumn>
                 <TemplateColumn Title="가입일">
-                    <CellTemplate>@context.Item.CreatedAt.ToString("yyyy-MM-dd")</CellTemplate>
+                    @* ⬛ 20261225 DF-B-021-⑶ — 옛 식: CreatedAt.ToString(…) *@
+                    <CellTemplate>@TenantInstallText.FormatKst(context.Item.CreatedAt, "yyyy-MM-dd")</CellTemplate>
                 </TemplateColumn>
             </Columns>
         </MudDataGrid>

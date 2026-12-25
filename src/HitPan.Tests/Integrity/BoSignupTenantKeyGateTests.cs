@@ -278,6 +278,58 @@ public sealed class BoSignupTenantKeyGateTests : IDisposable
     }
 
     /// <summary>
+    /// 20261225 DF-B-021-⑴ — 목록의 「시리얼」 칸: 승인 전 거짓 · 승인 뒤 참 · 응답에 시리얼 · 해시 글자 0.
+    /// <para>s1 만 승인한 때가 고비다 — 키 없는 s2 가 글자 폴백으로 s1 의 고객사(T-901)를 집는데,
+    /// 그 해시로 s2 까지 「발급됨」이 되면 안 된다.</para>
+    /// </summary>
+    [Fact]
+    public async Task G1g_목록의_시리얼칸은_승인된_신청만_참이고_시리얼과_해시는_싣지_않는다()
+    {
+        if (!TrySetUpDb(nameof(G1g_목록의_시리얼칸은_승인된_신청만_참이고_시리얼과_해시는_싣지_않는다))) return;
+        await RunRealMigratorAsync();
+        await using var db = new MySqlConnection(DbConnString());
+        await db.OpenAsync();
+        var (s1, s2) = await SeedHomonymAsync(db);
+        var admin = NewSignupsAdmin();
+
+        var (before, _) = await ReadSerialCellsAsync(admin);
+        Assert.False(before[s1]);
+        Assert.False(before[s2]);
+
+        var key1 = (string)Prop(OkValue(await admin.Approve(s1, CancellationToken.None)), "licenseKey")!;
+        var (middle, _) = await ReadSerialCellsAsync(admin);
+        Assert.True(middle[s1]);
+        Assert.False(middle[s2]);
+
+        var key2 = (string)Prop(OkValue(await admin.Approve(s2, CancellationToken.None)), "licenseKey")!;
+        var (after, body) = await ReadSerialCellsAsync(admin);
+        Assert.True(after[s1]);
+        Assert.True(after[s2]);
+
+        var hashes = (await db.QueryAsync<string>(
+            "SELECT license_key_hash FROM tenants WHERE license_key_hash <> ''")).ToList();
+        Assert.Equal(2, hashes.Count);
+        foreach (var secret in hashes.Append(key1).Append(key2))
+            Assert.False(body.Contains(secret, StringComparison.OrdinalIgnoreCase), "목록 응답에 시리얼 또는 해시가 실렸다.");
+    }
+
+    // 화면이 읽는 그 형(SignupSerialFields)으로 받는다 — 서버 형으로 읽으면 이름이 어긋나도 초록이다.
+    private sealed class SerialCellRow : HitPan.Backoffice.Components.Pages.Platform.Components.SignupSerialFields
+    {
+        public long SignupId { get; set; }
+    }
+
+    private static async Task<(Dictionary<long, bool> Cells, string Body)> ReadSerialCellsAsync(SignupsAdminController admin)
+    {
+        var web = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
+        var body = System.Text.Json.JsonSerializer.Serialize(OkValue(await admin.List(null, CancellationToken.None)), web);
+        using var doc = System.Text.Json.JsonDocument.Parse(body);
+        var rows = System.Text.Json.JsonSerializer.Deserialize<List<SerialCellRow>>(
+            doc.RootElement.GetProperty("data").GetRawText(), web)!;
+        return (rows.ToDictionary(r => r.SignupId, r => r.SerialIssued), body);
+    }
+
+    /// <summary>
     /// G-1c 설치 부트스트랩 응답이 **자기 가입서**의 이메일·요금제를 싣는다.
     /// 봉합 전 글자 조인(ls.company_name = t.company_name)이면 동명 타사의 가입서가 실릴 수 있었다.
     /// </summary>
