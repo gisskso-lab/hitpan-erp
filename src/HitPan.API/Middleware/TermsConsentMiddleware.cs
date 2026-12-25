@@ -20,6 +20,9 @@ public sealed class TermsConsentMiddleware
         "/api/auth/logout",
         "/api/auth/refresh",
         "/api/auth/me",
+        // 업데이트 덮개가 「새 판이 떴나」를 묻는 주소(판 번호만 답함). 약관 판이 오르는 업데이트에서 이 길이 막히면
+        //   옛 판 동의자의 화면이 「히트판 업데이트 중」에서 끝나지 않는다(DC-755 검증 V-1 · 2026-08-18 기기 인증 때와 같은 꼴).
+        "/api/app-version",
         "/api/backoffice/auth",
         // "/api/tenants/setup" 제거 (2026-06-25): 익명 백도어 제거에 동반.
         "/health",

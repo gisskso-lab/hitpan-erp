@@ -1,6 +1,7 @@
 using System.Data;
 using System.Data.Common;
 using System.IdentityModel.Tokens.Jwt;
+using System.Reflection;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
@@ -11,9 +12,11 @@ using HitPan.Application.DTOs.Auth;
 using HitPan.Application.Interfaces;
 using HitPan.Application.Services;
 using HitPan.Contracts.Legal;
+using HitPan.Infrastructure.Security;
 using HitPan.Web.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Routing;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Xunit;
@@ -24,7 +27,7 @@ namespace HitPan.Tests.Integrity;
 /// 구독·환불 약관이 바뀌어 다시 동의를 받는 일(DC-755) — DB 없이 재는 몫. DB 몫은 <see cref="TermsConsentGateDbTests"/> 의 G-TD-5 · 6.
 /// </summary>
 /// <remarks>
-/// G-TV-3 ~ 5 는 실물 미들웨어 · 컨트롤러 · 서비스를 부르고 동의 표만 대역이다(<see cref="ConsentDb"/>).
+/// G-TV-3 ~ 5 는 실물 미들웨어 · 컨트롤러 · 서비스를 부르고 동의 표만 대역이다(<see cref="ConsentDb"/>). G-TV-9 도 같다.
 /// 대역은 문장이 넘긴 판 번호로만 답하므로 필수 네 칸 조건은 DB 몫에서 잰다. G-TV-1 · 2 · 7 · 8 은 글자 대조다.
 /// </remarks>
 public sealed class TermsConsentGateVersionTests
@@ -45,7 +48,51 @@ public sealed class TermsConsentGateVersionTests
     public void G_TV_1_두_벌이_같다()
         => Assert.Equal(File.ReadAllBytes(Path(ErpTerms)), File.ReadAllBytes(Path(LandingTerms)));
 
-    [Fact(DisplayName = "G-TV-2 구독 약관 두 벌 — 금액 · 기기 대수 · 요금표 없음 · 판이 지금 받는 판과 같음 · 부칙이 앞 판을 대신함 · 여덟 조가 그대로")]
+    /// <summary>제1조 ~ 제8조 원문. 약관 글을 일부러 바꿀 때만 판 번호와 함께 고친다(검증 V-3 — 제목만 보면 기간 · 횟수가 바뀌어도 초록이었다).</summary>
+    private const string Articles = """
+        <h2>1. 구독 상품 및 요금</h2>
+        <ol>
+            <li>유료 구독 상품은 정식배포 준비중입니다. 상품별 요금과 이용 한도는 정식배포 때 서비스 화면에 안내합니다.</li>
+            <li>베타 기간에는 이용 요금을 청구하지 않습니다.</li>
+            <li>유료 구독은 회원이 상품, 요금, 이용 한도, 결제 주기를 확인하고 별도로 신청한 때에 시작합니다. 본 약관에 동의한 것만으로 유료로 전환되거나 요금이 청구되지 않습니다.</li>
+            <li>제2조부터 제8조까지는 회원이 유료 구독을 신청한 때부터 적용합니다.</li>
+        </ol>
+
+        <h2>2. 결제 수단</h2>
+        <p>토스페이먼츠를 통한 신용·체크카드 결제 및 정기 자동결제. 결제 정보는 토스페이먼츠에 저장되며, 회사는 마스킹된 4자리·결제 토큰만 보관합니다.</p>
+
+        <h2>3. 청약철회 (7일 환불)</h2>
+        <ol>
+            <li>회원은 결제일로부터 7일 이내에 사유와 관계없이 청약철회를 요청할 수 있습니다.</li>
+            <li>단, 다음의 경우는 청약철회가 제한됩니다.
+                <ul>
+                    <li>결제 후 회원이 서비스를 1회 이상 본격 사용(거래 데이터 100건 이상 입력)한 경우</li>
+                    <li>회원의 귀책사유로 서비스가 손상된 경우</li>
+                </ul>
+            </li>
+            <li>청약철회 시 환불은 5영업일 이내에 결제 수단으로 환급됩니다.</li>
+        </ol>
+
+        <h2>4. 일할 환불</h2>
+        <p>7일 경과 후 해지 시 다음 결제 주기 시작 전까지의 잔여 일수에 대해 일할 계산하여 환불합니다 (월 요금 × 잔여 일수 ÷ 30).</p>
+
+        <h2>5. 자동 갱신 및 해지</h2>
+        <ol>
+            <li>구독은 매월 자동 갱신되며, 회원은 다음 결제일 1일 전까지 언제든지 해지할 수 있습니다.</li>
+            <li>해지 시점부터 다음 결제는 발생하지 않으며, 현재 구독 기간 종료 시점까지 서비스를 이용할 수 있습니다.</li>
+        </ol>
+
+        <h2>6. 결제 실패 처리</h2>
+        <p>자동 결제 실패 시 3일 간격으로 최대 3회 재시도하며, 최종 실패 시 서비스가 일시 정지됩니다 (회원 데이터는 30일간 보존).</p>
+
+        <h2>7. 가격 변경</h2>
+        <p>회사는 요금을 변경할 수 있으며, 변경 시 시행일 30일 전에 회원에게 이메일 및 서비스 내 공지로 통지합니다. 회원은 변경에 동의하지 않을 경우 구독을 해지할 수 있습니다.</p>
+
+        <h2>8. 세금계산서 발행</h2>
+        <p>사업자 회원은 결제 후 익월 10일까지 전자세금계산서를 자동 발행 받습니다.</p>
+        """;
+
+    [Fact(DisplayName = "G-TV-2 구독 약관 두 벌 — 금액 · 기기 대수 · 요금표 없음 · 판이 지금 받는 판과 같음 · 부칙이 앞 판을 대신함 · 여덟 조의 제목과 본문이 그대로")]
     public void G_TV_2_약관_글()
     {
         foreach (var file in new[] { ErpTerms, LandingTerms })
@@ -64,9 +111,8 @@ public sealed class TermsConsentGateVersionTests
             Assert.Contains($"앞 판({Old})을 대신합니다", tail);
             Assert.Single(Regex.Matches(html, Regex.Escape(Old)));
 
-            Assert.Equal(
-                ["1. 구독 상품 및 요금", "2. 결제 수단", "3. 청약철회 (7일 환불)", "4. 일할 환불", "5. 자동 갱신 및 해지", "6. 결제 실패 처리", "7. 가격 변경", "8. 세금계산서 발행"],
-                Regex.Matches(html, "<h2>(.*?)</h2>").Select(m => m.Groups[1].Value));
+            var body = html[html.IndexOf("<h2>1. ", StringComparison.Ordinal)..html.IndexOf("<p style=", StringComparison.Ordinal)];
+            Assert.Equal(Articles.ReplaceLineEndings("\n"), body.ReplaceLineEndings("\n").TrimEnd());
         }
     }
 
@@ -171,6 +217,55 @@ public sealed class TermsConsentGateVersionTests
         Assert.Contains("_reconsentReason = TermsGateRule.ReconsentReason(status);", page);
         Assert.Contains("@_reconsentReason</MudAlert>", page);
     }
+
+    // ── 업데이트 끝맺음 (검증 V-1) ──
+
+    /// <summary>실물 회사 확인 → 약관 차단을 이어 지난다. 옛 판에만 동의한 로그인된 사람이다.</summary>
+    private static async Task<int?> StopsAtAsync(string path)
+    {
+        var passed = false;
+        var terms = new TermsConsentMiddleware(_ => { passed = true; return Task.CompletedTask; }, NullLogger<TermsConsentMiddleware>.Instance);
+        var ctx = new DefaultHttpContext();
+        ctx.Request.Path = path;
+        ctx.Response.Body = new MemoryStream();
+        ctx.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("tenant_id", Tenant), new Claim("user_id", User)], "GateJwt"));
+        await new TenantMiddleware(c => terms.InvokeAsync(c, new ConsentDb(Old))).InvokeAsync(ctx, new CurrentTenant());
+        return passed ? null : ctx.Response.StatusCode;
+    }
+
+    [Fact(DisplayName = "G-TV-9 옛 판에만 동의한 사람도 업데이트 덮개가 새 판을 확인하는 길은 열린다 — 업무 주소는 그대로 403")]
+    public async Task G_TV_9_업데이트_끝맺음()
+    {
+        Assert.Null(await StopsAtAsync("/" + VersionRoute));
+
+        foreach (var path in new[] { "/api/partners", "/api/items", "/api/auth/update-status", "/api/auth/update-consent", "/api/system/local-rollback", "/api/app" })
+            Assert.True(await StopsAtAsync(path) == 403, path);
+    }
+
+    [Fact(DisplayName = "G-TV-10 새로 연 앞머리에 걸리는 주소는 판 확인 하나뿐이고 판 번호만 답한다")]
+    public void G_TV_10_다른_주소는_열리지_않는다()
+    {
+        var hit = typeof(AppVersionController).Assembly.GetTypes()
+            .Where(t => typeof(ControllerBase).IsAssignableFrom(t) && !t.IsAbstract)
+            .SelectMany(t => t.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly), (t, m) => (t, m))
+            .SelectMany(x => x.m.GetCustomAttributes().OfType<HttpMethodAttribute>(), (x, a) => (x.t, a))
+            .SelectMany(x => x.t.GetCustomAttributes<RouteAttribute>().Select(r => r.Template).DefaultIfEmpty(""), (x, root) => (x.t, x.a, root))
+            .Select(x => (Verb: x.a.HttpMethods.Single(), Path: Full(x.t, x.root, x.a.Template)))
+            .ToList();
+        Assert.True(hit.Count > 100, $"주소를 {hit.Count}개밖에 못 셌다 — 세는 법이 틀렸다");
+        Assert.Equal([("GET", VersionRoute)], hit.Where(x => x.Path.StartsWith(VersionRoute, StringComparison.OrdinalIgnoreCase)));
+
+        var answer = JsonSerializer.SerializeToElement(Assert.IsType<OkObjectResult>(new AppVersionController().Get()).Value, Web);
+        Assert.Equal(["version"], answer.EnumerateObject().Select(p => p.Name));
+
+        static string Full(Type t, string root, string? action)
+            => (action is not null && (action.StartsWith('/') || action.StartsWith("~/", StringComparison.Ordinal))
+                    ? action.TrimStart('~', '/')
+                    : $"{root}/{action}".Trim('/'))
+                .Replace("[controller]", t.Name.Replace("Controller", ""), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string VersionRoute => typeof(AppVersionController).GetCustomAttribute<RouteAttribute>()!.Template;
 
     // ── 판은 한 자리 ──
 
