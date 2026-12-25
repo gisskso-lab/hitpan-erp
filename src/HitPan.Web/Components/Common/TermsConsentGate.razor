@@ -4,6 +4,7 @@
    · 문서를 새로 읽을 때 한 번만 묻는다. 메뉴를 옮길 때는 묻지 않는다(MainLayout 이 살아 있는 동안 이 문도 산다).
    · 확인하지 못해 열었는데 서버가 업무 요청을 「약관 미동의」로 거절하면 그때 약관 화면으로 보낸다(TermsDeniedSignal).
    · 판정은 TermsGateRule 에만 있다. *@
+@using HitPan.Contracts.Legal
 @implements IDisposable
 @inject HttpClient Http
 @inject NavigationManager Nav
@@ -19,7 +20,7 @@ else if (_state == TermsGateState.Blocked)
     <MudAlert Severity="Severity.Warning" Variant="Variant.Filled" Dense="true" Class="ma-2"
               ContentAlignment="HorizontalAlignment.Left" NoIcon="false">
         <div style="display:flex; align-items:center; justify-content:space-between; gap:12px;">
-            <span><strong>약관 v2.0.0 동의가 필요합니다.</strong> 필수 4건에 동의해야 서비스를 계속 이용할 수 있습니다.</span>
+            <span><strong>약관 @RequiredTerms.Version 동의가 필요합니다.</strong> 필수 4건에 동의해야 서비스를 계속 이용할 수 있습니다.</span>
             <MudButton Color="Color.Inherit" Variant="Variant.Outlined" Size="Size.Small" OnClick="GoTerms">
                 약관 동의하러 가기
             </MudButton>

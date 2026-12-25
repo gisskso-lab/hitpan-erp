@@ -638,7 +638,7 @@ async function prep(st) {
     st.freshUid = idOk(jwtClaim(f.token, 'user_id'), '새 직원 번호');
     const ag = await K.apiCall('POST', '/api/auth/terms/agree', {
       sess: f,
-      body: { agreeService: true, agreePrivacy: true, agreeSubscription: true, agreeDataOwnership: true, agreeMarketing: false, termsVersion: 'v2.0.0' },
+      body: { agreeService: true, agreePrivacy: true, agreeSubscription: true, agreeDataOwnership: true, agreeMarketing: false, termsVersion: 'v2.1.0' },
     });
     if (ag.status < 200 || ag.status >= 300) throw new K.KitStepError(`새 직원 약관 동의 status=${ag.status}`);
   } finally {

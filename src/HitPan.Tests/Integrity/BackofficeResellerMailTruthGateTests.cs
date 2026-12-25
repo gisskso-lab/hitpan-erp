@@ -69,6 +69,14 @@ public sealed class BackofficeResellerMailTruthGateTests
         await using var env = await MailTruthGateDb.TryCreateAsync(gate, "hitpan_bo_b1e_gate_1");
         if (env is null) return;
 
+        // 20261225작6 — 같은 표 · 같은 값으로 닫힌 기본 상태를 먼저 부른다: 0줄(아래 연 상태의 1줄이 대조군).
+        var closed = new ResellerApplicationController(
+            env.Config(), new AlwaysSentSender(), new FakePdfGenerator(new byte[] { 1 }),
+            NullLogger<ResellerApplicationController>.Instance);
+        var closedRes = await closed.Submit(NewRequest("정직상사"), default);
+        Assert.True(StatusOf(closedRes) == 410, $"{gate} 닫힌 입구가 410 이 아니다. {Describe(closedRes)}");
+        Assert.Equal(0, await env.CountAllApplicationsAsync());
+
         // 🔴 실물 발송기 + 자격증명 0칸 = 사고 당시의 기전. 예외가 아니라 false 가 돌아온다.
         var sender = new SpyEmailSender(RealSenderWithoutCredentials());
         var controller = NewController(env, sender, new FakePdfGenerator(new byte[] { 1, 2, 3 }));
@@ -279,7 +287,9 @@ public sealed class BackofficeResellerMailTruthGateTests
 
     private static ResellerApplicationController NewController(
         MailTruthGateDb env, IEmailSender email, IContractPdfGenerator pdf) =>
-        new(env.Config(), email, pdf, NullLogger<ResellerApplicationController>.Instance);
+        // 20261225작6 — 입구는 닫혔다(DC-345). 이 파일은 남긴 접수 코드의 글을 재므로 「다시 연 상태」로 부른다.
+        //   닫힌 기본 상태는 BackofficeResellerApplyClosedGateTests 와 아래 E-1 첫머리가 잰다.
+        new(env.Config(), email, pdf, NullLogger<ResellerApplicationController>.Instance) { IsClosed = false };
 
     private static ResellerApplicationController.ApplyRequest NewRequest(string companyName) => new()
     {
@@ -476,6 +486,14 @@ public sealed class BackofficeResellerMailTruthGateTests
             var env = new MailTruthGateDb(name, created);
             await new SchemaMigrator(env.ConnString, BoSqlDir(), NullLogger<SchemaMigrator>.Instance).ApplyAsync();
             return env;
+        }
+
+        /// <summary>표 전체 줄 수 — 닫힌 입구가 한 줄도 안 남겼는지 센다(20261225작6).</summary>
+        public async Task<int> CountAllApplicationsAsync()
+        {
+            await using var db = new MySqlConnection(ConnString);
+            await db.OpenAsync();
+            return await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM reseller_applications");
         }
 
         /// <summary>신청 행이 실제로 들어갔나 — 「접수됐다」가 말뿐이 아닌지 센다.</summary>

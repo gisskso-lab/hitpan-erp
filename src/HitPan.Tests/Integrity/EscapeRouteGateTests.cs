@@ -74,10 +74,15 @@ public class EscapeRouteGateTests
         return src;
     }
 
+    /// <summary>
+    /// 업데이트 확인 길을 막을 수 있는 미들웨어. 약관은 2026-12-25 에 더했다 — 약관 판이 오르는 업데이트에서 같은 화면에 갇힌다.
+    /// </summary>
+    public static TheoryData<string> Blockers => new() { "DeviceAuthMiddleware.cs", "TermsConsentMiddleware.cs" };
+
     /// <summary>미들웨어가 실제로 통과시키는 접두어 목록.</summary>
-    private static List<string> BypassPrefixes()
+    private static List<string> BypassPrefixes(string middleware)
     {
-        var code = CodeOnly(Read("src", "HitPan.API", "Middleware", "DeviceAuthMiddleware.cs"));
+        var code = CodeOnly(Read("src", "HitPan.API", "Middleware", middleware));
 
         var block = Regex.Match(code, @"BypassPrefixes\s*=\s*new\[\]\s*\{(.*?)\}", RegexOptions.Singleline);
         Assert.True(block.Success,
@@ -107,8 +112,9 @@ public class EscapeRouteGateTests
     ///
     /// <para>[반증] 통과 목록에서 <c>/api/app-version</c> 을 빼면 FAIL.</para>
     /// </summary>
-    [Fact(DisplayName = "G-45 🔴 업데이트 확인 컨트롤러의 실제 주소가 통과 목록에 있다")]
-    public void G45_업데이트확인_경로가_실제로_열려있다()
+    [Theory(DisplayName = "G-45 🔴 업데이트 확인 컨트롤러의 실제 주소가 통과 목록에 있다")]
+    [MemberData(nameof(Blockers))]
+    public void G45_업데이트확인_경로가_실제로_열려있다(string middleware)
     {
         // ① 컨트롤러가 실제로 선언한 주소를 읽는다.
         var ctrl = Read("src", "HitPan.API", "Controllers", "AppVersionController.cs");
@@ -121,11 +127,11 @@ public class EscapeRouteGateTests
         var actual = "/" + route.Groups[1].Value.TrimStart('/');
 
         // ② 통과 목록과 대조한다.
-        var prefixes = BypassPrefixes();
+        var prefixes = BypassPrefixes(middleware);
 
         Assert.True(
             prefixes.Any(p => actual.StartsWith(p, StringComparison.OrdinalIgnoreCase)),
-            $"🔴 **업데이트 확인 경로가 막혀 있다.**\n" +
+            $"🔴 **업데이트 확인 경로가 막혀 있다.** ({middleware})\n" +
             $"  컨트롤러 실제 주소 : {actual}\n" +
             $"  통과 목록          : {string.Join(", ", prefixes)}\n" +
             "기기 문제로 갇힌 고객은 **업데이트로 봉합을 받아야** 풀린다. " +
@@ -148,8 +154,9 @@ public class EscapeRouteGateTests
     ///
     /// <para>[반증] 화면의 호출 주소를 바꾸거나 통과 목록에서 빼면 FAIL.</para>
     /// </summary>
-    [Fact(DisplayName = "G-46 🔴 업데이트 화면이 부르는 주소가 통과 목록에 있다")]
-    public void G46_화면이_부르는_주소도_열려있다()
+    [Theory(DisplayName = "G-46 🔴 업데이트 화면이 부르는 주소가 통과 목록에 있다")]
+    [MemberData(nameof(Blockers))]
+    public void G46_화면이_부르는_주소도_열려있다(string middleware)
     {
         var razor = Read("src", "HitPan.Web", "Components", "Common", "UpdateProgressOverlay.razor");
 
@@ -161,11 +168,11 @@ public class EscapeRouteGateTests
             "이 화면이 무엇을 부르는지 모르면 그 길이 열렸는지도 알 수 없다.");
 
         var called = "/" + call.Groups[1].Value.TrimStart('/');
-        var prefixes = BypassPrefixes();
+        var prefixes = BypassPrefixes(middleware);
 
         Assert.True(
             prefixes.Any(p => called.StartsWith(p, StringComparison.OrdinalIgnoreCase)),
-            $"🔴 **업데이트 화면이 부르는 길이 막혀 있다.**\n" +
+            $"🔴 **업데이트 화면이 부르는 길이 막혀 있다.** ({middleware})\n" +
             $"  화면이 부르는 주소 : {called}\n" +
             $"  통과 목록          : {string.Join(", ", prefixes)}\n" +
             "화면은 200 을 받을 때까지 **계속 다시 묻는다** ⇒ 403 이면 " +

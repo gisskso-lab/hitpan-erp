@@ -46,6 +46,9 @@
          Private=false 라 백오피스 설정 파일이 시험 출력 폴더를 덮지 않는다. -->
     <ProjectReference Include="..\HitPan.Backoffice\HitPan.Backoffice.csproj"
                       ReferenceOutputAssembly="false" Private="false" />
+    <!-- 요금제 가입 확인(DF-L-004-⑸ · V-1) — 가입 화면을 실제로 그려 제출한 뒤 어느 주소에 남는지 본다.
+         글자 맞대기로는 「접수된 고객이 요금제 화면으로 끌려간다」를 못 잡았다. -->
+    <ProjectReference Include="..\HitPan.Landing\HitPan.Landing.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -1,5 +1,6 @@
-@* 헌법 #24: 약관 v2.0.0 미동의 안내 배너 — MainLayout 상단 저장.
+@* 헌법 #24: 지금 약관 판 미동의 안내 배너 — MainLayout 상단 저장.
    /terms 페이지 자체는 표시 안 함. 미동의 + /terms 외 경로에서만 표시. *@
+@using HitPan.Contracts.Legal
 @using HitPan.Web.Models
 @using Microsoft.JSInterop
 @using System.Net.Http.Json
@@ -14,7 +15,7 @@
     <MudAlert Severity="Severity.Warning" Variant="Variant.Filled" Dense="true" Class="ma-2"
               ContentAlignment="HorizontalAlignment.Left" NoIcon="false">
         <div style="display:flex; align-items:center; justify-content:space-between; gap:12px;">
-            <span><strong>약관 v2.0.0 동의가 필요합니다.</strong> 필수 4건에 동의해야 서비스를 계속 이용할 수 있습니다.</span>
+            <span><strong>약관 @RequiredTerms.Version 동의가 필요합니다.</strong> 필수 4건에 동의해야 서비스를 계속 이용할 수 있습니다.</span>
             <MudButton Color="Color.Inherit" Variant="Variant.Outlined" Size="Size.Small"
                        OnClick="@(() => Nav.NavigateTo("/terms"))">
                 약관 동의하러 가기

@@ -97,7 +97,8 @@ else
                 @RowText("구독 등급", _item.SubscriptionTier ?? "basic")
                 @RowText("AI 모드", _item.AiMode ?? "hitpan_pool")
                 @RowText("AI 토큰 한도", $"{_item.AiTokenMonthlyLimit:N0} / 월")
-                @RowText("기기 슬롯", $"{_item.MaxUsers} 사용자")
+                @* ⬛ @RowText("기기 슬롯", $"{_item.MaxUsers} 사용자") — 이 값은 기기가 아니라 계정 수다(DF-B-027-⑵) *@
+                @RowText("기본 계정 수", $"{_item.MaxUsers}개")
                 <div class="bo-row">
                     <div class="bo-row-label">대리점</div>
                     <div class="bo-row-value">
