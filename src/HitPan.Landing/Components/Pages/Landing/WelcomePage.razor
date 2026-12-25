@@ -86,7 +86,8 @@
             </div>
         }
         <button class="btn-primary" @onclick='@(() => Nav.NavigateTo($"/download?key={Uri.EscapeDataString(Key ?? "")}"))'>다운로드 안내</button>
-        <p class="info">이 화면을 떠나셔도 이메일로 안내드립니다.</p>
+        @* ⬛ 「이 화면을 떠나셔도 이메일로 안내드립니다.」 — 본사가 반려하면 메일이 나가지 않는다(DF-L-017-⑺) *@
+        <p class="info">승인되면 이메일로 안내드립니다. 이 화면을 떠나셔도 됩니다.</p>
     </div>
 </section>
 

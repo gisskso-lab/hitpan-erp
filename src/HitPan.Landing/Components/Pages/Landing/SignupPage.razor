@@ -16,7 +16,8 @@
     <div class="signup-card">
         <h1>회원가입</h1>
         @* ⬛ <p class="lead">3분이면 가입 완료. 이메일 인증 후 본사 검토를 거쳐 시리얼 키가 발급됩니다.</p> — 이메일 인증은 없다(DC-753) *@
-        <p class="lead">3분이면 가입 완료. 본사 검토를 거쳐 시리얼 키가 발급됩니다.</p>
+        @* ⬛ 「3분이면 가입 완료.」 — 3분에 끝나는 것은 신청이고 가입은 본사 승인 뒤다(DF-L-017-⑺) *@
+        <p class="lead">3분이면 신청 완료. 본사 검토를 거쳐 시리얼 키가 발급됩니다.</p>
 
         <EditForm Model="_form" OnValidSubmit="HandleSubmit">
             <div class="field">
@@ -127,10 +128,12 @@
                     📑 약관 전문 4종 차례로 보기 시작 (약 2분)
                 </button>
 
+                @* 「전문 열기」 네 줄의 rel="opener" 는 빼지 않는다. 앞 글 noopener 도, 속성이 없는 것도 새 창의 연결을 끊어
+                   약관 창의 「동의」가 이 화면의 칸에 닿지 않는다(DF-L-011-⑷). 우리 사이트의 약관 글을 여는 링크에만 쓴다. *@
                 <div class="terms-row">
                     <input type="checkbox" id="agreeService" @bind="_form.AgreeService" @bind:after="ClearTermsWarning" disabled="@(!_opened.Service)" />
                     <label for="agreeService" class="@(!_opened.Service ? "locked" : "")">[필수] 서비스 이용약관 동의</label>
-                    <a href="/legal/service.html?return=signup&next=privacy" target="_blank" rel="noopener" @onclick="@(() => MarkOpened("service"))">전문 열기</a>
+                    <a href="/legal/service.html?return=signup&next=privacy" target="_blank" rel="opener" @onclick="@(() => MarkOpened("service"))">전문 열기</a>
                     @if (_form.AgreeService)
                     {
                         <span class="opened-mark">✓ 동의 완료</span>
@@ -144,7 +147,7 @@
                 <div class="terms-row">
                     <input type="checkbox" id="agreePrivacy" @bind="_form.AgreePrivacy" @bind:after="ClearTermsWarning" disabled="@(!_opened.Privacy)" />
                     <label for="agreePrivacy" class="@(!_opened.Privacy ? "locked" : "")">[필수] 개인정보 처리방침 동의</label>
-                    <a href="/legal/privacy.html?return=signup&next=outsourcing" target="_blank" rel="noopener" @onclick="@(() => MarkOpened("privacy"))">전문 열기</a>
+                    <a href="/legal/privacy.html?return=signup&next=outsourcing" target="_blank" rel="opener" @onclick="@(() => MarkOpened("privacy"))">전문 열기</a>
                     @if (_form.AgreePrivacy)
                     {
                         <span class="opened-mark">✓ 동의 완료</span>
@@ -159,7 +162,7 @@
                     <input type="checkbox" id="agreeOutsourcing" @bind="_form.AgreeOutsourcing" @bind:after="ClearTermsWarning" disabled="@(!_opened.Outsourcing)" />
                     @* ⬛ 앞 이름 「[필수] 개인정보 처리 위탁 동의」 — 여는 글은 데이터 주권·책임 분산 약관이라 이름을 글에 맞췄다(DF-L-011-⑶ · DC-707). 신호 이름 outsourcing 은 그대로 *@
                     <label for="agreeOutsourcing" class="@(!_opened.Outsourcing ? "locked" : "")">[필수] 데이터 주권·책임 분산 약관 동의</label>
-                    <a href="/legal/data-ownership.html?return=signup&next=marketing" target="_blank" rel="noopener" @onclick="@(() => MarkOpened("outsourcing"))">전문 열기</a>
+                    <a href="/legal/data-ownership.html?return=signup&next=marketing" target="_blank" rel="opener" @onclick="@(() => MarkOpened("outsourcing"))">전문 열기</a>
                     @if (_form.AgreeOutsourcing)
                     {
                         <span class="opened-mark">✓ 동의 완료</span>
@@ -173,7 +176,7 @@
                 <div class="terms-row">
                     <input type="checkbox" id="agreeMarketing" @bind="_form.AgreeMarketing" disabled="@(!_opened.Marketing)" />
                     <label for="agreeMarketing" class="@(!_opened.Marketing ? "locked" : "")">[선택] 마케팅 정보 수신 동의</label>
-                    <a href="/legal/marketing.html?return=signup" target="_blank" rel="noopener" @onclick="@(() => MarkOpened("marketing"))">전문 열기</a>
+                    <a href="/legal/marketing.html?return=signup" target="_blank" rel="opener" @onclick="@(() => MarkOpened("marketing"))">전문 열기</a>
                     @if (_form.AgreeMarketing)
                     {
                         <span class="opened-mark">✓ 동의 완료</span>

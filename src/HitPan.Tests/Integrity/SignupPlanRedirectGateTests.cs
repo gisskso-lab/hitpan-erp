@@ -414,7 +414,7 @@ public sealed class SignupPlanRedirectGateTests
         5 안내 메일 발송 (시리얼 키 + 다운로드 안내) 본사 승인 뒤 진행
         {serialBox}
         다운로드 안내
-        이 화면을 떠나셔도 이메일로 안내드립니다.
+        승인되면 이메일로 안내드립니다. 이 화면을 떠나셔도 됩니다.
         """;
 
     [Theory(DisplayName = "G-SPR-25 접수 · 가입 뒤 화면 — 보이는 글 전체와 탭 이름이 원문과 똑같다")]
@@ -455,7 +455,7 @@ public sealed class SignupPlanRedirectGateTests
         await using var page = await SignupHost.OpenAsync("/signup?plan=PRO", "PRO");
         Assert.Empty(Found(page, new[] { "이메일 인증", "인증 메일" }));
         Assert.Contains("가입 신청하기", page.Texts().Select(t => t.Trim()));
-        Assert.Equal(1, Marks(page, "본사 검토를 거쳐"));
+        Assert.Equal(1, Marks(page, "3분이면 신청 완료. 본사 검토를 거쳐 시리얼 키가 발급됩니다.")); // 3분에 끝나는 것은 가입이 아니라 신청이다(DF-L-017-⑺)
     }
 
     [Theory(DisplayName = "G-SPR-18 필수 세 칸을 모두 켜면 약관 경고가 없어진다 — 두 칸만 켜면 남는다")]
@@ -531,6 +531,35 @@ public sealed class SignupPlanRedirectGateTests
         var rows = page.TermLinks();
         Assert.Equal(4, rows.Length);
         Assert.All(rows, r => Assert.Equal(TermName(TitleOf(r.Href)), TermName(r.Label)));
+    }
+
+    // ── 「전문 열기」로 연 창의 「동의」가 가입 화면에 닿는다(DF-L-011-⑷) ───────────────
+    //   연결 속성이 noopener 여도, 아예 없어도 브라우저가 새 창의 연결을 끊는다. 글자만 보는 시험이라 브라우저로도 따로 잰다.
+    [Fact(DisplayName = "G-SPR-27 「전문 열기」 네 줄은 가입 화면과 이어진 새 창으로 우리 약관 글만 연다")]
+    public async Task 전문_열기는_가입_화면과_이어진_창을_연다()
+    {
+        await using var page = await SignupHost.OpenAsync("/signup?plan=PRO", "PRO");
+        Assert.Equal(new[]
+        {
+            ("/legal/service.html?return=signup&next=privacy", "_blank", "opener"),
+            ("/legal/privacy.html?return=signup&next=outsourcing", "_blank", "opener"),
+            ("/legal/data-ownership.html?return=signup&next=marketing", "_blank", "opener"),
+            ("/legal/marketing.html?return=signup", "_blank", "opener")
+        }, page.TermWindows());
+        Assert.Equal(4, page.AttributeValues("rel").Count(rel => rel.Split(' ').Contains("opener"))); // 약관 네 줄 밖에는 쓰지 않는다
+    }
+
+    [Theory(DisplayName = "G-SPR-28 이어진 창으로 여는 약관 글에는 다른 사이트로 나가는 길이 없다")]
+    [InlineData("service.html")]
+    [InlineData("privacy.html")]
+    [InlineData("data-ownership.html")]
+    [InlineData("marketing.html")]
+    public void 약관_글에서_다른_사이트로_나가지_않는다(string file)
+    {
+        var html = LegalText(file);
+        Assert.Contains("window.opener", html);              // 가입 화면에 알리는 글이 맞다
+        Assert.DoesNotMatch(new Regex(@"<(a|form|iframe|script|link|meta)\b[^>]*\b(href|action|src|content)\s*=\s*[""'][^""']*//", RegexOptions.IgnoreCase), html);
+        Assert.All(Pairs(html, "nextMap").Values, next => Assert.StartsWith("/legal/", next));
     }
 
     [Theory(DisplayName = "G-SPR-22 약관 글 아래쪽 — 다음 약관 이름은 그 글의 제목이고, 방금 읽은 글을 다른 이름으로 부르지 않는다")]
@@ -634,6 +663,7 @@ public sealed class SignupPlanRedirectGateTests
             OpenAsync<SignupPage>(entry, sold, holdPrices, priceFailure, readLimit);
 
         public string[] AttributeValues(string name) => _renderer.AttributeValues(name);
+        public (string Href, string Target, string Rel)[] TermWindows() => _renderer.TermWindows();
         public string[] Markups() => _renderer.Markups();
         public string[] Texts() => _renderer.Texts();
         public string[] Written() => _renderer.Written();
@@ -849,6 +879,15 @@ public sealed class SignupPlanRedirectGateTests
             var at = Array.FindIndex(row.Frames, f => f.FrameType == RenderTreeFrameType.Element && f.ElementName == "label");
             var label = string.Concat(row.Frames.Skip(at).Take(row.Frames[at].ElementSubtreeLength).Select(TextOf));
             return (label, (string)row.Frames.Single(f => f.FrameType == RenderTreeFrameType.Attribute && f.AttributeName == "href").AttributeValue!);
+        }).ToArray();
+
+        /// <summary>「전문 열기」 네 줄의 주소 · 여는 자리 · 가입 화면과의 연결 속성.</summary>
+        public (string Href, string Target, string Rel)[] TermWindows() => TermRows().Select(row =>
+        {
+            var at = Array.FindIndex(row.Frames, f => f.FrameType == RenderTreeFrameType.Element && f.ElementName == "a");
+            var link = row.Frames.Skip(at).Take(row.Frames[at].ElementSubtreeLength).ToArray();
+            return (Of("href"), Of("target"), Of("rel"));
+            string Of(string name) => link.SingleOrDefault(f => f.FrameType == RenderTreeFrameType.Attribute && f.AttributeName == name).AttributeValue?.ToString() ?? "";
         }).ToArray();
 
         private IEnumerable<(string Id, RenderTreeFrame[] Frames)> TermRows()
