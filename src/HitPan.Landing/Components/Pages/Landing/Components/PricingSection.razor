@@ -18,10 +18,12 @@
             </p>
         </div>
 
+        @* ⬛ 기기 추가 상자 — 요금제 화면과 같은 까닭으로 걷음(DC-054 · DC-754).
         <div class="lv2-pricing-addon">
             <span class="lv2-pricing-addon-label">옵션</span>
             <span class="lv2-pricing-addon-text">기기 추가 — <b>PC + 모바일 1+1 세트 월 10,000원</b> (전 티어 공통)</span>
         </div>
+        *@
 
         @if (PricingPage.PlanNotice(_loading, _plans?.Count) is { } notice)
         {
@@ -37,10 +39,11 @@
             @foreach (var p in _plans ?? new())
             {
                 <PricingCard Name="@p.PlanName.ToUpper()"
-                             Price="@($"₩{p.MonthlyPrice:N0}")"
+                             Price="@(PricingPage.ShowPrices ? $"₩{p.MonthlyPrice:N0}" : "")"
+                             NoPriceText="@(PricingPage.ShowPrices ? null : PricingPage.PriceHiddenText)"
                              Desc="@p.Tagline"
                              Featured="@(p.PlanId == "pro")"
-                             PriceNote="@(p.PlanId == "enterprise" ? "+ 서버 구축비용 (상담)" : null)"
+                             PriceNote="@(PricingPage.ShowPrices && p.PlanId == "enterprise" ? "+ 서버 구축비용 (상담)" : null)"
                              Features="@p.Features.ToArray()"
                              CtaText="@(p.PlanId == "enterprise" ? "상담 신청" : $"{p.PlanName} 시작하기")"
                              NoLinkCtaText="@(PricingPage.IsComingSoon(p.PlanId) ? "서비스 준비중" : null)"
@@ -111,9 +114,13 @@
 
     private static List<string> GetDefaultFeatures(string planId) => planId switch
     {
-        "basic" => new() { "사용자 5명", "기기 5대 (모바일 포함)", "매입·판매·재고 기본", "전자세금계산서 발행 월 50건", "BOM 생산관리", "전자세금계산서 연동", "AI CS 챗봇" },
-        "pro" => new() { "사용자 10명", "기기 15대 (모바일 포함)", "매입·판매·재고 기본", "전자세금계산서 발행 월 50건", "BOM 생산관리", "전자세금계산서 연동", "AI CS 챗봇", "전화 CS·원격지원 응대" },
-        "enterprise" => new() { "사용자 무제한", "기기 무제한", "매입·판매·재고 기본", "전자세금계산서 발행 월 50건", "BOM 생산관리", "전자세금계산서 연동", "AI CS 챗봇", "다지점 통합운영", "전담 매니저 배정" },
+        // 기기 수는 적지 않는다 — 요금제는 계정 수로 정한다(DC-054 · DC-055).
+        // ⬛ "basic" => new() { "사용자 5명", "기기 5대 (모바일 포함)", "매입·판매·재고 기본", "전자세금계산서 발행 월 50건", "BOM 생산관리", "전자세금계산서 연동", "AI CS 챗봇" },
+        "basic" => new() { "사용자 5명", "매입·판매·재고 기본", "전자세금계산서 발행 월 50건", "BOM 생산관리", "전자세금계산서 연동", "AI CS 챗봇" },
+        // ⬛ "pro" => new() { "사용자 10명", "기기 15대 (모바일 포함)", "매입·판매·재고 기본", "전자세금계산서 발행 월 50건", "BOM 생산관리", "전자세금계산서 연동", "AI CS 챗봇", "전화 CS·원격지원 응대" },
+        "pro" => new() { "사용자 10명", "매입·판매·재고 기본", "전자세금계산서 발행 월 50건", "BOM 생산관리", "전자세금계산서 연동", "AI CS 챗봇", "전화 CS·원격지원 응대" },
+        // ⬛ "enterprise" => new() { "사용자 무제한", "기기 무제한", "매입·판매·재고 기본", "전자세금계산서 발행 월 50건", "BOM 생산관리", "전자세금계산서 연동", "AI CS 챗봇", "다지점 통합운영", "전담 매니저 배정" },
+        "enterprise" => new() { "사용자 무제한", "매입·판매·재고 기본", "전자세금계산서 발행 월 50건", "BOM 생산관리", "전자세금계산서 연동", "AI CS 챗봇", "다지점 통합운영", "전담 매니저 배정" },
         _ => new()
     };
 

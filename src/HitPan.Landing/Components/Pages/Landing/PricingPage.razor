@@ -16,6 +16,7 @@
     </div>
 </section>
 
+@* ⬛ 기기 추가 상자 — 기기 수로 받지 않으므로 걷음(DC-054 · DC-754). 가격을 다시 보일 때도 켜지 않는다.
 <section class="pricing-addon-section">
     <div class="landing-container">
         <div class="addon-box">
@@ -24,6 +25,7 @@
         </div>
     </div>
 </section>
+*@
 
 <section class="pricing-grid">
     @if (PlanNotice(_loading, _plans?.Count) is { } notice)
@@ -45,12 +47,19 @@
                     <div class="ribbon">MOST POPULAR</div>
                 }
                 <h3>@plan.PlanName.ToUpper()</h3>
+                @if (ShowPrices)
+                {
                 <div class="price">
                     <span class="num">@plan.MonthlyPrice.ToString("N0")</span>원/월
                 </div>
                 @if (plan.PlanId == "enterprise")
                 {
                     <p class="price-note">+ 서버 구축비용 (상담)</p>
+                }
+                }
+                else
+                {
+                    <p class="price-soon">@PriceHiddenText</p>
                 }
                 <p class="tagline">@plan.Tagline</p>
                 <ul>
@@ -143,9 +152,13 @@
 
     private static List<string> GetDefaultFeatures(string planId) => planId switch
     {
-        "basic" => new() { "사용자 5명", "기기 5대 (모바일 포함)", "매입·판매·재고 기본", "전자세금계산서 발행 월 50건", "BOM 생산관리", "전자세금계산서 연동", "AI CS 챗봇" },
-        "pro" => new() { "사용자 10명", "기기 15대 (모바일 포함)", "매입·판매·재고 기본", "전자세금계산서 발행 월 50건", "BOM 생산관리", "전자세금계산서 연동", "AI CS 챗봇", "전화 CS·원격지원 응대" },
-        "enterprise" => new() { "사용자 무제한", "기기 무제한", "매입·판매·재고 기본", "전자세금계산서 발행 월 50건", "BOM 생산관리", "전자세금계산서 연동", "AI CS 챗봇", "다지점 통합운영", "전담 매니저 배정" },
+        // 기기 수는 적지 않는다 — 요금제는 계정 수로 정한다(DC-054 · DC-055).
+        // ⬛ "basic" => new() { "사용자 5명", "기기 5대 (모바일 포함)", "매입·판매·재고 기본", "전자세금계산서 발행 월 50건", "BOM 생산관리", "전자세금계산서 연동", "AI CS 챗봇" },
+        "basic" => new() { "사용자 5명", "매입·판매·재고 기본", "전자세금계산서 발행 월 50건", "BOM 생산관리", "전자세금계산서 연동", "AI CS 챗봇" },
+        // ⬛ "pro" => new() { "사용자 10명", "기기 15대 (모바일 포함)", "매입·판매·재고 기본", "전자세금계산서 발행 월 50건", "BOM 생산관리", "전자세금계산서 연동", "AI CS 챗봇", "전화 CS·원격지원 응대" },
+        "pro" => new() { "사용자 10명", "매입·판매·재고 기본", "전자세금계산서 발행 월 50건", "BOM 생산관리", "전자세금계산서 연동", "AI CS 챗봇", "전화 CS·원격지원 응대" },
+        // ⬛ "enterprise" => new() { "사용자 무제한", "기기 무제한", "매입·판매·재고 기본", "전자세금계산서 발행 월 50건", "BOM 생산관리", "전자세금계산서 연동", "AI CS 챗봇", "다지점 통합운영", "전담 매니저 배정" },
+        "enterprise" => new() { "사용자 무제한", "매입·판매·재고 기본", "전자세금계산서 발행 월 50건", "BOM 생산관리", "전자세금계산서 연동", "AI CS 챗봇", "다지점 통합운영", "전담 매니저 배정" },
         _ => new()
     };
 
@@ -207,6 +220,7 @@
 .plan h3 { font-size: 22px; margin-bottom: 8px; color: #0F6E56; }
 .price { font-size: 14px; color: #6B7280; margin-bottom: 20px; }
 .price .num { font-size: 36px; font-weight: 800; color: #0F1419; }
+.price-soon { font-size: 18px; font-weight: 700; color: #0F1419; line-height: 1.4; margin: 0 0 16px; word-break: keep-all; }
 .plan ul { list-style: none; padding: 0; margin-bottom: 24px; }
 .plan ul li { padding: 8px 0; font-size: 15px; color: #4B5563; }
 .btn { display: inline-block; padding: 12px 24px; border-radius: 8px; text-decoration: none; font-weight: 600; text-align: center; }

@@ -11,10 +11,17 @@
 
     <p class="lv2-pricing-name">@Name</p>
 
+    @if (NoPriceText is not null)
+    {
+        <p class="lv2-pricing-soon">@NoPriceText</p>
+    }
+    else
+    {
     <div class="lv2-pricing-price">
         <span class="lv2-pricing-amount">@Price</span>
         <span class="lv2-pricing-unit">@Unit</span>
     </div>
+    }
 
     @if (!string.IsNullOrEmpty(PriceNote))
     {
@@ -53,6 +60,9 @@
 
     /// <summary>단위 (/월).</summary>
     [Parameter] public string Unit { get; set; } = "/월";
+
+    /// <summary>값이 있으면 가격과 단위 대신 이 글을 그린다 (DC-754).</summary>
+    [Parameter] public string? NoPriceText { get; set; }
 
     /// <summary>한 줄 설명.</summary>
     [Parameter] public string Desc { get; set; } = "";

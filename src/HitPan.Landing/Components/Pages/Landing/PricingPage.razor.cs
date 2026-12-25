@@ -8,6 +8,14 @@ namespace HitPan.Landing.Components.Pages.Landing;
 //   🔴 여기는 고객을 미리 돌려보내는 자리다. 마지막 관문은 본사 LandingSignupController 다.
 public partial class PricingPage
 {
+    // 랜딩 가격을 보일지 정하는 한 곳 (DC-754). 첫 화면 · 요금제 화면 · 결제 화면이 모두 이 값만 본다.
+    //   정식 배포 때 true 로 바꾸면 가격 자리가 다시 보인다. const 로 두면 닿지 않는 코드 경고가 난다.
+    //   🔴 켜기 전에 결제 화면부터 고친다 — 그 화면은 본사 값을 읽고도 끝에 코드 속 옛 금액으로 되돌아간다(PaymentPage.OnParametersSet).
+    internal static readonly bool ShowPrices = false;
+
+    /// <summary>가격을 보이지 않는 동안 가격 자리에 적는 글.</summary>
+    internal const string PriceHiddenText = "정식배포 준비중입니다";
+
     // 서비스 준비중 요금제 id (DC-745) — 본사 LandingSignupController 의 같은 이름 목록과 늘 같아야 한다.
     //   둘이 어긋나면 SignupPlanMatchGateTests 가 빨강이 된다. 서비스를 시작하면 두 곳에서 함께 뺀다.
     //   운영 요금표의 코드는 철자가 다른 ENTERPRICE 다(12-24 공개 요금제 화면으로 확인). 본사가 나중에 철자나 대소문자를

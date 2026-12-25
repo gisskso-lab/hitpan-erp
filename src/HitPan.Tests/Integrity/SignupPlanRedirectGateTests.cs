@@ -212,6 +212,58 @@ public sealed class SignupPlanRedirectGateTests
         Assert.Empty(page.SentPlans);
     }
 
+    // ── 가격 숨김(DC-754) ─────────────────────────────────────────
+    // 본사 대역의 값(987654) · 결제 화면 코드 속 옛 값 · 가격에 붙는 글. 「월 50건」(특징)은 걸리지 않는다.
+    private static readonly string[] PriceMarks =
+    {
+        "987654", "987,654", "29,000", "49,000", "100,000", "29000", "49000", "100000",
+        "₩", "원/월", "/월", "10,000", "기기 추가", "서버 구축비용"
+    };
+    private const string PriceSoon = "정식배포 준비중입니다";
+
+    [Theory(DisplayName = "G-SPR-12 요금제 화면 · 홈 — 카드마다 가격 자리에 준비중 안내만 있고 가격 · 기기 글이 없다 (대조군 = 특징 · 가입 링크는 그대로)")]
+    [InlineData("요금제 화면")]
+    [InlineData("홈")]
+    public Task 카드에_가격이_없다(string screen) => screen == "홈"
+        ? NoPriceCardsAsync<PricingSection>("/")
+        : NoPriceCardsAsync<PricingPage>("/pricing");
+
+    private static async Task NoPriceCardsAsync<TPage>(string entry) where TPage : IComponent
+    {
+        await using (var page = await SignupHost.OpenAsync<TPage>(entry, "basic,pro,enterprise"))
+        {
+            Assert.Empty(Found(page, PriceMarks.Append("기기")));
+            Assert.Equal(3, page.Texts().Count(t => t.Trim() == PriceSoon));
+            Assert.Equal(3, page.Texts().Count(t => t.Contains("전자세금계산서 발행 월 50건", StringComparison.Ordinal)));
+            Assert.Equal(new[] { "/signup?plan=basic", "/signup?plan=pro" }, page.AttributeValues("href"));
+        }
+
+        await using var unread = await SignupHost.OpenAsync<TPage>(entry, "PRO", priceFailure: "오류");
+        Assert.Empty(Found(unread, PriceMarks.Append("기기")));
+    }
+
+    [Theory(DisplayName = "G-SPR-13 결제 화면 — 금액 두 자리에 준비중 안내만 있고 코드 속 옛 금액도 없다 · 단추는 「결제하기」")]
+    [InlineData("basic", null, false)]
+    [InlineData("pro", null, false)]
+    [InlineData("enterprise", null, false)]
+    [InlineData("basic", "오류", false)]
+    [InlineData("enterprise", "오류", false)]
+    [InlineData("pro", null, true)]                          // 본사의 답을 기다리는 동안
+    public async Task 결제_화면에_가격이_없다(string plan, string? failure, bool waiting)
+    {
+        await using var page = await SignupHost.OpenAsync<PaymentPage>($"/payment?plan={plan}", "basic,pro,enterprise", waiting, failure);
+        Assert.Equal(1, page.PriceReads);                    // 요금표를 읽는 데까지 실제로 갔다
+        Assert.Empty(Found(page, PriceMarks));
+        Assert.Equal(2, page.Texts().Count(t => t.Trim() == PriceSoon));
+        Assert.Contains("결제하기", page.ButtonTexts());
+    }
+
+    /// <summary>화면 글에서 찾은 가격 표시와 그 글(앞 40자).</summary>
+    private static string[] Found(SignupHost page, IEnumerable<string> marks) => marks
+        .SelectMany(mark => page.Written().Where(t => t.Contains(mark, StringComparison.Ordinal))
+            .Select(t => t.Trim()).Select(t => $"{mark} ← {t[..Math.Min(40, t.Length)]}"))
+        .Distinct().ToArray();
+
     private const string Unread = "요금제를 확인하지 못했습니다. 잠시 뒤 다시 눌러 주세요.";
 
     // ══════════════════════════════════════════════════════════════
@@ -263,6 +315,8 @@ public sealed class SignupPlanRedirectGateTests
         public string[] AttributeValues(string name) => _renderer.AttributeValues(name);
         public string[] Markups() => _renderer.Markups();
         public string[] Texts() => _renderer.Texts();
+        public string[] Written() => _renderer.Written();
+        public string[] ButtonTexts() => _renderer.ButtonHandlers().Keys.ToArray();
         public string[] RetryButtons() => _renderer.ButtonHandlers().Keys.Where(t => t.StartsWith("다시 ", StringComparison.Ordinal)).ToArray();
         public void RestorePrices() => _office.PriceFailure = null;
 
@@ -431,6 +485,16 @@ public sealed class SignupPlanRedirectGateTests
 
         public string[] Texts() => AllFrames(_pageId).Select(TextOf).Where(t => t.Length > 0).ToArray();
 
+        /// <summary>그려진 글과, 안쪽 조각에 넘긴 글(글 목록 포함)까지 모두.</summary>
+        public string[] Written() => Texts().Concat(AllFrames(_pageId)
+            .Where(f => f.FrameType == RenderTreeFrameType.Attribute)
+            .SelectMany(f => f.AttributeValue switch
+            {
+                string text => new[] { text },
+                IEnumerable<string> list => list.ToArray(),
+                _ => Array.Empty<string>()
+            })).ToArray();
+
         /// <summary>그 이름(class)을 단 칸마다 안에 적힌 글.</summary>
         public string[] TextsInside(string cssClass)
         {
@@ -536,7 +600,7 @@ public sealed class SignupPlanRedirectGateTests
             _prices = JsonSerializer.Serialize(new
             {
                 success = true,
-                data = sold.Select((id, i) => new { planId = id, planName = "이름-" + id, monthlyPrice = 1, displayOrder = i })
+                data = sold.Select((id, i) => new { planId = id, planName = "이름-" + id, monthlyPrice = 987654, displayOrder = i })
             });
             if (!holdPrices) _gate.SetResult();
         }
