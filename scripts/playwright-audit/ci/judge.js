@@ -46,7 +46,7 @@ const L = require('./lib');
 const KINDS = new Set(['TEST', 'DEVICE']);
 // 4차 ⑦ — OBS 허용 id. 근거 docs/검증/선행/20261029_1V_약관미동의_본화면진입_원인.md (약관 미동의자가 본 화면에 자리 잡음 · 제품 결함 유력).
 const OBS_ALLOWED = new Set([
-  'H-OBS-TERMS', // 약관 결함 별건이 고쳐지면 이 줄을 지우고 H-D2 를 다시 [장치] 빨강으로
+  // ⬛ [낡은 줄 · DF-E-323-⑷ (12-25) 고쳐짐 — 되살아나면 H-D2 가 빨강] 'H-OBS-TERMS', // 약관 결함 별건이 고쳐지면 이 줄을 지우고 H-D2 를 다시 [장치] 빨강으로
 ]);
 
 function isObsRow(x) {
@@ -95,7 +95,7 @@ const EXPECT_H = {
   // 🔴 F-PR [3-V] 01 — device-check 의 약관 문(termsGate · observeTermsThenAgree)이 **통과 경로**에서 실제로 적는 줄 집합에서 뽑았다.
   //   관찰 길 · 약관 화면 길 · 이미 동의된 길. 브라우저마다 갈래 id 집합이 묶음 하나와 **정확히 같을 때만** 통과.
   branchPerBrowser: [
-    ['H-OBS-TERMS', 'H-D2b'], // 관찰 길(자리=본 화면 · 동의 요구 → API 동의 → 다시 로그인)
+    // ⬛ [낡은 줄 · DF-E-323-⑷ (12-25)] ['H-OBS-TERMS', 'H-D2b'], // 관찰 길(자리=본 화면 · 동의 요구 → API 동의 → 다시 로그인)
     ['H-D2', 'H-D2a', 'H-D2b'], // 약관 화면 길(자리=약관 화면 → 동의 전 API 대조 → 화면 동의)
     ['H-D2'], // 이미 동의된 길(앞 브라우저가 동의함)
   ],
@@ -174,6 +174,11 @@ const EXPECT_S3_ROWS = [
   // DF-E-001-⑥ · ③ (12-25 · 첫 바퀴 설계 §5 · §6) — 같은 K 본문에 2 더함(19 → 21 · 판정기 44 → 46) · 선택 키 0 · N4 0. 자체시험 따로 적은 목록 · K-C22k 수 같은 커밋에서.
   ['K35-S3-11', 'S3', 'company-plan', 'chromium'], // 대표 회사 정보의 요금제 · 인원 = 계정 화면 값 · 「확인할 수 없습니다」 0 · 옛 기기 등록 글 0
   ['K35-S3-11', 'S3', 'company-plan-503', 'chromium'], // 같은 화면 · 그 조회만 503(시험 장치 가로챔) → 기존 글 그대로 · 흰 띠 0
+  // DF-E-323-⑷ (12-25 · 첫 바퀴 설계 §4 ⑤) — 같은 K 본문에 4 더함(21 → 25 · 판정기 46 → 50) · 선택 키 0 · N4 0. 자체시험 따로 적은 목록 · K-C22k 수 같은 커밋에서.
+  ['K35-S3-12', 'S3', 'terms-gate', 'chromium'], // 미동의 직원 · 첫 화면 주소 · 업무 주소 · /login 다시 열기 · 메신저 창 · 새로고침 → 다섯 길 다 약관 화면 · 본 화면 틀이 그려진 적 0 · 403 0
+  ['K35-S3-12', 'S3', 'terms-gate-open', 'chromium'], // 상태를 못 읽음 · 답이 안 옴(5초) → 본 화면이 열림 → 서버가 미동의로 거절하면 약관 화면으로 한 번만
+  ['K35-S3-12', 'S3', 'terms-logout', 'chromium'], // 약관 화면 [로그아웃] → 로그인 화면 → 다시 로그인 → 약관 화면
+  ['K35-S3-12', 'S3', 'terms-save-fail', 'chromium'], // 동의 저장 실패(연결 끊김 · 500) → 그 자리 · 읽을 수 있는 글 · 다시 누르면 첫 화면
 ];
 // ⬛ [낡은 줄 · K 연결 1~3차] const EXPECT_G = EXPECT_G_ROWS.map(([id, g, p, browser]) => rowKey({ scope: 'K', id, g, path: p, browser }));
 // ⬛ [낡은 줄 · 쿨타임 화면 실측 3] const EXPECT_G = [...EXPECT_G_ROWS, ...EXPECT_CT_ROWS].map(([id, g, p, browser]) => rowKey({ scope: 'K', id, g, path: p, browser }));

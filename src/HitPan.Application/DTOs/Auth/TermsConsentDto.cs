@@ -27,5 +27,7 @@ public class TermsConsentStatus
     public bool HasAgreed { get; set; }
     public string? TermsVersion { get; set; }
     public DateTime? AgreedAt { get; set; }
+    /// <summary>동의 기록을 읽지 못했다. 이때 HasAgreed=false 는 「미동의」가 아니라 「모름」이다(약관 문은 이 값을 보고 연다).</summary>
+    public bool CheckFailed { get; set; }
     public List<string> Required { get; set; } = new() { "service", "privacy", "subscription", "data_ownership" };
 }

@@ -4,6 +4,8 @@
 @inject HttpClient Http
 @inject NavigationManager Navigation
 @inject ISnackbar Snackbar
+@inject ILogger<Terms> Logger
+@inject IAuthService AuthService
 @using System.Net.Http.Json
 
 <PageTitle>약관 동의 — 히트판 ERP</PageTitle>
@@ -61,6 +63,14 @@
                 <MudAlert Severity="Severity.Error" Class="mt-4">@_error</MudAlert>
             }
         }
+
+        @if (!_alreadyAgreed)
+        {
+            @* 동의하지 않고 나가는 길. 다른 계정으로 바꾸거나 공용 PC 에서 자리를 비울 때 쓴다. *@
+            <MudButton Variant="Variant.Text" FullWidth="true" Class="mt-2" Disabled="@_busy" OnClick="LogoutAsync">
+                로그아웃
+            </MudButton>
+        }
     </MudPaper>
 </div>
 
@@ -86,7 +96,7 @@
         try
         {
             var status = await Http.GetFromJsonAsync<TermsConsentStatusDto>("api/auth/terms/status");
-            if (status?.HasAgreed == true)
+            if (status?.HasAgreed == true && !_busy) // 로그아웃을 누른 뒤 늦게 온 답은 본 화면으로 보내지 않는다
             {
                 _alreadyAgreed = true;
                 _ = Task.Delay(800).ContinueWith(_ => InvokeAsync(() => Navigation.NavigateTo("/", forceLoad: true)));
@@ -94,7 +104,9 @@
         }
         catch (Exception ex)
         {
-            _error = $"상태 조회 실패: {ex.Message}";
+            // ⬛ [낡은 줄 · DF-E-323-⑷] _error = $"상태 조회 실패: {ex.Message}";
+            Logger.LogWarning(ex, "약관 동의 상태를 읽지 못했습니다.");
+            _error = TermsGateRule.StatusUnknownText;
         }
         finally
         {
@@ -132,17 +144,36 @@
             else
             {
                 var body = await resp.Content.ReadAsStringAsync();
-                _error = $"동의 처리 실패 ({(int)resp.StatusCode}): {body}";
+                // ⬛ [낡은 줄 · DF-E-323-⑷] _error = $"동의 처리 실패 ({(int)resp.StatusCode}): {body}";
+                _error = TermsGateRule.SaveFailureText(body, (int)resp.StatusCode);
             }
         }
         catch (Exception ex)
         {
-            _error = $"동의 처리 실패: {ex.Message}";
+            // ⬛ [낡은 줄 · DF-E-323-⑷] _error = $"동의 처리 실패: {ex.Message}";
+            Logger.LogWarning(ex, "약관 동의 요청이 서버에 닿지 못했습니다.");
+            _error = TermsGateRule.SaveNotConnectedText;
         }
         finally
         {
             _busy = false;
         }
+    }
+
+    // 화면 오른쪽 위 로그아웃(AccountBadge)과 같은 길 — 서버 로그아웃 · 저장소 비움 · 로그인 화면
+    private async Task LogoutAsync()
+    {
+        _busy = true;
+        try
+        {
+            await AuthService.LogoutAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "약관 화면 로그아웃 중 오류 — 로그인 화면으로 갑니다.");
+        }
+
+        Navigation.NavigateTo("/login", forceLoad: true);
     }
 
     private sealed class TermsConsentStatusDto

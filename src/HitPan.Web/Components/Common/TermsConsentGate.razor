@@ -1,0 +1,68 @@
+@* 약관 문 (DF-E-323-⑷ · DC-753 · PL-080) — 약관에 동의하기 전에는 안쪽 화면을 아예 만들지 않는다.
+   가림이 아니다. 안쪽 컴포넌트가 생기지 않으므로 그 화면의 조회 요청도 나가지 않는다.
+   · 묻는 주소는 약관 화면(Terms.razor)과 같은 api/auth/terms/status 하나다. 기준이 갈리면 두 화면을 끝없이 오간다.
+   · 문서를 새로 읽을 때 한 번만 묻는다. 메뉴를 옮길 때는 묻지 않는다(MainLayout 이 살아 있는 동안 이 문도 산다).
+   · 확인하지 못해 열었는데 서버가 업무 요청을 「약관 미동의」로 거절하면 그때 약관 화면으로 보낸다(TermsDeniedSignal).
+   · 판정은 TermsGateRule 에만 있다. *@
+@implements IDisposable
+@inject HttpClient Http
+@inject NavigationManager Nav
+@inject ILogger<TermsConsentGate> Logger
+
+@if (_state == TermsGateState.Open)
+{
+    @ChildContent
+}
+else if (_state == TermsGateState.Blocked)
+{
+    @* 곧바로 약관 화면으로 간다. 이동이 안 될 때를 위해 기존 띠(TermsConsentBanner)의 글과 단추를 남긴다. *@
+    <MudAlert Severity="Severity.Warning" Variant="Variant.Filled" Dense="true" Class="ma-2"
+              ContentAlignment="HorizontalAlignment.Left" NoIcon="false">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:12px;">
+            <span><strong>약관 v2.0.0 동의가 필요합니다.</strong> 필수 4건에 동의해야 서비스를 계속 이용할 수 있습니다.</span>
+            <MudButton Color="Color.Inherit" Variant="Variant.Outlined" Size="Size.Small" OnClick="GoTerms">
+                약관 동의하러 가기
+            </MudButton>
+        </div>
+    </MudAlert>
+}
+else
+{
+    <div style="display:flex;justify-content:center;align-items:center;height:100vh">
+        <MudProgressCircular Color="Color.Primary" Indeterminate="true" />
+    </div>
+}
+
+@code {
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private TermsGateState _state = TermsGateState.Checking;
+
+    protected override async Task OnInitializedAsync()
+    {
+        TermsDeniedSignal.Denied += OnDenied;
+
+        var answer = await TermsGateRule.AskAsync(
+            () => Http.GetFromJsonAsync<TermsGateAnswer>("api/auth/terms/status"),
+            TermsGateRule.WaitLimit,
+            ex => Logger.LogWarning(ex, "약관 동의 상태를 확인하지 못해 본 화면을 엽니다."));
+
+        if (_state == TermsGateState.Blocked) return; // 기다리는 사이 서버가 거절해 이미 보내는 중
+        _state = answer;
+        if (_state == TermsGateState.Blocked) GoTerms();
+    }
+
+    // 업무 요청 여러 개가 한꺼번에 거절돼도 한 번만 보낸다.
+    private void OnDenied() => _ = InvokeAsync(() =>
+    {
+        if (_state == TermsGateState.Blocked) return;
+        _state = TermsGateState.Blocked;
+        StateHasChanged();
+        GoTerms();
+    });
+
+    // replace — 뒤로 가기를 눌러 약관 화면과 이 자리를 오가지 않게 한다.
+    private void GoTerms() => Nav.NavigateTo("/terms", forceLoad: true, replace: true);
+
+    public void Dispose() => TermsDeniedSignal.Denied -= OnDenied;
+}
