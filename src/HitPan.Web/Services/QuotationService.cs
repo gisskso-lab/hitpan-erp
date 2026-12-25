@@ -2,13 +2,14 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using HitPan.Web.Models;
+using Microsoft.Extensions.Logging;
 
 namespace HitPan.Web.Services;
 
 /// <summary>
 /// 견적서 API 연동 서비스다.
 /// </summary>
-public sealed class QuotationService(HttpClient http)
+public sealed class QuotationService(HttpClient http, ILogger<QuotationService> logger)
 {
     // JSON 역직렬화 옵션이다.
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -133,7 +134,12 @@ public sealed class QuotationService(HttpClient http)
     /// <summary>
     /// 견적서를 생성한다.
     /// </summary>
+    /// <returns>견적서 식별자. 저장이 막혔으면 빈 글자(까닭은 <see cref="CreateWithMessageAsync"/>).</returns>
     public async Task<string> CreateAsync(QuotationDraftModel draft, CancellationToken ct = default)
+        => (await CreateWithMessageAsync(draft, ct)).Id ?? string.Empty;
+
+    /// <summary>견적서를 생성하고, 막혔으면 화면에 보일 글을 함께 돌려준다(DF-E-200-⑵).</summary>
+    public async Task<QuotationSaveResult> CreateWithMessageAsync(QuotationDraftModel draft, CancellationToken ct = default)
     {
         var request = new QuotationSaveRequest
         {
@@ -145,16 +151,38 @@ public sealed class QuotationService(HttpClient http)
             Items = BuildItems(draft.Lines)
         };
 
-        using var response = await http.PostAsJsonAsync("api/quotations", request, PostJsonOptions, ct);
-        response.EnsureSuccessStatusCode();
+        HttpResponseMessage sent;
+        try
+        {
+            sent = await http.PostAsJsonAsync("api/quotations", request, PostJsonOptions, ct);
+        }
+        catch (Exception ex)
+        {
+            // 끊김 · 시간초과 — 서버는 저장을 끝냈을 수 있다. 안 됐다고 단정하지 않는다(DF-E-200-⑵).
+            logger.LogWarning(ex, "견적서 새로 저장의 답을 받지 못함");
+            return new QuotationSaveResult(false, null, ApiErrorText.NewSaveUnknownText);
+        }
+
+        using var response = sent;
+        // ⬛ [낡은 줄 · 20261225 고침] 여기서 상태 코드만 보고 예외를 던져, 그 영어 글이 화면에 그대로 나왔다.
+        if (!response.IsSuccessStatusCode)
+            return new QuotationSaveResult(false, null,
+                ApiErrorText.ExtractNewSave(await response.Content.ReadAsStringAsync(ct), (int)response.StatusCode));
+
         var created = await response.Content.ReadFromJsonAsync<CreateResponse>(JsonOptions, ct);
-        return created?.Id ?? string.Empty;
+        return string.IsNullOrWhiteSpace(created?.Id)
+            ? new QuotationSaveResult(false, null, "서버 응답에 견적서 번호가 없습니다.")
+            : new QuotationSaveResult(true, created.Id, null);
     }
 
     /// <summary>
     /// 견적서를 수정한다.
     /// </summary>
     public async Task<bool> UpdateAsync(string id, QuotationDraftModel draft, CancellationToken ct = default)
+        => (await UpdateWithMessageAsync(id, draft, ct)).Success;
+
+    /// <summary>견적서를 수정하고, 막혔으면 화면에 보일 글을 함께 돌려준다(DF-E-200-⑵).</summary>
+    public async Task<QuotationSaveResult> UpdateWithMessageAsync(string id, QuotationDraftModel draft, CancellationToken ct = default)
     {
         var request = new QuotationSaveRequest
         {
@@ -168,8 +196,13 @@ public sealed class QuotationService(HttpClient http)
         };
 
         using var response = await http.PutAsJsonAsync($"api/quotations/{Uri.EscapeDataString(id)}", request, PostJsonOptions, ct);
-        return response.IsSuccessStatusCode;
+        return response.IsSuccessStatusCode
+            ? new QuotationSaveResult(true, id, null)
+            : new QuotationSaveResult(false, id, await ReadErrorAsync(response, ct));
     }
+
+    private static async Task<string> ReadErrorAsync(HttpResponseMessage response, CancellationToken ct) =>
+        ApiErrorText.Extract(await response.Content.ReadAsStringAsync(ct), (int)response.StatusCode);
 
     /// <summary>
     /// 견적서를 삭제한다.
