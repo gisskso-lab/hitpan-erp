@@ -11,6 +11,7 @@
 @inject ItemMasterService ItemsApi
 @* 🔴 20260827작3 — 전표별 반품장부가 쓰는 전표 목록 서비스 *@
 @inject DeliveryService DeliverySvc
+@inject ILogger<ReturnStatusPage> Logger
 
 <PageTitle>반품현황</PageTitle>
 <MudText Typo="Typo.h6" Class="mb-3">반품현황</MudText>
@@ -233,7 +234,8 @@ else
         }
         catch (Exception _hp15Ex)
         {
-            Console.Error.WriteLine($"[HP15] " + _hp15Ex.GetType().Name + ": " + _hp15Ex.Message);
+            // ⬛ [낡은 줄 · DF-E-381 · 화면 아래 오류 띠를 켠다] Console.Error.WriteLine($"[HP15] " + _hp15Ex.GetType().Name + ": " + _hp15Ex.Message);
+            Logger.LogWarning(_hp15Ex, "반품현황 집계를 읽지 못했습니다.");
             _reportData = new();
         }
         StateHasChanged();

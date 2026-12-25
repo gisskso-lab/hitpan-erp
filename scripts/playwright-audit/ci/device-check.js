@@ -198,7 +198,8 @@ const TERMS_REQUIRED_LABELS = [
   '(필수) 서비스 이용 약관에 동의합니다.',
   '(필수) 개인정보 처리 방침에 동의합니다.',
   '(필수) 유료 구독·환불 약관에 동의합니다.',
-  '(필수) 데이터 주권·책임 분산에 동의합니다. (헌법 #22·#24)',
+  // ⬛ [낡은 줄 · DF-E-323-⑶] '(필수) 데이터 주권·책임 분산에 동의합니다. (헌법 #22·#24)',
+  '(필수) 데이터 주권·책임 분산에 동의합니다.',
 ];
 
 // 3차 — Login.razor:427~443 새 기기 통지(ConfirmDialog · 제목 「기기 등록 안내」 · 확인 단추 「확인」 · ConfirmDialog.razor:14~33).
@@ -222,6 +223,7 @@ async function closeDeviceNotice(page, note) {
 //   대시보드(`/`·`/dashboard`) 첫 그리기 뒤 localStorage `hitpan_briefing_dismissed_YYYYMMDD` 가 비어 있으면 뜬다(CI 브라우저는 매번 빈 저장소 → 매번 뜬다).
 //   덮개 = `div.hp-brief-backdrop`(:27 · position:fixed inset:0 z-index:9100 :173~178) → 아래 화면의 모든 클릭을 가로챈다(런6 H-T2 TimeoutError).
 //   사람처럼 닫는다: 아래 단추 줄 `.hp-brief-footer` 의 [닫기](:158 · Close → OnClosed 만 · 저장소 안 건드림).
+//     🔴 12-25 DF-E-378-— — 이제 [닫기] 도 저장소에 그날 · 그 사람 표시를 남긴다. 같은 브라우저 · 같은 사람은 그날 다시 안 뜬다(안 뜨면 지나감).
 //     · 머리 X 단추(:36 aria-label 「닫기」)와 이름이 같아서 단추 줄 안으로 좁힌다.
 //     · 「오늘 그만 보기」(:157 DismissForToday)는 저장소에 날짜 키를 써서 다음 상태를 바꾸므로 **안 누른다**.
 //     · 강제 클릭·덮개 지우기 같은 우회 없음 — [닫기] 를 누르고 덮개가 사라질 때까지 기다린다(@if (IsOpen) → 사라짐 :25).
