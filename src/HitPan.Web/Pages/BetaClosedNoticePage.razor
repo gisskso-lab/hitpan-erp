@@ -4,6 +4,7 @@
 @page "/tax-invoice-stats"
 @page "/accounting/export"
 @page "/welcome"
+@page "/m/device-register"
 @attribute [Authorize]
 @inject NavigationManager Nav
 
@@ -23,8 +24,13 @@
     🔴 W-S-03 (2026-11-28 · 작업지시서 20261128작 §2 · 설계 §2-2 ①) — 17·S18 첫 방문 환영(/welcome)을 더했다(닫힌 화면 6).
     원래 화면 Welcome.razor 는 지우지 않았다 — @page 한 줄만 ⬛ 주석으로 내렸다(위와 같은 꼴).
     로그인 분기는 BetaClosedRoutes.AfterLoginPath 가 같은 목록을 보고 첫 화면으로 보낸다(Login.razor).
+
+    DF-E-001-③ (2026-12-25 · PL-206) — 옛 휴대폰 기기 등록(/m/device-register)을 더했다(닫힌 화면 7).
+    기기 등록은 정식 판에서도 하지 않으므로 「정식 판에서 열립니다」를 보이지 않고 바로 처음 화면으로 보낸다.
 *@
 
+@if (!_retired)
+{
 <PageTitle>@BetaClosedRoutes.NoticeTitle</PageTitle>
 
 <div style="display:flex;justify-content:center;padding:48px 16px">
@@ -35,7 +41,19 @@
         <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="GoHome">@BetaClosedRoutes.NoticeButton</MudButton>
     </MudPaper>
 </div>
+}
 
 @code {
+    private bool _retired;
+
+    protected override void OnParametersSet()
+    {
+        _retired = BetaClosedRoutes.IsRetired(new Uri(Nav.Uri).AbsolutePath);
+        if (_retired)
+        {
+            Nav.NavigateTo("/", replace: true);
+        }
+    }
+
     private void GoHome() => Nav.NavigateTo("/");
 }

@@ -1419,6 +1419,8 @@ const c16Timers = () => (typeof process.getActiveResourcesInfo === 'function' ? 
       // 🔴 HQA 보류 고침 · 물러남(작업지시서 §8-13 · 고침2 설계 §7-2 · PM 결재 E4 + 덧 · 개발명세서 갈래 A 「고침 2」 절에서 따로 적는다)
       fG('K35-S3-5', 'S3', 'terms-slow-prog', 'chromium'),
       fG('K35-S3-10', 'S3', 'stop-after-login', 'chromium'), fG('K35-S3-10', 'S3', 'back-restore', 'chromium'),
+      // DF-E-001-⑥ · ③ (12-25 · 첫 바퀴 설계 §5 ⑤ 표에서 따로 적는다)
+      fG('K35-S3-11', 'S3', 'company-plan', 'chromium'), fG('K35-S3-11', 'S3', 'company-plan-503', 'chromium'),
     ];
     const F_G_N = fGRows().length;
     // 🔴 K 연결 1차 — 판정기를 부르는 칸은 사본 폴더(K 본문 꼴 1개 기본)에서 돈다 · 실물 폴더의 K 본문 수에 묶이지 않게(§5-1).
@@ -1949,8 +1951,9 @@ const c16Timers = () => (typeof process.getActiveResourcesInfo === 'function' ? 
       // ⬛ [낡은 줄 · HQA 보류 고침 전] const ok = theirs.length === 41 && mine.length === 41 && new Set(theirs).size === 41 && mine.every((k, i) => k === theirs[i]);
       // ⬛ [낡은 줄 · HQA 보류 고침 전] check('K-C22k G 기대 키 수 41 고정(G 16 · N4 2 · 쿨타임 시험 6 · 쿨타임 N4 1 · W-S-03 시험 7 · 로그인 경합 갈래 T 시험 8 · 갈래 B2 시험 1) · 판정기 목록 = 따로 적은 목록', ok, `판정기 ${theirs.length} · 따로 ${mine.length}`);
       // 🔴 HQA 보류 고침 · 물러남(11/29 · 작업지시서 §8-13) — terms-slow-prog · stop-after-login · back-restore 3 더해 44(판정기 · 이 목록 · 이 숫자 세 곳을 같은 커밋에서)
-      const ok = theirs.length === 44 && mine.length === 44 && new Set(theirs).size === 44 && mine.every((k, i) => k === theirs[i]);
-      check('K-C22k G 기대 키 수 44 고정(G 16 · N4 2 · 쿨타임 시험 6 · 쿨타임 N4 1 · W-S-03 시험 7 · 로그인 경합 갈래 T 시험 8 · 갈래 B2 시험 1 · HQA 보류 고침 시험 3) · 판정기 목록 = 따로 적은 목록', ok, `판정기 ${theirs.length} · 따로 ${mine.length}`);
+      // DF-E-001-⑥ (12-25) — company-plan · company-plan-503 2 더해 46(판정기 · 이 목록 · 이 숫자 세 곳을 같은 커밋에서)
+      const ok = theirs.length === 46 && mine.length === 46 && new Set(theirs).size === 46 && mine.every((k, i) => k === theirs[i]);
+      check('K-C22k G 기대 키 수 46 고정(G 16 · N4 2 · 쿨타임 시험 6 · 쿨타임 N4 1 · W-S-03 시험 7 · 로그인 경합 갈래 T 시험 8 · 갈래 B2 시험 1 · HQA 보류 고침 시험 3 · 회사 정보 시험 2) · 판정기 목록 = 따로 적은 목록', ok, `판정기 ${theirs.length} · 따로 ${mine.length}`);
     }
     // ── 🔴 K 연결 2차(PM 결정 4V-1 ②③④) ──
     { // K-C24g 줄바꿈 든 이름(NUL 로만 나눔) → 문서 아님 = 돈다 · 껍데기도 같음
@@ -3073,6 +3076,28 @@ const c16Timers = () => (typeof process.getActiveResourcesInfo === 'function' ? 
       }
       // ⬛ [낡은 줄 · B2 고침 1 이전] check('K-C29d owner-json 판정 · 양성 1 · 일반 catch 표(경고 JsonException 또는 색 Error) 하나면 참 · 반례 14 전부 거짓', ok, why);
       check('K-C29d owner-json 판정 · 양성 1 · 일반 catch 표(경고 JsonException 또는 색 Error) 하나면 참 · 반례 16(+ 403 응답 셈 죽음 · 칸 없음) 전부 거짓', ok, why);
+    }
+    { // K-C31a 회사 정보 요금제 판정 — 양성 · 반례(DF-E-001-⑥ · ③ 12-25)
+      const W = b2Kit();
+      let ok = false;
+      let why = W.loadErr ? `K 본문 불러오기 실패 ${W.loadErr}` : 'JUDGE.companyPlan 없음';
+      const J31 = W.JUDGE;
+      if (J31 && typeof J31.companyPlan === 'function') {
+        const pos = { tier: 'PRO', limit: 12, plan: 'PRO', seats: 12, fallback: 0, oldText: 0, deviceBtn: true, band: false };
+        const neg = [{ plan: 'BASIC' }, { seats: 5 }, { fallback: 1, plan: null, seats: null }, { tier: null, plan: null }, { limit: null, seats: null },
+          { oldText: 1 }, { deviceBtn: false }, { band: true }];
+        const pos5 = { routeHits: 1, fallback: 1, plan: null, seats: null, band: false };
+        const neg5 = [{ routeHits: 0 }, { fallback: 0 }, { plan: 'BASIC' }, { band: true }];
+        const bad = neg.filter((p) => J31.companyPlan({ ...pos, ...p }) !== false).length
+          + neg5.filter((p) => J31.companyPlan503({ ...pos5, ...p }) !== false).length;
+        const posOk = J31.companyPlan(pos) === true && J31.companyPlan503(pos5) === true;
+        const phOk = J31.phoneSigned({ path: '/', notice: 0, oldAsk: 0, oldRequests: 0, errBand: false }) === true
+          && [{ path: '/m/device-register' }, { notice: 1 }, { oldAsk: 1 }, { oldRequests: 1 }, { errBand: true }]
+            .every((p) => J31.phoneSigned({ path: '/', notice: 0, oldAsk: 0, oldRequests: 0, errBand: false, ...p }) === false);
+        ok = posOk && bad === 0 && phOk;
+        why = `양성 ${posOk} · 반례 참 ${bad}(반례 ${neg.length + neg5.length}) · 휴대폰 ${phOk}`;
+      }
+      check('K-C31a 회사 정보 요금제 · 조회 실패 · 옛 기기 등록 주소 판정 — 양성 3 · 반례 17 전부 거짓', ok, why);
     }
     { // K-C29e 뜬 알림 초기 스크립트 — 가짜 문서 · MutationObserver 대역으로 실제로 돌림(찍기 사이에 사라진 알림까지 · 같은 요소 두 번 0 · 두 번 걸어도 1벌)
       const W = b2Kit();
