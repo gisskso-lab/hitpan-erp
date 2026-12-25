@@ -186,6 +186,32 @@ public class LandingSignupController : ControllerBase
         {
             await using var db = await OpenAsync(ct);
 
+            // 가입 가능 요금제 확인 (DF-L-004-⑸ F1 · DC-742 · DC-745 · 작업지시서 20261223작2 §3 줄 1).
+            //   가입 가능 = 본사 요금표의 「사용 중 + 보이기」 행 − 서비스 준비중. 이 자리가 마지막 관문이다.
+            //   🔴 모든 쓰기(아래 옛 신청 DELETE 포함)보다 앞에 둔다 — 거절된 요청이 옛 신청을 지우면 안 된다.
+            //   요금표를 못 읽으면 아래 catch 가 받아 기존 500 으로 끝난다(대체값으로 통과시키지 않는다).
+            var signupPlan = await db.QueryFirstOrDefaultAsync<SignupPlanRow>(@"
+                SELECT plan_id AS PlanId,
+                       max_users AS MaxUsers
+                FROM pricing_plans
+                WHERE plan_id = @PlanId AND is_active = 1 AND is_visible = 1",
+                new { PlanId = req.PlanType });
+            // DB 정렬(utf8mb4_unicode_ci)은 대소문자 · 끝 공백을 안 가리므로 여기서 글자 그대로 한 번 더 맞댄다.
+            if (signupPlan is null
+                || !string.Equals(signupPlan.PlanId, req.PlanType, StringComparison.Ordinal)
+                // ⬛ || ComingSoonPlanIds.Contains(signupPlan.PlanId, StringComparer.Ordinal))
+                || ComingSoonPlanIds.Contains(signupPlan.PlanId, StringComparer.OrdinalIgnoreCase))
+            {
+                // 받은 값 원문은 남기지 않는다 — 길이만.
+                _logger.LogWarning("[LandingSignup] 가입할 수 없는 요금제 — 거절(쓰기 0) planIdLength={Length}",
+                    req.PlanType.Length);
+                return BadRequest(new
+                {
+                    success = false,
+                    message = "가입 처리 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요."
+                });
+            }
+
             // 중복 가입 차단 — 사장님 결재 2026-06-08:
             //   "반려의 의미는 재가입 영구차단이 아니지. 가입조건 불충족이니 충족되면 가입이 되야지."
             //   "반려된 사업자는 중복체크에서 제외되야지. 승인된 사업자 번호가 아닌데."
@@ -284,21 +310,34 @@ public class LandingSignupController : ControllerBase
             //       (ERP /setup/license Step1에서 사용자가 입력한 biz_no를 그대로 ERP가 보관 → 길 B)
             //   백오피스 tenants 보유 = 계정·연락처·구독 메타만 (헌법 #22 본사 데이터 최소주의 정합).
             //   개인정보보호법 리스크 차단: 본사가 사업자번호·대표자명을 안 가지면 본사가 털릴 일 없다.
+            // 요금제 · 기본 계정 수 (D-1 · DC-747 · DC-753) — 위에서 가입 가능을 확인한 바로 그 요금표 행의 값을 적는다.
+            //   적지 않으면 칸 기본값(basic · 3)이 들어가 고른 요금제와 다른 값이 설치 증표를 타고 ERP 까지 간다.
+            //   담을 수 없는 계정 수는 여기서 막지 않고 요금표 저장 입구(PricingAdminController)가 막는다.
+            // ⬛ [D-1 전]
+            // INSERT INTO tenants
+            //   (tenant_id, tenant_code, domain_alias, company_name, tel,
+            //    reseller_id, status, trial_ends_at, db_host, db_name, license_key_hash,
+            //    reseller_tier, created_at, updated_at)
+            // VALUES
+            //   (@TenantId, @TenantCode, @DomainAlias, @CompanyName, @Phone,
+            //    NULL, 'pending', NULL, '', '', '', 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())
             await db.ExecuteAsync(@"
                 INSERT INTO tenants
                   (tenant_id, tenant_code, domain_alias, company_name, tel,
                    reseller_id, status, trial_ends_at, db_host, db_name, license_key_hash,
-                   reseller_tier, created_at, updated_at)
+                   reseller_tier, max_users, subscription_tier, created_at, updated_at)
                 VALUES
                   (@TenantId, @TenantCode, @DomainAlias, @CompanyName, @Phone,
-                   NULL, 'pending', NULL, '', '', '', 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())",
+                   NULL, 'pending', NULL, '', '', '', 0, @MaxUsers, @PlanId, UTC_TIMESTAMP(), UTC_TIMESTAMP())",
                 new
                 {
                     TenantId = tenantId,
                     TenantCode = tenantCode,
                     DomainAlias = desiredDomain,
                     req.CompanyName,
-                    req.Phone
+                    req.Phone,
+                    signupPlan.MaxUsers,
+                    signupPlan.PlanId
                 });
 
             // S-2 대표 이메일 수집 (작14 B-0 · F-10 — 「가입 시 이메일」 칸 · 10/5 사장님 「명심」).
@@ -467,6 +506,19 @@ public class LandingSignupController : ControllerBase
             sb.Append(alphabet[buf[i] % alphabet.Length]);
         }
         return sb.ToString();
+    }
+
+    // 서비스 준비중 요금제 id (DC-745) — 랜딩 PricingPage.razor.cs 의 같은 이름 목록과 늘 같아야 한다.
+    //   둘이 어긋나면 SignupPlanMatchGateTests 가 빨강이 된다. 서비스를 시작하면 두 곳에서 함께 뺀다.
+    //   두 철자를 두고 대소문자를 가리지 않는 까닭도 그 파일에 적었다.
+    // ⬛ private static readonly string[] ComingSoonPlanIds = { "enterprise" };
+    private static readonly string[] ComingSoonPlanIds = { "enterprise", "enterprice" };
+
+    // 가입 가능 확인이 읽은 요금표 행. 두 값 모두 회사 대기행에 그대로 적는다(D-1 · 두 번 읽지 않음 · 설계 §4 · §8).
+    private class SignupPlanRow
+    {
+        public string PlanId { get; set; } = "";
+        public int MaxUsers { get; set; }
     }
 
     public class SignupRequest

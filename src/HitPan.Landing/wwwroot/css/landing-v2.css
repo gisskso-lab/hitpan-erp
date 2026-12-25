@@ -310,6 +310,15 @@
     font-weight: 600;
     color: var(--hp-text-tertiary);
 }
+/* 가격을 보이지 않는 동안 가격 자리의 안내 글 */
+.lv2-pricing-soon {
+    font-size: 20px;
+    font-weight: 700;
+    color: var(--hp-text-primary);
+    line-height: 1.4;
+    margin: 0 0 14px;
+    word-break: keep-all;
+}
 .lv2-pricing-note {
     font-size: 14px;
     font-weight: 600;
