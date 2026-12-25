@@ -266,6 +266,68 @@ public sealed class SignupPlanRedirectGateTests
             .Select(t => t.Trim()).Select(t => $"{mark} ← {t[..Math.Min(40, t.Length)]}"))
         .Distinct().ToArray();
 
+    // ── 가격 숨김 — 화면 전체(CTO C-4) ───────────────
+    // 정해 둔 금액이 아니라 꼴로 찾는다. 띄어쓰기는 한 덩어리 글 안에서만 건너뛴다(줄바꿈 = 다른 덩어리) —
+    //   가입 화면의 연락처 보기 「010-0000-0000」 바로 다음 칸 이름이 「원하시는 ERP 주소」라, 덩어리를 이으면 「0원」으로 잘못 걸린다.
+    private static readonly Regex PriceShape = new(
+        @"[0-9][0-9,.]* *[십백천만억]* *원|[₩￦]|/ *월|기기 *추가|기기 *[0-9]+ *대|기기 *무제한", RegexOptions.CultureInvariant);
+
+    private static string[] PriceShapes(string screen) => screen.Split('\n')
+        .Where(line => PriceShape.IsMatch(line)).Select(line => $"{PriceShape.Match(line).Value} ← {line}").ToArray();
+
+    [Theory(DisplayName = "G-SPR-23 첫 화면 · 가입 화면 — 머리부터 큰 제목 · 바닥 띠까지 통째로 가격 · 기기 글이 없다 (대조군 = 있어야 할 글)")]
+    [InlineData("/", "basic,pro,enterprise", 3, "처음 쓰는 사람도 3분 안에", "왜 히트판인가요?", "오늘 시작하세요", "사업자등록번호: ")]
+    [InlineData("/landing", "basic,pro,enterprise", 3, "처음 쓰는 사람도 3분 안에", "왜 히트판인가요?", "오늘 시작하세요", "사업자등록번호: ")]
+    [InlineData("/signup", "basic,PRO", 0, "회원가입", "원하시는 ERP 주소", "가입 신청하기", "© 2026 히트판 ERP")]
+    [InlineData("/signup?plan=PRO", "basic,PRO", 0, "회원가입", "원하시는 ERP 주소", "가입 신청하기", "© 2026 히트판 ERP")]
+    public async Task 화면_전체에_가격이_없다(string entry, string sold, int soonCards, params string[] mustShow)
+    {
+        await using var page = await SignupHost.OpenAsync<HitPan.Landing.Components.Routes>(entry, sold);
+        var screen = page.ScreenText();
+        Assert.Empty(page.Moves);                            // 다른 화면으로 옮겨 가지 않았다
+        Assert.All(mustShow.Append("무료 체험"), text => Assert.Contains(text, screen, StringComparison.Ordinal)); // 「무료 체험」 = 머리 띠
+        Assert.Equal(soonCards, screen.Split(PriceSoon).Length - 1);
+
+        Assert.Empty(PriceShapes(screen));
+        Assert.Empty(Found(page, PriceMarks));
+    }
+
+    [Theory(DisplayName = "G-SPR-24 가격 꼴 찾기 — 처음 보는 금액도 걸리고, 가격이 아닌 글은 안 걸린다")]
+    [InlineData("<h1>월 <b>31,900</b>원부터</h1>", true)]
+    [InlineData("<p>2만 9천 원</p>", true)]
+    [InlineData("<span>&#8361;</span>", true)]
+    [InlineData("<span>31900</span> / 월", true)]
+    [InlineData("<a title=\"기기 추가\">안내</a>", true)]
+    [InlineData("<li>기기 <b>5</b>대 (모바일 포함)</li>", true)]
+    [InlineData("<li>기기 무제한</li>", true)]
+    [InlineData("<li>전자세금계산서 발행 월 50건</li><li>전화 CS·원격지원</li>", false)]
+    [InlineData("<input placeholder=\"010-0000-0000\" /><label>원하시는 ERP 주소 *</label>", false)]
+    [InlineData("<style>.a { width: 5원; }</style><p>사용자 5명</p>", false)]
+    public void 가격_꼴을_가려낸다(string html, bool caught)
+    {
+        Assert.NotEqual("", ScreenWords.Plain(html).Trim());
+        Assert.Equal(caught, PriceShapes(ScreenWords.Plain(html)).Length > 0);
+    }
+
+    /// <summary>고객 눈에 보이는 글만 — 태그 · 모양 글을 뗀다. 글 안에 끼는 태그는 붙이고 나머지 태그 자리는 줄바꿈으로 가른다.</summary>
+    private static class ScreenWords
+    {
+        public static readonly string[] Inline = { "span", "b", "strong", "em", "i", "small", "a", "u", "sub", "sup", "mark" };
+        public static readonly string[] SeenAttributes = { "placeholder", "title", "alt", "aria-label", "value" };
+
+        public static string Plain(string html)
+        {
+            html = Regex.Replace(html, @"<!--.*?-->|<(style|script)\b.*?</\1>", "\n", RegexOptions.Singleline);
+            var seen = Regex.Matches(html, $@"\s(?:{string.Join('|', SeenAttributes)})=""([^""]*)""").Select(m => m.Groups[1].Value);
+            var text = OneLine(html);
+            text = Regex.Replace(text, $@"</?(?:{string.Join('|', Inline)})(?=[\s/>])[^>]*>", "");
+            text = Regex.Replace(text, "<[^>]+>", "\n");
+            return WebUtility.HtmlDecode(string.Join('\n', seen.Select(OneLine).Prepend(text)));
+        }
+
+        public static string OneLine(string text) => Regex.Replace(text, @"\s+", " ");
+    }
+
     // ── 가입 화면을 사실대로(DC-753 · DF-L-014 · 015 · 017 · 011 · 026) ───────────────
     // 하지 않은 일을 한 것처럼 말하는 글과, 고객에게 보일 글이 아닌 것.
     private static readonly string[] NotTrue =
@@ -517,6 +579,8 @@ public sealed class SignupPlanRedirectGateTests
         public string Heading() => _renderer.Heading();
         public string TabTitle() => _renderer.TabTitle();
         public string[] Footers() => _renderer.Footers();
+        /// <summary>고객 눈에 보이는 글 전체 — 태그를 떼고 화면 차례대로.</summary>
+        public string ScreenText() => _renderer.ScreenText();
 
         /// <summary>약관 줄마다의 칸 이름과 「전문 열기」 주소.</summary>
         public (string Label, string Href)[] TermLinks() => _renderer.TermLinks();
@@ -777,6 +841,45 @@ public sealed class SignupPlanRedirectGateTests
                     .Matches(x.f.MarkupContent, "<footer class=\"([^\"]*)\"").Select(m => m.Groups[1].Value).ToArray(),
                 _ => Array.Empty<string>()
             }).ToArray();
+        }
+
+        public string ScreenText()
+        {
+            var text = new StringBuilder();
+            ReadScreen(_pageId, text);
+            return Regex.Replace(text.ToString(), " *\n[ \n]*", "\n");
+        }
+
+        // 안쪽 조각은 제자리에서 이어 읽는다 — 뒤로 몰면 금액과 「원」이 떨어져 못 찾는다.
+        private void ReadScreen(int componentId, StringBuilder text)
+        {
+            var frames = GetCurrentRenderTreeFrames(componentId);
+            for (var i = 0; i < frames.Count; i++)
+            {
+                var frame = frames.Array[i];
+                switch (frame.FrameType)
+                {
+                    case RenderTreeFrameType.Component:
+                        ReadScreen(frame.ComponentId, text);
+                        i += frame.ComponentSubtreeLength - 1;   // 넘긴 값은 그려진 글이 아니다
+                        break;
+                    case RenderTreeFrameType.Element when frame.ElementName is "style" or "script":
+                        i += frame.ElementSubtreeLength - 1;
+                        break;
+                    case RenderTreeFrameType.Element when !ScreenWords.Inline.Contains(frame.ElementName):
+                        text.Append('\n');
+                        break;
+                    case RenderTreeFrameType.Attribute when ScreenWords.SeenAttributes.Contains(frame.AttributeName):
+                        text.Append('\n').Append(ScreenWords.OneLine(frame.AttributeValue?.ToString() ?? "")).Append('\n');
+                        break;
+                    case RenderTreeFrameType.Text:
+                        text.Append(ScreenWords.OneLine(frame.TextContent));
+                        break;
+                    case RenderTreeFrameType.Markup:
+                        text.Append(ScreenWords.Plain(frame.MarkupContent));
+                        break;
+                }
+            }
         }
 
         public Task ClickAsync(string buttonText) => Dispatcher.InvokeAsync(() =>
