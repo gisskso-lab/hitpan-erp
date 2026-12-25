@@ -8,6 +8,7 @@ using HitPan.Landing.Components.Pages.Landing.Components;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.AspNetCore.Components.RenderTree;
+using Microsoft.AspNetCore.Components.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -264,6 +265,139 @@ public sealed class SignupPlanRedirectGateTests
             .Select(t => t.Trim()).Select(t => $"{mark} ← {t[..Math.Min(40, t.Length)]}"))
         .Distinct().ToArray();
 
+    // ── 가입 화면을 사실대로(DC-753 · DF-L-014 · 015 · 017 · 011 · 026) ───────────────
+    // 하지 않은 일을 한 것처럼 말하는 글과, 고객에게 보일 글이 아닌 것.
+    private static readonly string[] NotTrue =
+    {
+        "이메일 인증", "인증 메일", "인증이 완료", "결제가 완료", "결제", "가입 완료!", "모든 준비가 완료", "발송했습니다",
+        "평균 2분", "백그라운드", "데모", "시뮬레이션", "{고객사ID}"
+    };
+    private const string Received = "가입 신청이 접수되었습니다";
+
+    [Fact(DisplayName = "G-SPR-14 접수 화면 — 탭 이름 · 큰 글이 「접수되었습니다」이고 하지 않은 인증 · 데모 단추가 없다. 다음 주소에 요금제를 지어 붙이지 않는다")]
+    public async Task 접수_화면은_사실만_말한다()
+    {
+        await using var page = await SignupHost.OpenAsync<VerifyPage>("/signup/verify?email=gate%40gate.invalid", "PRO");
+        Assert.Empty(Found(page, NotTrue));
+        Assert.Contains(Received, page.Heading());
+        Assert.StartsWith(Received, page.TabTitle());
+        Assert.Contains("gate@gate.invalid", page.Texts());
+        Assert.Equal(new[] { "완료 →" }, page.ButtonTexts());
+
+        await page.ClickAsync("완료 →");
+        Assert.Equal(new[] { "signup/welcome" }, page.Moves);
+        Assert.DoesNotContain("plan=", page.Address);
+        Assert.Contains("email=gate%40gate.invalid", page.Address);
+    }
+
+    [Fact(DisplayName = "G-SPR-15 가입 뒤 화면 — 「신청 접수」만 ✓ 이고 두어도 늘지 않는다. 나머지는 본사 승인 뒤라고 말한다")]
+    public async Task 가입_뒤_화면은_두어도_완료가_늘지_않는다()
+    {
+        await using var page = await SignupHost.OpenAsync<WelcomePage>("/signup/welcome?beta=phase1", "PRO");
+        await AssertOnlyReceivedAsync();
+        await Task.Delay(TimeSpan.FromSeconds(4));           // 옛 화면은 1초 뒤부터 1.5초마다 ✓ 를 하나씩 켰다
+        await AssertOnlyReceivedAsync();
+
+        await page.ClickAsync("다운로드 안내");               // 대조군: 다음으로 가는 길은 그대로
+        Assert.Equal(new[] { "download" }, page.Moves);
+
+        Task AssertOnlyReceivedAsync()
+        {
+            Assert.Empty(Found(page, NotTrue));
+            Assert.Contains(Received, page.Heading());
+            Assert.StartsWith(Received, page.TabTitle());
+            Assert.Equal(1, Marks(page, "✓"));
+            Assert.Equal(4, Marks(page, "본사 승인 뒤 진행"));
+            Assert.Equal(1, Marks(page, "본사 승인 뒤 시리얼 키와 설치 안내를 이메일로 보내 드립니다"));
+            return Task.CompletedTask;
+        }
+    }
+
+    [Fact(DisplayName = "G-SPR-16 가입 뒤 화면 — 시리얼을 넘겨받았을 때만 시리얼 상자가 나온다")]
+    public async Task 시리얼을_넘겨받았을_때만_상자가_나온다()
+    {
+        await using (var none = await SignupHost.OpenAsync<WelcomePage>("/signup/welcome", "PRO"))
+            Assert.DoesNotContain("복사", none.ButtonTexts());
+
+        await using var page = await SignupHost.OpenAsync<WelcomePage>("/signup/welcome?key=GATE-KEY", "PRO");
+        Assert.Contains("GATE-KEY", page.Texts());
+        Assert.Contains("복사", page.ButtonTexts());
+        Assert.Empty(Found(page, NotTrue));
+    }
+
+    [Fact(DisplayName = "G-SPR-17 가입 화면 — 없는 이메일 인증을 말하지 않고 단추는 「가입 신청하기」")]
+    public async Task 가입_화면은_없는_인증을_말하지_않는다()
+    {
+        await using var page = await SignupHost.OpenAsync("/signup?plan=PRO", "PRO");
+        Assert.Empty(Found(page, new[] { "이메일 인증", "인증 메일" }));
+        Assert.Contains("가입 신청하기", page.Texts().Select(t => t.Trim()));
+        Assert.Equal(1, Marks(page, "본사 검토를 거쳐"));
+    }
+
+    [Theory(DisplayName = "G-SPR-18 필수 세 칸을 모두 켜면 약관 경고가 없어진다 — 두 칸만 켜면 남는다")]
+    [InlineData(false, false)]                               // 전문을 안 열고 제출 → 칸을 하나씩 켬
+    [InlineData(false, true)]                                // 전문을 안 열고 제출 → 약관 창에서 동의
+    [InlineData(true, false)]                                // 전문은 열고 동의 없이 제출
+    [InlineData(true, true)]
+    public async Task 세_칸을_모두_켜면_약관_경고가_없어진다(bool opened, bool fromTermsWindow)
+    {
+        await using var page = await SignupHost.OpenAsync("/signup?plan=PRO", "PRO");
+        if (opened) foreach (var term in Terms) await page.OpenTermAsync(term);
+        await page.SubmitAsync(filled: false);
+        var warning = opened ? "필수 약관 3건에 모두 동의해주세요." : "필수 약관 3건의 전문(全文)을 모두 열어보신 후 동의해주세요.";
+        Assert.Equal(new[] { warning }, page.Errors());
+
+        foreach (var term in Terms)
+        {
+            Assert.Equal(new[] { warning }, page.Errors());  // 아직 다 켜지 않았다
+            if (fromTermsWindow) await page.AgreeInTermsWindowAsync(term);
+            else
+            {
+                if (!opened) await page.OpenTermAsync(term);
+                await page.CheckTermAsync(term, true);
+            }
+        }
+        Assert.Empty(page.Errors());
+    }
+
+    [Theory(DisplayName = "G-SPR-19 약관 칸을 만져도 다른 칸의 경고는 남는다")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task 다른_칸의_경고는_남는다(bool fromTermsWindow)
+    {
+        await using var page = await SignupHost.OpenAsync("/signup?plan=PRO", "PRO");
+        await page.SubmitAsync(missing: "_bizUploaded");
+        var other = page.Errors();
+        Assert.Contains("사업자등록증", Assert.Single(other));
+
+        if (fromTermsWindow) await page.AgreeInTermsWindowAsync("service");
+        else
+        {
+            await page.CheckTermAsync("service", false);
+            await page.CheckTermAsync("service", true);
+        }
+        Assert.Equal(other, page.Errors());
+    }
+
+    private static readonly string[] Terms = { "service", "privacy", "outsourcing" };
+
+    [Theory(DisplayName = "G-SPR-20 맨 아래 띠는 어느 화면이든 하나다 — 첫 화면은 내용이 많은 쪽")]
+    [InlineData("/", "lv2-footer")]
+    [InlineData("/landing", "lv2-footer")]
+    [InlineData("/?utm=gate#top", "lv2-footer")]
+    [InlineData("/pricing", "landing-footer")]
+    [InlineData("/signup?plan=PRO", "landing-footer")]
+    [InlineData("/signup/verify", "landing-footer")]
+    public async Task 맨_아래_띠는_하나다(string entry, string kept)
+    {
+        await using var page = await SignupHost.OpenAsync<HitPan.Landing.Components.Routes>(entry, "PRO");
+        Assert.Equal(1, Marks(page, "class=\"landing-header\"") + page.AttributeValues("class").Count(c => c == "landing-header")); // 틀까지 그려졌다
+        Assert.Equal(new[] { kept }, page.Footers());
+    }
+
+    private static int Marks(SignupHost page, string mark) =>
+        page.Texts().Sum(t => t.Split(mark).Length - 1);
+
     private const string Unread = "요금제를 확인하지 못했습니다. 잠시 뒤 다시 눌러 주세요.";
 
     // ══════════════════════════════════════════════════════════════
@@ -292,6 +426,8 @@ public sealed class SignupPlanRedirectGateTests
 
         /// <summary>옮겨 간 주소들(물음표 뒤는 뺀다).</summary>
         public string[] Moves => _nav.Moves.ToArray();
+        /// <summary>지금 주소(물음표 뒤까지).</summary>
+        public string Address => _nav.Uri;
         public string[] SentPlans => _office.SentPlans.ToArray();
         public int PriceReads => _office.PriceReads;
         public int PriceReadsStopped => _office.PriceReadsStopped;
@@ -318,6 +454,31 @@ public sealed class SignupPlanRedirectGateTests
         public string[] Written() => _renderer.Written();
         public string[] ButtonTexts() => _renderer.ButtonHandlers().Keys.ToArray();
         public string[] RetryButtons() => _renderer.ButtonHandlers().Keys.Where(t => t.StartsWith("다시 ", StringComparison.Ordinal)).ToArray();
+        public string Heading() => _renderer.Heading();
+        public string TabTitle() => _renderer.TabTitle();
+        public string[] Footers() => _renderer.Footers();
+
+        /// <summary>그 약관 줄의 「전문 열기」를 누른다.</summary>
+        public async Task OpenTermAsync(string term)
+        {
+            await _renderer.RaiseOnTermAsync(term, "a", "onclick", new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+            await SettleAsync();
+        }
+
+        /// <summary>그 약관 줄의 동의 칸을 켜거나 끈다.</summary>
+        public async Task CheckTermAsync(string term, bool on)
+        {
+            await _renderer.RaiseOnTermAsync(term, "input", "onchange", new ChangeEventArgs { Value = on });
+            await SettleAsync();
+        }
+
+        /// <summary>새로 열린 약관 창에서 동의를 눌렀을 때 오는 신호.</summary>
+        public async Task AgreeInTermsWindowAsync(string term)
+        {
+            await _renderer.Dispatcher.InvokeAsync(() => ((SignupPage)_renderer.Page).OnLegalAgree(term));
+            await SettleAsync();
+        }
+
         public void RestorePrices() => _office.PriceFailure = null;
 
         public async Task ClickAsync(string buttonText)
@@ -337,6 +498,8 @@ public sealed class SignupPlanRedirectGateTests
             services.AddSingleton<NavigationManager>(nav);
             var browser = new NoBrowser(nav);
             services.AddSingleton<IJSRuntime>(browser);
+            services.AddSingleton<INavigationInterception>(browser);   // 주소 → 화면 연결(Routes)을 그릴 때만 쓰인다
+            services.AddSingleton<IScrollToLocationHash>(browser);
             // 랜딩 Program.cs 와 같은 꼴 — 이름 붙인 연결 하나를 화면마다 새로 받아 쓴다.
             services.AddSingleton<IHttpClientFactory>(new OfficeClients(office));
             services.AddSingleton(sp => sp.GetRequiredService<IHttpClientFactory>().CreateClient("backoffice"));
@@ -348,9 +511,10 @@ public sealed class SignupPlanRedirectGateTests
             return host;
         }
 
-        public async Task SubmitAsync(bool filled = true)
+        public async Task SubmitAsync(bool filled = true, string? missing = null)
         {
             if (filled) await _renderer.Dispatcher.InvokeAsync(() => FillForm(_renderer.Page));
+            if (missing is not null) Field(_renderer.Page, missing).SetValue(_renderer.Page, false);
             await _renderer.RaiseAsync("onsubmit");
             await SettleAsync();
         }
@@ -480,6 +644,71 @@ public sealed class SignupPlanRedirectGateTests
             return found;
         }
 
+        /// <summary>약관 한 줄(동의 칸 · 이름 · 「전문 열기」)의 자리에 신호를 보낸다.</summary>
+        public Task RaiseOnTermAsync(string term, string element, string eventName, EventArgs args) => Dispatcher.InvokeAsync(() =>
+        {
+            var row = TermRows().Single(r => r.Id.Equals("agree" + term, StringComparison.OrdinalIgnoreCase)).Frames;
+            var at = Array.FindIndex(row, f => f.FrameType == RenderTreeFrameType.Element && f.ElementName == element);
+            var handler = row.Skip(at).Take(row[at].ElementSubtreeLength)
+                .Single(f => f.FrameType == RenderTreeFrameType.Attribute && f.AttributeName == eventName).AttributeEventHandlerId;
+            return DispatchEventAsync(handler, null, args);
+        });
+
+        private IEnumerable<(string Id, RenderTreeFrame[] Frames)> TermRows()
+        {
+            var frames = AllFrames(_pageId);
+            for (var i = 0; i + 1 < frames.Length; i++)
+            {
+                if (frames[i].FrameType != RenderTreeFrameType.Element || frames[i + 1].FrameType != RenderTreeFrameType.Attribute
+                    || frames[i + 1].AttributeName != "class" || (frames[i + 1].AttributeValue as string) != "terms-row") continue;
+                var row = frames.Skip(i).Take(frames[i].ElementSubtreeLength).ToArray();
+                yield return ((string)row.First(f => f.FrameType == RenderTreeFrameType.Attribute && f.AttributeName == "id").AttributeValue!, row);
+            }
+        }
+
+        /// <summary>화면의 큰 글(h1). 바뀌는 값이 없는 조각은 통째 글로 그려져 두 꼴을 다 본다.</summary>
+        public string Heading()
+        {
+            var frames = AllFrames(_pageId);
+            for (var i = 0; i < frames.Length; i++)
+            {
+                if (frames[i].FrameType == RenderTreeFrameType.Element && frames[i].ElementName == "h1")
+                    return string.Concat(frames.Skip(i).Take(frames[i].ElementSubtreeLength).Select(TextOf));
+                if (frames[i].FrameType == RenderTreeFrameType.Markup
+                    && System.Text.RegularExpressions.Regex.Match(frames[i].MarkupContent, "<h1[^>]*>(.*?)</h1>",
+                        System.Text.RegularExpressions.RegexOptions.Singleline) is { Success: true } hit)
+                    return hit.Groups[1].Value;
+            }
+            return "";
+        }
+
+        /// <summary>브라우저 탭에 보이는 이름 — 화면 본문이 아니라 따로 넘겨지는 조각이라 직접 펼쳐 읽는다.</summary>
+        public string TabTitle()
+        {
+            var frames = AllFrames(_pageId);
+            var at = Array.FindIndex(frames, f => f.FrameType == RenderTreeFrameType.Component
+                && f.ComponentType == typeof(Microsoft.AspNetCore.Components.Web.PageTitle));
+            var title = (RenderFragment)frames.Skip(at).First(f => f.FrameType == RenderTreeFrameType.Attribute
+                && f.AttributeName == "ChildContent").AttributeValue!;
+            using var builder = new RenderTreeBuilder();
+            title(builder);
+            var inside = builder.GetFrames();
+            return string.Concat(inside.Array.Take(inside.Count).Select(TextOf));
+        }
+
+        /// <summary>그려진 맨 아래 띠들의 이름(class).</summary>
+        public string[] Footers()
+        {
+            var frames = AllFrames(_pageId);
+            return frames.Select((f, i) => (f, i)).SelectMany(x => x.f switch
+            {
+                { FrameType: RenderTreeFrameType.Element, ElementName: "footer" } => new[] { frames[x.i + 1].AttributeValue?.ToString() ?? "" },
+                { FrameType: RenderTreeFrameType.Markup } => System.Text.RegularExpressions.Regex
+                    .Matches(x.f.MarkupContent, "<footer class=\"([^\"]*)\"").Select(m => m.Groups[1].Value).ToArray(),
+                _ => Array.Empty<string>()
+            }).ToArray();
+        }
+
         public Task ClickAsync(string buttonText) => Dispatcher.InvokeAsync(() =>
             DispatchEventAsync(ButtonHandlers()[buttonText], null, new Microsoft.AspNetCore.Components.Web.MouseEventArgs()));
 
@@ -559,8 +788,11 @@ public sealed class SignupPlanRedirectGateTests
         }
     }
 
-    private sealed class NoBrowser(FakeNavigation nav) : IJSRuntime
+    private sealed class NoBrowser(FakeNavigation nav) : IJSRuntime, INavigationInterception, IScrollToLocationHash
     {
+        public Task EnableNavigationInterceptionAsync() => Task.CompletedTask;
+        public Task RefreshScrollPositionForHash(string locationAbsolute) => Task.CompletedTask;
+
         public ConcurrentQueue<(string, int)> Alerts { get; } = new();
 
         public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args)

@@ -15,7 +15,8 @@
 <section class="signup-section">
     <div class="signup-card">
         <h1>회원가입</h1>
-        <p class="lead">3분이면 가입 완료. 이메일 인증 후 본사 검토를 거쳐 시리얼 키가 발급됩니다.</p>
+        @* ⬛ <p class="lead">3분이면 가입 완료. 이메일 인증 후 본사 검토를 거쳐 시리얼 키가 발급됩니다.</p> — 이메일 인증은 없다(DC-753) *@
+        <p class="lead">3분이면 가입 완료. 본사 검토를 거쳐 시리얼 키가 발급됩니다.</p>
 
         <EditForm Model="_form" OnValidSubmit="HandleSubmit">
             <div class="field">
@@ -127,7 +128,7 @@
                 </button>
 
                 <div class="terms-row">
-                    <input type="checkbox" id="agreeService" @bind="_form.AgreeService" disabled="@(!_opened.Service)" />
+                    <input type="checkbox" id="agreeService" @bind="_form.AgreeService" @bind:after="ClearTermsWarning" disabled="@(!_opened.Service)" />
                     <label for="agreeService" class="@(!_opened.Service ? "locked" : "")">[필수] 서비스 이용약관 동의</label>
                     <a href="/legal/service.html?return=signup&next=privacy" target="_blank" rel="noopener" @onclick="@(() => MarkOpened("service"))">전문 열기</a>
                     @if (_form.AgreeService)
@@ -141,7 +142,7 @@
                 </div>
 
                 <div class="terms-row">
-                    <input type="checkbox" id="agreePrivacy" @bind="_form.AgreePrivacy" disabled="@(!_opened.Privacy)" />
+                    <input type="checkbox" id="agreePrivacy" @bind="_form.AgreePrivacy" @bind:after="ClearTermsWarning" disabled="@(!_opened.Privacy)" />
                     <label for="agreePrivacy" class="@(!_opened.Privacy ? "locked" : "")">[필수] 개인정보 처리방침 동의</label>
                     <a href="/legal/privacy.html?return=signup&next=outsourcing" target="_blank" rel="noopener" @onclick="@(() => MarkOpened("privacy"))">전문 열기</a>
                     @if (_form.AgreePrivacy)
@@ -155,7 +156,7 @@
                 </div>
 
                 <div class="terms-row">
-                    <input type="checkbox" id="agreeOutsourcing" @bind="_form.AgreeOutsourcing" disabled="@(!_opened.Outsourcing)" />
+                    <input type="checkbox" id="agreeOutsourcing" @bind="_form.AgreeOutsourcing" @bind:after="ClearTermsWarning" disabled="@(!_opened.Outsourcing)" />
                     <label for="agreeOutsourcing" class="@(!_opened.Outsourcing ? "locked" : "")">[필수] 개인정보 처리 위탁 동의</label>
                     <a href="/legal/data-ownership.html?return=signup&next=marketing" target="_blank" rel="noopener" @onclick="@(() => MarkOpened("outsourcing"))">전문 열기</a>
                     @if (_form.AgreeOutsourcing)
@@ -189,7 +190,8 @@
             }
 
             <button type="submit" class="btn-submit" disabled="@_submitting">
-                @(_submitting ? "처리 중..." : "다음 단계 (이메일 인증)")
+                @* ⬛ @(_submitting ? "처리 중..." : "다음 단계 (이메일 인증)") *@
+                @(_submitting ? "처리 중..." : "가입 신청하기")
             </button>
         </EditForm>
 
@@ -371,7 +373,18 @@
             case "outsourcing": _opened.Outsourcing = true; _form.AgreeOutsourcing = true; break;
             case "marketing": _opened.Marketing = true; _form.AgreeMarketing = true; break;
         }
+        ClearTermsWarning();
         StateHasChanged();
+    }
+
+    private const string TermsUnopenedText = "필수 약관 3건의 전문(全文)을 모두 열어보신 후 동의해주세요.";
+    private const string TermsUnagreedText = "필수 약관 3건에 모두 동의해주세요.";
+
+    // 필수 세 칸이 모두 켜지면 약관 경고만 거둔다(DF-L-011-⑹). 다른 칸의 경고는 그대로 둔다.
+    private void ClearTermsWarning()
+    {
+        if (!_form.AgreeService || !_form.AgreePrivacy || !_form.AgreeOutsourcing) return;
+        if (_error is TermsUnopenedText or TermsUnagreedText) _error = null;
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -495,12 +508,12 @@
         _error = null;
         if (!_opened.Service || !_opened.Privacy || !_opened.Outsourcing)
         {
-            _error = "필수 약관 3건의 전문(全文)을 모두 열어보신 후 동의해주세요.";
+            _error = TermsUnopenedText;
             return;
         }
         if (!_form.AgreeService || !_form.AgreePrivacy || !_form.AgreeOutsourcing)
         {
-            _error = "필수 약관 3건에 모두 동의해주세요.";
+            _error = TermsUnagreedText;
             return;
         }
         if (!_bizUploaded)

@@ -2,12 +2,14 @@
 @rendermode InteractiveServer
 @layout LandingLayout
 
-<PageTitle>이메일 인증 — 히트판 ERP</PageTitle>
+@* ⬛ <PageTitle>이메일 인증 — 히트판 ERP</PageTitle> — 이메일을 확인하는 절차가 없다(DF-L-014-⑴ · DC-753) *@
+<PageTitle>가입 신청이 접수되었습니다 — 히트판 ERP</PageTitle>
 
 <section class="verify-section">
     <div class="verify-card">
         <div class="icon">✅</div>
-        <h1>이메일 인증이 완료되었습니다</h1>
+        @* ⬛ <h1>이메일 인증이 완료되었습니다</h1> *@
+        <h1>가입 신청이 접수되었습니다</h1>
         <p class="email-display">@Email</p>
 
         <div class="notice-stub">
@@ -21,6 +23,7 @@
             </p>
         </div>
 
+        @* ⬛ 재발송 단추 — 메일을 보내지 않고 초만 셌다(DF-L-015 · DC-753). 이메일 인증은 정식 이후(PL-012).
         <div class="actions">
             <button class="btn btn-outline" @onclick="HandleResend" disabled="@_cooldown">
                 @if (_cooldown)
@@ -32,7 +35,7 @@
                     <span>인증 메일 재발송 (데모)</span>
                 }
             </button>
-        </div>
+        </div> *@
 
         <div class="hint">
             <strong>안내</strong>
@@ -51,38 +54,42 @@
     [SupplyParameterFromQuery]
     public string Email { get; set; } = "your@email.com";
 
-    private bool _cooldown;
-    private int _remaining = 60;
-    private System.Threading.Timer? _timer;
+    // ⬛ 재발송 단추의 초 세기 — 단추와 함께 내렸다(DF-L-015).
+    // private bool _cooldown;
+    // private int _remaining = 60;
+    // private System.Threading.Timer? _timer;
 
     private void ContinueAsDemo()
     {
         // 사장님 결재 2026-06-08 — 베타1 = 무료 본사 승인 흐름 (A안+C안 혼합).
         // 결제 단계는 베타1 가입 동선에서 임시 제외, /payment 코드는 보존(헌법 #34) — 정식 토스 가맹 후 부활 예정.
-        Nav.NavigateTo($"/signup/welcome?plan=basic&beta=phase1&email={Uri.EscapeDataString(Email)}");
+        // ⬛ Nav.NavigateTo($"/signup/welcome?plan=basic&beta=phase1&email={Uri.EscapeDataString(Email)}");
+        //   고른 요금제와 상관없이 늘 basic 이라고 적었다(DF-L-004-⑶). 다음 화면은 요금제를 쓰지 않는다.
+        Nav.NavigateTo($"/signup/welcome?beta=phase1&email={Uri.EscapeDataString(Email)}");
     }
 
-    private async Task HandleResend()
-    {
-        _cooldown = true;
-        _remaining = 60;
-        await Task.Delay(300); // 스켈레톤: 실제 발송 API는 후속 작지
-        _timer = new System.Threading.Timer(_ =>
-        {
-            InvokeAsync(() =>
-            {
-                _remaining--;
-                if (_remaining <= 0)
-                {
-                    _cooldown = false;
-                    _timer?.Dispose();
-                }
-                StateHasChanged();
-            });
-        }, null, 1000, 1000);
-    }
-
-    public void Dispose() => _timer?.Dispose();
+    // ⬛ 아래 재발송은 메일을 보내지 않았다(DF-L-015).
+    // private async Task HandleResend()
+    // {
+    //     _cooldown = true;
+    //     _remaining = 60;
+    //     await Task.Delay(300); // 스켈레톤: 실제 발송 API는 후속 작지
+    //     _timer = new System.Threading.Timer(_ =>
+    //     {
+    //         InvokeAsync(() =>
+    //         {
+    //             _remaining--;
+    //             if (_remaining <= 0)
+    //             {
+    //                 _cooldown = false;
+    //                 _timer?.Dispose();
+    //             }
+    //             StateHasChanged();
+    //         });
+    //     }, null, 1000, 1000);
+    // }
+    //
+    // public void Dispose() => _timer?.Dispose();
 }
 
 <style>
