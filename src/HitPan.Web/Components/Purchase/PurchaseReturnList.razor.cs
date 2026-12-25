@@ -17,6 +17,9 @@ public partial class PurchaseReturnList : ComponentBase
     private List<PurchaseReturnListItem> _rows = new();
     private List<PurchaseReturnListItem> _selectedRows = new();
     private bool _allSelected;
+    // 20261225 — 매입반품 목록을 못 받았나(0건과 다르다) / 부르는 중인가.
+    private bool _loadFailed;
+    private bool _loading;
 
     [Inject] private DeliveryService DeliveryService { get; set; } = default!;
     [Inject] private ISnackbar Snackbar { get; set; } = default!;
@@ -51,9 +54,19 @@ public partial class PurchaseReturnList : ComponentBase
 
     private async Task LoadAsync()
     {
-        _rows = IsSalesReturn
-            ? await DeliveryService.GetSalesReturnListAsync(_startDate, _endDate)
-            : await DeliveryService.GetPurchaseReturnListAsync(_startDate, _endDate);
+        // ⬛ [낡은 줄 · 20261225] _rows = IsSalesReturn ? … : await DeliveryService.GetPurchaseReturnListAsync(_startDate, _endDate);
+        _loading = true;
+        if (IsSalesReturn)
+        {
+            _rows = await DeliveryService.GetSalesReturnListAsync(_startDate, _endDate);
+        }
+        else
+        {
+            var loaded = await DeliveryService.GetPurchaseReturnListAsync(_startDate, _endDate);
+            _rows = loaded.Data;
+            _loadFailed = loaded.ShowFailure;
+        }
+        _loading = false;
         foreach (var row in _rows)
         {
             row.IsChecked = false;

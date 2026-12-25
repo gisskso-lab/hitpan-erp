@@ -64,6 +64,8 @@
     <Compile Include="..\HitPan.Web\Models\BillingModels.cs" Link="Linked\BillingModels.cs" />
     <!-- DF-E-323-⑷ (12-25) — 약관 문 판정(순수 C#)을 실제로 불러 잰다(TermsConsentGateTests · TermsConsentGateDbTests). -->
     <Compile Include="..\HitPan.Web\Services\TermsGateRule.cs" Link="Linked\TermsGateRule.cs" />
+    <!-- DF-E-378 (12-25) — 하루 브리핑 창의 닫은 표시 이름 · 인사말(순수 C#)을 실제로 불러 잰다(ErpTextBandGateTests). -->
+    <Compile Include="..\HitPan.Web\Services\DailyBriefingRule.cs" Link="Linked\DailyBriefingRule.cs" />
     <!-- 🔴 2026-11-26 W-G1-51 R1 회송 F-2 — 반품 [이메일] 키 고르기를 불러 그 키로 서버 렌더까지 잰다(ReturnEmailKeyGateTests). -->
     <Compile Include="..\HitPan.Web\Services\ReturnEmailKeyRule.cs" Link="Linked\ReturnEmailKeyRule.cs" />
     <!-- 20260928작4 쿨타임 1-b 갈래 ③ (G-C18 ⓐ · G-C14 화면 짝 · G-C15 화면 몫) — 화면 규칙을 **불러** 잰다.

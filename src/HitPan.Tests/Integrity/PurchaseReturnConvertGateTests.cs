@@ -335,7 +335,9 @@ public class PurchaseReturnConvertGateTests
             "GetPurchaseReturnListAsync("));
 
         Assert.DoesNotContain("catch { return new(); }", body);
-        Assert.Contains("Console.Error.WriteLine", body);
+        // ⬛ [낡은 줄 · DF-E-381 · PM 결정 12-25] Assert.Contains("Console.Error.WriteLine", body);
+        //   재는 뜻(실패를 기록으로 남긴다)은 그대로다. 그 기록이 화면 아래 오류 띠를 켜서 경고 기록으로 바꿨다. 동작은 ErpTextBandGateTests G-TB-5 가 잰다.
+        Assert.Contains("logger.LogWarning(ex", body);
     }
 
     // ── 사원별 현황 ──
