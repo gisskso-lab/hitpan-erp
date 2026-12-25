@@ -65,7 +65,10 @@
         // 결제 단계는 베타1 가입 동선에서 임시 제외, /payment 코드는 보존(헌법 #34) — 정식 토스 가맹 후 부활 예정.
         // ⬛ Nav.NavigateTo($"/signup/welcome?plan=basic&beta=phase1&email={Uri.EscapeDataString(Email)}");
         //   고른 요금제와 상관없이 늘 basic 이라고 적었다(DF-L-004-⑶). 다음 화면은 요금제를 쓰지 않는다.
-        Nav.NavigateTo($"/signup/welcome?beta=phase1&email={Uri.EscapeDataString(Email)}");
+        // ⬛ Nav.NavigateTo($"/signup/welcome?beta=phase1&email={Uri.EscapeDataString(Email)}");
+        //   주소에 이메일이 없으면 Email 이 null 이 되어 화면이 멈췄다(DF-L-014-⑸). 위의 기본값은 쓰이지 않는다.
+        var email = string.IsNullOrWhiteSpace(Email) ? "" : $"&email={Uri.EscapeDataString(Email)}";
+        Nav.NavigateTo($"/signup/welcome?beta=phase1{email}");
     }
 
     // ⬛ 아래 재발송은 메일을 보내지 않았다(DF-L-015).

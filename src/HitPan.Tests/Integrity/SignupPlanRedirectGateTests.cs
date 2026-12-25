@@ -388,6 +388,67 @@ public sealed class SignupPlanRedirectGateTests
         Assert.Empty(Found(page, NotTrue));
     }
 
+    // 낱말로 찾으면 말만 바꾼 거짓 글이 지나간다(검증 V-1) — 두 화면은 보이는 글 전체를 원문과 견준다.
+    //   화면 글을 고치면 여기도 같이 고친다. 그때 「지금 정말 일어난 일인가」를 다시 본다.
+    private static string VerifyWords(string email) => $"""
+        ✅
+        가입 신청이 접수되었습니다
+        {email}
+        가입 신청이 접수되었습니다.
+        본사에서 사업자등록증과 입력 정보를 검토한 뒤, 입력하신 이메일 주소로 시리얼 키를 즉시 발송해 드립니다. 보통 영업시간 내 1시간 이내 처리됩니다.
+        완료 →
+        안내
+        본사 검토 후 입력하신 이메일 주소로 시리얼 키가 자동 발송됩니다.
+        스팸함도 확인해 주세요. 1시간 이내 도착하지 않으면 고객센터로 문의 바랍니다.
+        시리얼 키는 안전한 곳에 보관해 주세요. 재확인이 어렵습니다.
+        """;
+
+    private static string WelcomeWords(string serialBox) => $"""
+        🎉
+        가입 신청이 접수되었습니다
+        본사 승인 뒤 시리얼 키와 설치 안내를 이메일로 보내 드립니다.
+        ✓ 신청 접수
+        2 ERP 주소 발급 본사 승인 뒤 진행
+        3 통신연결 준비 본사 승인 뒤 진행
+        4 시리얼 키 생성 본사 승인 뒤 진행
+        5 안내 메일 발송 (시리얼 키 + 다운로드 안내) 본사 승인 뒤 진행
+        {serialBox}
+        다운로드 안내
+        이 화면을 떠나셔도 이메일로 안내드립니다.
+        """;
+
+    [Theory(DisplayName = "G-SPR-25 접수 · 가입 뒤 화면 — 보이는 글 전체와 탭 이름이 원문과 똑같다")]
+    [InlineData("/signup/verify?email=gate%40gate.invalid", "gate@gate.invalid")]
+    [InlineData("/signup/verify", "")]
+    [InlineData("/signup/welcome?beta=phase1", "")]
+    [InlineData("/signup/welcome?key=GATE-KEY", "📋 시리얼 키 (이 화면을 떠나면 다시 볼 수 없습니다)\nGATE-KEY\n복사")]
+    public async Task 화면_글_전체가_원문과_같다(string entry, string given)
+    {
+        var verify = entry.StartsWith("/signup/verify", StringComparison.Ordinal);
+        await using var page = verify
+            ? await SignupHost.OpenAsync<VerifyPage>(entry, "PRO")
+            : await SignupHost.OpenAsync<WelcomePage>(entry, "PRO");
+        var expected = Lines(verify ? VerifyWords(given) : WelcomeWords(given));
+
+        Assert.Equal(expected, Lines(page.ScreenText()));
+        await Task.Delay(TimeSpan.FromSeconds(4));           // 두어도 글이 바뀌지 않는다
+        Assert.Equal(expected, Lines(page.ScreenText()));
+        Assert.Equal("가입 신청이 접수되었습니다 — 히트판 ERP", page.TabTitle());
+
+        static string[] Lines(string text) => text.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+    }
+
+    [Theory(DisplayName = "G-SPR-26 접수 화면 — 이메일 없이 열어도 「완료 →」가 멈추지 않고 다음 화면으로 간다. 빈 이메일은 주소에 붙이지 않는다")]
+    [InlineData("/signup/verify")]
+    [InlineData("/signup/verify?email=")]
+    public async Task 이메일_없이도_다음으로_간다(string entry)
+    {
+        await using var page = await SignupHost.OpenAsync<VerifyPage>(entry, "PRO");
+        await page.ClickAsync("완료 →");
+        Assert.Equal(new[] { "signup/welcome" }, page.Moves);
+        Assert.EndsWith("/signup/welcome?beta=phase1", page.Address);
+    }
+
     [Fact(DisplayName = "G-SPR-17 가입 화면 — 없는 이메일 인증을 말하지 않고 단추는 「가입 신청하기」")]
     public async Task 가입_화면은_없는_인증을_말하지_않는다()
     {
@@ -453,6 +514,7 @@ public sealed class SignupPlanRedirectGateTests
     [InlineData("/pricing", "landing-footer")]
     [InlineData("/signup?plan=PRO", "landing-footer")]
     [InlineData("/signup/verify", "landing-footer")]
+    [InlineData("/landing/signup", "landing-footer")]        // 첫 화면 주소로 시작하지만 첫 화면이 아니다
     public async Task 맨_아래_띠는_하나다(string entry, string kept)
     {
         await using var page = await SignupHost.OpenAsync<HitPan.Landing.Components.Routes>(entry, "PRO");
