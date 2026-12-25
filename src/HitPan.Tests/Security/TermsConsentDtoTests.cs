@@ -7,14 +7,14 @@ namespace HitPan.Tests.Security;
 // 검증 범위:
 // - DTO 필수 4건 검증 로직 정합
 // - TermsConsentStatus 기본 필수 4건 저장
-// - TermsConsentRequest 기본 버전 v2.0.0
+// - TermsConsentRequest 기본 버전 v2.1.0
 public class TermsConsentDtoTests
 {
-    [Fact(DisplayName = "TC-01: TermsConsentRequest 기본 버전은 v2.0.0")]
-    public void TermsConsentRequest_DefaultVersion_IsV200()
+    [Fact(DisplayName = "TC-01: TermsConsentRequest 기본 버전은 v2.1.0")]
+    public void TermsConsentRequest_DefaultVersion_IsV210()
     {
         var req = new TermsConsentRequest();
-        Assert.Equal("v2.0.0", req.TermsVersion);
+        Assert.Equal("v2.1.0", req.TermsVersion);
     }
 
     [Fact(DisplayName = "TC-02: TermsConsentStatus 기본 Required 4건 저장")]
@@ -59,7 +59,7 @@ public class TermsConsentDtoTests
             AgreeSubscription = true,
             AgreeDataOwnership = true,
             AgreeMarketing = false,
-            TermsVersion = "v2.0.0"
+            TermsVersion = "v2.1.0"
         };
 
         var allRequired = req.AgreeService && req.AgreePrivacy
@@ -89,13 +89,13 @@ public class TermsConsentDtoTests
             ConsentId = "abc-123",
             AgreedAt = now,
             ClientIp = "127.0.0.1",
-            TermsVersion = "v2.0.0"
+            TermsVersion = "v2.1.0"
         };
 
         Assert.Equal("abc-123", resp.ConsentId);
         Assert.Equal(now, resp.AgreedAt);
         Assert.Equal("127.0.0.1", resp.ClientIp);
-        Assert.Equal("v2.0.0", resp.TermsVersion);
+        Assert.Equal("v2.1.0", resp.TermsVersion);
     }
 
     [Fact(DisplayName = "TC-07: TermsConsentRequest 필수 속성에 [Required] 저장")]

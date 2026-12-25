@@ -1,5 +1,6 @@
 using System.Data;
 using Dapper;
+using HitPan.Contracts.Legal;
 using Microsoft.AspNetCore.Http;
 
 namespace HitPan.API.Middleware;
@@ -10,7 +11,7 @@ namespace HitPan.API.Middleware;
 // bypass: /api/auth/terms/* + /api/auth/login + /api/auth/refresh + /api/auth/logout + Swagger·health·terms 자체.
 public sealed class TermsConsentMiddleware
 {
-    private const string CurrentTermsVersion = "v2.0.0";
+    private const string CurrentTermsVersion = RequiredTerms.Version;
 
     private static readonly string[] BypassPrefixes = new[]
     {

@@ -11,6 +11,7 @@ using HitPan.API.Controllers;
 using HitPan.API.Middleware;
 using HitPan.Application.Interfaces;
 using HitPan.Application.Services;
+using HitPan.Contracts.Legal;
 using HitPan.Infrastructure.Security;
 using HitPan.Web.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -38,8 +39,11 @@ public sealed class TermsConsentGateDbTests : IDisposable
 {
     private const string Admin = "tenant_admin";
     private const string Staff = "tenant_user";
-    private const string AgreeAll =
-        "{\"agreeService\":true,\"agreePrivacy\":true,\"agreeSubscription\":true,\"agreeDataOwnership\":true,\"agreeMarketing\":false,\"termsVersion\":\"v2.0.0\"}";
+    private const string OldVersion = "v2.0.0"; // 구독 약관이 바뀌기 전 판(DC-755)
+    private const string AgreeHead =
+        "{\"agreeService\":true,\"agreePrivacy\":true,\"agreeSubscription\":true,\"agreeDataOwnership\":true,\"agreeMarketing\":false,\"termsVersion\":\"";
+    private const string AgreeAll = AgreeHead + RequiredTerms.Version + "\"}";
+    private const string AgreeOld = AgreeHead + OldVersion + "\"}"; // 업데이트 전에 열어 둔 화면이 보내는 동의
 
     private readonly string _dbName = "hitpan_tg_" + Guid.NewGuid().ToString("N")[..8];
     private readonly string _tenant = Guid.NewGuid().ToString();
@@ -106,7 +110,53 @@ public sealed class TermsConsentGateDbTests : IDisposable
         Assert.True(agree.Status == 201, $"{agree.Status} {agree.Body}");
         Assert.Equal((TermsGateState.Open, false), await LookAsync(db, accountType));
         Assert.Equal(1, await db.ExecuteScalarAsync<int>(
-            "SELECT COUNT(*) FROM user_terms_consent WHERE tenant_id=@T AND user_id=@U AND terms_version='v2.0.0'", new { T = _tenant, U = _user }));
+            "SELECT COUNT(*) FROM user_terms_consent WHERE tenant_id=@T AND user_id=@U AND terms_version=@V", new { T = _tenant, U = _user, V = RequiredTerms.Version }));
+    }
+
+    [Theory(DisplayName = "G-TD-5 옛 판에만 동의한 사람 — 막히고, 옛 판으로 다시 보낸 동의는 저장되지 않고, 지금 판에 동의하면 열리고 옛 줄이 그대로 남는다")]
+    [InlineData(Admin)]
+    [InlineData(Staff)]
+    public async Task G_TD_5_다시_동의(string accountType)
+    {
+        if (!Ready("TermsConsentGate G-TD-5")) return;
+        await using var db = await OpenAsync();
+        await SeedAsync(db, "옛 판만");
+        const string all = "SELECT CONCAT_WS('|', consent_id, terms_version, agree_service, agree_privacy, agree_subscription, agree_data_ownership, agreed_at) FROM user_terms_consent ORDER BY agreed_at";
+        var before = Assert.Single(await db.QueryAsync<string>(all));
+        Assert.Contains(OldVersion, before);
+        Assert.Equal((TermsGateState.Blocked, true), await LookAsync(db, accountType));
+
+        var stale = await SendAsync(db, accountType, "POST", "/api/auth/terms/agree", AgreeOld);
+        Assert.Equal(400, stale.Status);
+        Assert.Equal(TermsConsentController.StaleVersionMessage, TermsGateRule.SaveFailureText(stale.Body, stale.Status));
+        Assert.Equal(before, Assert.Single(await db.QueryAsync<string>(all)));
+
+        Assert.Equal(201, (await SendAsync(db, accountType, "POST", "/api/auth/terms/agree", AgreeAll)).Status);
+        Assert.Equal((TermsGateState.Open, false), await LookAsync(db, accountType));
+        var after = (await db.QueryAsync<string>(all)).ToList();
+        Assert.Equal(2, after.Count);
+        Assert.Equal(before, after[0]);
+    }
+
+    [Theory(DisplayName = "G-TD-6 다시 묻는 까닭 — 본인이 옛 판 필수 네 칸에 동의한 사람에게만 보인다")]
+    [InlineData("옛 판만", true)]
+    [InlineData("기록 없음", false)]
+    [InlineData("현재 판 네 칸", false)]
+    [InlineData("옛 판 뒤 현재 판", false)]
+    [InlineData("구독 빠짐", false)]
+    [InlineData("옛 판 일부만", false)]
+    [InlineData("다른 직원의 옛 동의", false)]
+    [InlineData("다른 회사의 옛 동의", false)]
+    public async Task G_TD_6_까닭을_보일_사람(string scene, bool shown)
+    {
+        if (!Ready("TermsConsentGate G-TD-6")) return;
+        await using var db = await OpenAsync();
+        await SeedAsync(db, scene);
+
+        var status = await SendAsync(db, Staff, "GET", "/api/auth/terms/status");
+
+        var answer = JsonSerializer.Deserialize<TermsGateAnswer>(status.Body, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        Assert.Equal(shown ? TermsGateRule.ReconsentText : null, TermsGateRule.ReconsentReason(answer));
     }
 
     [Theory(DisplayName = "G-TD-3 약관 표가 없는 PC — 갇히지 않는다 · 저장은 실패로 답한다 · 표가 생기면 약관부터")]
@@ -171,7 +221,7 @@ public sealed class TermsConsentGateDbTests : IDisposable
 
     private async Task SeedAsync(MySqlConnection db, string scene)
     {
-        const string now = "v2.0.0", old = "v1.0.0";
+        const string now = RequiredTerms.Version, old = OldVersion;
         var t0 = DateTime.UtcNow.AddDays(-10);
         Task Row(string ver, string cols, DateTime at, string? tenant = null, string? user = null) => db.ExecuteAsync(
             @"INSERT INTO user_terms_consent (consent_id, tenant_id, user_id, terms_version,
@@ -196,6 +246,9 @@ public sealed class TermsConsentGateDbTests : IDisposable
             case "현재 판 뒤에 일부만 남긴 기록": await Row(now, "1111", t0); await Row(now, "1000", t0.AddDays(1)); break;
             case "다른 직원의 동의": await Row(now, "1111", t0, user: Guid.NewGuid().ToString()); break;
             case "다른 회사의 동의": await Row(now, "1111", t0, tenant: Guid.NewGuid().ToString()); break;
+            case "옛 판 일부만": await Row(old, "1101", t0); break;
+            case "다른 직원의 옛 동의": await Row(old, "1111", t0, user: Guid.NewGuid().ToString()); break;
+            case "다른 회사의 옛 동의": await Row(old, "1111", t0, tenant: Guid.NewGuid().ToString()); break;
             default: throw new Xunit.Sdk.XunitException($"모르는 장면 — {scene}");
         }
     }

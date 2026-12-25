@@ -46,7 +46,7 @@ public class LoginResponse
     public bool DeviceAwaitingApproval { get; set; }
 
     /// <summary>
-    /// 헌법 #24 약관 v2.0.0 미동의 시 true → 클라이언트가 /terms 강제 이동.
+    /// 헌법 #24 지금 약관 판 미동의 시 true → 클라이언트가 /terms 강제 이동.
     /// AuthController에서 ITermsConsentService.HasAgreedAsync 결과로 저장.
     /// </summary>
     public bool RequiresTermsConsent { get; set; }

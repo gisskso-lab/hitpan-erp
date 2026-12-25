@@ -11,6 +11,7 @@ using HitPan.Application.DTOs.Device;
 using HitPan.Application.DTOs.Permission;
 using HitPan.Application.Interfaces;
 using HitPan.Application.Services;
+using HitPan.Contracts.Legal;
 using HitPan.Infrastructure.Security;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
@@ -59,8 +60,8 @@ public sealed partial class EmployeeAccountLinkGateDbTests
         if (terms)
             await db.ExecuteAsync(@"INSERT INTO user_terms_consent (consent_id, tenant_id, user_id, terms_version,
                     agree_service, agree_privacy, agree_subscription, agree_data_ownership, agreed_at, client_ip)
-                    VALUES (@C, @T, @U, 'v2.0.0', 1, 1, 1, 1, NOW(3), '127.0.0.1')",
-                new { C = Guid.NewGuid().ToString(), T = _tenantA, U = uid });
+                    VALUES (@C, @T, @U, @V, 1, 1, 1, 1, NOW(3), '127.0.0.1')",
+                new { C = Guid.NewGuid().ToString(), T = _tenantA, U = uid, V = RequiredTerms.Version });
         var devSvc = new TenantDeviceService(db, new NoOpAudit(), new ConfigurationBuilder().Build(), NullLogger<TenantDeviceService>.Instance);
         var reg = await devSvc.RegisterOrRefreshAsync(_tenantA, uid, new RegisterDeviceRequest
         {

@@ -55,7 +55,7 @@ async function login(who, loginId, password) {
 async function agreeTerms(who, s) {
   const res = await call('POST', '/api/auth/terms/agree', {
     token: s.token, deviceId: s.deviceId,
-    body: { agreeService: true, agreePrivacy: true, agreeSubscription: true, agreeDataOwnership: true, agreeMarketing: false, termsVersion: 'v2.0.0' },
+    body: { agreeService: true, agreePrivacy: true, agreeSubscription: true, agreeDataOwnership: true, agreeMarketing: false, termsVersion: 'v2.1.0' },
   });
   if (res.status < 200 || res.status >= 300) throw new SeedError(`${who} 약관 동의 status=${res.status}`);
 }

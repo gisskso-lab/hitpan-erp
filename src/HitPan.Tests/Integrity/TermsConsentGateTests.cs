@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using HitPan.API.Controllers;
 using HitPan.Application.DTOs.Auth;
 using HitPan.Application.Interfaces;
+using HitPan.Contracts.Legal;
 using HitPan.Web.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -146,7 +147,7 @@ public sealed class TermsConsentGateTests
     // ── 본 화면이 열린 뒤의 서버 거절 ──
 
     [Theory(DisplayName = "G-TG-8 약관 미동의 403 만 약관 거절로 본다 — 권한 없음 · 기기 · 회사 서버 · 빈 답 · JSON 아닌 답은 전과 같다")]
-    [InlineData("{\"error\":\"forbidden_terms_consent\",\"required_version\":\"v2.0.0\",\"redirect\":\"/terms\"}", true)]
+    [InlineData("{\"error\":\"forbidden_terms_consent\",\"required_version\":\"" + RequiredTerms.Version + "\",\"redirect\":\"/terms\"}", true)]
     [InlineData("{\"error\":\"forbidden\",\"message\":\"이 기능에 접근할 권한이 없습니다.\"}", false)]
     [InlineData("{\"error\":\"forbidden_device_auth\"}", false)]
     [InlineData("{\"error\":\"main_pc_only\"}", false)]

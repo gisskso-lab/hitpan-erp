@@ -7,6 +7,7 @@
 @inject ILogger<Terms> Logger
 @inject IAuthService AuthService
 @using System.Net.Http.Json
+@using HitPan.Contracts.Legal
 
 <PageTitle>약관 동의 — 히트판 ERP</PageTitle>
 
@@ -28,6 +29,11 @@
         }
         else
         {
+            @if (_reconsentReason is not null)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true" Class="mb-4">@_reconsentReason</MudAlert>
+            }
+
             <MudList T="string" Dense="true">
                 <MudListItem T="string">
                     <MudCheckBox @bind-Value="_agreeService" Color="Color.Primary" Dense="true" Label="(필수) 서비스 이용 약관에 동의합니다." />
@@ -75,12 +81,13 @@
 </div>
 
 @code {
-    private const string TermsVersion = "v2.0.0";
+    private const string TermsVersion = RequiredTerms.Version;
 
     private bool _loading = true;
     private bool _busy;
     private bool _alreadyAgreed;
     private string? _error;
+    private string? _reconsentReason; // 약관이 바뀌어 다시 묻는 사람에게만 채운다
 
     private bool _agreeService;
     private bool _agreePrivacy;
@@ -95,7 +102,8 @@
     {
         try
         {
-            var status = await Http.GetFromJsonAsync<TermsConsentStatusDto>("api/auth/terms/status");
+            var status = await Http.GetFromJsonAsync<TermsGateAnswer>("api/auth/terms/status");
+            _reconsentReason = TermsGateRule.ReconsentReason(status);
             if (status?.HasAgreed == true && !_busy) // 로그아웃을 누른 뒤 늦게 온 답은 본 화면으로 보내지 않는다
             {
                 _alreadyAgreed = true;
@@ -176,10 +184,5 @@
         Navigation.NavigateTo("/login", forceLoad: true);
     }
 
-    private sealed class TermsConsentStatusDto
-    {
-        public bool HasAgreed { get; set; }
-        public string? TermsVersion { get; set; }
-        public DateTime? AgreedAt { get; set; }
-    }
+    // ⬛ [낡은 형 · DC-755] TermsConsentStatusDto — 약관 문과 같은 답을 같은 형(TermsGateAnswer)으로 읽는다.
 }
