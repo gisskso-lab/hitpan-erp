@@ -69,21 +69,24 @@ else
                 <MudTh>전화</MudTh>
                 <MudTh>플랜</MudTh>
                 <MudTh>tenant_code</MudTh>
-                <MudTh>시리얼 키 (포링키)</MudTh>
+                @* ⬛ 20261225 DF-B-021-⑴ — 옛 열 이름: 시리얼 키 (포링키) *@
+                <MudTh>시리얼</MudTh>
                 <MudTh>상태</MudTh>
                 <MudTh Style="width:280px;">동작</MudTh>
             </HeaderContent>
             <RowTemplate>
-                <MudTd>@context.SubmittedAt.ToString("yyyy-MM-dd HH:mm")</MudTd>
+                @* ⬛ 20261225 DF-B-021-⑶ — 옛 줄: context.SubmittedAt.ToString(…) · 저장은 UTC 라 9시간 이르게 보였다 *@
+                <MudTd>@TenantInstallText.FormatKst(context.SubmittedAt)</MudTd>
                 <MudTd><strong>@context.CompanyName</strong></MudTd>
                 <MudTd>@context.Email</MudTd>
                 <MudTd>@context.Phone</MudTd>
                 <MudTd>@context.PlanType</MudTd>
                 <MudTd>@(context.TenantCode ?? "-")</MudTd>
                 <MudTd>
-                    @if (!string.IsNullOrEmpty(context.LicenseKey))
+                    @* ⬛ 20261225 DF-B-021-⑴ — 옛 조건은 시리얼 글자(LicenseKey)였다. 서버는 그 글자를 보내지 않으므로(06-18 보안 결재) 늘 미발급이었다 *@
+                    @if (context.SerialIssued)
                     {
-                        <span style="font-family:Consolas,monospace;font-size:12px;font-weight:600;color:#0F6E56;">@context.LicenseKey</span>
+                        <span style="font-size:12px;font-weight:600;color:#0F6E56;">발급됨</span>
                     }
                     else
                     {
@@ -298,7 +301,7 @@ else
         _ => s
     };
 
-    public class SignupRow
+    public class SignupRow : SignupSerialFields
     {
         public long SignupId { get; set; }
         public string SignupToken { get; set; } = "";
@@ -311,7 +314,7 @@ else
         public DateTime SubmittedAt { get; set; }
         public string? TenantCode { get; set; }
         public string? TenantStatus { get; set; }
-        public string? LicenseKey { get; set; }
+        // ⬛ 20261225 DF-B-021-⑴ — public string? LicenseKey { get; set; } (목록은 시리얼 글자를 받지 않는다)
     }
 
     public class ApiResp<T>

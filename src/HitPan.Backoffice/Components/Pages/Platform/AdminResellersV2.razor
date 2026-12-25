@@ -91,10 +91,11 @@ else
 
     protected override async Task OnInitializedAsync() => await LoadAsync();
 
-    private void SetFilter(string f)
+    // ⬛ 20261225 DF-B-026-⑷ — 옛 꼴은 void 에서 LoadAsync 를 버렸다. 자료가 온 뒤 다시 그리지 않아 로딩만 돌았다.
+    private async Task SetFilter(string f)
     {
         _filter = f;
-        _ = LoadAsync();
+        await LoadAsync();
     }
 
     private async Task LoadAsync()

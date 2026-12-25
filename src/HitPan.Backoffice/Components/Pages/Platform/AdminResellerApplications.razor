@@ -60,7 +60,10 @@ else
                 <PropertyColumn Property="x => x.ContactName" Title="담당자" />
                 <PropertyColumn Property="x => x.Email" Title="이메일" />
                 <PropertyColumn Property="x => x.Phone" Title="연락처" />
-                <PropertyColumn Property="x => x.SubmittedAt" Title="신청일" Format="yyyy-MM-dd HH:mm" />
+                @* ⬛ 20261225 DF-B-021-⑶ — 옛 줄은 Format="yyyy-MM-dd HH:mm" 뿐이라 UTC 그대로 보였다. 정렬은 저장 값 그대로 쓴다 *@
+                <PropertyColumn Property="x => x.SubmittedAt" Title="신청일">
+                    <CellTemplate>@TenantInstallText.FormatKst(context.Item.SubmittedAt, "yyyy-MM-dd HH:mm")</CellTemplate>
+                </PropertyColumn>
                 <TemplateColumn Title="상태">
                     <CellTemplate>
                         <MudChip T="string" Size="Size.Small" Color="@StatusColor(context.Item.Status)">
@@ -110,10 +113,11 @@ else
 
     protected override async Task OnInitializedAsync() => await LoadAsync();
 
-    private void SetFilter(string filter)
+    // ⬛ 20261225 DF-B-026-⑷ — 옛 꼴은 void 에서 LoadAsync 를 버렸다. 자료가 온 뒤 다시 그리지 않아 로딩만 돌았다.
+    private async Task SetFilter(string filter)
     {
         _filter = filter;
-        _ = LoadAsync();
+        await LoadAsync();
     }
 
     private async Task LoadAsync()
