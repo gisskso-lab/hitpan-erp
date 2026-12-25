@@ -562,6 +562,41 @@ public sealed class SignupPlanRedirectGateTests
         Assert.All(Pairs(html, "nextMap").Values, next => Assert.StartsWith("/legal/", next));
     }
 
+    // ── 대리점 코드 경유 가입은 정식 이후(DF-L-009-⑷ · DC-345 · PL-009) ───────────────
+    [Fact(DisplayName = "G-SPR-29 가입 경로는 본사 쪽 둘뿐이고 화면 어디에도 「대리점」이 없다")]
+    public async Task 가입_화면에_대리점_길이_없다()
+    {
+        await using (var whole = await SignupHost.OpenAsync<HitPan.Landing.Components.Routes>("/signup?plan=PRO", "PRO"))
+        {
+            Assert.Empty(whole.Moves);
+            Assert.Contains("가입 경로 *", whole.ScreenText());  // 대조군: 칸 자체는 그대로
+            Assert.DoesNotContain("대리점", whole.ScreenText());
+        }
+
+        await using var page = await SignupHost.OpenAsync("/signup?plan=PRO", "PRO");
+        Assert.Equal(new[]
+        {
+            ("", "선택해주세요"), ("hq_sales", "본사 직원 (영업)"), ("hq_marketing", "본사 마케팅 (검색·광고)")
+        }, page.ChannelChoices());
+
+        await page.ChooseChannelAsync("reseller");             // 고르기에 없는 값이 억지로 들어와도 코드 칸은 안 열린다
+        Assert.DoesNotContain("대리점", page.ScreenText());
+    }
+
+    [Theory(DisplayName = "G-SPR-30 본사 쪽 가입 경로를 고르면 신청이 전과 같이 된다")]
+    [InlineData("hq_sales", "HQ_SALES")]
+    [InlineData("hq_marketing", "HQ_MKTG")]
+    public async Task 본사_쪽_경로는_그대로_신청된다(string channel, string sent)
+    {
+        await using var page = await SignupHost.OpenAsync("/signup?plan=PRO", "PRO");
+        await page.FillAsync();
+        await page.ChooseChannelAsync(channel);
+        await page.SubmitAsync(filled: false);
+        Assert.Empty(page.Errors());
+        Assert.Equal(new[] { sent }, page.SentChannels);
+        Assert.Equal(new[] { Verify }, page.Moves);
+    }
+
     [Theory(DisplayName = "G-SPR-22 약관 글 아래쪽 — 다음 약관 이름은 그 글의 제목이고, 방금 읽은 글을 다른 이름으로 부르지 않는다")]
     [InlineData("service.html", 3)]
     [InlineData("privacy.html", 3)]
@@ -643,6 +678,8 @@ public sealed class SignupPlanRedirectGateTests
         /// <summary>지금 주소(물음표 뒤까지).</summary>
         public string Address => _nav.Uri;
         public string[] SentPlans => _office.SentPlans.ToArray();
+        /// <summary>본사로 간 가입 경로 값.</summary>
+        public string?[] SentChannels => _office.SentChannels.ToArray();
         public int PriceReads => _office.PriceReads;
         public int PriceReadsStopped => _office.PriceReadsStopped;
         /// <summary>고객에게 띄운 창의 글과, 그때까지 옮겨 간 횟수.</summary>
@@ -674,6 +711,18 @@ public sealed class SignupPlanRedirectGateTests
         public string[] Footers() => _renderer.Footers();
         /// <summary>고객 눈에 보이는 글 전체 — 태그를 떼고 화면 차례대로.</summary>
         public string ScreenText() => _renderer.ScreenText();
+
+        /// <summary>「가입 경로」에서 고를 수 있는 것.</summary>
+        public (string Value, string Label)[] ChannelChoices() => _renderer.Choices();
+
+        public async Task ChooseChannelAsync(string value)
+        {
+            await _renderer.ChooseAsync(value);
+            await SettleAsync();
+        }
+
+        /// <summary>신청에 필요한 칸을 채우기만 한다.</summary>
+        public Task FillAsync() => _renderer.Dispatcher.InvokeAsync(() => FillForm(_renderer.Page));
 
         /// <summary>약관 줄마다의 칸 이름과 「전문 열기」 주소.</summary>
         public (string Label, string Href)[] TermLinks() => _renderer.TermLinks();
@@ -880,6 +929,38 @@ public sealed class SignupPlanRedirectGateTests
             var label = string.Concat(row.Frames.Skip(at).Take(row.Frames[at].ElementSubtreeLength).Select(TextOf));
             return (label, (string)row.Frames.Single(f => f.FrameType == RenderTreeFrameType.Attribute && f.AttributeName == "href").AttributeValue!);
         }).ToArray();
+
+        // 가입 화면의 고르는 칸은 「가입 경로」 하나다. 둘이 되면 여기서 멈춘다.
+        private RenderTreeFrame[] SelectFrames()
+        {
+            var frames = AllFrames(_pageId);
+            var at = Assert.Single(Enumerable.Range(0, frames.Length),
+                i => frames[i].FrameType == RenderTreeFrameType.Element && frames[i].ElementName == "select");
+            return frames.Skip(at).Take(frames[at].ElementSubtreeLength).ToArray();
+        }
+
+        /// <summary>고르는 칸의 값과 글. 바뀌는 값이 없는 줄은 통째 글로 그려져 두 꼴을 다 본다.</summary>
+        public (string Value, string Label)[] Choices()
+        {
+            var frames = SelectFrames();
+            return frames.Select((f, i) => (f, i)).SelectMany(x => x.f switch
+            {
+                { FrameType: RenderTreeFrameType.Element, ElementName: "option" } => new[]
+                {
+                    (frames.Skip(x.i).Take(x.f.ElementSubtreeLength)
+                        .FirstOrDefault(a => a.FrameType == RenderTreeFrameType.Attribute && a.AttributeName == "value").AttributeValue as string ?? "",
+                     string.Concat(frames.Skip(x.i).Take(x.f.ElementSubtreeLength).Select(TextOf)).Trim())
+                },
+                { FrameType: RenderTreeFrameType.Markup } => Regex
+                    .Matches(x.f.MarkupContent, "<option(?: value=\"([^\"]*)\")?[^>]*>(.*?)</option>", RegexOptions.Singleline)
+                    .Select(m => (m.Groups[1].Value, WebUtility.HtmlDecode(m.Groups[2].Value).Trim())).ToArray(),
+                _ => Array.Empty<(string, string)>()
+            }).ToArray();
+        }
+
+        public Task ChooseAsync(string value) => Dispatcher.InvokeAsync(() => DispatchEventAsync(
+            SelectFrames().Single(f => f.FrameType == RenderTreeFrameType.Attribute && f.AttributeName == "onchange").AttributeEventHandlerId,
+            null, new ChangeEventArgs { Value = value }));
 
         /// <summary>「전문 열기」 네 줄의 주소 · 여는 자리 · 가입 화면과의 연결 속성.</summary>
         public (string Href, string Target, string Rel)[] TermWindows() => TermRows().Select(row =>
@@ -1096,6 +1177,7 @@ public sealed class SignupPlanRedirectGateTests
         private int _priceReads;
         private int _priceReadsStopped;
         public ConcurrentQueue<string> SentPlans { get; } = new();
+        public ConcurrentQueue<string?> SentChannels { get; } = new();
         public int PriceReads => Volatile.Read(ref _priceReads);
         /// <summary>답을 못 받고 부른 쪽이 끊은 요금표 요청.</summary>
         public int PriceReadsStopped => Volatile.Read(ref _priceReadsStopped);
@@ -1139,7 +1221,10 @@ public sealed class SignupPlanRedirectGateTests
                     };
                 case "/api/landing/signup":
                     using (var doc = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct)))
+                    {
                         SentPlans.Enqueue(doc.RootElement.GetProperty("planType").GetString()!);
+                        SentChannels.Enqueue(doc.RootElement.GetProperty("resellerCode").GetString());
+                    }
                     return Json("{\"success\":true}");
                 default:
                     return new HttpResponseMessage(HttpStatusCode.NotFound);

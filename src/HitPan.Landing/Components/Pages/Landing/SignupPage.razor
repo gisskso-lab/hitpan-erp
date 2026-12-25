@@ -101,17 +101,19 @@
                     <option value="">선택해주세요</option>
                     <option value="hq_sales">본사 직원 (영업)</option>
                     <option value="hq_marketing">본사 마케팅 (검색·광고)</option>
-                    <option value="reseller">등록 대리점</option>
+                    @* ⬛ 대리점 코드 경유 가입은 정식 이후라 숨긴다(DC-345 · PL-009 · DF-L-009-⑷). 되살릴 때 아래 코드 칸도 함께
+                    <option value="reseller">등록 대리점</option> *@
                 </select>
             </div>
 
+            @* ⬛ 대리점 코드 칸 — 위와 같은 까닭으로 숨긴다(DC-345). 보내는 값을 만드는 줄과 본사가 받는 길은 그대로다
             @if (_form.ReferralChannel == "reseller")
             {
                 <div class="field">
                     <label>대리점 코드</label>
                     <input type="text" @bind="_form.ResellerCode" placeholder="대리점에서 받으신 코드를 입력하세요" />
                 </div>
-            }
+            } *@
 
             <div class="field">
                 <label>사업자등록증 *</label>
