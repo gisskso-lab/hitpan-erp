@@ -9352,7 +9352,7 @@
 | 10 | 갱신 토큰 | 7일 · 만료된 것 청소 | `:245~:279` | — | `refresh_tokens` | 오류 |
 | 11 | 토큰 발급 | 회사 · 사용자 · 계정 종류(대표/직원) · 세션 번호 | `:1402~:1425` | — | — | — |
 | 12 | (화면) 약관 갈림 | 미동의면 `/terms` 로 | `Login.razor:565~:568` | (응답) | — | — |
-| 13 | **약관 관문**(서버) | 필수 네 칸 동의가 없으면 모든 업무 요청 403 | `A/Middleware/TermsConsentMiddleware.cs:88~:104` | `user_terms_consent` | — | 403 + `/terms` |
+| 13 | **약관 관문**(서버) | 필수 네 칸 동의가 없으면 모든 업무 요청 403 | `A/Middleware/TermsConsentMiddleware.cs:91~:107` | `user_terms_consent` | — | 403 + `/terms` |
 | 14 | 약관 동의 저장 | 판 · 시각 · IP 와 함께 한 줄 | `S/TermsConsentService.cs:44~:51` | — | `user_terms_consent` | — |
 | 15 | **세션 생존 검사**(매 요청) | 끊긴 세션이면 401 | `A/Middleware/SessionValidityMiddleware.cs:144` · `:166` | `user_sessions` · `tenant_settings` | — | 401 → 화면이 갱신 시도 |
 | 16 | 기기 관문 | 🔴 **걷음** — 곧바로 통과 | `A/Middleware/DeviceAuthMiddleware.cs:81~:87` | — | — | (통과) |
