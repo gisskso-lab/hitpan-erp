@@ -357,7 +357,8 @@ public class BackofficeAnonymousAdminApiGate : IClassFixture<BackofficeAnonymous
         ["BackofficeAuthController"] =
             "로그인 — 토큰을 받기 전 경로. 토큰을 요구하면 아무도 못 들어온다 (G_W11_7·8 이 열림을 지킨다)",
         ["ResellerApplicationController"] =
-            "대리점 가입 신청 공개 접수(api/backoffice/reseller-applications POST) — 신청자는 아직 계정이 없다. " +
+            "닫힘 안내만(api/backoffice/reseller-applications POST) — 대리점 신청은 정식 이후(DC-345)라 접수하지 않고 " +
+            "410 과 안내 글만 돌려준다(BackofficeResellerApplyClosedGateTests 가 잰다). " +
             "심사·승인은 별 컨트롤러 ResellerApplicationsAdminController 가 맡고 그쪽은 [BoPermission] 2중이다",
         ["PromotionController.Redeem"] =
             "고객이 프로모션 코드를 입력하는 경로(PromotionController.cs:212-213) — 익명 봉합 후보 B 목록 · " +

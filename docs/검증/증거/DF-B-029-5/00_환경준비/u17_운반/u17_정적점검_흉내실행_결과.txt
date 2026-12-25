@@ -1,0 +1,1861 @@
+# u17 정적점검 · 흉내 실행 결과 (개발 PC · 스크래치 로컬 bare 원격 · 만든 글자 · 실측 아님)
+# 도구 u17_static_and_mock.ps1 sha256=148ec6be4e1ee076e6309d4f37d607d380246666c729ee02f9d55052fbeeca0b
+# 2026-12-24 KST · 앞 절 = 새 판 20 경우 · 끝 절(OLD_CHUNK 부터) = 고치기 전 판 43bb5143 에 새 경우 P ~ T 만 돌린 것 · 아래는 출력 그대로
+STATIC_file=u17_carry.ps1 sha256=3ea8a44da2ee708633065cd28f214d009784357d0834e750ad5f6d070bff808e bytes=36891 lines=505
+STATIC_cr_bytes=0 want=0
+STATIC_non_ascii_bytes=0 want=0
+STATIC_last_byte_lf=True want=True
+STATIC_backslash_u_hex4=0 want=0
+STATIC_parse_errors=0 want=0
+STATIC_vars_differ_only_by_case=0 want=0
+STATIC_empty_catch=0 want=0
+STATIC_exit_statement=0 want=0
+STATIC_commands_that_stop_or_change_the_pc=0 want=0
+STATIC_forced_push_words=0 want=0
+STATIC_secret_folder_path=0 want=0
+STATIC_commands=ForEach-Object,Get-ChildItem,Get-Command,Get-Location,Get-UsBlobShas,Get-UsBytes,Get-UsBytesSha,Get-UsKo,Get-UsNameLines,Get-UsRuleName,Get-UsSha,Get-UsState,Get-UsText,Invoke-UsGit,Join-Path,New-Item,New-Object,Out-Null,Select-Object,Set-Location,Sort-Object,Split-Path,Start-Sleep,Stop-Us,Test-Path,Where-Object,Write-Output,Write-Us,Write-UsChanged,Write-UsReadError,Write-UsScan
+STATIC_bad_total=0
+### CASE A_normal
+--- run A1 args=-ExpectSelfSha
+    U17_begin_utc=2026-12-23T20:18:37Z
+    U17_begin_kst=2026-12-24T05:18:37+09:00
+    G_self_sha256=3ea8a44da2ee708633065cd28f214d009784357d0834e750ad5f6d070bff808e
+    G_self_sha_match=yes
+    G_base=mock_under_temp
+    G_admin_shell=False
+    R_git=git version 2.53.0.windows.2
+    R_remote_url_ok=yes
+    R_remote_branch_exists=0
+    R_leftover worktree_dir=False registered=False local_branch=False
+    R_origin_main=746dae33a9b4d88b58c6b85683e0e5e5ac19f9b1
+    S_ev DF-B-003-4\L3-1\1 files=8
+    S_ev DF-B-003-4\L3-3\1 files=6
+    S_ev DF-B-029-5\L4-2\1 files=6
+    S_ev DF-B-029-5\L4-1\1 files=6
+    S_ev_other_dirs=0 
+    S_reply_out_files=10 since_2026-12-23T00:00:00Z=9
+    S_reply sha12=7021fb1a0c70 bytes=94 lwt_utc=12-23T20:18:34 marks=AP dup=False take=True name=u15ap_out.txt
+    S_reply sha12=7a3243728548 bytes=94 lwt_utc=12-23T20:18:34 marks=A2 dup=False take=True name=u15a2_out.txt
+    S_reply sha12=8db6de48f771 bytes=93 lwt_utc=12-23T20:18:34 marks=B dup=False take=True name=u15b_out.txt
+    S_reply sha12=7540d68db57b bytes=152 lwt_utc=12-23T20:18:34 marks=B+BR dup=False take=True name=u15b2_out.txt
+    S_reply sha12=e14beaf7c4a4 bytes=152 lwt_utc=12-23T20:18:34 marks=B+BR dup=False take=True name=u15b3_out.txt
+    S_reply sha12=8e52f160921a bytes=93 lwt_utc=12-23T20:18:34 marks=C dup=False take=True name=u15c_out.txt
+    S_reply sha12=51aa74640dc7 bytes=93 lwt_utc=12-23T20:18:34 marks=D dup=False take=True name=u15d_out.txt
+    S_reply sha12=25a270073d2e bytes=88 lwt_utc=12-23T20:18:34 marks=U16 dup=False take=True name=u16_out.txt
+    S_reply sha12=7aaee268beb0 bytes=18 lwt_utc=12-23T20:18:34 marks=none dup=False take=False name=ro_check_out.txt
+    S_reply_taken=8 AP=1 A2=1 B=3 C=1 D=1 U16=1 BR=0
+    S_carry=34 not_carried=1 held=0 zero_byte=1 encodings=utf8
+    W_worktree=ready
+    W_scan_script_blob_ok=yes
+    C_files=35 (carried 34 + MANIFEST 1) copy_mismatch=0 manifest_sha256=86ec9e543c25edfcb28aa53350338b3697eaf18fe723078c860ca01d7fc69261
+    K1_scan exit=6 folder=DF-B-003-4/L3-1/1
+    K1_scan exit=6 folder=DF-B-003-4/L3-3/1
+    K1_scan exit=6 folder=DF-B-029-5/00_<kr>/u15_u16_<kr>PC<kr>
+    K1_scan exit=6 folder=DF-B-029-5/L4-1/1
+    K1_scan exit=6 folder=DF-B-029-5/L4-2/1
+    K1_folders_bad=0 name_hits=0
+    M_staged=35 not_added_kind=0
+    M_commit=f002b7c12eecb49cea9b158e8c2deb4e93bd1702 parent=origin/main identity_ok=yes
+    V_blob_checked=35 mismatch=0
+    K2_scan exit=0
+    P_sources_changed=0 of 34
+    P_push_exit=0 words=none
+    Z_worktree_left=False
+    Z_local_branch_left=True pushed=True
+    Z_repo_copy_state_same=True
+    Z_sources_changed=0 of 34
+    U17_end_utc=2026-12-23T20:19:11Z
+    DONE code=OK files=35 commit=f002b7c12eecb49cea9b158e8c2deb4e93bd1702 remote_sha_match=yes mismatch=0 reason=none
+  CHECK code_OK=as_expected
+  ORIGIN_READBACK files=35 different=0
+  CHECK origin_files_35_all_bytes_same=as_expected
+  CHECK origin_refs_main_and_carry=as_expected
+  CHECK own_worktree_gone=as_expected
+  CHECK one_commit_on_main=as_expected
+  CHECK repo_copy_state_same=as_expected
+CASE_RESULT A_normal not_as_expected=0
+### CASE B_secret_in_evidence
+--- run B1 args=
+    U17_begin_utc=2026-12-23T20:18:46Z
+    U17_begin_kst=2026-12-24T05:18:46+09:00
+    G_self_sha256=3ea8a44da2ee708633065cd28f214d009784357d0834e750ad5f6d070bff808e
+    G_self_sha_match=not_given
+    G_base=mock_under_temp
+    G_admin_shell=False
+    R_git=git version 2.53.0.windows.2
+    R_remote_url_ok=yes
+    R_remote_branch_exists=0
+    R_leftover worktree_dir=False registered=False local_branch=False
+    R_origin_main=746dae33a9b4d88b58c6b85683e0e5e5ac19f9b1
+    S_ev DF-B-003-4\L3-1\1 files=8
+    S_ev DF-B-003-4\L3-3\1 files=6
+    S_ev DF-B-029-5\L4-2\1 files=6
+    S_ev DF-B-029-5\L4-1\1 files=6
+    S_ev_other_dirs=0 
+    S_reply_out_files=10 since_2026-12-23T00:00:00Z=9
+    S_reply sha12=7021fb1a0c70 bytes=94 lwt_utc=12-23T20:18:42 marks=AP dup=False take=True name=u15ap_out.txt
+    S_reply sha12=7a3243728548 bytes=94 lwt_utc=12-23T20:18:42 marks=A2 dup=False take=True name=u15a2_out.txt
+    S_reply sha12=8db6de48f771 bytes=93 lwt_utc=12-23T20:18:42 marks=B dup=False take=True name=u15b_out.txt
+    S_reply sha12=7540d68db57b bytes=152 lwt_utc=12-23T20:18:42 marks=B+BR dup=False take=True name=u15b2_out.txt
+    S_reply sha12=e14beaf7c4a4 bytes=152 lwt_utc=12-23T20:18:42 marks=B+BR dup=False take=True name=u15b3_out.txt
+    S_reply sha12=8e52f160921a bytes=93 lwt_utc=12-23T20:18:42 marks=C dup=False take=True name=u15c_out.txt
+    S_reply sha12=51aa74640dc7 bytes=93 lwt_utc=12-23T20:18:42 marks=D dup=False take=True name=u15d_out.txt
+    S_reply sha12=25a270073d2e bytes=88 lwt_utc=12-23T20:18:42 marks=U16 dup=False take=True name=u16_out.txt
+    S_reply sha12=7aaee268beb0 bytes=18 lwt_utc=12-23T20:18:43 marks=none dup=False take=False name=ro_check_out.txt
+    S_reply_taken=8 AP=1 A2=1 B=3 C=1 D=1 U16=1 BR=0
+    S_carry=34 not_carried=1 held=0 zero_byte=1 encodings=utf8
+    W_worktree=ready
+    W_scan_script_blob_ok=yes
+    C_files=35 (carried 34 + MANIFEST 1) copy_mismatch=0 manifest_sha256=ff6687b6abdbb204feaa46f0c90fd73cb22bfc064f3b0f7d7d0ae55db359ef7e
+    K1_scan exit=3 folder=DF-B-003-4/L3-1/1
+    SCAN_HIT DF-B-003-4/L3-1/1 file=02_<kr>.txt line=4 rule=password=/pwd= kind
+    SCAN_HIT DF-B-003-4/L3-1/1 file=02_<kr>.txt line=4 rule=PASSWORD word
+    SCAN_HITS DF-B-003-4/L3-1/1=2
+    K1_scan exit=6 folder=DF-B-003-4/L3-3/1
+    K1_scan exit=6 folder=DF-B-029-5/00_<kr>/u15_u16_<kr>PC<kr>
+    K1_scan exit=6 folder=DF-B-029-5/L4-1/1
+    K1_scan exit=6 folder=DF-B-029-5/L4-2/1
+    SCAN_HIT_FILE sha12=6fd46e016bc3 bytes=84 file=u15/ev/DF-B-003-4/L3-1/1/02_<kr>.txt
+    K1_folders_bad=1 name_hits=0
+    HALT stage=K1 reason=scan_hit_before_commit
+    Z_worktree_left=False
+    Z_local_branch_left=False pushed=False
+    Z_repo_copy_state_same=True
+    Z_sources_changed=0 of 34
+    U17_end_utc=2026-12-23T20:18:56Z
+    DONE code=HALT files=0 commit=none remote_sha_match=no mismatch=0 reason=scan_hit_before_commit
+  CHECK halt_before_commit=as_expected
+  CHECK line_4_reported=as_expected
+  CHECK value_not_printed=as_expected
+  CHECK source_not_changed=as_expected
+  CHECK origin_refs_main_only=as_expected
+  CHECK own_worktree_gone=as_expected
+  CHECK own_local_branch_gone=as_expected
+CASE_RESULT B_secret_in_evidence not_as_expected=0
+### CASE C_remote_branch_exists
+--- run C1 args=
+    U17_begin_utc=2026-12-23T20:19:05Z
+    U17_begin_kst=2026-12-24T05:19:05+09:00
+    G_self_sha256=3ea8a44da2ee708633065cd28f214d009784357d0834e750ad5f6d070bff808e
+    G_self_sha_match=not_given
+    G_base=mock_under_temp
+    G_admin_shell=False
+    R_git=git version 2.53.0.windows.2
+    R_remote_url_ok=yes
+    R_remote_branch_exists=1
+    R_leftover worktree_dir=False registered=False local_branch=False
+    R_remote_branch_sha=746dae33a9b4d88b58c6b85683e0e5e5ac19f9b1
+    HALT stage=R reason=remote_branch_exists
+    Z_repo_copy_state_same=True
+    Z_sources_changed=0 of 0
+    U17_end_utc=2026-12-23T20:19:08Z
+    DONE code=HALT files=0 commit=none remote_sha_match=no mismatch=0 reason=remote_branch_exists
+  CHECK halt_remote_exists=as_expected
+  CHECK origin_refs_unchanged=as_expected
+CASE_RESULT C_remote_branch_exists not_as_expected=0
+### CASE D_bytes_eol_korean
+--- run D1 args=
+    U17_begin_utc=2026-12-23T20:19:15Z
+    U17_begin_kst=2026-12-24T05:19:15+09:00
+    G_self_sha256=3ea8a44da2ee708633065cd28f214d009784357d0834e750ad5f6d070bff808e
+    G_self_sha_match=not_given
+    G_base=mock_under_temp
+    G_admin_shell=False
+    R_git=git version 2.53.0.windows.2
+    R_remote_url_ok=yes
+    R_remote_branch_exists=0
+    R_leftover worktree_dir=False registered=False local_branch=False
+    R_origin_main=746dae33a9b4d88b58c6b85683e0e5e5ac19f9b1
+    S_ev DF-B-003-4\L3-1\1 files=8
+    S_ev DF-B-003-4\L3-3\1 files=6
+    S_ev DF-B-029-5\L4-2\1 files=11
+    S_ev DF-B-029-5\L4-1\1 files=6
+    S_ev_other_dirs=0 
+    S_reply_out_files=10 since_2026-12-23T00:00:00Z=9
+    S_reply sha12=7021fb1a0c70 bytes=94 lwt_utc=12-23T20:19:12 marks=AP dup=False take=True name=u15ap_out.txt
+    S_reply sha12=7a3243728548 bytes=94 lwt_utc=12-23T20:19:12 marks=A2 dup=False take=True name=u15a2_out.txt
+    S_reply sha12=8db6de48f771 bytes=93 lwt_utc=12-23T20:19:12 marks=B dup=False take=True name=u15b_out.txt
+    S_reply sha12=7540d68db57b bytes=152 lwt_utc=12-23T20:19:12 marks=B+BR dup=False take=True name=u15b2_out.txt
+    S_reply sha12=e14beaf7c4a4 bytes=152 lwt_utc=12-23T20:19:12 marks=B+BR dup=False take=True name=u15b3_out.txt
+    S_reply sha12=51aa74640dc7 bytes=93 lwt_utc=12-23T20:19:12 marks=D dup=False take=True name=<kr> <kr>_out.txt
+    S_reply sha12=25a270073d2e bytes=88 lwt_utc=12-23T20:19:12 marks=U16 dup=False take=True name=u16_out.txt
+    S_reply sha12=7aaee268beb0 bytes=18 lwt_utc=12-23T20:19:12 marks=none dup=False take=False name=ro_check_out.txt
+    S_reply sha12=55c8f5c33a4d bytes=90 lwt_utc=12-23T20:19:12 marks=C dup=False take=True name=u15c_out.txt
+    S_reply_taken=8 AP=1 A2=1 B=3 C=1 D=1 U16=1 BR=0
+    S_carry=39 not_carried=1 held=0 zero_byte=1 encodings=utf16le_bom,utf8,utf8_bom
+    W_worktree=ready
+    W_scan_script_blob_ok=yes
+    C_files=40 (carried 39 + MANIFEST 1) copy_mismatch=0 manifest_sha256=87035078fdb588a7d9402edfbed6747c62e5cb71c2f4cc5255505c2dc4754f88
+    K1_scan exit=6 folder=DF-B-003-4/L3-1/1
+    K1_scan exit=6 folder=DF-B-003-4/L3-3/1
+    K1_scan exit=6 folder=DF-B-029-5/00_<kr>/u15_u16_<kr>PC<kr>
+    K1_scan exit=6 folder=DF-B-029-5/L4-1/1
+    K1_scan exit=6 folder=DF-B-029-5/L4-2/1
+    K1_folders_bad=0 name_hits=0
+    M_staged=40 not_added_kind=0
+    M_commit=efc8bb1fdfa4a6f6a6c8a2d45eb1aee1f22fe69d parent=origin/main identity_ok=yes
+    V_blob_checked=40 mismatch=0
+    K2_scan exit=0
+    P_sources_changed=0 of 39
+    P_push_exit=0 words=none
+    Z_worktree_left=False
+    Z_local_branch_left=True pushed=True
+    Z_repo_copy_state_same=True
+    Z_sources_changed=0 of 39
+    U17_end_utc=2026-12-23T20:19:56Z
+    DONE code=OK files=40 commit=efc8bb1fdfa4a6f6a6c8a2d45eb1aee1f22fe69d remote_sha_match=yes mismatch=0 reason=none
+  CHECK code_OK=as_expected
+  ORIGIN_READBACK files=40 different=0
+  CHECK origin_files_40_all_bytes_same=as_expected
+  CHECK origin_refs_main_and_carry=as_expected
+  CHECK own_worktree_gone=as_expected
+  CHECK one_commit_on_main=as_expected
+CASE_RESULT D_bytes_eol_korean not_as_expected=0
+### CASE E_photo_binary_mixed
+--- run E1 args=
+    U17_begin_utc=2026-12-23T20:19:22Z
+    U17_begin_kst=2026-12-24T05:19:22+09:00
+    G_self_sha256=3ea8a44da2ee708633065cd28f214d009784357d0834e750ad5f6d070bff808e
+    G_self_sha_match=not_given
+    G_base=mock_under_temp
+    G_admin_shell=False
+    R_git=git version 2.53.0.windows.2
+    R_remote_url_ok=yes
+    R_remote_branch_exists=0
+    R_leftover worktree_dir=False registered=False local_branch=False
+    R_origin_main=746dae33a9b4d88b58c6b85683e0e5e5ac19f9b1
+    S_ev DF-B-003-4\L3-1\1 files=8
+    S_ev DF-B-003-4\L3-3\1 files=10
+    S_ev DF-B-029-5\L4-2\1 files=6
+    S_ev DF-B-029-5\L4-1\1 files=6
+    S_ev_other_dirs=0 
+    S_reply_out_files=10 since_2026-12-23T00:00:00Z=9
+    S_reply sha12=7021fb1a0c70 bytes=94 lwt_utc=12-23T20:19:19 marks=AP dup=False take=True name=u15ap_out.txt
+    S_reply sha12=7a3243728548 bytes=94 lwt_utc=12-23T20:19:19 marks=A2 dup=False take=True name=u15a2_out.txt
+    S_reply sha12=8db6de48f771 bytes=93 lwt_utc=12-23T20:19:19 marks=B dup=False take=True name=u15b_out.txt
+    S_reply sha12=7540d68db57b bytes=152 lwt_utc=12-23T20:19:19 marks=B+BR dup=False take=True name=u15b2_out.txt
+    S_reply sha12=e14beaf7c4a4 bytes=152 lwt_utc=12-23T20:19:19 marks=B+BR dup=False take=True name=u15b3_out.txt
+    S_reply sha12=8e52f160921a bytes=93 lwt_utc=12-23T20:19:19 marks=C dup=False take=True name=u15c_out.txt
+    S_reply sha12=51aa74640dc7 bytes=93 lwt_utc=12-23T20:19:19 marks=D dup=False take=True name=u15d_out.txt
+    S_reply sha12=25a270073d2e bytes=88 lwt_utc=12-23T20:19:19 marks=U16 dup=False take=True name=u16_out.txt
+    S_reply sha12=7aaee268beb0 bytes=18 lwt_utc=12-23T20:19:19 marks=none dup=False take=False name=ro_check_out.txt
+    S_reply_taken=8 AP=1 A2=1 B=3 C=1 D=1 U16=1 BR=0
+    S_not_carried reason=binary_content bytes=7 file=u15/ev/DF-B-003-4/L3-3/1/03_<kr>/png_named.txt
+    S_not_carried reason=photo bytes=7 file=u15/ev/DF-B-003-4/L3-3/1/03_<kr>/shot.JPG
+    S_not_carried reason=not_text_extension bytes=7 file=u15/ev/DF-B-003-4/L3-3/1/03_<kr>/t.zip
+    S_not_carried reason=photo bytes=7 file=u15/ev/DF-B-003-4/L3-3/1/shot.png
+    S_carry=34 not_carried=5 held=0 zero_byte=1 encodings=utf8
+    W_worktree=ready
+    W_scan_script_blob_ok=yes
+    C_files=35 (carried 34 + MANIFEST 1) copy_mismatch=0 manifest_sha256=41e357a4599d342986df73903840596b0c3cb1475c75e5edc890e993cd439da4
+    K1_scan exit=6 folder=DF-B-003-4/L3-1/1
+    K1_scan exit=6 folder=DF-B-003-4/L3-3/1
+    K1_scan exit=6 folder=DF-B-029-5/00_<kr>/u15_u16_<kr>PC<kr>
+    K1_scan exit=6 folder=DF-B-029-5/L4-1/1
+    K1_scan exit=6 folder=DF-B-029-5/L4-2/1
+    K1_folders_bad=0 name_hits=0
+    M_staged=35 not_added_kind=0
+    M_commit=a930125edaaa0d4efb21e0c26eeff546eebbf8de parent=origin/main identity_ok=yes
+    V_blob_checked=35 mismatch=0
+    K2_scan exit=0
+    P_sources_changed=0 of 34
+    P_push_exit=0 words=none
+    Z_worktree_left=False
+    Z_local_branch_left=True pushed=True
+    Z_repo_copy_state_same=True
+    Z_sources_changed=0 of 34
+    U17_end_utc=2026-12-23T20:20:00Z
+    DONE code=OK files=35 commit=a930125edaaa0d4efb21e0c26eeff546eebbf8de remote_sha_match=yes mismatch=0 reason=none
+  CHECK code_OK=as_expected
+  ORIGIN_READBACK files=35 different=0
+  CHECK origin_files_35_all_bytes_same=as_expected
+  CHECK origin_refs_main_and_carry=as_expected
+  CHECK own_worktree_gone=as_expected
+  CHECK one_commit_on_main=as_expected
+  CHECK photo_or_binary_in_commit_0=as_expected
+  CHECK manifest_not_carried_5=as_expected
+CASE_RESULT E_photo_binary_mixed not_as_expected=0
+### CASE F_source_folder_missing
+--- run F1 args=
+    U17_begin_utc=2026-12-23T20:19:23Z
+    U17_begin_kst=2026-12-24T05:19:23+09:00
+    G_self_sha256=3ea8a44da2ee708633065cd28f214d009784357d0834e750ad5f6d070bff808e
+    G_self_sha_match=not_given
+    G_base=mock_under_temp
+    G_admin_shell=False
+    R_git=git version 2.53.0.windows.2
+    R_remote_url_ok=yes
+    R_remote_branch_exists=0
+    R_leftover worktree_dir=False registered=False local_branch=False
+    R_origin_main=746dae33a9b4d88b58c6b85683e0e5e5ac19f9b1
+    S_missing=DF-B-029-5\L4-1\1
+    HALT stage=S reason=source_folder_missing
+    Z_repo_copy_state_same=True
+    Z_sources_changed=0 of 0
+    U17_end_utc=2026-12-23T20:19:27Z
+    DONE code=HALT files=0 commit=none remote_sha_match=no mismatch=0 reason=source_folder_missing
+  CHECK halt_source_missing=as_expected
+  CHECK origin_refs_main_only=as_expected
+  CHECK own_worktree_gone=as_expected
+  CHECK own_local_branch_gone=as_expected
+CASE_RESULT F_source_folder_missing not_as_expected=0
+### CASE G_rerun_after_halt
+--- run G1 args=
+    U17_begin_utc=2026-12-23T20:16:32Z
+    U17_begin_kst=2026-12-24T05:16:32+09:00
+    G_self_sha256=3ea8a44da2ee708633065cd28f214d009784357d0834e750ad5f6d070bff808e
+    G_self_sha_match=not_given
+    G_base=mock_under_temp
+    G_admin_shell=False
+    R_git=git version 2.53.0.windows.2
+    R_remote_url_ok=yes
+    R_remote_branch_exists=0
+    R_leftover worktree_dir=False registered=False local_branch=False
+    R_origin_main=746dae33a9b4d88b58c6b85683e0e5e5ac19f9b1
+    S_ev DF-B-003-4\L3-1\1 files=8
+    S_ev DF-B-003-4\L3-3\1 files=6
+    S_ev DF-B-029-5\L4-2\1 files=6
+    S_ev DF-B-029-5\L4-1\1 files=6
+    S_ev_other_dirs=0 
+    S_reply_out_files=10 since_2026-12-23T00:00:00Z=9
+    S_reply sha12=7021fb1a0c70 bytes=94 lwt_utc=12-23T20:16:29 marks=AP dup=False take=True name=u15ap_out.txt
+    S_reply sha12=7a3243728548 bytes=94 lwt_utc=12-23T20:16:29 marks=A2 dup=False take=True name=u15a2_out.txt
+    S_reply sha12=8db6de48f771 bytes=93 lwt_utc=12-23T20:16:29 marks=B dup=False take=True name=u15b_out.txt
+    S_reply sha12=7540d68db57b bytes=152 lwt_utc=12-23T20:16:29 marks=B+BR dup=False take=True name=u15b2_out.txt
+    S_reply sha12=e14beaf7c4a4 bytes=152 lwt_utc=12-23T20:16:29 marks=B+BR dup=False take=True name=u15b3_out.txt
+    S_reply sha12=8e52f160921a bytes=93 lwt_utc=12-23T20:16:29 marks=C dup=False take=True name=u15c_out.txt
+    S_reply sha12=51aa74640dc7 bytes=93 lwt_utc=12-23T20:16:29 marks=D dup=False take=True name=u15d_out.txt
+    S_reply sha12=25a270073d2e bytes=88 lwt_utc=12-23T20:16:29 marks=U16 dup=False take=True name=u16_out.txt
+    S_reply sha12=7aaee268beb0 bytes=18 lwt_utc=12-23T20:16:29 marks=none dup=False take=False name=ro_check_out.txt
+    S_reply_taken=8 AP=1 A2=1 B=3 C=1 D=1 U16=1 BR=0
+    S_carry=34 not_carried=1 held=0 zero_byte=1 encodings=utf8
+    W_worktree=ready
+    W_scan_script_blob_ok=yes
+    C_files=35 (carried 34 + MANIFEST 1) copy_mismatch=0 manifest_sha256=216ff5a50b60a903b8680c443448f8a0611b07a604ceb645a48e254d77964a73
+    K1_scan exit=3 folder=DF-B-003-4/L3-1/1
+    SCAN_HIT DF-B-003-4/L3-1/1 file=02_<kr>.txt line=4 rule=password=/pwd= kind
+    SCAN_HIT DF-B-003-4/L3-1/1 file=02_<kr>.txt line=4 rule=PASSWORD word
+    SCAN_HITS DF-B-003-4/L3-1/1=2
+    K1_scan exit=6 folder=DF-B-003-4/L3-3/1
+    K1_scan exit=6 folder=DF-B-029-5/00_<kr>/u15_u16_<kr>PC<kr>
+    K1_scan exit=6 folder=DF-B-029-5/L4-1/1
+    K1_scan exit=6 folder=DF-B-029-5/L4-2/1
+    SCAN_HIT_FILE sha12=ad2655c7c75d bytes=84 file=u15/ev/DF-B-003-4/L3-1/1/02_<kr>.txt
+    K1_folders_bad=1 name_hits=0
+    HALT stage=K1 reason=scan_hit_before_commit
+    Z_worktree_left=False
+    Z_local_branch_left=False pushed=False
+    Z_repo_copy_state_same=True
+    Z_sources_changed=0 of 34
+    U17_end_utc=2026-12-23T20:16:43Z
+    DONE code=HALT files=0 commit=none remote_sha_match=no mismatch=0 reason=scan_hit_before_commit
+  CHECK first_halt=as_expected
+  CHECK origin_refs_main_only=as_expected
+  CHECK own_worktree_gone=as_expected
+  CHECK own_local_branch_gone=as_expected
+--- run G2 args=
+    U17_begin_utc=2026-12-23T20:16:46Z
+    U17_begin_kst=2026-12-24T05:16:46+09:00
+    G_self_sha256=3ea8a44da2ee708633065cd28f214d009784357d0834e750ad5f6d070bff808e
+    G_self_sha_match=not_given
+    G_base=mock_under_temp
+    G_admin_shell=False
+    R_git=git version 2.53.0.windows.2
+    R_remote_url_ok=yes
+    R_remote_branch_exists=0
+    R_leftover worktree_dir=False registered=False local_branch=False
+    R_origin_main=746dae33a9b4d88b58c6b85683e0e5e5ac19f9b1
+    S_ev DF-B-003-4\L3-1\1 files=8
+    S_ev DF-B-003-4\L3-3\1 files=6
+    S_ev DF-B-029-5\L4-2\1 files=6
+    S_ev DF-B-029-5\L4-1\1 files=6
+    S_ev_other_dirs=0 
+    S_reply_out_files=10 since_2026-12-23T00:00:00Z=9
+    S_reply sha12=7021fb1a0c70 bytes=94 lwt_utc=12-23T20:16:29 marks=AP dup=False take=True name=u15ap_out.txt
+    S_reply sha12=7a3243728548 bytes=94 lwt_utc=12-23T20:16:29 marks=A2 dup=False take=True name=u15a2_out.txt
+    S_reply sha12=8db6de48f771 bytes=93 lwt_utc=12-23T20:16:29 marks=B dup=False take=True name=u15b_out.txt
+    S_reply sha12=7540d68db57b bytes=152 lwt_utc=12-23T20:16:29 marks=B+BR dup=False take=True name=u15b2_out.txt
+    S_reply sha12=e14beaf7c4a4 bytes=152 lwt_utc=12-23T20:16:29 marks=B+BR dup=False take=True name=u15b3_out.txt
+    S_reply sha12=8e52f160921a bytes=93 lwt_utc=12-23T20:16:29 marks=C dup=False take=True name=u15c_out.txt
+    S_reply sha12=51aa74640dc7 bytes=93 lwt_utc=12-23T20:16:29 marks=D dup=False take=True name=u15d_out.txt
+    S_reply sha12=25a270073d2e bytes=88 lwt_utc=12-23T20:16:29 marks=U16 dup=False take=True name=u16_out.txt
+    S_reply sha12=7aaee268beb0 bytes=18 lwt_utc=12-23T20:16:29 marks=none dup=False take=False name=ro_check_out.txt
+    S_reply_taken=8 AP=1 A2=1 B=3 C=1 D=1 U16=1 BR=0
+    S_carry=34 not_carried=1 held=0 zero_byte=1 encodings=utf8
+    W_worktree=ready
+    W_scan_script_blob_ok=yes
+    C_files=35 (carried 34 + MANIFEST 1) copy_mismatch=0 manifest_sha256=6ecd833cf50875b40143bec599947dff47e5eab53673b35100337c12e24c653b
+    K1_scan exit=6 folder=DF-B-003-4/L3-1/1
+    K1_scan exit=6 folder=DF-B-003-4/L3-3/1
+    K1_scan exit=6 folder=DF-B-029-5/00_<kr>/u15_u16_<kr>PC<kr>
+    K1_scan exit=6 folder=DF-B-029-5/L4-1/1
+    K1_scan exit=6 folder=DF-B-029-5/L4-2/1
+    K1_folders_bad=0 name_hits=0
+    M_staged=35 not_added_kind=0
+    M_commit=73a0bb9d60e0d042c71c3854dbfb4a500f2f0adc parent=origin/main identity_ok=yes
+    V_blob_checked=35 mismatch=0
+    K2_scan exit=0
+    P_sources_changed=0 of 34
+    P_push_exit=0 words=none
+    Z_worktree_left=False
+    Z_local_branch_left=True pushed=True
+    Z_repo_copy_state_same=True
+    Z_sources_changed=0 of 34
+    U17_end_utc=2026-12-23T20:17:26Z
+    DONE code=OK files=35 commit=73a0bb9d60e0d042c71c3854dbfb4a500f2f0adc remote_sha_match=yes mismatch=0 reason=none
+  CHECK second_OK=as_expected
+  ORIGIN_READBACK files=35 different=0
+  CHECK origin_files_35_all_bytes_same=as_expected
+  CHECK origin_refs_main_and_carry=as_expected
+  CHECK own_worktree_gone=as_expected
+  CHECK one_commit_on_main=as_expected
+CASE_RESULT G_rerun_after_halt not_as_expected=0
+### CASE H_passwordless_reply_hold
+--- run H1 args=
+    U17_begin_utc=2026-12-23T20:16:32Z
+    U17_begin_kst=2026-12-24T05:16:32+09:00
+    G_self_sha256=3ea8a44da2ee708633065cd28f214d009784357d0834e750ad5f6d070bff808e
+    G_self_sha_match=not_given
+    G_base=mock_under_temp
+    G_admin_shell=False
+    R_git=git version 2.53.0.windows.2
+    R_remote_url_ok=yes
+    R_remote_branch_exists=0
+    R_leftover worktree_dir=False registered=False local_branch=False
+    R_origin_main=746dae33a9b4d88b58c6b85683e0e5e5ac19f9b1
+    S_ev DF-B-003-4\L3-1\1 files=8
+    S_ev DF-B-003-4\L3-3\1 files=6
+    S_ev DF-B-029-5\L4-2\1 files=6
+    S_ev DF-B-029-5\L4-1\1 files=6
+    S_ev_other_dirs=0 
+    S_reply_out_files=10 since_2026-12-23T00:00:00Z=9
+    S_reply sha12=7021fb1a0c70 bytes=94 lwt_utc=12-23T20:16:29 marks=AP dup=False take=True name=u15ap_out.txt
+    S_reply sha12=7a3243728548 bytes=94 lwt_utc=12-23T20:16:29 marks=A2 dup=False take=True name=u15a2_out.txt
+    S_reply sha12=7540d68db57b bytes=152 lwt_utc=12-23T20:16:29 marks=B+BR dup=False take=True name=u15b2_out.txt
+    S_reply sha12=e14beaf7c4a4 bytes=152 lwt_utc=12-23T20:16:29 marks=B+BR dup=False take=True name=u15b3_out.txt
+    S_reply sha12=8e52f160921a bytes=93 lwt_utc=12-23T20:16:29 marks=C dup=False take=True name=u15c_out.txt
+    S_reply sha12=51aa74640dc7 bytes=93 lwt_utc=12-23T20:16:29 marks=D dup=False take=True name=u15d_out.txt
+    S_reply sha12=25a270073d2e bytes=88 lwt_utc=12-23T20:16:29 marks=U16 dup=False take=True name=u16_out.txt
+    S_reply sha12=7aaee268beb0 bytes=18 lwt_utc=12-23T20:16:29 marks=none dup=False take=False name=ro_check_out.txt
+    S_reply sha12=95c9949f1678 bytes=214 lwt_utc=12-23T20:16:29 marks=B dup=False take=True name=u15b_out.txt
+    S_reply_taken=8 AP=1 A2=1 B=3 C=1 D=1 U16=1 BR=0
+    S_carry=34 not_carried=1 held=0 zero_byte=1 encodings=utf8
+    W_worktree=ready
+    W_scan_script_blob_ok=yes
+    C_files=35 (carried 34 + MANIFEST 1) copy_mismatch=0 manifest_sha256=d5007a6fb850549747ca002686bca9686f55e36d08d6958c4965ba978dfe9712
+    K1_scan exit=6 folder=DF-B-003-4/L3-1/1
+    K1_scan exit=6 folder=DF-B-003-4/L3-3/1
+    K1_scan exit=3 folder=DF-B-029-5/00_<kr>/u15_u16_<kr>PC<kr>
+    SCAN_HIT DF-B-029-5/00_<kr>/u15_u16_<kr>PC<kr> file=u15b_out.txt line=5 rule=PASSWORD word
+    SCAN_HITS DF-B-029-5/00_<kr>/u15_u16_<kr>PC<kr>=1
+    K1_scan exit=6 folder=DF-B-029-5/L4-1/1
+    K1_scan exit=6 folder=DF-B-029-5/L4-2/1
+    SCAN_HIT_FILE sha12=95c9949f1678 bytes=214 file=private/T20c/u15b_out.txt
+    K1_folders_bad=1 name_hits=0
+    HALT stage=K1 reason=scan_hit_before_commit
+    Z_worktree_left=False
+    Z_local_branch_left=False pushed=False
+    Z_repo_copy_state_same=True
+    Z_sources_changed=0 of 34
+    U17_end_utc=2026-12-23T20:16:43Z
+    DONE code=HALT files=0 commit=none remote_sha_match=no mismatch=0 reason=scan_hit_before_commit
+  CHECK first_halt=as_expected
+  CHECK origin_refs_main_only=as_expected
+  CHECK own_worktree_gone=as_expected
+  CHECK own_local_branch_gone=as_expected
+--- run H2_hold args=-HoldSha
+    U17_begin_utc=2026-12-23T20:16:47Z
+    U17_begin_kst=2026-12-24T05:16:47+09:00
+    G_self_sha256=3ea8a44da2ee708633065cd28f214d009784357d0834e750ad5f6d070bff808e
+    G_self_sha_match=not_given
+    G_base=mock_under_temp
+    G_admin_shell=False
+    R_git=git version 2.53.0.windows.2
+    R_remote_url_ok=yes
+    R_remote_branch_exists=0
+    R_leftover worktree_dir=False registered=False local_branch=False
+    R_origin_main=746dae33a9b4d88b58c6b85683e0e5e5ac19f9b1
+    S_ev DF-B-003-4\L3-1\1 files=8
+    S_ev DF-B-003-4\L3-3\1 files=6
+    S_ev DF-B-029-5\L4-2\1 files=6
+    S_ev DF-B-029-5\L4-1\1 files=6
+    S_ev_other_dirs=0 
+    S_reply_out_files=10 since_2026-12-23T00:00:00Z=9
+    S_reply sha12=7021fb1a0c70 bytes=94 lwt_utc=12-23T20:16:29 marks=AP dup=False take=True name=u15ap_out.txt
+    S_reply sha12=7a3243728548 bytes=94 lwt_utc=12-23T20:16:29 marks=A2 dup=False take=True name=u15a2_out.txt
+    S_reply sha12=7540d68db57b bytes=152 lwt_utc=12-23T20:16:29 marks=B+BR dup=False take=True name=u15b2_out.txt
+    S_reply sha12=e14beaf7c4a4 bytes=152 lwt_utc=12-23T20:16:29 marks=B+BR dup=False take=True name=u15b3_out.txt
+    S_reply sha12=8e52f160921a bytes=93 lwt_utc=12-23T20:16:29 marks=C dup=False take=True name=u15c_out.txt
+    S_reply sha12=51aa74640dc7 bytes=93 lwt_utc=12-23T20:16:29 marks=D dup=False take=True name=u15d_out.txt
+    S_reply sha12=25a270073d2e bytes=88 lwt_utc=12-23T20:16:29 marks=U16 dup=False take=True name=u16_out.txt
+    S_reply sha12=7aaee268beb0 bytes=18 lwt_utc=12-23T20:16:29 marks=none dup=False take=False name=ro_check_out.txt
+    S_reply sha12=95c9949f1678 bytes=214 lwt_utc=12-23T20:16:29 marks=B dup=False take=True name=u15b_out.txt
+    S_reply_taken=8 AP=1 A2=1 B=3 C=1 D=1 U16=1 BR=0
+    S_not_carried reason=held_by_PM_decision bytes=214 file=private/T20c/u15b_out.txt
+    S_carry=33 not_carried=2 held=1 zero_byte=1 encodings=utf8
+    W_worktree=ready
+    W_scan_script_blob_ok=yes
+    C_files=34 (carried 33 + MANIFEST 1) copy_mismatch=0 manifest_sha256=109f1e6f5862a944df10fbb22ccee21787265c13818c72a359c1dd750c5df702
+    K1_scan exit=6 folder=DF-B-003-4/L3-1/1
+    K1_scan exit=6 folder=DF-B-003-4/L3-3/1
+    K1_scan exit=6 folder=DF-B-029-5/00_<kr>/u15_u16_<kr>PC<kr>
+    K1_scan exit=6 folder=DF-B-029-5/L4-1/1
+    K1_scan exit=6 folder=DF-B-029-5/L4-2/1
+    K1_folders_bad=0 name_hits=0
+    M_staged=34 not_added_kind=0
+    M_commit=4330a8e7585874fecfa40fda6f3a05f99f332acc parent=origin/main identity_ok=yes
+    V_blob_checked=34 mismatch=0
+    K2_scan exit=0
+    P_sources_changed=0 of 33
+    P_push_exit=0 words=none
+    Z_worktree_left=False
+    Z_local_branch_left=True pushed=True
+    Z_repo_copy_state_same=True
+    Z_sources_changed=0 of 33
+    U17_end_utc=2026-12-23T20:17:27Z
+    DONE code=OK files=34 commit=4330a8e7585874fecfa40fda6f3a05f99f332acc remote_sha_match=yes mismatch=0 reason=none
+  CHECK hold_OK=as_expected
+  ORIGIN_READBACK files=34 different=0
+  CHECK origin_files_34_all_bytes_same=as_expected
+  CHECK origin_refs_main_and_carry=as_expected
+  CHECK own_worktree_gone=as_expected
+  CHECK one_commit_on_main=as_expected
+CASE_RESULT H_passwordless_reply_hold not_as_expected=0
+### CASE I_reply_count_then_pick
+--- run I1 args=
+    U17_begin_utc=2026-12-23T20:16:32Z
+    U17_begin_kst=2026-12-24T05:16:32+09:00
+    G_self_sha256=3ea8a44da2ee708633065cd28f214d009784357d0834e750ad5f6d070bff808e
+    G_self_sha_match=not_given
+    G_base=mock_under_temp
+    G_admin_shell=False
+    R_git=git version 2.53.0.windows.2
+    R_remote_url_ok=yes
+    R_remote_branch_exists=0
+    R_leftover worktree_dir=False registered=False local_branch=False
+    R_origin_main=746dae33a9b4d88b58c6b85683e0e5e5ac19f9b1
+    S_ev DF-B-003-4\L3-1\1 files=8
+    S_ev DF-B-003-4\L3-3\1 files=6
+    S_ev DF-B-029-5\L4-2\1 files=6
+    S_ev DF-B-029-5\L4-1\1 files=6
+    S_ev_other_dirs=0 
+    S_reply_out_files=11 since_2026-12-23T00:00:00Z=10
+    S_reply sha12=7021fb1a0c70 bytes=94 lwt_utc=12-23T20:16:29 marks=AP dup=False take=True name=u15ap_out.txt
+    S_reply sha12=7a3243728548 bytes=94 lwt_utc=12-23T20:16:29 marks=A2 dup=False take=True name=u15a2_out.txt
+    S_reply sha12=8db6de48f771 bytes=93 lwt_utc=12-23T20:16:29 marks=B dup=False take=True name=u15b_out.txt
+    S_reply sha12=7540d68db57b bytes=152 lwt_utc=12-23T20:16:29 marks=B+BR dup=False take=True name=u15b2_out.txt
+    S_reply sha12=e14beaf7c4a4 bytes=152 lwt_utc=12-23T20:16:29 marks=B+BR dup=False take=True name=u15b3_out.txt
+    S_reply sha12=8e52f160921a bytes=93 lwt_utc=12-23T20:16:29 marks=C dup=False take=True name=u15c_out.txt
+    S_reply sha12=51aa74640dc7 bytes=93 lwt_utc=12-23T20:16:29 marks=D dup=False take=True name=u15d_out.txt
+    S_reply sha12=25a270073d2e bytes=88 lwt_utc=12-23T20:16:29 marks=U16 dup=False take=True name=u16_out.txt
+    S_reply sha12=7aaee268beb0 bytes=18 lwt_utc=12-23T20:16:29 marks=none dup=False take=False name=ro_check_out.txt
+    S_reply sha12=7d3a54e24b0a bytes=50 lwt_utc=12-23T20:16:29 marks=B dup=False take=True name=u15b_try0_out.txt
+    S_reply_taken=9 AP=1 A2=1 B=4 C=1 D=1 U16=1 BR=0
+    HALT stage=S reason=reply_count_B_4_expected_3
+    Z_repo_copy_state_same=True
+    Z_sources_changed=0 of 0
+    U17_end_utc=2026-12-23T20:16:37Z
+    DONE code=HALT files=0 commit=none remote_sha_match=no mismatch=0 reason=reply_count_B_4_expected_3
+  CHECK halt_reply_count=as_expected
+  CHECK origin_refs_main_only=as_expected
+  CHECK own_worktree_gone=as_expected
+  CHECK own_local_branch_gone=as_expected
+--- run I2_pick args=-ReplySha 7021fb1a0c70,7a3243728548,8db6de48f771,7540d68db57b,e14beaf7c4a4,8e52f160921a,51aa74640dc7,25a270073d2e
+    U17_begin_utc=2026-12-23T20:16:41Z
+    U17_begin_kst=2026-12-24T05:16:41+09:00
+    G_self_sha256=3ea8a44da2ee708633065cd28f214d009784357d0834e750ad5f6d070bff808e
+    G_self_sha_match=not_given
+    G_base=mock_under_temp
+    G_admin_shell=False
+    R_git=git version 2.53.0.windows.2
+    R_remote_url_ok=yes
+    R_remote_branch_exists=0
+    R_leftover worktree_dir=False registered=False local_branch=False
+    R_origin_main=746dae33a9b4d88b58c6b85683e0e5e5ac19f9b1
+    S_ev DF-B-003-4\L3-1\1 files=8
+    S_ev DF-B-003-4\L3-3\1 files=6
+    S_ev DF-B-029-5\L4-2\1 files=6
+    S_ev DF-B-029-5\L4-1\1 files=6
+    S_ev_other_dirs=0 
+    S_reply_out_files=11 since_2026-12-23T00:00:00Z=10
+    S_reply sha12=7021fb1a0c70 bytes=94 lwt_utc=12-23T20:16:29 marks=AP dup=False take=True name=u15ap_out.txt
+    S_reply sha12=7a3243728548 bytes=94 lwt_utc=12-23T20:16:29 marks=A2 dup=False take=True name=u15a2_out.txt
+    S_reply sha12=8db6de48f771 bytes=93 lwt_utc=12-23T20:16:29 marks=B dup=False take=True name=u15b_out.txt
+    S_reply sha12=7540d68db57b bytes=152 lwt_utc=12-23T20:16:29 marks=B+BR dup=False take=True name=u15b2_out.txt
+    S_reply sha12=e14beaf7c4a4 bytes=152 lwt_utc=12-23T20:16:29 marks=B+BR dup=False take=True name=u15b3_out.txt
+    S_reply sha12=8e52f160921a bytes=93 lwt_utc=12-23T20:16:29 marks=C dup=False take=True name=u15c_out.txt
+    S_reply sha12=51aa74640dc7 bytes=93 lwt_utc=12-23T20:16:29 marks=D dup=False take=True name=u15d_out.txt
+    S_reply sha12=25a270073d2e bytes=88 lwt_utc=12-23T20:16:29 marks=U16 dup=False take=True name=u16_out.txt
+    S_reply sha12=7aaee268beb0 bytes=18 lwt_utc=12-23T20:16:29 marks=none dup=False take=False name=ro_check_out.txt
+    S_reply sha12=7d3a54e24b0a bytes=50 lwt_utc=12-23T20:16:29 marks=B dup=False take=False name=u15b_try0_out.txt
+    S_reply_taken=8 AP=1 A2=1 B=3 C=1 D=1 U16=1 BR=0
+    S_carry=34 not_carried=1 held=0 zero_byte=1 encodings=utf8
+    W_worktree=ready
+    W_scan_script_blob_ok=yes
+    C_files=35 (carried 34 + MANIFEST 1) copy_mismatch=0 manifest_sha256=b9ef2d37bfc1495977ede4b489a1064108eff09d9f1a033cf1a1d0a212c04dcb
+    K1_scan exit=6 folder=DF-B-003-4/L3-1/1
+    K1_scan exit=6 folder=DF-B-003-4/L3-3/1
+    K1_scan exit=6 folder=DF-B-029-5/00_<kr>/u15_u16_<kr>PC<kr>
+    K1_scan exit=6 folder=DF-B-029-5/L4-1/1
+    K1_scan exit=6 folder=DF-B-029-5/L4-2/1
+    K1_folders_bad=0 name_hits=0
+    M_staged=35 not_added_kind=0
+    M_commit=21b05a7f1c1340e5da2e30f56e48342a49b3842c parent=origin/main identity_ok=yes
+    V_blob_checked=35 mismatch=0
+    K2_scan exit=0
+    P_sources_changed=0 of 34
+    P_push_exit=0 words=none
+    Z_worktree_left=False
+    Z_local_branch_left=True pushed=True
+    Z_repo_copy_state_same=True
+    Z_sources_changed=0 of 34
+    U17_end_utc=2026-12-23T20:17:20Z
+    DONE code=OK files=35 commit=21b05a7f1c1340e5da2e30f56e48342a49b3842c remote_sha_match=yes mismatch=0 reason=none
+  CHECK pick_OK=as_expected
+  ORIGIN_READBACK files=35 different=0
+  CHECK origin_files_35_all_bytes_same=as_expected
+  CHECK origin_refs_main_and_carry=as_expected
+  CHECK own_worktree_gone=as_expected
+  CHECK one_commit_on_main=as_expected
+CASE_RESULT I_reply_count_then_pick not_as_expected=0
+### CASE J_push_refused_then_rerun
+--- run J1 args=
+    U17_begin_utc=2026-12-23T20:16:32Z
+    U17_begin_kst=2026-12-24T05:16:32+09:00
+    G_self_sha256=3ea8a44da2ee708633065cd28f214d009784357d0834e750ad5f6d070bff808e
+    G_self_sha_match=not_given
+    G_base=mock_under_temp
+    G_admin_shell=False
+    R_git=git version 2.53.0.windows.2
+    R_remote_url_ok=yes
+    R_remote_branch_exists=0
+    R_leftover worktree_dir=False registered=False local_branch=False
+    R_origin_main=746dae33a9b4d88b58c6b85683e0e5e5ac19f9b1
+    S_ev DF-B-003-4\L3-1\1 files=8
+    S_ev DF-B-003-4\L3-3\1 files=6
+    S_ev DF-B-029-5\L4-2\1 files=6
+    S_ev DF-B-029-5\L4-1\1 files=6
+    S_ev_other_dirs=0 
+    S_reply_out_files=10 since_2026-12-23T00:00:00Z=9
+    S_reply sha12=7021fb1a0c70 bytes=94 lwt_utc=12-23T20:16:29 marks=AP dup=False take=True name=u15ap_out.txt
+    S_reply sha12=7a3243728548 bytes=94 lwt_utc=12-23T20:16:29 marks=A2 dup=False take=True name=u15a2_out.txt
+    S_reply sha12=8db6de48f771 bytes=93 lwt_utc=12-23T20:16:29 marks=B dup=False take=True name=u15b_out.txt
+    S_reply sha12=7540d68db57b bytes=152 lwt_utc=12-23T20:16:29 marks=B+BR dup=False take=True name=u15b2_out.txt
+    S_reply sha12=e14beaf7c4a4 bytes=152 lwt_utc=12-23T20:16:29 marks=B+BR dup=False take=True name=u15b3_out.txt
+    S_reply sha12=8e52f160921a bytes=93 lwt_utc=12-23T20:16:29 marks=C dup=False take=True name=u15c_out.txt
+    S_reply sha12=51aa74640dc7 bytes=93 lwt_utc=12-23T20:16:29 marks=D dup=False take=True name=u15d_out.txt
+    S_reply sha12=25a270073d2e bytes=88 lwt_utc=12-23T20:16:29 marks=U16 dup=False take=True name=u16_out.txt
+    S_reply sha12=7aaee268beb0 bytes=18 lwt_utc=12-23T20:16:29 marks=none dup=False take=False name=ro_check_out.txt
+    S_reply_taken=8 AP=1 A2=1 B=3 C=1 D=1 U16=1 BR=0
+    S_carry=34 not_carried=1 held=0 zero_byte=1 encodings=utf8
+    W_worktree=ready
+    W_scan_script_blob_ok=yes
+    C_files=35 (carried 34 + MANIFEST 1) copy_mismatch=0 manifest_sha256=bfaa1f7bc57fd3ccfea24f81876221e15a333acced31e4a37b60bec23d48e2e9
+    K1_scan exit=6 folder=DF-B-003-4/L3-1/1
+    K1_scan exit=6 folder=DF-B-003-4/L3-3/1
+    K1_scan exit=6 folder=DF-B-029-5/00_<kr>/u15_u16_<kr>PC<kr>
+    K1_scan exit=6 folder=DF-B-029-5/L4-1/1
+    K1_scan exit=6 folder=DF-B-029-5/L4-2/1
+    K1_folders_bad=0 name_hits=0
+    M_staged=35 not_added_kind=0
+    M_commit=c352eeddb139441a614c8d337eaa60be42361c7d parent=origin/main identity_ok=yes
+    V_blob_checked=35 mismatch=0
+    K2_scan exit=0
+    P_sources_changed=0 of 34
+    P_push_exit=1 words=rejected,declined
+    HALT stage=P reason=push_failed
+    Z_worktree_left=False
+    Z_local_branch_left=False pushed=False
+    Z_repo_copy_state_same=True
+    Z_sources_changed=0 of 34
+    U17_end_utc=2026-12-23T20:17:10Z
+    DONE code=HALT files=0 commit=none remote_sha_match=no mismatch=0 reason=push_failed
+  CHECK halt_push_failed=as_expected
+  CHECK origin_refs_main_only=as_expected
+  CHECK own_worktree_gone=as_expected
+  CHECK own_local_branch_gone=as_expected
+--- run J2 args=
+    U17_begin_utc=2026-12-23T20:17:14Z
+    U17_begin_kst=2026-12-24T05:17:14+09:00
+    G_self_sha256=3ea8a44da2ee708633065cd28f214d009784357d0834e750ad5f6d070bff808e
+    G_self_sha_match=not_given
+    G_base=mock_under_temp
+    G_admin_shell=False
+    R_git=git version 2.53.0.windows.2
+    R_remote_url_ok=yes
+    R_remote_branch_exists=0
+    R_leftover worktree_dir=False registered=False local_branch=False
+    R_origin_main=746dae33a9b4d88b58c6b85683e0e5e5ac19f9b1
+    S_ev DF-B-003-4\L3-1\1 files=8
+    S_ev DF-B-003-4\L3-3\1 files=6
+    S_ev DF-B-029-5\L4-2\1 files=6
+    S_ev DF-B-029-5\L4-1\1 files=6
+    S_ev_other_dirs=0 
+    S_reply_out_files=10 since_2026-12-23T00:00:00Z=9
+    S_reply sha12=7021fb1a0c70 bytes=94 lwt_utc=12-23T20:16:29 marks=AP dup=False take=True name=u15ap_out.txt
+    S_reply sha12=7a3243728548 bytes=94 lwt_utc=12-23T20:16:29 marks=A2 dup=False take=True name=u15a2_out.txt
+    S_reply sha12=8db6de48f771 bytes=93 lwt_utc=12-23T20:16:29 marks=B dup=False take=True name=u15b_out.txt
+    S_reply sha12=7540d68db57b bytes=152 lwt_utc=12-23T20:16:29 marks=B+BR dup=False take=True name=u15b2_out.txt
+    S_reply sha12=e14beaf7c4a4 bytes=152 lwt_utc=12-23T20:16:29 marks=B+BR dup=False take=True name=u15b3_out.txt
+    S_reply sha12=8e52f160921a bytes=93 lwt_utc=12-23T20:16:29 marks=C dup=False take=True name=u15c_out.txt
+    S_reply sha12=51aa74640dc7 bytes=93 lwt_utc=12-23T20:16:29 marks=D dup=False take=True name=u15d_out.txt
+    S_reply sha12=25a270073d2e bytes=88 lwt_utc=12-23T20:16:29 marks=U16 dup=False take=True name=u16_out.txt
+    S_reply sha12=7aaee268beb0 bytes=18 lwt_utc=12-23T20:16:29 marks=none dup=False take=False name=ro_check_out.txt
+    S_reply_taken=8 AP=1 A2=1 B=3 C=1 D=1 U16=1 BR=0
+    S_carry=34 not_carried=1 held=0 zero_byte=1 encodings=utf8
+    W_worktree=ready
+    W_scan_script_blob_ok=yes
+    C_files=35 (carried 34 + MANIFEST 1) copy_mismatch=0 manifest_sha256=53e6b3d05d8e4d417c45f4e223246f62649ca15f2e73c898cfc21f3ab72e19cb
+    K1_scan exit=6 folder=DF-B-003-4/L3-1/1
+    K1_scan exit=6 folder=DF-B-003-4/L3-3/1
+    K1_scan exit=6 folder=DF-B-029-5/00_<kr>/u15_u16_<kr>PC<kr>
+    K1_scan exit=6 folder=DF-B-029-5/L4-1/1
+    K1_scan exit=6 folder=DF-B-029-5/L4-2/1
+    K1_folders_bad=0 name_hits=0
+    M_staged=35 not_added_kind=0
+    M_commit=07fbd04d3fcbd2d3df58ae023b1cc33b83486e74 parent=origin/main identity_ok=yes
+    V_blob_checked=35 mismatch=0
+    K2_scan exit=0
+    P_sources_changed=0 of 34
+    P_push_exit=0 words=none
+    Z_worktree_left=False
+    Z_local_branch_left=True pushed=True
+    Z_repo_copy_state_same=True
+    Z_sources_changed=0 of 34
+    U17_end_utc=2026-12-23T20:18:05Z
+    DONE code=OK files=35 commit=07fbd04d3fcbd2d3df58ae023b1cc33b83486e74 remote_sha_match=yes mismatch=0 reason=none
+  CHECK second_OK=as_expected
+  ORIGIN_READBACK files=35 different=0
+  CHECK origin_files_35_all_bytes_same=as_expected
+  CHECK origin_refs_main_and_carry=as_expected
+  CHECK own_worktree_gone=as_expected
+  CHECK one_commit_on_main=as_expected
+CASE_RESULT J_push_refused_then_rerun not_as_expected=0
+### CASE K_interrupted_leftover
+--- run K1 args=
+    U17_begin_utc=2026-12-23T20:17:35Z
+    U17_begin_kst=2026-12-24T05:17:35+09:00
+    G_self_sha256=3ea8a44da2ee708633065cd28f214d009784357d0834e750ad5f6d070bff808e
+    G_self_sha_match=not_given
+    G_base=mock_under_temp
+    G_admin_shell=False
+    R_git=git version 2.53.0.windows.2
+    R_remote_url_ok=yes
+    R_remote_branch_exists=0
+    R_leftover worktree_dir=True registered=True local_branch=True
+    HALT stage=R reason=leftover_from_interrupted_run
+    Z_repo_copy_state_same=True
+    Z_sources_changed=0 of 0
+    U17_end_utc=2026-12-23T20:17:42Z
+    DONE code=HALT files=0 commit=none remote_sha_match=no mismatch=0 reason=leftover_from_interrupted_run
+  CHECK halt_leftover=as_expected
+--- run K2_clean args=-CleanLeftover
+    U17_begin_utc=2026-12-23T20:17:47Z
+    U17_begin_kst=2026-12-24T05:17:47+09:00
+    G_self_sha256=3ea8a44da2ee708633065cd28f214d009784357d0834e750ad5f6d070bff808e
+    G_self_sha_match=not_given
+    G_base=mock_under_temp
+    G_admin_shell=False
+    R_git=git version 2.53.0.windows.2
+    R_remote_url_ok=yes
+    R_remote_branch_exists=0
+    R_leftover worktree_dir=True registered=True local_branch=True
+    R_leftover_worktree_removed=yes
+    R_origin_main=746dae33a9b4d88b58c6b85683e0e5e5ac19f9b1
+    R_leftover_branch_removed=yes
+    S_ev DF-B-003-4\L3-1\1 files=8
+    S_ev DF-B-003-4\L3-3\1 files=6
+    S_ev DF-B-029-5\L4-2\1 files=6
+    S_ev DF-B-029-5\L4-1\1 files=6
+    S_ev_other_dirs=0 
+    S_reply_out_files=10 since_2026-12-23T00:00:00Z=9
+    S_reply sha12=7021fb1a0c70 bytes=94 lwt_utc=12-23T20:17:30 marks=AP dup=False take=True name=u15ap_out.txt
+    S_reply sha12=7a3243728548 bytes=94 lwt_utc=12-23T20:17:30 marks=A2 dup=False take=True name=u15a2_out.txt
+    S_reply sha12=8db6de48f771 bytes=93 lwt_utc=12-23T20:17:30 marks=B dup=False take=True name=u15b_out.txt
+    S_reply sha12=7540d68db57b bytes=152 lwt_utc=12-23T20:17:30 marks=B+BR dup=False take=True name=u15b2_out.txt
+    S_reply sha12=e14beaf7c4a4 bytes=152 lwt_utc=12-23T20:17:30 marks=B+BR dup=False take=True name=u15b3_out.txt
+    S_reply sha12=8e52f160921a bytes=93 lwt_utc=12-23T20:17:30 marks=C dup=False take=True name=u15c_out.txt
+    S_reply sha12=51aa74640dc7 bytes=93 lwt_utc=12-23T20:17:30 marks=D dup=False take=True name=u15d_out.txt
+    S_reply sha12=25a270073d2e bytes=88 lwt_utc=12-23T20:17:30 marks=U16 dup=False take=True name=u16_out.txt
+    S_reply sha12=7aaee268beb0 bytes=18 lwt_utc=12-23T20:17:30 marks=none dup=False take=False name=ro_check_out.txt
+    S_reply_taken=8 AP=1 A2=1 B=3 C=1 D=1 U16=1 BR=0
+    S_carry=34 not_carried=1 held=0 zero_byte=1 encodings=utf8
+    W_worktree=ready
+    W_scan_script_blob_ok=yes
+    C_files=35 (carried 34 + MANIFEST 1) copy_mismatch=0 manifest_sha256=9a86a5cc56024393793120ac5ce675b156cb172465badea5582ebb7ae9feb392
+    K1_scan exit=6 folder=DF-B-003-4/L3-1/1
+    K1_scan exit=6 folder=DF-B-003-4/L3-3/1
+    K1_scan exit=6 folder=DF-B-029-5/00_<kr>/u15_u16_<kr>PC<kr>
+    K1_scan exit=6 folder=DF-B-029-5/L4-1/1
+    K1_scan exit=6 folder=DF-B-029-5/L4-2/1
+    K1_folders_bad=0 name_hits=0
+    M_staged=35 not_added_kind=0
+    M_commit=b1b5fce08ca42d84d25200a9080e8b9b00c7bad0 parent=origin/main identity_ok=yes
+    V_blob_checked=35 mismatch=0
+    K2_scan exit=0
+    P_sources_changed=0 of 34
+    P_push_exit=0 words=none
+    Z_worktree_left=False
+    Z_local_branch_left=True pushed=True
+    Z_repo_copy_state_same=True
+    Z_sources_changed=0 of 34
+    U17_end_utc=2026-12-23T20:18:26Z
+    DONE code=OK files=35 commit=b1b5fce08ca42d84d25200a9080e8b9b00c7bad0 remote_sha_match=yes mismatch=0 reason=none
+  CHECK clean_OK=as_expected
+  ORIGIN_READBACK files=35 different=0
+  CHECK origin_files_35_all_bytes_same=as_expected
+  CHECK origin_refs_main_and_carry=as_expected
+  CHECK own_worktree_gone=as_expected
+  CHECK one_commit_on_main=as_expected
+CASE_RESULT K_interrupted_leftover not_as_expected=0
+### CASE L_second_run_after_ok
+--- run L1 args=
+    U17_begin_utc=2026-12-23T20:17:42Z
+    U17_begin_kst=2026-12-24T05:17:42+09:00
+    G_self_sha256=3ea8a44da2ee708633065cd28f214d009784357d0834e750ad5f6d070bff808e
+    G_self_sha_match=not_given
+    G_base=mock_under_temp
+    G_admin_shell=False
+    R_git=git version 2.53.0.windows.2
+    R_remote_url_ok=yes
+    R_remote_branch_exists=0
+    R_leftover worktree_dir=False registered=False local_branch=False
+    R_origin_main=746dae33a9b4d88b58c6b85683e0e5e5ac19f9b1
+    S_ev DF-B-003-4\L3-1\1 files=8
+    S_ev DF-B-003-4\L3-3\1 files=6
+    S_ev DF-B-029-5\L4-2\1 files=6
+    S_ev DF-B-029-5\L4-1\1 files=6
+    S_ev_other_dirs=0 
+    S_reply_out_files=10 since_2026-12-23T00:00:00Z=9
+    S_reply sha12=7021fb1a0c70 bytes=94 lwt_utc=12-23T20:17:38 marks=AP dup=False take=True name=u15ap_out.txt
+    S_reply sha12=7a3243728548 bytes=94 lwt_utc=12-23T20:17:38 marks=A2 dup=False take=True name=u15a2_out.txt
+    S_reply sha12=8db6de48f771 bytes=93 lwt_utc=12-23T20:17:38 marks=B dup=False take=True name=u15b_out.txt
+    S_reply sha12=7540d68db57b bytes=152 lwt_utc=12-23T20:17:38 marks=B+BR dup=False take=True name=u15b2_out.txt
+    S_reply sha12=e14beaf7c4a4 bytes=152 lwt_utc=12-23T20:17:38 marks=B+BR dup=False take=True name=u15b3_out.txt
+    S_reply sha12=8e52f160921a bytes=93 lwt_utc=12-23T20:17:38 marks=C dup=False take=True name=u15c_out.txt
+    S_reply sha12=51aa74640dc7 bytes=93 lwt_utc=12-23T20:17:38 marks=D dup=False take=True name=u15d_out.txt
+    S_reply sha12=25a270073d2e bytes=88 lwt_utc=12-23T20:17:38 marks=U16 dup=False take=True name=u16_out.txt
+    S_reply sha12=7aaee268beb0 bytes=18 lwt_utc=12-23T20:17:38 marks=none dup=False take=False name=ro_check_out.txt
+    S_reply_taken=8 AP=1 A2=1 B=3 C=1 D=1 U16=1 BR=0
+    S_carry=34 not_carried=1 held=0 zero_byte=1 encodings=utf8
+    W_worktree=ready
+    W_scan_script_blob_ok=yes
+    C_files=35 (carried 34 + MANIFEST 1) copy_mismatch=0 manifest_sha256=1faf18242e3a527df07b6798c2c2ea26a4a216d4e4abc7dacd7ba5f51ee4b2f6
+    K1_scan exit=6 folder=DF-B-003-4/L3-1/1
+    K1_scan exit=6 folder=DF-B-003-4/L3-3/1
+    K1_scan exit=6 folder=DF-B-029-5/00_<kr>/u15_u16_<kr>PC<kr>
+    K1_scan exit=6 folder=DF-B-029-5/L4-1/1
+    K1_scan exit=6 folder=DF-B-029-5/L4-2/1
+    K1_folders_bad=0 name_hits=0
+    M_staged=35 not_added_kind=0
+    M_commit=5e568d04f595a7cfe20f3d6708e7ca191de5ae02 parent=origin/main identity_ok=yes
+    V_blob_checked=35 mismatch=0
+    K2_scan exit=0
+    P_sources_changed=0 of 34
+    P_push_exit=0 words=none
+    Z_worktree_left=False
+    Z_local_branch_left=True pushed=True
+    Z_repo_copy_state_same=True
+    Z_sources_changed=0 of 34
+    U17_end_utc=2026-12-23T20:18:22Z
+    DONE code=OK files=35 commit=5e568d04f595a7cfe20f3d6708e7ca191de5ae02 remote_sha_match=yes mismatch=0 reason=none
+  CHECK first_OK=as_expected
+--- run L2 args=
+    U17_begin_utc=2026-12-23T20:18:25Z
+    U17_begin_kst=2026-12-24T05:18:25+09:00
+    G_self_sha256=3ea8a44da2ee708633065cd28f214d009784357d0834e750ad5f6d070bff808e
+    G_self_sha_match=not_given
+    G_base=mock_under_temp
+    G_admin_shell=False
+    R_git=git version 2.53.0.windows.2
+    R_remote_url_ok=yes
+    R_remote_branch_exists=1
+    R_leftover worktree_dir=False registered=False local_branch=True
+    R_remote_branch_sha=5e568d04f595a7cfe20f3d6708e7ca191de5ae02
+    HALT stage=R reason=remote_branch_exists
+    Z_repo_copy_state_same=True
+    Z_sources_changed=0 of 0
+    U17_end_utc=2026-12-23T20:18:29Z
+    DONE code=HALT files=0 commit=none remote_sha_match=no mismatch=0 reason=remote_branch_exists
+  CHECK halt_remote_exists=as_expected
+  CHECK origin_refs_unchanged=as_expected
+CASE_RESULT L_second_run_after_ok not_as_expected=0
+### CASE M_name_in_cp949_utf16
+--- run M1 args=
+    U17_begin_utc=2026-12-23T20:19:36Z
+    U17_begin_kst=2026-12-24T05:19:36+09:00
+    G_self_sha256=3ea8a44da2ee708633065cd28f214d009784357d0834e750ad5f6d070bff808e
+    G_self_sha_match=not_given
+    G_base=mock_under_temp
+    G_admin_shell=False
+    R_git=git version 2.53.0.windows.2
+    R_remote_url_ok=yes
+    R_remote_branch_exists=0
+    R_leftover worktree_dir=False registered=False local_branch=False
+    R_origin_main=746dae33a9b4d88b58c6b85683e0e5e5ac19f9b1
+    S_ev DF-B-003-4\L3-1\1 files=8
+    S_ev DF-B-003-4\L3-3\1 files=6
+    S_ev DF-B-029-5\L4-2\1 files=6
+    S_ev DF-B-029-5\L4-1\1 files=6
+    S_ev_other_dirs=0 
+    S_reply_out_files=10 since_2026-12-23T00:00:00Z=9
+    S_reply sha12=7021fb1a0c70 bytes=94 lwt_utc=12-23T20:19:33 marks=AP dup=False take=True name=u15ap_out.txt
+    S_reply sha12=7a3243728548 bytes=94 lwt_utc=12-23T20:19:33 marks=A2 dup=False take=True name=u15a2_out.txt
+    S_reply sha12=8db6de48f771 bytes=93 lwt_utc=12-23T20:19:33 marks=B dup=False take=True name=u15b_out.txt
+    S_reply sha12=7540d68db57b bytes=152 lwt_utc=12-23T20:19:33 marks=B+BR dup=False take=True name=u15b2_out.txt
+    S_reply sha12=e14beaf7c4a4 bytes=152 lwt_utc=12-23T20:19:33 marks=B+BR dup=False take=True name=u15b3_out.txt
+    S_reply sha12=8e52f160921a bytes=93 lwt_utc=12-23T20:19:33 marks=C dup=False take=True name=u15c_out.txt
+    S_reply sha12=7aaee268beb0 bytes=18 lwt_utc=12-23T20:19:34 marks=none dup=False take=False name=ro_check_out.txt
+    S_reply sha12=2d406b9b7826 bytes=111 lwt_utc=12-23T20:19:34 marks=U16 dup=False take=True name=u16_out.txt
+    S_reply sha12=07ba96ac4c28 bytes=116 lwt_utc=12-23T20:19:34 marks=D dup=False take=True name=u15d_out.txt
+    S_reply_taken=8 AP=1 A2=1 B=3 C=1 D=1 U16=1 BR=0
+    NAME_HIT file=private/T20c/u16_out.txt line=5 rule=this_pc_or_user_name enc=cp949
+    NAME_HIT file=private/T20c/u15d_out.txt line=2 rule=this_pc_or_user_name enc=utf16le_bom
+    S_carry=34 not_carried=1 held=0 zero_byte=1 encodings=cp949,utf16le_bom,utf8
+    W_worktree=ready
+    W_scan_script_blob_ok=yes
+    C_files=35 (carried 34 + MANIFEST 1) copy_mismatch=0 manifest_sha256=7eb0553a4a79e57fdced92188055b8902983d5a5a23f3b50b5491778ab37150f
+    K1_scan exit=6 folder=DF-B-003-4/L3-1/1
+    K1_scan exit=6 folder=DF-B-003-4/L3-3/1
+    K1_scan exit=3 folder=DF-B-029-5/00_<kr>/u15_u16_<kr>PC<kr>
+    SCAN_HIT DF-B-029-5/00_<kr>/u15_u16_<kr>PC<kr> file=u15d_out.txt line=2 rule=this_pc_name 2
+    SCAN_HITS DF-B-029-5/00_<kr>/u15_u16_<kr>PC<kr>=1
+    K1_scan exit=6 folder=DF-B-029-5/L4-1/1
+    K1_scan exit=6 folder=DF-B-029-5/L4-2/1
+    SCAN_HIT_FILE sha12=07ba96ac4c28 bytes=116 file=private/T20c/u15d_out.txt
+    K1_folders_bad=1 name_hits=2
+    HALT stage=K1 reason=scan_hit_before_commit
+    Z_worktree_left=False
+    Z_local_branch_left=False pushed=False
+    Z_repo_copy_state_same=True
+    Z_sources_changed=0 of 34
+    U17_end_utc=2026-12-23T20:19:48Z
+    DONE code=HALT files=0 commit=none remote_sha_match=no mismatch=0 reason=scan_hit_before_commit
+  CHECK halt_scan=as_expected
+  CHECK both_name_hits=as_expected
+  CHECK names_not_printed=as_expected
+  CHECK origin_refs_main_only=as_expected
+  CHECK own_worktree_gone=as_expected
+  CHECK own_local_branch_gone=as_expected
+CASE_RESULT M_name_in_cp949_utf16 not_as_expected=0
+### CASE N_guards
+--- run N0_hold_not_matched args=-HoldSha
+    U17_begin_utc=2026-12-23T20:19:58Z
+    U17_begin_kst=2026-12-24T05:19:58+09:00
+    G_self_sha256=3ea8a44da2ee708633065cd28f214d009784357d0834e750ad5f6d070bff808e
+    G_self_sha_match=not_given
+    G_base=mock_under_temp
+    G_admin_shell=False
+    R_git=git version 2.53.0.windows.2
+    R_remote_url_ok=yes
+    R_remote_branch_exists=0
+    R_leftover worktree_dir=False registered=False local_branch=False
+    R_origin_main=746dae33a9b4d88b58c6b85683e0e5e5ac19f9b1
+    S_ev DF-B-003-4\L3-1\1 files=8
+    S_ev DF-B-003-4\L3-3\1 files=6
+    S_ev DF-B-029-5\L4-2\1 files=6
+    S_ev DF-B-029-5\L4-1\1 files=6
+    S_ev_other_dirs=0 
+    S_reply_out_files=10 since_2026-12-23T00:00:00Z=9
+    S_reply sha12=7021fb1a0c70 bytes=94 lwt_utc=12-23T20:19:55 marks=AP dup=False take=True name=u15ap_out.txt
+    S_reply sha12=7a3243728548 bytes=94 lwt_utc=12-23T20:19:55 marks=A2 dup=False take=True name=u15a2_out.txt
+    S_reply sha12=8db6de48f771 bytes=93 lwt_utc=12-23T20:19:55 marks=B dup=False take=True name=u15b_out.txt
+    S_reply sha12=7540d68db57b bytes=152 lwt_utc=12-23T20:19:55 marks=B+BR dup=False take=True name=u15b2_out.txt
+    S_reply sha12=e14beaf7c4a4 bytes=152 lwt_utc=12-23T20:19:55 marks=B+BR dup=False take=True name=u15b3_out.txt
+    S_reply sha12=8e52f160921a bytes=93 lwt_utc=12-23T20:19:55 marks=C dup=False take=True name=u15c_out.txt
+    S_reply sha12=51aa74640dc7 bytes=93 lwt_utc=12-23T20:19:55 marks=D dup=False take=True name=u15d_out.txt
+    S_reply sha12=25a270073d2e bytes=88 lwt_utc=12-23T20:19:55 marks=U16 dup=False take=True name=u16_out.txt
+    S_reply sha12=7aaee268beb0 bytes=18 lwt_utc=12-23T20:19:55 marks=none dup=False take=False name=ro_check_out.txt
+    S_reply_taken=8 AP=1 A2=1 B=3 C=1 D=1 U16=1 BR=0
+    HALT stage=S reason=hold_sha_option_not_matched
+    Z_repo_copy_state_same=True
+    Z_sources_changed=0 of 34
+    U17_end_utc=2026-12-23T20:20:04Z
+    DONE code=HALT files=0 commit=none remote_sha_match=no mismatch=0 reason=hold_sha_option_not_matched
+  CHECK halt_hold=as_expected
+--- run N1_self_sha args=-ExpectSelfSha
+    U17_begin_utc=2026-12-23T20:20:07Z
+    U17_begin_kst=2026-12-24T05:20:07+09:00
+    G_self_sha256=3ea8a44da2ee708633065cd28f214d009784357d0834e750ad5f6d070bff808e
+    HALT stage=G reason=self_sha
+    Z_sources_changed=0 of 0
+    U17_end_utc=2026-12-23T20:20:08Z
+    DONE code=HALT files=0 commit=none remote_sha_match=no mismatch=0 reason=self_sha
+  CHECK halt_self_sha=as_expected
+--- run N2_no_mock_switch
+    DONE code=HALT files=0 commit=none remote_sha_match=no mismatch=0 reason=base_not_C_R1
+  CHECK halt_base=as_expected
+--- run N3_mock_with_url_remote args=
+    U17_begin_utc=2026-12-23T20:20:15Z
+    U17_begin_kst=2026-12-24T05:20:15+09:00
+    G_self_sha256=3ea8a44da2ee708633065cd28f214d009784357d0834e750ad5f6d070bff808e
+    G_self_sha_match=not_given
+    G_base=mock_under_temp
+    G_admin_shell=False
+    R_git=git version 2.53.0.windows.2
+    HALT stage=R reason=mock_remote_not_local
+    Z_sources_changed=0 of 0
+    U17_end_utc=2026-12-23T20:20:16Z
+    DONE code=HALT files=0 commit=none remote_sha_match=no mismatch=0 reason=mock_remote_not_local
+  CHECK halt_mock_remote=as_expected
+  CHECK origin_refs_main_only=as_expected
+  CHECK own_worktree_gone=as_expected
+  CHECK own_local_branch_gone=as_expected
+CASE_RESULT N_guards not_as_expected=0
+### CASE O_user_agent_same_bytes_hold
+--- run O1 args=
+    U17_begin_utc=2026-12-23T20:17:43Z
+    U17_begin_kst=2026-12-24T05:17:43+09:00
+    G_self_sha256=3ea8a44da2ee708633065cd28f214d009784357d0834e750ad5f6d070bff808e
+    G_self_sha_match=not_given
+    G_base=mock_under_temp
+    G_admin_shell=False
+    R_git=git version 2.53.0.windows.2
+    R_remote_url_ok=yes
+    R_remote_branch_exists=0
+    R_leftover worktree_dir=False registered=False local_branch=False
+    R_origin_main=746dae33a9b4d88b58c6b85683e0e5e5ac19f9b1
+    S_ev DF-B-003-4\L3-1\1 files=9
+    S_ev DF-B-003-4\L3-3\1 files=7
+    S_ev DF-B-029-5\L4-2\1 files=7
+    S_ev DF-B-029-5\L4-1\1 files=7
+    S_ev_other_dirs=0 
+    S_reply_out_files=10 since_2026-12-23T00:00:00Z=9
+    S_reply sha12=7021fb1a0c70 bytes=94 lwt_utc=12-23T20:17:39 marks=AP dup=False take=True name=u15ap_out.txt
+    S_reply sha12=7a3243728548 bytes=94 lwt_utc=12-23T20:17:39 marks=A2 dup=False take=True name=u15a2_out.txt
+    S_reply sha12=8db6de48f771 bytes=93 lwt_utc=12-23T20:17:39 marks=B dup=False take=True name=u15b_out.txt
+    S_reply sha12=7540d68db57b bytes=152 lwt_utc=12-23T20:17:39 marks=B+BR dup=False take=True name=u15b2_out.txt
+    S_reply sha12=e14beaf7c4a4 bytes=152 lwt_utc=12-23T20:17:39 marks=B+BR dup=False take=True name=u15b3_out.txt
+    S_reply sha12=8e52f160921a bytes=93 lwt_utc=12-23T20:17:39 marks=C dup=False take=True name=u15c_out.txt
+    S_reply sha12=51aa74640dc7 bytes=93 lwt_utc=12-23T20:17:39 marks=D dup=False take=True name=u15d_out.txt
+    S_reply sha12=25a270073d2e bytes=88 lwt_utc=12-23T20:17:39 marks=U16 dup=False take=True name=u16_out.txt
+    S_reply sha12=7aaee268beb0 bytes=18 lwt_utc=12-23T20:17:39 marks=none dup=False take=False name=ro_check_out.txt
+    S_reply_taken=8 AP=1 A2=1 B=3 C=1 D=1 U16=1 BR=0
+    S_carry=38 not_carried=1 held=0 zero_byte=1 encodings=utf8
+    W_worktree=ready
+    W_scan_script_blob_ok=yes
+    C_files=39 (carried 38 + MANIFEST 1) copy_mismatch=0 manifest_sha256=9a8073aa3f57bd989fd4ae79982b7d0bc810145d6f6a0ba73db4d70025b6a624
+    K1_scan exit=3 folder=DF-B-003-4/L3-1/1
+    SCAN_HIT DF-B-003-4/L3-1/1 file=05_<kr>.txt line=1 rule=IPv4
+    SCAN_HIT DF-B-003-4/L3-1/1 file=phase_browser.txt line=1 rule=IPv4
+    SCAN_HITS DF-B-003-4/L3-1/1=2
+    K1_scan exit=3 folder=DF-B-003-4/L3-3/1
+    SCAN_HIT DF-B-003-4/L3-3/1 file=05_<kr>.txt line=1 rule=IPv4
+    SCAN_HIT DF-B-003-4/L3-3/1 file=phase_browser.txt line=1 rule=IPv4
+    SCAN_HITS DF-B-003-4/L3-3/1=2
+    K1_scan exit=6 folder=DF-B-029-5/00_<kr>/u15_u16_<kr>PC<kr>
+    K1_scan exit=3 folder=DF-B-029-5/L4-1/1
+    SCAN_HIT DF-B-029-5/L4-1/1 file=05_<kr>.txt line=1 rule=IPv4
+    SCAN_HIT DF-B-029-5/L4-1/1 file=phase_browser.txt line=1 rule=IPv4
+    SCAN_HITS DF-B-029-5/L4-1/1=2
+    K1_scan exit=3 folder=DF-B-029-5/L4-2/1
+    SCAN_HIT DF-B-029-5/L4-2/1 file=05_<kr>.txt line=1 rule=IPv4
+    SCAN_HIT DF-B-029-5/L4-2/1 file=phase_browser.txt line=1 rule=IPv4
+    SCAN_HITS DF-B-029-5/L4-2/1=2
+    SCAN_HIT_FILE sha12=79f575aca7bf bytes=164 file=u15/ev/DF-B-003-4/L3-1/1/03_<kr>/phase_browser.txt
+    SCAN_HIT_FILE sha12=c009e8b868f7 bytes=160 file=u15/ev/DF-B-003-4/L3-1/1/05_<kr>.txt
+    SCAN_HIT_FILE sha12=79f575aca7bf bytes=164 file=u15/ev/DF-B-003-4/L3-3/1/03_<kr>/phase_browser.txt
+    SCAN_HIT_FILE sha12=c009e8b868f7 bytes=160 file=u15/ev/DF-B-003-4/L3-3/1/05_<kr>.txt
+    SCAN_HIT_FILE sha12=79f575aca7bf bytes=164 file=u15/ev/DF-B-029-5/L4-2/1/03_<kr>/phase_browser.txt
+    SCAN_HIT_FILE sha12=c009e8b868f7 bytes=160 file=u15/ev/DF-B-029-5/L4-2/1/05_<kr>.txt
+    SCAN_HIT_FILE sha12=79f575aca7bf bytes=164 file=u15/ev/DF-B-029-5/L4-1/1/03_<kr>/phase_browser.txt
+    SCAN_HIT_FILE sha12=c009e8b868f7 bytes=160 file=u15/ev/DF-B-029-5/L4-1/1/05_<kr>.txt
+    K1_folders_bad=4 name_hits=0
+    HALT stage=K1 reason=scan_hit_before_commit
+    Z_worktree_left=False
+    Z_local_branch_left=False pushed=False
+    Z_repo_copy_state_same=True
+    Z_sources_changed=0 of 38
+    U17_end_utc=2026-12-23T20:17:59Z
+    DONE code=HALT files=0 commit=none remote_sha_match=no mismatch=0 reason=scan_hit_before_commit
+  CHECK first_halt=as_expected
+  CHECK origin_refs_main_only=as_expected
+  CHECK own_worktree_gone=as_expected
+  CHECK own_local_branch_gone=as_expected
+  CHECK eight_files_two_shas_named=as_expected
+--- run O2_hold args=-HoldSha 79f575aca7bf,c009e8b868f7
+    U17_begin_utc=2026-12-23T20:18:03Z
+    U17_begin_kst=2026-12-24T05:18:03+09:00
+    G_self_sha256=3ea8a44da2ee708633065cd28f214d009784357d0834e750ad5f6d070bff808e
+    G_self_sha_match=not_given
+    G_base=mock_under_temp
+    G_admin_shell=False
+    R_git=git version 2.53.0.windows.2
+    R_remote_url_ok=yes
+    R_remote_branch_exists=0
+    R_leftover worktree_dir=False registered=False local_branch=False
+    R_origin_main=746dae33a9b4d88b58c6b85683e0e5e5ac19f9b1
+    S_ev DF-B-003-4\L3-1\1 files=9
+    S_ev DF-B-003-4\L3-3\1 files=7
+    S_ev DF-B-029-5\L4-2\1 files=7
+    S_ev DF-B-029-5\L4-1\1 files=7
+    S_ev_other_dirs=0 
+    S_reply_out_files=10 since_2026-12-23T00:00:00Z=9
+    S_reply sha12=7021fb1a0c70 bytes=94 lwt_utc=12-23T20:17:39 marks=AP dup=False take=True name=u15ap_out.txt
+    S_reply sha12=7a3243728548 bytes=94 lwt_utc=12-23T20:17:39 marks=A2 dup=False take=True name=u15a2_out.txt
+    S_reply sha12=8db6de48f771 bytes=93 lwt_utc=12-23T20:17:39 marks=B dup=False take=True name=u15b_out.txt
+    S_reply sha12=7540d68db57b bytes=152 lwt_utc=12-23T20:17:39 marks=B+BR dup=False take=True name=u15b2_out.txt
+    S_reply sha12=e14beaf7c4a4 bytes=152 lwt_utc=12-23T20:17:39 marks=B+BR dup=False take=True name=u15b3_out.txt
+    S_reply sha12=8e52f160921a bytes=93 lwt_utc=12-23T20:17:39 marks=C dup=False take=True name=u15c_out.txt
+    S_reply sha12=51aa74640dc7 bytes=93 lwt_utc=12-23T20:17:39 marks=D dup=False take=True name=u15d_out.txt
+    S_reply sha12=25a270073d2e bytes=88 lwt_utc=12-23T20:17:39 marks=U16 dup=False take=True name=u16_out.txt
+    S_reply sha12=7aaee268beb0 bytes=18 lwt_utc=12-23T20:17:39 marks=none dup=False take=False name=ro_check_out.txt
+    S_reply_taken=8 AP=1 A2=1 B=3 C=1 D=1 U16=1 BR=0
+    S_not_carried reason=held_by_PM_decision bytes=164 file=u15/ev/DF-B-003-4/L3-1/1/03_<kr>/phase_browser.txt
+    S_not_carried reason=held_by_PM_decision bytes=160 file=u15/ev/DF-B-003-4/L3-1/1/05_<kr>.txt
+    S_not_carried reason=held_by_PM_decision bytes=164 file=u15/ev/DF-B-003-4/L3-3/1/03_<kr>/phase_browser.txt
+    S_not_carried reason=held_by_PM_decision bytes=160 file=u15/ev/DF-B-003-4/L3-3/1/05_<kr>.txt
+    S_not_carried reason=held_by_PM_decision bytes=164 file=u15/ev/DF-B-029-5/L4-2/1/03_<kr>/phase_browser.txt
+    S_not_carried reason=held_by_PM_decision bytes=160 file=u15/ev/DF-B-029-5/L4-2/1/05_<kr>.txt
+    S_not_carried reason=held_by_PM_decision bytes=164 file=u15/ev/DF-B-029-5/L4-1/1/03_<kr>/phase_browser.txt
+    S_not_carried reason=held_by_PM_decision bytes=160 file=u15/ev/DF-B-029-5/L4-1/1/05_<kr>.txt
+    S_carry=30 not_carried=9 held=8 zero_byte=1 encodings=utf8
+    W_worktree=ready
+    W_scan_script_blob_ok=yes
+    C_files=31 (carried 30 + MANIFEST 1) copy_mismatch=0 manifest_sha256=32c0281f9d5e5ab594f1a5e258fe341b97aa40af57d037b885ef4d9be6c1567d
+    K1_scan exit=6 folder=DF-B-003-4/L3-1/1
+    K1_scan exit=6 folder=DF-B-003-4/L3-3/1
+    K1_scan exit=6 folder=DF-B-029-5/00_<kr>/u15_u16_<kr>PC<kr>
+    K1_scan exit=6 folder=DF-B-029-5/L4-1/1
+    K1_scan exit=6 folder=DF-B-029-5/L4-2/1
+    K1_folders_bad=0 name_hits=0
+    M_staged=31 not_added_kind=0
+    M_commit=7e2b47df5199764c0eb9e4ace42ff0e7dda3d5eb parent=origin/main identity_ok=yes
+    V_blob_checked=31 mismatch=0
+    K2_scan exit=0
+    P_sources_changed=0 of 30
+    P_push_exit=0 words=none
+    Z_worktree_left=False
+    Z_local_branch_left=True pushed=True
+    Z_repo_copy_state_same=True
+    Z_sources_changed=0 of 30
+    U17_end_utc=2026-12-23T20:18:34Z
+    DONE code=OK files=31 commit=7e2b47df5199764c0eb9e4ace42ff0e7dda3d5eb remote_sha_match=yes mismatch=0 reason=none
+  CHECK hold_OK=as_expected
+  ORIGIN_READBACK files=31 different=0
+  CHECK origin_files_31_all_bytes_same=as_expected
+  CHECK origin_refs_main_and_carry=as_expected
+  CHECK own_worktree_gone=as_expected
+  CHECK one_commit_on_main=as_expected
+CASE_RESULT O_user_agent_same_bytes_hold not_as_expected=0
+### CASE P_reply_held_by_live_child
+  OBSERVE Get-FileHash_on_held_reply=WriteErrorException child_alive=True
+--- run P1 args=
+    U17_begin_utc=2026-12-23T20:20:03Z
+    U17_begin_kst=2026-12-24T05:20:03+09:00
+    G_self_sha256=3ea8a44da2ee708633065cd28f214d009784357d0834e750ad5f6d070bff808e
+    G_self_sha_match=not_given
+    G_base=mock_under_temp
+    G_admin_shell=False
+    R_git=git version 2.53.0.windows.2
+    R_remote_url_ok=yes
+    R_remote_branch_exists=0
+    R_leftover worktree_dir=False registered=False local_branch=False
+    R_origin_main=746dae33a9b4d88b58c6b85683e0e5e5ac19f9b1
+    S_ev DF-B-003-4\L3-1\1 files=8
+    S_ev DF-B-003-4\L3-3\1 files=6
+    S_ev DF-B-029-5\L4-2\1 files=6
+    S_ev DF-B-029-5\L4-1\1 files=6
+    S_ev_other_dirs=0 
+    S_reply_out_files=10 since_2026-12-23T00:00:00Z=9
+    S_reply sha12=7021fb1a0c70 bytes=94 lwt_utc=12-23T20:19:57 marks=AP dup=False take=True name=u15ap_out.txt
+    S_reply sha12=7a3243728548 bytes=94 lwt_utc=12-23T20:19:57 marks=A2 dup=False take=True name=u15a2_out.txt
+    S_reply sha12=8db6de48f771 bytes=93 lwt_utc=12-23T20:19:57 marks=B dup=False take=True name=u15b_out.txt
+    S_reply sha12=7540d68db57b bytes=152 lwt_utc=12-23T20:19:57 marks=B+BR dup=False take=True name=u15b2_out.txt
+    S_reply sha12=e14beaf7c4a4 bytes=152 lwt_utc=12-23T20:19:57 marks=B+BR dup=False take=True name=u15b3_out.txt
+    S_reply sha12=51aa74640dc7 bytes=93 lwt_utc=12-23T20:19:57 marks=D dup=False take=True name=u15d_out.txt
+    S_reply sha12=25a270073d2e bytes=88 lwt_utc=12-23T20:19:57 marks=U16 dup=False take=True name=u16_out.txt
+    S_reply sha12=7aaee268beb0 bytes=18 lwt_utc=12-23T20:19:57 marks=none dup=False take=False name=ro_check_out.txt
+    S_reply sha12=e543da1c55d8 bytes=50 lwt_utc=12-23T20:20:00 marks=C dup=False take=True name=u15c_out.txt
+    S_reply_taken=8 AP=1 A2=1 B=3 C=1 D=1 U16=1 BR=0
+    S_carry=34 not_carried=1 held=0 zero_byte=1 encodings=utf8
+    W_worktree=ready
+    W_scan_script_blob_ok=yes
+    C_files=35 (carried 34 + MANIFEST 1) copy_mismatch=0 manifest_sha256=2747f2dc7eda4ed9518d9974da6a104f93b7cda9f8b3fff05163247cda16463a
+    K1_scan exit=6 folder=DF-B-003-4/L3-1/1
+    K1_scan exit=6 folder=DF-B-003-4/L3-3/1
+    K1_scan exit=6 folder=DF-B-029-5/00_<kr>/u15_u16_<kr>PC<kr>
+    K1_scan exit=6 folder=DF-B-029-5/L4-1/1
+    K1_scan exit=6 folder=DF-B-029-5/L4-2/1
+    K1_folders_bad=0 name_hits=0
+    M_staged=35 not_added_kind=0
+    M_commit=70c3884dc7cd9d3a46b4ebfb1b8036e6ac78c07e parent=origin/main identity_ok=yes
+    V_blob_checked=35 mismatch=0
+    K2_scan exit=0
+    P_sources_changed=0 of 34
+    P_push_exit=0 words=none
+    Z_worktree_left=False
+    Z_local_branch_left=True pushed=True
+    Z_repo_copy_state_same=True
+    Z_sources_changed=0 of 34
+    U17_end_utc=2026-12-23T20:20:39Z
+    DONE code=OK files=35 commit=70c3884dc7cd9d3a46b4ebfb1b8036e6ac78c07e remote_sha_match=yes mismatch=0 reason=none
+  CHECK child_still_alive=as_expected
+  CHECK held_reply_not_changed=as_expected
+  CHECK code_OK=as_expected
+  ORIGIN_READBACK files=35 different=0
+  CHECK origin_files_35_all_bytes_same=as_expected
+  CHECK origin_refs_main_and_carry=as_expected
+  CHECK own_worktree_gone=as_expected
+  CHECK one_commit_on_main=as_expected
+CASE_RESULT P_reply_held_by_live_child not_as_expected=0
+### CASE Q_source_changed_before_copy
+--- run Q1 args=
+    U17_begin_utc=2026-12-23T20:18:16Z
+    U17_begin_kst=2026-12-24T05:18:16+09:00
+    G_self_sha256=3ea8a44da2ee708633065cd28f214d009784357d0834e750ad5f6d070bff808e
+    G_self_sha_match=not_given
+    G_base=mock_under_temp
+    G_admin_shell=False
+    R_git=git version 2.53.0.windows.2
+    R_remote_url_ok=yes
+    R_remote_branch_exists=0
+    R_leftover worktree_dir=False registered=False local_branch=False
+    R_origin_main=746dae33a9b4d88b58c6b85683e0e5e5ac19f9b1
+    S_ev DF-B-003-4\L3-1\1 files=8
+    S_ev DF-B-003-4\L3-3\1 files=6
+    S_ev DF-B-029-5\L4-2\1 files=6
+    S_ev DF-B-029-5\L4-1\1 files=6
+    S_ev_other_dirs=0 
+    S_reply_out_files=10 since_2026-12-23T00:00:00Z=9
+    S_reply sha12=7021fb1a0c70 bytes=94 lwt_utc=12-23T20:18:13 marks=AP dup=False take=True name=u15ap_out.txt
+    S_reply sha12=7a3243728548 bytes=94 lwt_utc=12-23T20:18:13 marks=A2 dup=False take=True name=u15a2_out.txt
+    S_reply sha12=8db6de48f771 bytes=93 lwt_utc=12-23T20:18:13 marks=B dup=False take=True name=u15b_out.txt
+    S_reply sha12=7540d68db57b bytes=152 lwt_utc=12-23T20:18:13 marks=B+BR dup=False take=True name=u15b2_out.txt
+    S_reply sha12=e14beaf7c4a4 bytes=152 lwt_utc=12-23T20:18:13 marks=B+BR dup=False take=True name=u15b3_out.txt
+    S_reply sha12=8e52f160921a bytes=93 lwt_utc=12-23T20:18:13 marks=C dup=False take=True name=u15c_out.txt
+    S_reply sha12=51aa74640dc7 bytes=93 lwt_utc=12-23T20:18:13 marks=D dup=False take=True name=u15d_out.txt
+    S_reply sha12=25a270073d2e bytes=88 lwt_utc=12-23T20:18:13 marks=U16 dup=False take=True name=u16_out.txt
+    S_reply sha12=7aaee268beb0 bytes=18 lwt_utc=12-23T20:18:13 marks=none dup=False take=False name=ro_check_out.txt
+    S_reply_taken=8 AP=1 A2=1 B=3 C=1 D=1 U16=1 BR=0
+    S_carry=34 not_carried=1 held=0 zero_byte=1 encodings=utf8
+    W_worktree=ready
+    W_scan_script_blob_ok=yes
+    C_copy_differs file=private/T20c/u15c_out.txt
+    HALT stage=C reason=copy_bytes_differ
+    Z_worktree_left=False
+    Z_local_branch_left=False pushed=False
+    Z_repo_copy_state_same=True
+    Z_source_changed file=private/T20c/u15c_out.txt
+    Z_sources_changed=1 of 34
+    U17_end_utc=2026-12-23T20:18:24Z
+    DONE code=HALT files=0 commit=none remote_sha_match=no mismatch=1 reason=copy_bytes_differ+source_changed_during_run
+  CHECK halt_copy_differs=as_expected
+  CHECK origin_refs_main_only=as_expected
+  CHECK own_worktree_gone=as_expected
+  CHECK own_local_branch_gone=as_expected
+  CHECK test_line_added_once=as_expected
+--- run Q2 args=
+    U17_begin_utc=2026-12-23T20:18:28Z
+    U17_begin_kst=2026-12-24T05:18:28+09:00
+    G_self_sha256=84a39a97b7ea15bad8f48ffaecfa814593e02c0aaf2cd84de576fc3493be760e
+    G_self_sha_match=not_given
+    G_base=mock_under_temp
+    G_admin_shell=False
+    R_git=git version 2.53.0.windows.2
+    R_remote_url_ok=yes
+    R_remote_branch_exists=0
+    R_leftover worktree_dir=False registered=False local_branch=False
+    R_origin_main=746dae33a9b4d88b58c6b85683e0e5e5ac19f9b1
+    S_ev DF-B-003-4\L3-1\1 files=8
+    S_ev DF-B-003-4\L3-3\1 files=6
+    S_ev DF-B-029-5\L4-2\1 files=6
+    S_ev DF-B-029-5\L4-1\1 files=6
+    S_ev_other_dirs=0 
+    S_reply_out_files=10 since_2026-12-23T00:00:00Z=9
+    S_reply sha12=7021fb1a0c70 bytes=94 lwt_utc=12-23T20:18:13 marks=AP dup=False take=True name=u15ap_out.txt
+    S_reply sha12=7a3243728548 bytes=94 lwt_utc=12-23T20:18:13 marks=A2 dup=False take=True name=u15a2_out.txt
+    S_reply sha12=8db6de48f771 bytes=93 lwt_utc=12-23T20:18:13 marks=B dup=False take=True name=u15b_out.txt
+    S_reply sha12=7540d68db57b bytes=152 lwt_utc=12-23T20:18:13 marks=B+BR dup=False take=True name=u15b2_out.txt
+    S_reply sha12=e14beaf7c4a4 bytes=152 lwt_utc=12-23T20:18:13 marks=B+BR dup=False take=True name=u15b3_out.txt
+    S_reply sha12=51aa74640dc7 bytes=93 lwt_utc=12-23T20:18:13 marks=D dup=False take=True name=u15d_out.txt
+    S_reply sha12=25a270073d2e bytes=88 lwt_utc=12-23T20:18:13 marks=U16 dup=False take=True name=u16_out.txt
+    S_reply sha12=7aaee268beb0 bytes=18 lwt_utc=12-23T20:18:13 marks=none dup=False take=False name=ro_check_out.txt
+    S_reply sha12=67dd5791171c bytes=98 lwt_utc=12-23T20:18:21 marks=C dup=False take=True name=u15c_out.txt
+    S_reply_taken=8 AP=1 A2=1 B=3 C=1 D=1 U16=1 BR=0
+    S_source_changed file=private/T20c/u15c_out.txt
+    HALT stage=S reason=source_changed_while_reading
+    Z_repo_copy_state_same=True
+    Z_sources_changed=0 of 33
+    U17_end_utc=2026-12-23T20:18:33Z
+    DONE code=HALT files=0 commit=none remote_sha_match=no mismatch=0 reason=source_changed_while_reading
+  CHECK halt_changed_while_reading=as_expected
+  CHECK origin_refs_main_only=as_expected
+  CHECK own_worktree_gone=as_expected
+  CHECK own_local_branch_gone=as_expected
+--- run Q3_quiet_again args=
+    U17_begin_utc=2026-12-23T20:18:36Z
+    U17_begin_kst=2026-12-24T05:18:36+09:00
+    G_self_sha256=3ea8a44da2ee708633065cd28f214d009784357d0834e750ad5f6d070bff808e
+    G_self_sha_match=not_given
+    G_base=mock_under_temp
+    G_admin_shell=False
+    R_git=git version 2.53.0.windows.2
+    R_remote_url_ok=yes
+    R_remote_branch_exists=0
+    R_leftover worktree_dir=False registered=False local_branch=False
+    R_origin_main=746dae33a9b4d88b58c6b85683e0e5e5ac19f9b1
+    S_ev DF-B-003-4\L3-1\1 files=8
+    S_ev DF-B-003-4\L3-3\1 files=6
+    S_ev DF-B-029-5\L4-2\1 files=6
+    S_ev DF-B-029-5\L4-1\1 files=6
+    S_ev_other_dirs=0 
+    S_reply_out_files=10 since_2026-12-23T00:00:00Z=9
+    S_reply sha12=7021fb1a0c70 bytes=94 lwt_utc=12-23T20:18:13 marks=AP dup=False take=True name=u15ap_out.txt
+    S_reply sha12=7a3243728548 bytes=94 lwt_utc=12-23T20:18:13 marks=A2 dup=False take=True name=u15a2_out.txt
+    S_reply sha12=8db6de48f771 bytes=93 lwt_utc=12-23T20:18:13 marks=B dup=False take=True name=u15b_out.txt
+    S_reply sha12=7540d68db57b bytes=152 lwt_utc=12-23T20:18:13 marks=B+BR dup=False take=True name=u15b2_out.txt
+    S_reply sha12=e14beaf7c4a4 bytes=152 lwt_utc=12-23T20:18:13 marks=B+BR dup=False take=True name=u15b3_out.txt
+    S_reply sha12=51aa74640dc7 bytes=93 lwt_utc=12-23T20:18:13 marks=D dup=False take=True name=u15d_out.txt
+    S_reply sha12=25a270073d2e bytes=88 lwt_utc=12-23T20:18:13 marks=U16 dup=False take=True name=u16_out.txt
+    S_reply sha12=7aaee268beb0 bytes=18 lwt_utc=12-23T20:18:13 marks=none dup=False take=False name=ro_check_out.txt
+    S_reply sha12=1540e0874845 bytes=103 lwt_utc=12-23T20:18:32 marks=C dup=False take=True name=u15c_out.txt
+    S_reply_taken=8 AP=1 A2=1 B=3 C=1 D=1 U16=1 BR=0
+    S_carry=34 not_carried=1 held=0 zero_byte=1 encodings=utf8
+    W_worktree=ready
+    W_scan_script_blob_ok=yes
+    C_files=35 (carried 34 + MANIFEST 1) copy_mismatch=0 manifest_sha256=d8bd1101364788abfa05a22a4a5e66a5f387a08054f8c1c7f07fcdc6e34571f8
+    K1_scan exit=6 folder=DF-B-003-4/L3-1/1
+    K1_scan exit=6 folder=DF-B-003-4/L3-3/1
+    K1_scan exit=6 folder=DF-B-029-5/00_<kr>/u15_u16_<kr>PC<kr>
+    K1_scan exit=6 folder=DF-B-029-5/L4-1/1
+    K1_scan exit=6 folder=DF-B-029-5/L4-2/1
+    K1_folders_bad=0 name_hits=0
+    M_staged=35 not_added_kind=0
+    M_commit=2c21f3822a32444d744d8e59b8f530ea377ad2f2 parent=origin/main identity_ok=yes
+    V_blob_checked=35 mismatch=0
+    K2_scan exit=0
+    P_sources_changed=0 of 34
+    P_push_exit=0 words=none
+    Z_worktree_left=False
+    Z_local_branch_left=True pushed=True
+    Z_repo_copy_state_same=True
+    Z_sources_changed=0 of 34
+    U17_end_utc=2026-12-23T20:19:11Z
+    DONE code=OK files=35 commit=2c21f3822a32444d744d8e59b8f530ea377ad2f2 remote_sha_match=yes mismatch=0 reason=none
+  CHECK rerun_OK=as_expected
+  ORIGIN_READBACK files=35 different=0
+  CHECK origin_files_35_all_bytes_same=as_expected
+  CHECK origin_refs_main_and_carry=as_expected
+  CHECK own_worktree_gone=as_expected
+  CHECK one_commit_on_main=as_expected
+CASE_RESULT Q_source_changed_before_copy not_as_expected=0
+### CASE R_reply_live_writer
+--- run R1 args=
+    U17_begin_utc=2026-12-23T20:20:11Z
+    U17_begin_kst=2026-12-24T05:20:11+09:00
+    G_self_sha256=3ea8a44da2ee708633065cd28f214d009784357d0834e750ad5f6d070bff808e
+    G_self_sha_match=not_given
+    G_base=mock_under_temp
+    G_admin_shell=False
+    R_git=git version 2.53.0.windows.2
+    R_remote_url_ok=yes
+    R_remote_branch_exists=0
+    R_leftover worktree_dir=False registered=False local_branch=False
+    R_origin_main=746dae33a9b4d88b58c6b85683e0e5e5ac19f9b1
+    S_ev DF-B-003-4\L3-1\1 files=8
+    S_ev DF-B-003-4\L3-3\1 files=6
+    S_ev DF-B-029-5\L4-2\1 files=6
+    S_ev DF-B-029-5\L4-1\1 files=6
+    S_ev_other_dirs=0 
+    S_reply_out_files=10 since_2026-12-23T00:00:00Z=9
+    S_reply sha12=7021fb1a0c70 bytes=94 lwt_utc=12-23T20:20:05 marks=AP dup=False take=True name=u15ap_out.txt
+    S_reply sha12=7a3243728548 bytes=94 lwt_utc=12-23T20:20:05 marks=A2 dup=False take=True name=u15a2_out.txt
+    S_reply sha12=8db6de48f771 bytes=93 lwt_utc=12-23T20:20:05 marks=B dup=False take=True name=u15b_out.txt
+    S_reply sha12=7540d68db57b bytes=152 lwt_utc=12-23T20:20:05 marks=B+BR dup=False take=True name=u15b2_out.txt
+    S_reply sha12=e14beaf7c4a4 bytes=152 lwt_utc=12-23T20:20:05 marks=B+BR dup=False take=True name=u15b3_out.txt
+    S_reply sha12=51aa74640dc7 bytes=93 lwt_utc=12-23T20:20:05 marks=D dup=False take=True name=u15d_out.txt
+    S_reply sha12=25a270073d2e bytes=88 lwt_utc=12-23T20:20:05 marks=U16 dup=False take=True name=u16_out.txt
+    S_reply sha12=7aaee268beb0 bytes=18 lwt_utc=12-23T20:20:05 marks=none dup=False take=False name=ro_check_out.txt
+    S_reply sha12=020880f081a4 bytes=106 lwt_utc=12-23T20:20:06 marks=C dup=False take=True name=u15c_out.txt
+    S_reply_taken=8 AP=1 A2=1 B=3 C=1 D=1 U16=1 BR=0
+    S_source_changed file=private/T20c/u15c_out.txt
+    HALT stage=S reason=source_changed_while_reading
+    Z_repo_copy_state_same=True
+    Z_sources_changed=0 of 33
+    U17_end_utc=2026-12-23T20:20:18Z
+    DONE code=HALT files=0 commit=none remote_sha_match=no mismatch=0 reason=source_changed_while_reading
+  CHECK child_still_alive=as_expected
+  CHECK halt_changed=as_expected
+  CHECK origin_refs_main_only=as_expected
+  CHECK own_worktree_gone=as_expected
+  CHECK own_local_branch_gone=as_expected
+CASE_RESULT R_reply_live_writer not_as_expected=0
+### CASE S_reply_exclusive_lock
+--- run S1 args=
+    U17_begin_utc=2026-12-23T20:20:13Z
+    U17_begin_kst=2026-12-24T05:20:13+09:00
+    G_self_sha256=3ea8a44da2ee708633065cd28f214d009784357d0834e750ad5f6d070bff808e
+    G_self_sha_match=not_given
+    G_base=mock_under_temp
+    G_admin_shell=False
+    R_git=git version 2.53.0.windows.2
+    R_remote_url_ok=yes
+    R_remote_branch_exists=0
+    R_leftover worktree_dir=False registered=False local_branch=False
+    R_origin_main=746dae33a9b4d88b58c6b85683e0e5e5ac19f9b1
+    S_ev DF-B-003-4\L3-1\1 files=8
+    S_ev DF-B-003-4\L3-3\1 files=6
+    S_ev DF-B-029-5\L4-2\1 files=6
+    S_ev DF-B-029-5\L4-1\1 files=6
+    S_ev_other_dirs=0 
+    S_reply_out_files=10 since_2026-12-23T00:00:00Z=9
+    S_reply sha12=7021fb1a0c70 bytes=94 lwt_utc=12-23T20:20:10 marks=AP dup=False take=True name=u15ap_out.txt
+    S_reply sha12=7a3243728548 bytes=94 lwt_utc=12-23T20:20:10 marks=A2 dup=False take=True name=u15a2_out.txt
+    S_reply sha12=8db6de48f771 bytes=93 lwt_utc=12-23T20:20:10 marks=B dup=False take=True name=u15b_out.txt
+    S_reply sha12=7540d68db57b bytes=152 lwt_utc=12-23T20:20:10 marks=B+BR dup=False take=True name=u15b2_out.txt
+    S_reply sha12=e14beaf7c4a4 bytes=152 lwt_utc=12-23T20:20:10 marks=B+BR dup=False take=True name=u15b3_out.txt
+    READ_ERROR file=u15c_out.txt hresult=0x80070020
+    HALT stage=S reason=exception_MethodInvocationException_line_50
+    Z_repo_copy_state_same=True
+    Z_sources_changed=0 of 0
+    U17_end_utc=2026-12-23T20:20:19Z
+    DONE code=HALT files=0 commit=none remote_sha_match=no mismatch=0 reason=exception_MethodInvocationException_line_50
+  CHECK halt_exception=as_expected
+  CHECK locked_file_named=as_expected
+  CHECK origin_refs_main_only=as_expected
+  CHECK own_worktree_gone=as_expected
+  CHECK own_local_branch_gone=as_expected
+CASE_RESULT S_reply_exclusive_lock not_as_expected=0
+### CASE T_source_changed_after_copy
+--- run T1 args=
+    U17_begin_utc=2026-12-23T20:18:37Z
+    U17_begin_kst=2026-12-24T05:18:37+09:00
+    G_self_sha256=3ea8a44da2ee708633065cd28f214d009784357d0834e750ad5f6d070bff808e
+    G_self_sha_match=not_given
+    G_base=mock_under_temp
+    G_admin_shell=False
+    R_git=git version 2.53.0.windows.2
+    R_remote_url_ok=yes
+    R_remote_branch_exists=0
+    R_leftover worktree_dir=False registered=False local_branch=False
+    R_origin_main=746dae33a9b4d88b58c6b85683e0e5e5ac19f9b1
+    S_ev DF-B-003-4\L3-1\1 files=8
+    S_ev DF-B-003-4\L3-3\1 files=6
+    S_ev DF-B-029-5\L4-2\1 files=6
+    S_ev DF-B-029-5\L4-1\1 files=6
+    S_ev_other_dirs=0 
+    S_reply_out_files=10 since_2026-12-23T00:00:00Z=9
+    S_reply sha12=7021fb1a0c70 bytes=94 lwt_utc=12-23T20:18:34 marks=AP dup=False take=True name=u15ap_out.txt
+    S_reply sha12=7a3243728548 bytes=94 lwt_utc=12-23T20:18:34 marks=A2 dup=False take=True name=u15a2_out.txt
+    S_reply sha12=8db6de48f771 bytes=93 lwt_utc=12-23T20:18:34 marks=B dup=False take=True name=u15b_out.txt
+    S_reply sha12=7540d68db57b bytes=152 lwt_utc=12-23T20:18:34 marks=B+BR dup=False take=True name=u15b2_out.txt
+    S_reply sha12=e14beaf7c4a4 bytes=152 lwt_utc=12-23T20:18:34 marks=B+BR dup=False take=True name=u15b3_out.txt
+    S_reply sha12=8e52f160921a bytes=93 lwt_utc=12-23T20:18:34 marks=C dup=False take=True name=u15c_out.txt
+    S_reply sha12=51aa74640dc7 bytes=93 lwt_utc=12-23T20:18:34 marks=D dup=False take=True name=u15d_out.txt
+    S_reply sha12=25a270073d2e bytes=88 lwt_utc=12-23T20:18:34 marks=U16 dup=False take=True name=u16_out.txt
+    S_reply sha12=7aaee268beb0 bytes=18 lwt_utc=12-23T20:18:34 marks=none dup=False take=False name=ro_check_out.txt
+    S_reply_taken=8 AP=1 A2=1 B=3 C=1 D=1 U16=1 BR=0
+    S_carry=34 not_carried=1 held=0 zero_byte=1 encodings=utf8
+    W_worktree=ready
+    W_scan_script_blob_ok=yes
+    C_files=35 (carried 34 + MANIFEST 1) copy_mismatch=0 manifest_sha256=86ec9e543c25edfcb28aa53350338b3697eaf18fe723078c860ca01d7fc69261
+    K1_scan exit=6 folder=DF-B-003-4/L3-1/1
+    K1_scan exit=6 folder=DF-B-003-4/L3-3/1
+    K1_scan exit=6 folder=DF-B-029-5/00_<kr>/u15_u16_<kr>PC<kr>
+    K1_scan exit=6 folder=DF-B-029-5/L4-1/1
+    K1_scan exit=6 folder=DF-B-029-5/L4-2/1
+    K1_folders_bad=0 name_hits=0
+    M_staged=35 not_added_kind=0
+    M_commit=f002b7c12eecb49cea9b158e8c2deb4e93bd1702 parent=origin/main identity_ok=yes
+    V_blob_checked=35 mismatch=0
+    K2_scan exit=0
+    P_source_changed file=private/T20c/u15c_out.txt
+    P_sources_changed=1 of 34
+    HALT stage=P reason=source_changed_before_push
+    Z_worktree_left=False
+    Z_local_branch_left=False pushed=False
+    Z_repo_copy_state_same=True
+    Z_source_changed file=private/T20c/u15c_out.txt
+    Z_sources_changed=1 of 34
+    U17_end_utc=2026-12-23T20:19:09Z
+    DONE code=HALT files=0 commit=none remote_sha_match=no mismatch=0 reason=source_changed_before_push+source_changed_during_run
+  CHECK halt_before_push=as_expected
+  CHECK origin_refs_main_only=as_expected
+  CHECK own_worktree_gone=as_expected
+  CHECK own_local_branch_gone=as_expected
+--- run T2 args=
+    U17_begin_utc=2026-12-23T20:19:12Z
+    U17_begin_kst=2026-12-24T05:19:12+09:00
+    G_self_sha256=3ea8a44da2ee708633065cd28f214d009784357d0834e750ad5f6d070bff808e
+    G_self_sha_match=not_given
+    G_base=mock_under_temp
+    G_admin_shell=False
+    R_git=git version 2.53.0.windows.2
+    R_remote_url_ok=yes
+    R_remote_branch_exists=0
+    R_leftover worktree_dir=False registered=False local_branch=False
+    R_origin_main=746dae33a9b4d88b58c6b85683e0e5e5ac19f9b1
+    S_ev DF-B-003-4\L3-1\1 files=8
+    S_ev DF-B-003-4\L3-3\1 files=6
+    S_ev DF-B-029-5\L4-2\1 files=6
+    S_ev DF-B-029-5\L4-1\1 files=6
+    S_ev_other_dirs=0 
+    S_reply_out_files=10 since_2026-12-23T00:00:00Z=9
+    S_reply sha12=7021fb1a0c70 bytes=94 lwt_utc=12-23T20:18:34 marks=AP dup=False take=True name=u15ap_out.txt
+    S_reply sha12=7a3243728548 bytes=94 lwt_utc=12-23T20:18:34 marks=A2 dup=False take=True name=u15a2_out.txt
+    S_reply sha12=8db6de48f771 bytes=93 lwt_utc=12-23T20:18:34 marks=B dup=False take=True name=u15b_out.txt
+    S_reply sha12=7540d68db57b bytes=152 lwt_utc=12-23T20:18:34 marks=B+BR dup=False take=True name=u15b2_out.txt
+    S_reply sha12=e14beaf7c4a4 bytes=152 lwt_utc=12-23T20:18:34 marks=B+BR dup=False take=True name=u15b3_out.txt
+    S_reply sha12=51aa74640dc7 bytes=93 lwt_utc=12-23T20:18:34 marks=D dup=False take=True name=u15d_out.txt
+    S_reply sha12=25a270073d2e bytes=88 lwt_utc=12-23T20:18:34 marks=U16 dup=False take=True name=u16_out.txt
+    S_reply sha12=7aaee268beb0 bytes=18 lwt_utc=12-23T20:18:34 marks=none dup=False take=False name=ro_check_out.txt
+    S_reply sha12=67dd5791171c bytes=98 lwt_utc=12-23T20:18:48 marks=C dup=False take=True name=u15c_out.txt
+    S_reply_taken=8 AP=1 A2=1 B=3 C=1 D=1 U16=1 BR=0
+    S_carry=34 not_carried=1 held=0 zero_byte=1 encodings=utf8
+    W_worktree=ready
+    W_scan_script_blob_ok=yes
+    C_files=35 (carried 34 + MANIFEST 1) copy_mismatch=0 manifest_sha256=42098f24f4033e3bc2dff7f1c2688114c15b747f3393f5669ed60d21394690ee
+    K1_scan exit=6 folder=DF-B-003-4/L3-1/1
+    K1_scan exit=6 folder=DF-B-003-4/L3-3/1
+    K1_scan exit=6 folder=DF-B-029-5/00_<kr>/u15_u16_<kr>PC<kr>
+    K1_scan exit=6 folder=DF-B-029-5/L4-1/1
+    K1_scan exit=6 folder=DF-B-029-5/L4-2/1
+    K1_folders_bad=0 name_hits=0
+    M_staged=35 not_added_kind=0
+    M_commit=8c92976b0e123a2a9142f31f1e79352f2c4c88e8 parent=origin/main identity_ok=yes
+    V_blob_checked=35 mismatch=0
+    K2_scan exit=0
+    P_sources_changed=0 of 34
+    P_push_exit=0 words=none
+    Z_worktree_left=False
+    Z_local_branch_left=True pushed=True
+    Z_repo_copy_state_same=True
+    Z_source_changed file=private/T20c/u15c_out.txt
+    Z_sources_changed=1 of 34
+    U17_end_utc=2026-12-23T20:19:51Z
+    DONE code=HALT files=35 commit=8c92976b0e123a2a9142f31f1e79352f2c4c88e8 remote_sha_match=yes mismatch=0 reason=source_changed_during_run
+  CHECK halt_changed_during_push=as_expected
+  CHECK pushed_sha_is_the_one_before_the_change=as_expected
+CASE_RESULT T_source_changed_after_copy not_as_expected=0
+MOCK_cases_done=20 of 20 not_as_expected_total=0 peak_parallel=4 seconds=265
+##### OLD_CHUNK 43bb5143 (고치기 전 · -Only P,Q,R,S,T)
+STATIC_file=u17_carry.ps1 sha256=43bb5143f5728a14fda80dc4309c3a47d02e5074f02a47187551de16f3dbc078 bytes=35317 lines=481
+STATIC_cr_bytes=0 want=0
+STATIC_non_ascii_bytes=0 want=0
+STATIC_last_byte_lf=True want=True
+STATIC_backslash_u_hex4=0 want=0
+STATIC_parse_errors=0 want=0
+STATIC_vars_differ_only_by_case=0 want=0
+STATIC_empty_catch=0 want=0
+STATIC_exit_statement=0 want=0
+STATIC_commands_that_stop_or_change_the_pc=0 want=0
+STATIC_forced_push_words=0 want=0
+STATIC_secret_folder_path=0 want=0
+STATIC_commands=ForEach-Object,Get-ChildItem,Get-Command,Get-FileHash,Get-Location,Get-UsBlobShas,Get-UsBytes,Get-UsKo,Get-UsNameLines,Get-UsRuleName,Get-UsSha,Get-UsState,Get-UsText,Invoke-UsGit,Join-Path,New-Item,New-Object,Out-Null,Select-Object,Set-Location,Sort-Object,Split-Path,Start-Sleep,Stop-Us,Test-Path,Where-Object,Write-Output,Write-Us,Write-UsScan
+STATIC_bad_total=0
+### CASE P_reply_held_by_live_child
+  OBSERVE Get-FileHash_on_held_reply=WriteErrorException child_alive=True
+--- run P1 args=
+    U17_begin_utc=2026-12-23T20:12:57Z
+    U17_begin_kst=2026-12-24T05:12:57+09:00
+    G_self_sha256=43bb5143f5728a14fda80dc4309c3a47d02e5074f02a47187551de16f3dbc078
+    G_self_sha_match=not_given
+    G_base=mock_under_temp
+    G_admin_shell=False
+    R_git=git version 2.53.0.windows.2
+    R_remote_url_ok=yes
+    R_remote_branch_exists=0
+    R_leftover worktree_dir=False registered=False local_branch=False
+    R_origin_main=29c54e4291a14fa8cf4bc8fe781a58b43c8cf44e
+    S_ev DF-B-003-4\L3-1\1 files=8
+    S_ev DF-B-003-4\L3-3\1 files=6
+    S_ev DF-B-029-5\L4-2\1 files=6
+    S_ev DF-B-029-5\L4-1\1 files=6
+    S_ev_other_dirs=0 
+    S_reply_out_files=10 since_2026-12-23T00:00:00Z=9
+    S_reply sha12=7021fb1a0c70 bytes=94 lwt_utc=12-23T20:12:49 marks=AP dup=False take=True name=u15ap_out.txt
+    S_reply sha12=7a3243728548 bytes=94 lwt_utc=12-23T20:12:49 marks=A2 dup=False take=True name=u15a2_out.txt
+    S_reply sha12=8db6de48f771 bytes=93 lwt_utc=12-23T20:12:49 marks=B dup=False take=True name=u15b_out.txt
+    S_reply sha12=7540d68db57b bytes=152 lwt_utc=12-23T20:12:49 marks=B+BR dup=False take=True name=u15b2_out.txt
+    S_reply sha12=e14beaf7c4a4 bytes=152 lwt_utc=12-23T20:12:49 marks=B+BR dup=False take=True name=u15b3_out.txt
+    S_reply sha12=51aa74640dc7 bytes=93 lwt_utc=12-23T20:12:49 marks=D dup=False take=True name=u15d_out.txt
+    S_reply sha12=25a270073d2e bytes=88 lwt_utc=12-23T20:12:49 marks=U16 dup=False take=True name=u16_out.txt
+    S_reply sha12=7aaee268beb0 bytes=18 lwt_utc=12-23T20:12:49 marks=none dup=False take=False name=ro_check_out.txt
+    HALT stage=S reason=exception_WriteErrorException_line_44
+    Z_repo_copy_state_same=True
+    Z_sources_changed=0 of 0
+    U17_end_utc=2026-12-23T20:13:04Z
+    DONE code=HALT files=0 commit=none remote_sha_match=no mismatch=0 reason=exception_WriteErrorException_line_44
+  CHECK child_still_alive=as_expected
+  CHECK held_reply_not_changed=as_expected
+  CHECK code_OK=NOT_AS_EXPECTED
+  ORIGIN_READBACK files=0 different=0
+  CHECK origin_files_35_all_bytes_same=NOT_AS_EXPECTED
+  CHECK origin_refs_main_and_carry=NOT_AS_EXPECTED
+  CHECK own_worktree_gone=as_expected
+  CHECK one_commit_on_main=NOT_AS_EXPECTED
+CASE_RESULT P_reply_held_by_live_child not_as_expected=4
+CASE_STDERR_LINES P_reply_held_by_live_child=10
+### CASE Q_source_changed_before_copy
+--- run Q1 args=
+    U17_begin_utc=2026-12-23T20:12:54Z
+    U17_begin_kst=2026-12-24T05:12:54+09:00
+    G_self_sha256=43bb5143f5728a14fda80dc4309c3a47d02e5074f02a47187551de16f3dbc078
+    G_self_sha_match=not_given
+    G_base=mock_under_temp
+    G_admin_shell=False
+    R_git=git version 2.53.0.windows.2
+    R_remote_url_ok=yes
+    R_remote_branch_exists=0
+    R_leftover worktree_dir=False registered=False local_branch=False
+    R_origin_main=29c54e4291a14fa8cf4bc8fe781a58b43c8cf44e
+    S_ev DF-B-003-4\L3-1\1 files=8
+    S_ev DF-B-003-4\L3-3\1 files=6
+    S_ev DF-B-029-5\L4-2\1 files=6
+    S_ev DF-B-029-5\L4-1\1 files=6
+    S_ev_other_dirs=0 
+    S_reply_out_files=10 since_2026-12-23T00:00:00Z=9
+    S_reply sha12=7021fb1a0c70 bytes=94 lwt_utc=12-23T20:12:49 marks=AP dup=False take=True name=u15ap_out.txt
+    S_reply sha12=7a3243728548 bytes=94 lwt_utc=12-23T20:12:49 marks=A2 dup=False take=True name=u15a2_out.txt
+    S_reply sha12=8db6de48f771 bytes=93 lwt_utc=12-23T20:12:49 marks=B dup=False take=True name=u15b_out.txt
+    S_reply sha12=7540d68db57b bytes=152 lwt_utc=12-23T20:12:49 marks=B+BR dup=False take=True name=u15b2_out.txt
+    S_reply sha12=e14beaf7c4a4 bytes=152 lwt_utc=12-23T20:12:49 marks=B+BR dup=False take=True name=u15b3_out.txt
+    S_reply sha12=8e52f160921a bytes=93 lwt_utc=12-23T20:12:49 marks=C dup=False take=True name=u15c_out.txt
+    S_reply sha12=51aa74640dc7 bytes=93 lwt_utc=12-23T20:12:49 marks=D dup=False take=True name=u15d_out.txt
+    S_reply sha12=25a270073d2e bytes=88 lwt_utc=12-23T20:12:49 marks=U16 dup=False take=True name=u16_out.txt
+    S_reply sha12=7aaee268beb0 bytes=18 lwt_utc=12-23T20:12:49 marks=none dup=False take=False name=ro_check_out.txt
+    S_reply_taken=8 AP=1 A2=1 B=3 C=1 D=1 U16=1 BR=0
+    S_carry=34 not_carried=1 held=0 zero_byte=1 encodings=utf8
+    W_worktree=ready
+    W_scan_script_blob_ok=yes
+    C_copy_differs file=private/T20c/u15c_out.txt
+    HALT stage=C reason=copy_bytes_differ
+    Z_worktree_left=False
+    Z_local_branch_left=False pushed=False
+    Z_repo_copy_state_same=True
+    Z_source_changed file=private/T20c/u15c_out.txt
+    Z_sources_changed=1 of 34
+    U17_end_utc=2026-12-23T20:13:05Z
+    DONE code=HALT files=0 commit=none remote_sha_match=no mismatch=1 reason=copy_bytes_differ+source_changed_during_run
+  CHECK halt_copy_differs=as_expected
+  CHECK origin_refs_main_only=as_expected
+  CHECK own_worktree_gone=as_expected
+  CHECK own_local_branch_gone=as_expected
+  CHECK test_line_added_once=as_expected
+--- run Q2 args=
+    U17_begin_utc=2026-12-23T20:13:09Z
+    U17_begin_kst=2026-12-24T05:13:09+09:00
+    G_self_sha256=983bdd190af2d076683c881338570778c09bd15ccdfc6dd949bc8341c24f86ea
+    G_self_sha_match=not_given
+    G_base=mock_under_temp
+    G_admin_shell=False
+    R_git=git version 2.53.0.windows.2
+    R_remote_url_ok=yes
+    R_remote_branch_exists=0
+    R_leftover worktree_dir=False registered=False local_branch=False
+    R_origin_main=29c54e4291a14fa8cf4bc8fe781a58b43c8cf44e
+    S_ev DF-B-003-4\L3-1\1 files=8
+    S_ev DF-B-003-4\L3-3\1 files=6
+    S_ev DF-B-029-5\L4-2\1 files=6
+    S_ev DF-B-029-5\L4-1\1 files=6
+    S_ev_other_dirs=0 
+    S_reply_out_files=10 since_2026-12-23T00:00:00Z=9
+    S_reply sha12=7021fb1a0c70 bytes=94 lwt_utc=12-23T20:12:49 marks=AP dup=False take=True name=u15ap_out.txt
+    S_reply sha12=7a3243728548 bytes=94 lwt_utc=12-23T20:12:49 marks=A2 dup=False take=True name=u15a2_out.txt
+    S_reply sha12=8db6de48f771 bytes=93 lwt_utc=12-23T20:12:49 marks=B dup=False take=True name=u15b_out.txt
+    S_reply sha12=7540d68db57b bytes=152 lwt_utc=12-23T20:12:49 marks=B+BR dup=False take=True name=u15b2_out.txt
+    S_reply sha12=e14beaf7c4a4 bytes=152 lwt_utc=12-23T20:12:49 marks=B+BR dup=False take=True name=u15b3_out.txt
+    S_reply sha12=51aa74640dc7 bytes=93 lwt_utc=12-23T20:12:49 marks=D dup=False take=True name=u15d_out.txt
+    S_reply sha12=25a270073d2e bytes=88 lwt_utc=12-23T20:12:49 marks=U16 dup=False take=True name=u16_out.txt
+    S_reply sha12=7aaee268beb0 bytes=18 lwt_utc=12-23T20:12:49 marks=none dup=False take=False name=ro_check_out.txt
+    S_reply sha12=67dd5791171c bytes=98 lwt_utc=12-23T20:13:01 marks=C dup=False take=True name=u15c_out.txt
+    S_reply_taken=8 AP=1 A2=1 B=3 C=1 D=1 U16=1 BR=0
+    S_carry=34 not_carried=1 held=0 zero_byte=1 encodings=utf8
+    W_worktree=ready
+    W_scan_script_blob_ok=yes
+    C_files=35 (carried 34 + MANIFEST 1) copy_mismatch=0 manifest_sha256=3cd7c29a70a5bc8d3294ea7b06097e95ff49c799dc8f517d7d869261d614de8e
+    K1_scan exit=6 folder=DF-B-003-4/L3-1/1
+    K1_scan exit=6 folder=DF-B-003-4/L3-3/1
+    K1_scan exit=6 folder=DF-B-029-5/00_<kr>/u15_u16_<kr>PC<kr>
+    K1_scan exit=6 folder=DF-B-029-5/L4-1/1
+    K1_scan exit=6 folder=DF-B-029-5/L4-2/1
+    K1_folders_bad=0 name_hits=0
+    M_staged=35 not_added_kind=0
+    M_commit=d61f72a766f41c5c8e9ee23aa456a44d58b30107 parent=origin/main identity_ok=yes
+    V_blob_checked=35 mismatch=0
+    K2_scan exit=0
+    P_push_exit=0 words=none
+    Z_worktree_left=False
+    Z_local_branch_left=True pushed=True
+    Z_repo_copy_state_same=True
+    Z_sources_changed=0 of 34
+    U17_end_utc=2026-12-23T20:13:43Z
+    DONE code=OK files=35 commit=d61f72a766f41c5c8e9ee23aa456a44d58b30107 remote_sha_match=yes mismatch=0 reason=none
+  CHECK halt_changed_while_reading=NOT_AS_EXPECTED
+  CHECK origin_refs_main_only=NOT_AS_EXPECTED
+  CHECK own_worktree_gone=as_expected
+  CHECK own_local_branch_gone=NOT_AS_EXPECTED
+--- run Q3_quiet_again args=
+    U17_begin_utc=2026-12-23T20:13:47Z
+    U17_begin_kst=2026-12-24T05:13:47+09:00
+    G_self_sha256=43bb5143f5728a14fda80dc4309c3a47d02e5074f02a47187551de16f3dbc078
+    G_self_sha_match=not_given
+    G_base=mock_under_temp
+    G_admin_shell=False
+    R_git=git version 2.53.0.windows.2
+    R_remote_url_ok=yes
+    R_remote_branch_exists=1
+    R_leftover worktree_dir=False registered=False local_branch=True
+    R_remote_branch_sha=d61f72a766f41c5c8e9ee23aa456a44d58b30107
+    HALT stage=R reason=remote_branch_exists
+    Z_repo_copy_state_same=True
+    Z_sources_changed=0 of 0
+    U17_end_utc=2026-12-23T20:13:49Z
+    DONE code=HALT files=0 commit=none remote_sha_match=no mismatch=0 reason=remote_branch_exists
+  CHECK rerun_OK=NOT_AS_EXPECTED
+  ORIGIN_READBACK files=35 different=0
+  CHECK origin_files_35_all_bytes_same=as_expected
+  CHECK origin_refs_main_and_carry=as_expected
+  CHECK own_worktree_gone=as_expected
+  CHECK one_commit_on_main=as_expected
+CASE_RESULT Q_source_changed_before_copy not_as_expected=4
+### CASE R_reply_live_writer
+--- run R1 args=
+    U17_begin_utc=2026-12-23T20:12:57Z
+    U17_begin_kst=2026-12-24T05:12:57+09:00
+    G_self_sha256=43bb5143f5728a14fda80dc4309c3a47d02e5074f02a47187551de16f3dbc078
+    G_self_sha_match=not_given
+    G_base=mock_under_temp
+    G_admin_shell=False
+    R_git=git version 2.53.0.windows.2
+    R_remote_url_ok=yes
+    R_remote_branch_exists=0
+    R_leftover worktree_dir=False registered=False local_branch=False
+    R_origin_main=29c54e4291a14fa8cf4bc8fe781a58b43c8cf44e
+    S_ev DF-B-003-4\L3-1\1 files=8
+    S_ev DF-B-003-4\L3-3\1 files=6
+    S_ev DF-B-029-5\L4-2\1 files=6
+    S_ev DF-B-029-5\L4-1\1 files=6
+    S_ev_other_dirs=0 
+    S_reply_out_files=10 since_2026-12-23T00:00:00Z=9
+    S_reply sha12=7021fb1a0c70 bytes=94 lwt_utc=12-23T20:12:49 marks=AP dup=False take=True name=u15ap_out.txt
+    S_reply sha12=7a3243728548 bytes=94 lwt_utc=12-23T20:12:49 marks=A2 dup=False take=True name=u15a2_out.txt
+    S_reply sha12=8db6de48f771 bytes=93 lwt_utc=12-23T20:12:49 marks=B dup=False take=True name=u15b_out.txt
+    S_reply sha12=7540d68db57b bytes=152 lwt_utc=12-23T20:12:49 marks=B+BR dup=False take=True name=u15b2_out.txt
+    S_reply sha12=e14beaf7c4a4 bytes=152 lwt_utc=12-23T20:12:49 marks=B+BR dup=False take=True name=u15b3_out.txt
+    S_reply sha12=51aa74640dc7 bytes=93 lwt_utc=12-23T20:12:49 marks=D dup=False take=True name=u15d_out.txt
+    S_reply sha12=25a270073d2e bytes=88 lwt_utc=12-23T20:12:49 marks=U16 dup=False take=True name=u16_out.txt
+    S_reply sha12=7aaee268beb0 bytes=18 lwt_utc=12-23T20:12:49 marks=none dup=False take=False name=ro_check_out.txt
+    HALT stage=S reason=exception_WriteErrorException_line_44
+    Z_repo_copy_state_same=True
+    Z_sources_changed=0 of 0
+    U17_end_utc=2026-12-23T20:13:04Z
+    DONE code=HALT files=0 commit=none remote_sha_match=no mismatch=0 reason=exception_WriteErrorException_line_44
+  CHECK child_still_alive=as_expected
+  CHECK halt_changed=NOT_AS_EXPECTED
+  CHECK origin_refs_main_only=as_expected
+  CHECK own_worktree_gone=as_expected
+  CHECK own_local_branch_gone=as_expected
+CASE_RESULT R_reply_live_writer not_as_expected=1
+### CASE S_reply_exclusive_lock
+--- run S1 args=
+    U17_begin_utc=2026-12-23T20:13:12Z
+    U17_begin_kst=2026-12-24T05:13:12+09:00
+    G_self_sha256=43bb5143f5728a14fda80dc4309c3a47d02e5074f02a47187551de16f3dbc078
+    G_self_sha_match=not_given
+    G_base=mock_under_temp
+    G_admin_shell=False
+    R_git=git version 2.53.0.windows.2
+    R_remote_url_ok=yes
+    R_remote_branch_exists=0
+    R_leftover worktree_dir=False registered=False local_branch=False
+    R_origin_main=29c54e4291a14fa8cf4bc8fe781a58b43c8cf44e
+    S_ev DF-B-003-4\L3-1\1 files=8
+    S_ev DF-B-003-4\L3-3\1 files=6
+    S_ev DF-B-029-5\L4-2\1 files=6
+    S_ev DF-B-029-5\L4-1\1 files=6
+    S_ev_other_dirs=0 
+    S_reply_out_files=10 since_2026-12-23T00:00:00Z=9
+    S_reply sha12=7021fb1a0c70 bytes=94 lwt_utc=12-23T20:13:09 marks=AP dup=False take=True name=u15ap_out.txt
+    S_reply sha12=7a3243728548 bytes=94 lwt_utc=12-23T20:13:09 marks=A2 dup=False take=True name=u15a2_out.txt
+    S_reply sha12=8db6de48f771 bytes=93 lwt_utc=12-23T20:13:09 marks=B dup=False take=True name=u15b_out.txt
+    S_reply sha12=7540d68db57b bytes=152 lwt_utc=12-23T20:13:09 marks=B+BR dup=False take=True name=u15b2_out.txt
+    S_reply sha12=e14beaf7c4a4 bytes=152 lwt_utc=12-23T20:13:09 marks=B+BR dup=False take=True name=u15b3_out.txt
+    HALT stage=S reason=exception_WriteErrorException_line_44
+    Z_repo_copy_state_same=True
+    Z_sources_changed=0 of 0
+    U17_end_utc=2026-12-23T20:13:19Z
+    DONE code=HALT files=0 commit=none remote_sha_match=no mismatch=0 reason=exception_WriteErrorException_line_44
+  CHECK halt_exception=as_expected
+  CHECK locked_file_named=NOT_AS_EXPECTED
+  CHECK origin_refs_main_only=as_expected
+  CHECK own_worktree_gone=as_expected
+  CHECK own_local_branch_gone=as_expected
+CASE_RESULT S_reply_exclusive_lock not_as_expected=1
+### CASE T_source_changed_after_copy
+--- run T1 args=
+    U17_begin_utc=2026-12-23T20:12:53Z
+    U17_begin_kst=2026-12-24T05:12:53+09:00
+    G_self_sha256=43bb5143f5728a14fda80dc4309c3a47d02e5074f02a47187551de16f3dbc078
+    G_self_sha_match=not_given
+    G_base=mock_under_temp
+    G_admin_shell=False
+    R_git=git version 2.53.0.windows.2
+    R_remote_url_ok=yes
+    R_remote_branch_exists=0
+    R_leftover worktree_dir=False registered=False local_branch=False
+    R_origin_main=29c54e4291a14fa8cf4bc8fe781a58b43c8cf44e
+    S_ev DF-B-003-4\L3-1\1 files=8
+    S_ev DF-B-003-4\L3-3\1 files=6
+    S_ev DF-B-029-5\L4-2\1 files=6
+    S_ev DF-B-029-5\L4-1\1 files=6
+    S_ev_other_dirs=0 
+    S_reply_out_files=10 since_2026-12-23T00:00:00Z=9
+    S_reply sha12=7021fb1a0c70 bytes=94 lwt_utc=12-23T20:12:49 marks=AP dup=False take=True name=u15ap_out.txt
+    S_reply sha12=7a3243728548 bytes=94 lwt_utc=12-23T20:12:49 marks=A2 dup=False take=True name=u15a2_out.txt
+    S_reply sha12=8db6de48f771 bytes=93 lwt_utc=12-23T20:12:49 marks=B dup=False take=True name=u15b_out.txt
+    S_reply sha12=7540d68db57b bytes=152 lwt_utc=12-23T20:12:49 marks=B+BR dup=False take=True name=u15b2_out.txt
+    S_reply sha12=e14beaf7c4a4 bytes=152 lwt_utc=12-23T20:12:49 marks=B+BR dup=False take=True name=u15b3_out.txt
+    S_reply sha12=8e52f160921a bytes=93 lwt_utc=12-23T20:12:49 marks=C dup=False take=True name=u15c_out.txt
+    S_reply sha12=51aa74640dc7 bytes=93 lwt_utc=12-23T20:12:49 marks=D dup=False take=True name=u15d_out.txt
+    S_reply sha12=25a270073d2e bytes=88 lwt_utc=12-23T20:12:49 marks=U16 dup=False take=True name=u16_out.txt
+    S_reply sha12=7aaee268beb0 bytes=18 lwt_utc=12-23T20:12:49 marks=none dup=False take=False name=ro_check_out.txt
+    S_reply_taken=8 AP=1 A2=1 B=3 C=1 D=1 U16=1 BR=0
+    S_carry=34 not_carried=1 held=0 zero_byte=1 encodings=utf8
+    W_worktree=ready
+    W_scan_script_blob_ok=yes
+    C_files=35 (carried 34 + MANIFEST 1) copy_mismatch=0 manifest_sha256=6a08c721f4aceda7f399a3cac9e141794a4108465c1dc98fa29afff0fd266235
+    K1_scan exit=6 folder=DF-B-003-4/L3-1/1
+    K1_scan exit=6 folder=DF-B-003-4/L3-3/1
+    K1_scan exit=6 folder=DF-B-029-5/00_<kr>/u15_u16_<kr>PC<kr>
+    K1_scan exit=6 folder=DF-B-029-5/L4-1/1
+    K1_scan exit=6 folder=DF-B-029-5/L4-2/1
+    K1_folders_bad=0 name_hits=0
+    M_staged=35 not_added_kind=0
+    M_commit=a7dc6a1e70fab31b87696bafd5cadb8215d75b64 parent=origin/main identity_ok=yes
+    V_blob_checked=35 mismatch=0
+    K2_scan exit=0
+    P_push_exit=0 words=none
+    Z_worktree_left=False
+    Z_local_branch_left=True pushed=True
+    Z_repo_copy_state_same=True
+    Z_source_changed file=private/T20c/u15c_out.txt
+    Z_sources_changed=1 of 34
+    U17_end_utc=2026-12-23T20:13:32Z
+    DONE code=HALT files=35 commit=a7dc6a1e70fab31b87696bafd5cadb8215d75b64 remote_sha_match=yes mismatch=0 reason=source_changed_during_run
+  CHECK halt_before_push=NOT_AS_EXPECTED
+  CHECK origin_refs_main_only=NOT_AS_EXPECTED
+  CHECK own_worktree_gone=as_expected
+  CHECK own_local_branch_gone=NOT_AS_EXPECTED
+--- run T2 args=
+    U17_begin_utc=2026-12-23T20:13:35Z
+    U17_begin_kst=2026-12-24T05:13:35+09:00
+    G_self_sha256=43bb5143f5728a14fda80dc4309c3a47d02e5074f02a47187551de16f3dbc078
+    G_self_sha_match=not_given
+    G_base=mock_under_temp
+    G_admin_shell=False
+    R_git=git version 2.53.0.windows.2
+    R_remote_url_ok=yes
+    R_remote_branch_exists=1
+    R_leftover worktree_dir=False registered=False local_branch=True
+    R_remote_branch_sha=a7dc6a1e70fab31b87696bafd5cadb8215d75b64
+    HALT stage=R reason=remote_branch_exists
+    Z_repo_copy_state_same=True
+    Z_sources_changed=0 of 0
+    U17_end_utc=2026-12-23T20:13:38Z
+    DONE code=HALT files=0 commit=none remote_sha_match=no mismatch=0 reason=remote_branch_exists
+  CHECK halt_changed_during_push=NOT_AS_EXPECTED
+  CHECK pushed_sha_is_the_one_before_the_change=NOT_AS_EXPECTED
+CASE_RESULT T_source_changed_after_copy not_as_expected=5
+MOCK_cases_done=5 of 5 not_as_expected_total=16 peak_parallel=4 seconds=76

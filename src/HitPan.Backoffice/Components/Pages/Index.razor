@@ -6,8 +6,10 @@
     <MudPaper Class="pa-8 text-center" Elevation="0">
         <MudText Typo="Typo.h4" Class="mb-2" Style="color:#0F6E56;font-weight:700;">히트판 백오피스</MudText>
         <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-6">본사 · 대리점 운영 워크스페이스</MudText>
+        @* DF-B-003-⑺ — 화면만 바꿔 가면 로그인 폼에 위조 방지 칸이 안 그려져 첫 제출이 튕긴다.
+           Target="_top" 이면 Blazor 가 가로채지 않아 문서를 새로 받는다. *@
         <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Large"
-                   Href="/backoffice/login">로그인</MudButton>
+                   Href="/backoffice/login" Target="_top">로그인</MudButton>
     </MudPaper>
 </MudContainer>
 

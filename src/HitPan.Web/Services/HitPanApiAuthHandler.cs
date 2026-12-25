@@ -121,6 +121,12 @@ public sealed class HitPanApiAuthHandler(
                 logger.LogWarning("기기 미인증으로 차단됨: {Method} {Path}", request.Method, path);
                 DeviceAuthState.MarkBlocked();
             }
+            // DF-E-323-⑷ — 약관 상태를 확인하지 못해 본 화면이 열렸는데 서버는 미동의로 거절했다. 「권한 없음」이 아니라 약관 화면으로 보낸다.
+            //   보내는 일은 약관 문이 한다. 문이 없는 화면(약관 · 로그인)이면 아래 평소 403 안내로 내려간다.
+            else if (await IsTermsDeniedAsync(response).ConfigureAwait(false) && TermsDeniedSignal.Raise())
+            {
+                logger.LogWarning("약관 미동의로 차단됨 — 약관 화면으로 보냅니다: {Method} {Path}", request.Method, path);
+            }
             // 🔴 20260924작1 절C — 401 재시도 **옆자리**. 출입증이 없거나 만료된 것뿐이면
             //   왕복을 한 바퀴 돌아 받아 오고 원요청을 한 번 더 보낸다.
             //   ⚠️ 여기서 잡히지 않으면 아래 평소 403 안내로 그대로 내려간다(#20 — 흐름을 끊지 않는다).
@@ -239,6 +245,20 @@ public sealed class HitPanApiAuthHandler(
         catch
         {
             // 본문을 못 읽으면 기기 문제라고 단정하지 않는다 — 평소 403 으로 다룬다.
+            return false;
+        }
+    }
+
+    /// <summary>이 403 이 약관 미동의 거절인가. 본문은 읽어도 응답 안에 남아 화면이 다시 읽을 수 있다.</summary>
+    private async Task<bool> IsTermsDeniedAsync(HttpResponseMessage response)
+    {
+        try
+        {
+            return TermsDeniedSignal.IsDenied(await response.Content.ReadAsStringAsync().ConfigureAwait(false));
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "403 답을 읽지 못해 평소 권한 안내로 다룹니다.");
             return false;
         }
     }

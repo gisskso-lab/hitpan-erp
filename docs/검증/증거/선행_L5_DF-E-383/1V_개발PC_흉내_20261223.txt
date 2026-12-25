@@ -1,0 +1,20 @@
+# L5 DF-E-383 [1-V] 보조 관찰 - 개발 PC 흉내 실행(같은 덩어리 sha16 f2e6b676324ccf74 · 읽기만 · 관리자 아님)
+# 개발 PC 는 시험 환경이 아님 - 판정 주 근거로 쓰지 않음 · 시각 값은 가림(<ts>) · 실행 = PM 2026-12-23
+V1 now=<ts> lastboot=<ts> tick_ms=2577171 tick_boot=<ts> diff_sec=-1.3 hiberboot=1
+V2 boots=25 boottype_rows=26 oldest_boot=<ts>
+V3 n1074=15
+V4 t=<ts> prov=User32 q=32768 exe=MoUsoCoreWorker.exe rc=0x80020010 gap_sec=273 n_to_boot15=136 n_to_boot30m=351 boots_3h=3 boottype=0 wu_3h_before=10
+V4 t=<ts> prov=User32 q=32768 exe=MoUsoCoreWorker.exe rc=0x80020010 gap_sec=396 n_to_boot15=79 n_to_boot30m=409 boots_3h=2 boottype=0 wu_3h_before=14
+V4 t=<ts> prov=User32 q=32768 exe=TrustedInstaller.exe rc=0x80020003 gap_sec=21 n_to_boot15=72 n_to_boot30m=223 boots_3h=1 boottype=0 wu_3h_before=14
+V4 t=<ts> prov=User32 q=32768 exe=MoUsoCoreWorker.exe rc=0x80020010 gap_sec=618 n_to_boot15=96 n_to_boot30m=385 boots_3h=2 boottype=0 wu_3h_before=13
+V4 t=<ts> prov=User32 q=32768 exe=TrustedInstaller.exe rc=0x80020003 gap_sec=22 n_to_boot15=72 n_to_boot30m=170 boots_3h=1 boottype=0 wu_3h_before=14
+V4 t=<ts> prov=User32 q=32768 exe=StartMenuExperienceHost.exe rc=0x0 gap_sec=459609 n_to_boot15=353 n_to_boot30m=607 boots_3h=0 boottype=0 wu_3h_before=0
+V4 t=<ts> prov=User32 q=32768 exe=TrustedInstaller.exe rc=0x80020003 gap_sec=27 n_to_boot15=73 n_to_boot30m=168 boots_3h=1 boottype=0 wu_3h_before=2
+V4 t=<ts> prov=User32 q=32768 exe=StartMenuExperienceHost.exe rc=0x0 gap_sec=49 n_to_boot15=89 n_to_boot30m=223 boots_3h=1 boottype=0 wu_3h_before=0
+V4 t=<ts> prov=User32 q=32768 exe=MoUsoCoreWorker.exe rc=0x80020010 gap_sec=471 n_to_boot15=114 n_to_boot30m=416 boots_3h=2 boottype=0 wu_3h_before=2
+V4 t=<ts> prov=User32 q=32768 exe=TrustedInstaller.exe rc=0x80020003 gap_sec=21 n_to_boot15=73 n_to_boot30m=169 boots_3h=1 boottype=0 wu_3h_before=2
+V4 t=<ts> prov=User32 q=32768 exe=MoUsoCoreWorker.exe rc=0x80020010 gap_sec=483 n_to_boot15=122 n_to_boot30m=445 boots_3h=2 boottype=0 wu_3h_before=0
+V4 t=<ts> prov=User32 q=32768 exe=TrustedInstaller.exe rc=0x80020003 gap_sec=30 n_to_boot15=73 n_to_boot30m=175 boots_3h=1 boottype=0 wu_3h_before=0
+V4 t=<ts> prov=User32 q=32768 exe=MoUsoCoreWorker.exe rc=0x80020010 gap_sec=219 n_to_boot15=115 n_to_boot30m=261 boots_3h=1 boottype=0 wu_3h_before=0
+V4 t=<ts> prov=User32 q=32768 exe=MoUsoCoreWorker.exe rc=0x80020010 gap_sec=390 n_to_boot15=97 n_to_boot30m=417 boots_3h=2 boottype=0 wu_3h_before=0
+V4 t=<ts> prov=User32 q=32768 exe=TrustedInstaller.exe rc=0x80020003 gap_sec=21 n_to_boot15=72 n_to_boot30m=209 boots_3h=1 boottype=0 wu_3h_before=0

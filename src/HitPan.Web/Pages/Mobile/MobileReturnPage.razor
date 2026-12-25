@@ -5,10 +5,19 @@
 @using HitPan.Web.Services
 @inject DeliveryService DeliverySvc
 
-@inject ISnackbar Snackbar
 
 <PageTitle>반품처리</PageTitle>
 
+@if (_loadFailed)
+{
+    @* 20261225 — 못 받은 것을 「조회된 문서가 없습니다」로 보이지 않는다. *@
+    <LoadFailedState Title="@DeliveryService.ReturnLoadFailedTitle"
+                     Subtitle="@DeliveryService.ReturnLoadFailedHint"
+                     Retrying="@_loading"
+                     OnRetry="LoadAsync" />
+}
+else
+{
 <MobileDocList TItem="PurchaseReturnListItem"
                Title="반품처리"
                Icon="@Icons.Material.Filled.AssignmentReturn"
@@ -27,10 +36,12 @@
                GetStatus="@(r => r.Status)"
                DocType="return"
                GetId="@(r => r.ReturnId)" />
+}
 
 @code {
     private List<PurchaseReturnListItem> _rows = new();
     private bool _loading = true;
+    private bool _loadFailed; // 20261225 — 못 받았나(0건과 다르다)
     private DateTime? _from = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
     private DateTime? _to   = DateTime.Today;
 
@@ -40,8 +51,11 @@
     {
         _loading = true;
         StateHasChanged();
-        try { _rows = await DeliverySvc.GetPurchaseReturnListAsync(_from, _to); }
-        catch (Exception ex) { _rows = new(); Snackbar.Add($"목록 조회 실패: {ex.Message}", Severity.Warning); }
+        // ⬛ [낡은 줄 · 20261225] try { _rows = await …; } catch { … Snackbar 「목록 조회 실패」 } — 서비스가 예외를 넘기지 않아 이 안내는 뜬 적이 없다.
+        var loaded = await DeliverySvc.GetPurchaseReturnListAsync(_from, _to);
+        _rows = loaded.Data;
+        _loadFailed = loaded.ShowFailure;
         _loading = false;
+        StateHasChanged(); // 날짜를 바꿔 부른 때는 기다리는 쪽이 없어 스스로 다시 그린다.
     }
 }

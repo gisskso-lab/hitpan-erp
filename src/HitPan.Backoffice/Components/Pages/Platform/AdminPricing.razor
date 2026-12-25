@@ -96,7 +96,7 @@ else
                                   Placeholder="랜딩페이지에 함께 보일 한 줄 설명" />
                 </MudItem>
                 <MudItem xs="12" md="2">
-                    <MudNumericField @bind-Value="_new.MaxUsers" Label="자식계정 수" Variant="Variant.Outlined" Margin="Margin.Dense" Min="1" />
+                    <MudNumericField @bind-Value="_new.MaxUsers" Label="기본 계정 수(대표 포함)" Variant="Variant.Outlined" Margin="Margin.Dense" Min="1" />
                 </MudItem>
                 @* 🔴 작16 §B 와 같은 이유로 T="int?" 다. 비워 두면 미설정(NULL)으로 저장되고
                    기기 상한은 서버 폴백(5대/3대)이 맡는다. 0 을 넣으면 그 요금제의 기기 등록이 전부 막힌다. *@
@@ -174,7 +174,7 @@ else
                     <MudNumericField @bind-Value="plan.YearlyPrice" Label="연 가격 (원)" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-2" Disabled="@(plan.PriceDisplay == "contact")" />
 
                     <MudText Typo="Typo.body2" Style="margin-top:12px;font-weight:600;">한도</MudText>
-                    <MudNumericField @bind-Value="plan.MaxUsers" Label="자식계정 수" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-2" />
+                    <MudNumericField @bind-Value="plan.MaxUsers" Label="기본 계정 수(대표 포함)" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-2" />
                     @* 🔴 20261008작16 §B — 두 칸은 int? 다. 미설정(NULL)이면 빈 칸으로 보인다.
                        라벨·레이아웃은 한 글자도 안 바꿨다. 빈 칸으로 저장하면 서버가 기존 값을 그대로 둔다
                        (UPDATE 가 COALESCE). 0 을 넣으면 그 요금제의 기기 등록이 전부 막히니 비워 두면 된다. *@

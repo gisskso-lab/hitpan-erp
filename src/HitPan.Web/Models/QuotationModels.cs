@@ -1,5 +1,8 @@
 namespace HitPan.Web.Models;
 
+/// <summary>20261225 (DF-E-200-⑵) — 견적서 저장 결과. 실패면 <paramref name="Error"/> 에 화면에 보일 글이 있다.</summary>
+public sealed record QuotationSaveResult(bool Success, string? Id, string? Error);
+
 /// <summary>
 /// 견적서 라인 그리드 밀도 옵션이다.
 /// </summary>

@@ -29,6 +29,10 @@
 //      끝 = 고치기 전 꼴(빈 로그인 입력 화면 · 막대 0 · 아이디 칸 있음 · 아이디 · 비밀번호 넣으면 「로그인」 단추 켜짐 — 누르지 않음) · 새 문서 0(덮어쓰기 0).
 //      장치 불성립(중지 응답 실패 · 붙잡은 문서 취소 안 됨 · 복원 안 됨 · pageshow 못 봄) = 그 키 DEVICE 거짓(통과로 안 셈).
 //      계정 자리: 새 계정 0 — stop-after-login = 약관 미동의 직원(TERMS_ID) · back-restore = 준비 직원(prep · relogin-home 과 같은 직원 · 치우기 전에 돈다).
+//   ⑫ 🔴 20261225 직원 권한 갈래 B(DC-750 · DC-190 · DC-753 · 개발명세서 docs/개발/erp/20261225_첫바퀴_직원권한_화면_개발명세서.md)
+//      — 첫 화면 카드는 역할 명단이 아니라 권한(「회계」 · 「수금」 조회)으로 그린다. 그래서 G12(sales-home)의 뜻이 바뀐다:
+//      「역할을 sales_user 로 바꿈 → 카드 보임」 ⇒ 「역할은 User 그대로 두고 권한 두 줄을 켬 → 카드 보임 · 403 0」. 판정 칸은 한 칸도 안 뺐다.
+//      달력(G-8)은 새 키를 만들지 않고 first-home · owner-home · sales-home 판정에 CAL_JUDGE 를 **더한다**(JUDGE 손 0 · 자체시험 K-C28a 그대로).
 'use strict';
 
 const crypto = require('crypto');
@@ -51,6 +55,9 @@ const PHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWe
 const NOTICE_TITLE = '이 화면은 정식 판에서 열립니다'; // BetaClosedRoutes.NoticeTitle
 const WELCOME_OLD = '온보딩(Phase 2'; // Welcome.razor 옛 글 — 보이면 옛 환영 화면이 살아남
 const PHONE_NOTICE = '이제 등록 없이 휴대폰에서 로그인하시면 됩니다.'; // MobileDeviceRegisterPage.razor 안내
+const PLAN_FALLBACK = '구독정보를 확인할 수 없습니다'; // UserInfoPage.razor — 못 읽었을 때 글
+const DEVICE_OLD_TEXTS = ['요금제에 포함된 기기 수', '자동으로 등록됩니다', '이 컴퓨터 등록']; // UserInfoPage.razor 옛 기기 등록 글(DF-E-001-③)
+const IS_SEATS = /\/api\/users\/seats(\?|$)/i;
 const PHONE_OLD_ASK = '모바일 기기 등록을 하시겠습니까?'; // 옛 QR 등록 화면 물음 — 보이면 옛 화면이 살아남
 const UPDATE_NOTICE = '「최신 버전 확인/업데이트」 화면으로 바로 이동합니다'; // LocalSwapUiText.LoginButtonNotice 일부
 const UPDATE_BTN = /^최신버젼업데이트/; // Login.razor 수동 업데이트 단추(문구가 상태에 따라 꼬리만 바뀜)
@@ -67,6 +74,29 @@ const TEXT_MS = 30000;
 const TERMS_ID = 'ci-s3terms'; // 약관 미동의 직원(측정 M T1 과 같은 만들기 길 · 약관 동의만 건너뜀)
 const TERMS_NAME = '시험 약관미동의';
 const TERMS_PATH = '/terms';
+// DF-E-323-⑷ (12-25) — 약관 문 장면
+const BIZ_PATH = '/quotations'; // 업무 화면 주소 하나(주소 직접 입력)
+const CHAT_PATH = '/chat-window'; // 메뉴 없는 메신저 창(MainLayout 을 안 거친다)
+const GATE_WAYS = 5;
+const GATE_WAIT_MIN_MS = 4500; // TermsGateRule.WaitLimit 5초 — 답을 안 기다리고 그리면 이보다 빠르다
+const SAVE_FAIL_TEXT = '약관 동의를 저장하지 못했습니다.'; // TermsConsentController.SaveFailedMessage 앞부분
+const SAVE_CUT_TEXT = '연결이 되지 않아 동의를 저장하지 못했습니다.'; // TermsGateRule.SaveNotConnectedText 앞부분
+const SAVE_DONE_TEXT = '기록되었습니다'; // Terms.razor 성공 알림 일부
+const IS_TERMS_STATUS = /\/api\/auth\/terms\/status(\?|$)/i;
+const IS_TERMS_AGREE = /\/api\/auth\/terms\/agree(\?|$)/i;
+// 본 화면 틀(MainLayout) · 메신저 창 몸(ChatWindowPage)이 문서에 한 번이라도 들어오면 콘솔 한 줄. 문서마다 「켜짐」 한 줄로 감시가 살았는지도 남긴다.
+const SHELL_TAG = '[K-SHELL]';
+const SHELL_INIT = `(() => {
+  const sel = '.hitpan-shell, .hitpan-chat-window';
+  let told = false;
+  const tell = () => { if (!told) { told = true; console.log('${SHELL_TAG} seen'); } };
+  const hit = (n) => n.nodeType === 1 && (n.matches(sel) || n.querySelector(sel) !== null);
+  new MutationObserver((list) => {
+    for (const m of list) for (const n of m.addedNodes) if (hit(n)) tell();
+    if (document.querySelector(sel)) tell();
+  }).observe(document, { childList: true, subtree: true });
+  console.log('${SHELL_TAG} on');
+})();`;
 const LOGIN_PATH = '/login';
 const DEVICE_NOTICE_TITLE = '기기 등록 안내'; // Login.razor 새 기기 알림 제목(device-check.js 와 같은 글자)
 const DASH_FAIL_TEXT = '대시보드 정보를 불러오지 못했습니다'; // Dashboard.razor LoadDashboardAsync 쉬운 알림(갈래 B5)
@@ -74,6 +104,11 @@ const DASH_WARN_TAG = '[Dashboard.LoadDashboardAsync]'; // 같은 자리 ILogger
 const OWNER_LABELS = ['재고 자산', '이번달 매입', '미수금']; // Dashboard.razor KPI 보조 카드 이름(판매·재무 묶음)
 const SALES_FIN_PATHS = ['/api/finance/dashboard', '/api/partners/aging']; // 판매·재무 카드가 부르는 두 주소(SalesOnly)
 const SALES_ROLE = 'sales_user'; // 서버 SalesOnly · 화면 거름 목록 안 역할(EmployeeService 기본 역할과 같은 값)
+// 🔴 20261225 갈래 B(⑫) — G12 직원의 출입증 역할(만든 그대로) · 켤 권한 두 줄 · 달력 글자(제품 글자는 따로 적어 잠금)
+const STAFF_ROLE = 'User';
+const CARD_MENUS = ['ACCOUNTING', 'COLLECTION']; // finance/dashboard = 「회계」 조회 · partners/aging = 「수금」 조회
+const CAL_DENIED = '권한 없음'; // UnifiedCalendar 머리 줄 · DailyBriefingModal 카드(못 보는 축)
+const BRIEF_NO_VIEW = '오늘 볼 수 있는 일정이 없습니다'; // DailyBriefingModal — 못 보는 축이 있고 나머지가 0건일 때
 const HOLD_MS = 20000; // 장면 G 줄 둘 — 알림 열어 둠 · 문서 요청 늦춤(안전망 15초보다 길게)
 // 새 기기 꼴 — 지문 재료(device-fingerprint.js _envSeed = 화면 크기 · 언어 · 시간대 · UA 숫자 뺀 글자)가 앞 장면들과 다른 창(측정 M D1 그대로 · 새 기기=참 실측)
 const D1_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36 HitPanCiNewDevice/1';
@@ -368,8 +403,20 @@ const KEY = {
   termsSlowProg: key('K35-S3-5', 'S3', 'terms-slow-prog'),
   stopAfterLogin: key('K35-S3-10', 'S3', 'stop-after-login'),
   backRestore: key('K35-S3-10', 'S3', 'back-restore'),
+  // DF-E-001-⑥ · ③ (12-25) — judge.js EXPECT_S3_ROWS 와 같은 줄
+  companyPlan: key('K35-S3-11', 'S3', 'company-plan'),
+  companyPlan503: key('K35-S3-11', 'S3', 'company-plan-503'),
+  // DF-E-323-⑷ (12-25) — judge.js EXPECT_S3_ROWS 와 같은 줄
+  termsGate: key('K35-S3-12', 'S3', 'terms-gate'),
+  termsGateOpen: key('K35-S3-12', 'S3', 'terms-gate-open'),
+  termsLogout: key('K35-S3-12', 'S3', 'terms-logout'),
+  termsSaveFail: key('K35-S3-12', 'S3', 'terms-save-fail'),
 };
 const WHAT = {
+  termsGate: '약관 미동의 직원 · 로그인된 채 첫 화면 주소 · 업무 주소 · /login 다시 열기 · 메신저 창 · 새로고침 → 다섯 길 다 약관 화면 · 본 화면 틀이 한 번도 안 그려짐 · 403 0 · 흰 띠 0',
+  termsGateOpen: '약관 미동의 직원 · 약관 상태가 「확인 못 함」 / 답이 안 옴(시험 장치 가로챔 · 앱 손 0) → 둘 다 본 화면 틀이 열림 → 서버가 업무 요청을 미동의로 거절 → 약관 화면으로 한 번만 감(문서 이동 / → /terms 두 건)',
+  termsLogout: '약관 화면에서 [로그아웃] → 서버 로그아웃 200 · 로그인 입력 화면 → 같은 직원 다시 로그인 → 다시 약관 화면',
+  termsSaveFail: '동의 누름 · 연결 끊김 / 저장 500(시험 장치 가로챔) → 약관 화면 그대로 · 읽을 수 있는 글 · 「기록되었습니다」 0 · 체크 넷 남음 → 다시 누름 → 첫 화면 · 그 뒤 업무 주소가 바로 열림 · 동의한 뒤에는 상태가 「확인 못 함」이어도 본 화면에 그대로',
   // ⬛ [낡은 줄 · 고침 3] home: '새 직원 첫 로그인(로그인 응답 첫 로그인=참 · 약관 동의됨) → 첫 화면 / · 환영 화면(/welcome) 이동 0 · 본 화면 자리 잡음 · 흰 띠 0',
   // ⬛ [낡은 줄 · 고침 3] update: '새 직원 첫 로그인 + [최신버젼업데이트] 누름 → 수동 업데이트 화면(/data/update)으로 이동 · 환영 화면 이동 0 · 흰 띠 0',
   // 🔴 갈래 T — 대장 닫음 · 설계 G1 · G7 · G10 / G2 · G10 을 동작으로
@@ -384,7 +431,8 @@ const WHAT = {
   // ⬛ [낡은 줄 · DF-E-382] dialog: '새 기기 꼴 창 + [최신버젼업데이트] → 새 기기 알림 20초 열어 둠(그동안 알림 보임 · 문서 이동 0) → [확인] → 문서 이동 정확히 1건 /data/update=200 · 흰 띠 0 · 앱 표준오류 꼴 0',
   owner: '대표 화면 로그인 첫 화면 → 판매·재무 카드 전부 보임(큰 카드 · 보조 3) · 안내 한 장 0 · 흰 띠 0(+3초 · +10초) · 앱 표준오류 꼴 0 · 「권한 설정 필요」 안내는 기록만',
   owner503: '대표 첫 화면 다시 열기 · 대시보드 조회만 503(시험 장치 가로챔 · 앱 손 0) → 쉬운 알림 보임 · 흰 띠 0 · 경고 기록 [Dashboard.LoadDashboardAsync] 1 이상 · 앱 표준오류 꼴 0 · 알림 글 예외 꼴 0',
-  sales: '판매 역할 직원(사원 역할 sales_user · 시험 DB) 로그인 → 출입증 역할 sales_user · 판매·재무 카드 보임 · 판매·재무 403 0 · 안내 한 장 0',
+  // ⬛ [낡은 줄 · 20261225 갈래 B ⑫] sales: '판매 역할 직원(사원 역할 sales_user · 시험 DB) 로그인 → 출입증 역할 sales_user · 판매·재무 카드 보임 · 판매·재무 403 0 · 안내 한 장 0',
+  sales: '역할 User 그대로인 직원 + 「회계」 · 「수금」 조회 권한(시험 DB 두 줄) 로그인 → 판매·재무 카드 보임 · 판매·재무 403 0 · 안내 한 장 0 · 달력 「권한 없음」 0(G-6)',
   // 🔴 갈래 B2(D17) — 직원 4장면(home · update · dialog · sales) 판정에 「403 알림 0」 세 겹(ⓐ 403 응답 0 · ⓑ 처리기 경고 줄 0 · ⓒ 뜬 처리기 알림 0)을 더함 ·
   //   update 는 G2 고유 글(본문 h6 「최신 버전 확인/업데이트」 · 직원 경고 알림 1)도 더함(D18 R-④). 위 글은 그대로 두고 여기 덧붙여 적음(#1).
   ownerJson: '대표 첫 화면 다시 열기 · 대시보드 조회만 200 + JSON 아닌 본문(일반 catch) · 결재 대기만 403(양성 대조 · 시험 장치 가로챔 · 앱 손 0) → 쉬운 알림 보임 · 뜬 알림 전부 허용 목록 안 · 날 글 0 · 흰 띠 0 · 경고 기록 [Dashboard.LoadDashboardAsync] 1 이상 · 처리기 경고 줄 1 이상 · 처리기 알림 1 이상',
@@ -397,7 +445,11 @@ const WHAT = {
   //   🔴 고침 2(런 46118135957 · 개발명세서 「고침 2」 ③) — 설계 §4 「안내 + [로그인]」 은 화면 손 0 이다. 그 화면은 기본 틀 MainLayout
   //   (MainLayout.razor:2 [Authorize] · :106 ~ :108 NotAuthorized → RedirectToLogin)을 써서 로그인 없으면 /login 으로 간다(main 과 같음).
   //   ⇒ 로그인 없음 = /login 착지 · 로그인한 휴대폰 = 안내 — 둘 다 잰다(키 그대로 · 약하게 하지 않음).
-  phone: '휴대폰 화면 크기 · /m/device-register(옛 QR 주소) — 로그인 없음 → /login 착지(MainLayout 문 · 화면 손 0) · 로그인한 휴대폰 → 「등록 없이 로그인」 안내 · 두 번 다 옛 등록 물음 0 · 옛 등록 요청 0 · 흰 띠 0',
+  // DF-E-001-③ (12-25 · PL-206) — 그 주소를 닫았다. 로그인한 휴대폰 = 처음 화면 / 로(기기 등록 안내 0).
+  phone: '휴대폰 화면 크기 · /m/device-register(옛 QR 주소) — 로그인 없음 → /login 착지 · 로그인한 휴대폰 → 처음 화면 / · 두 번 다 기기 등록 안내 0 · 옛 등록 물음 0 · 옛 등록 요청 0 · 흰 띠 0',
+  companyPlan: '대표 회사 정보 → 요금제 · 사용 가능 인원 = 계정 화면(/users) 값 · 「구독정보를 확인할 수 없습니다」 0 · 옛 기기 등록 글 0 · [접속기기 확인] 보임 · 흰 띠 0',
+  companyPlan503: '대표 회사 정보 · 계정 한도 조회만 503(시험 장치 가로챔 · 앱 손 0) → 「구독정보를 확인할 수 없습니다」 보임 · 요금제 칸 0 · 흰 띠 0',
+  // ⬛ [낡은 줄 · 12-25 주소 닫음] phone: '휴대폰 화면 크기 · /m/device-register(옛 QR 주소) — 로그인 없음 → /login 착지(MainLayout 문 · 화면 손 0) · 로그인한 휴대폰 → 「등록 없이 로그인」 안내 · 두 번 다 옛 등록 물음 0 · 옛 등록 요청 0 · 흰 띠 0',
   // ⬛ [낡은 줄 · DF-E-382 (PL-206 · PL-247 · 3-V V3-09)] gate: '기기 관문 · 메인PC 확인 길 그대로 — 새 직원 브라우저 세션으로 GET api/devices/gate-status · is-main-pc 둘 다 200',
   // ⬛ [낡은 줄 · DF-E-382 v2 CI ui-k35 S3-3 (12-21 런 50704466947)] gate: '기기 관문 닫힘 · 메인PC 확인 길 그대로 — 새 직원 브라우저 세션으로 GET api/devices/gate-status = 404(승인 라우트 [NonAction] · DF-E-382) · is-main-pc = 200',
   //   🔴 이 호스트는 API 가 화면(Blazor)도 같이 낸다(Program.cs:786 hasBlazor · :853 MapFallbackToFile("index.html")) → 라우트 없는 api 주소 = 404 가 아니라 폴백 index.html 200.
@@ -586,7 +638,7 @@ async function prep(st) {
     st.freshUid = idOk(jwtClaim(f.token, 'user_id'), '새 직원 번호');
     const ag = await K.apiCall('POST', '/api/auth/terms/agree', {
       sess: f,
-      body: { agreeService: true, agreePrivacy: true, agreeSubscription: true, agreeDataOwnership: true, agreeMarketing: false, termsVersion: 'v2.0.0' },
+      body: { agreeService: true, agreePrivacy: true, agreeSubscription: true, agreeDataOwnership: true, agreeMarketing: false, termsVersion: 'v2.1.0' },
     });
     if (ag.status < 200 || ag.status >= 300) throw new K.KitStepError(`새 직원 약관 동의 status=${ag.status}`);
   } finally {
@@ -640,11 +692,35 @@ async function releasePrep(st) {
 //   출입증 역할 = 사원 역할 칸(Application AuthService 출입증 만들기 · employees.role) · 칸은 출하 DDL employees `role` varchar(30)(#13).
 //   제품이 만드는 꼴과 같은 값(EmployeeService 사원 등록 기본 역할 sales_user). /api/users 는 역할을 User · Manager 등 enum 으로만 받아 이 값을 못 만든다.
 //   계정 하나를 더 만들지 않는다(계정 한도) — 새 직원 장면이 다 끝난 뒤 마지막에 부른다.
-function setSalesRole(st) {
+// ⬛ [낡은 몸 · 20261225 갈래 B ⑫] 역할을 바꾸면 카드가 보이던 때의 장치 — 이제 카드는 권한으로 보인다. 역할은 손대지 않고 권한 두 줄만 켠다.
+// ⬛ function setSalesRole(st) {
+// ⬛   const uid = idOk(st.freshUid, '새 직원 번호');
+// ⬛   const t = idOk(st.tid, '회사 번호');
+// ⬛   const n = dbCount(`UPDATE employees SET role = '${SALES_ROLE}' WHERE user_id = '${uid}' AND tenant_id = '${t}'; SELECT ROW_COUNT();`);
+// ⬛   if (n !== 1) throw new K.KitStepError(`못 만듦 — 판매 역할 바꿈 바뀐 행 ${n}(1 이어야 함)`);
+// ⬛ }
+// 🔴 20261225 갈래 B(⑫) — 새 직원에게 「회계」 · 「수금」 조회만 켠다(시험 DB · user_permissions 칸은 G13 과 같은 확인 #13).
+function grantCards(st) {
   const uid = idOk(st.freshUid, '새 직원 번호');
   const t = idOk(st.tid, '회사 번호');
-  const n = dbCount(`UPDATE employees SET role = '${SALES_ROLE}' WHERE user_id = '${uid}' AND tenant_id = '${t}'; SELECT ROW_COUNT();`);
-  if (n !== 1) throw new K.KitStepError(`못 만듦 — 판매 역할 바꿈 바뀐 행 ${n}(1 이어야 함)`);
+  const menus = CARD_MENUS.map((m) => `'${m}'`).join(', ');
+  const before = dbCount(`SELECT COUNT(*) FROM user_permissions WHERE tenant_id = '${t}' AND user_id = '${uid}' AND menu_code IN (${menus});`);
+  if (before !== 0) throw new K.KitStepError(`못 만듦 — 회계 · 수금 권한 행이 이미 ${before}개(0 이어야 함)`);
+  const rows = CARD_MENUS.map((m) => `(UUID(), '${t}', '${uid}', '${m}', 1)`).join(', ');
+  const n = dbCount(`INSERT INTO user_permissions (perm_id, tenant_id, user_id, menu_code, can_view) VALUES ${rows}; SELECT ROW_COUNT();`);
+  if (n !== CARD_MENUS.length) throw new K.KitStepError(`못 만듦 — 권한 넣은 행 ${n}(${CARD_MENUS.length} 이어야 함)`);
+}
+// 켠 두 줄을 지운다(뒤 장면 영향 0 · 실패해도 판정 손 0 — 기록 줄만)
+function revokeCards(st) {
+  try {
+    const uid = idOk(st.freshUid, '새 직원 번호');
+    const t = idOk(st.tid, '회사 번호');
+    const menus = CARD_MENUS.map((m) => `'${m}'`).join(', ');
+    const n = dbCount(`DELETE FROM user_permissions WHERE tenant_id = '${t}' AND user_id = '${uid}' AND menu_code IN (${menus}); SELECT ROW_COUNT();`);
+    console.log(`K 닫힌문 장면 sales-home 권한 행 지움 ${n}`);
+  } catch (e) {
+    console.log(`K 닫힌문 권한 행 지우기 실패 ${e instanceof K.KitStepError ? L.sanitize(e.message, 120) : L.errorName(e)}`);
+  }
 }
 
 // ── 브라우저 한 벌(컨텍스트) — 외부 끊음 · 토큰 가림 · 막기/녹음기 초기 스크립트(앞 몸과 같은 꼴) ──
@@ -873,6 +949,25 @@ const no403 = (o) => o.f403n === 0 && o.h403 === 0 && o.forbidSeen === 0 && o.se
 // 🔴 B2 고침 1 ①(N1) — 직원은 메인PC 확인 표 요청 0(서버 403 과 독립인 직접 셈) · 대표는 1 이상(owner 판정)
 const noMc = (o) => o.mcReq === 0;
 const JUDGE = Object.freeze({
+  // DF-E-001-⑥ · ③ (12-25 · 첫 바퀴 설계 §5 ⑤ · §6 ⑤) — 값을 못 읽은 칸(null)끼리 같다고 통과시키지 않는다
+  companyPlan: (o) => typeof o.tier === 'string' && o.tier.length > 0 && Number.isInteger(o.limit) && o.plan === o.tier && o.seats === o.limit
+    && o.fallback === 0 && o.oldText === 0 && o.deviceBtn === true && o.band === false,
+  companyPlan503: (o) => o.routeHits >= 1 && o.fallback === 1 && o.plan === null && o.seats === null && o.band === false,
+  phoneSigned: (o) => o.path === HOME_PATH && o.notice === 0 && o.oldAsk === 0 && o.oldRequests === 0 && o.errBand === false,
+  // DF-E-323-⑷ (12-25 · 첫 바퀴 설계 §4 ⑤) — 끝 자리만 재면 깜빡임을 못 잡는다. 감시가 산 문서에서 「틀이 그려진 적 0」 을 같이 잰다
+  termsGate: (o) => Array.isArray(o.ways) && o.ways.length === GATE_WAYS && o.ways.every((w) => w.where === 'terms' && w.path === TERMS_PATH
+    && w.watch >= 1 && w.shell === 0 && w.f403n === 0 && w.band === false),
+  // 열리되(틀 그려짐), 서버가 미동의로 거절하면 약관 화면으로 간다. 문서 이동이 정확히 두 건 = 두 화면을 오가지 않음
+  termsGateOpen: (o) => [o.unknown, o.hang].every((w) => !!w && w.hits >= 1 && w.shell >= 1 && w.f403n >= 1 && w.where === 'terms' && w.path === TERMS_PATH
+    && Array.isArray(w.docs) && w.docs.join() === `${HOME_PATH}=200,${TERMS_PATH}=200`)
+    && o.hang.waitedMs >= GATE_WAIT_MIN_MS,
+  termsLogout: (o) => o.status === 200 && o.path === LOGIN_PATH && o.form === true && o.band === false
+    && !!o.again && o.again.terms === true && o.again.where === 'terms' && o.again.path === TERMS_PATH,
+  // DF-E-323-⑷ — 실패 둘 다: 그 자리 · 글 보임 · 개발 흔적 0 · 성공 글 0 · 체크 넷 그대로 · 단추 켜짐 / 다시 누름: 첫 화면 문서 1건 · 틀 그려짐(감시가 살아 있다는 대조)
+  termsSaveFail: (o) => [o.cut, o.s500].every((w) => !!w && w.hits >= 1 && w.path === TERMS_PATH && w.said === true && w.raw === 0 && w.saved === 0
+    && w.checked === 4 && w.btnOn === true) && !!o.retry && o.retry.where === 'main' && oneDoc(o.retry.docs, HOME_PATH) && o.retry.shell >= 1
+    && !!o.after && o.after.where === 'main' && o.after.path === BIZ_PATH
+    && !!o.stay && o.stay.hits >= 1 && o.stay.where === 'main' && oneDoc(o.stay.docs, HOME_PATH),
   // G1 · G7 · G10
   // ⬛ [낡은 줄 · 갈래 B2 이전] home: (o) => o.where === 'main' && o.path === HOME_PATH && oneDoc(o.docs, HOME_PATH) && navsOk(o) && cleanScreen(o)
   // ⬛ [낡은 줄 · 갈래 B2 이전]   && o.sf403 === 0 && o.notice === true && o.hero === 0,
@@ -965,6 +1060,15 @@ const JUDGE = Object.freeze({
     && o.docsAfter === 0 && o.prog >= BACK_MIN_PROG && fellLateBack(o),
 });
 
+// 🔴 20261225 갈래 B(⑫ · G-8) — 달력 · 브리핑 창 판정(순수). 못 봄(null)은 늘 거짓.
+//   staff0 = 권한 0 직원: 머리 줄 「권한 없음」 둘 · 현금 흐름 상자 0 · 브리핑 창이 못 보는 축을 말함(카드 둘 「권한 없음」 또는 「볼 수 있는 일정이 없습니다」)
+//            — 현금 흐름 상자는 일정이 0건이어도 안 그려지므로, 마지막 칸이 있어야 「화면이 표시 칸을 안 읽음」이 빨강이 된다.
+//   open   = 두 축을 다 보는 사람(대표 · 「회계」 + 「수금」 조회 직원): 「권한 없음」 0
+const CAL_JUDGE = Object.freeze({
+  staff0: (o) => o.calDenied === 2 && o.briefCash === 0 && (o.briefDenied >= 2 || o.briefNoView === true),
+  open: (o) => o.calDenied === 0 && o.briefDenied === 0 && o.briefNoView === false,
+});
+
 // 문서 이동 기록(끝이 「대기」 인 것은 5초까지 기다림 — requestfinished 뒤 응답 읽기가 비동기)
 async function docsNow(kb, ms = 5000) {
   const end = Date.now() + ms;
@@ -1009,6 +1113,35 @@ async function cards(page) {
     return { hero: null, labels: null, notice: null, permAlert: null };
   });
 }
+// 🔴 20261225 갈래 B(⑫ · G-8) — 브리핑 창 보기(닫기 전에 부른다). 안 뜨거나 못 읽으면 null 셋.
+async function briefLook(page) {
+  try {
+    await page.locator(DC.BRIEF_BACKDROP).first().waitFor({ state: 'visible', timeout: 10000 });
+    await page.locator('.hp-brief-loading').first().waitFor({ state: 'hidden', timeout: 15000 });
+    return await K.withTimeout(page.evaluate(({ denied, noView }) => {
+      const m = document.querySelector('.hp-brief-modal');
+      const t = String((m && (m.innerText || m.textContent)) || '').replace(/\s+/g, ' ');
+      if (!m || t.trim() === '') return { briefDenied: null, briefCash: null, briefNoView: null };
+      return { briefDenied: t.split(denied).length - 1, briefCash: m.querySelectorAll('.hp-brief-cashflow').length, briefNoView: t.includes(noView) };
+    }, { denied: CAL_DENIED, noView: BRIEF_NO_VIEW }), K.EVAL_MS, '브리핑 창 보기');
+  } catch (e) {
+    console.log(`K 닫힌문 브리핑 창 못 봄 ${e instanceof K.KitStepError ? L.sanitize(e.message, 80) : L.errorName(e)}`);
+    return { briefDenied: null, briefCash: null, briefNoView: null };
+  }
+}
+// 달력 머리 줄의 「권한 없음」 수. 「연차」 글자가 나올 때까지(= 달력 값을 받음) 15초 · 못 보면 null.
+async function calLook(page) {
+  try {
+    const sub = page.locator('.hp-ucal-sub').first();
+    await page.locator('.hp-ucal-sub', { hasText: '연차' }).first().waitFor({ state: 'visible', timeout: 15000 });
+    const t = String(await sub.innerText({ timeout: 5000 })).replace(/\s+/g, ' ');
+    return { calDenied: t.split(CAL_DENIED).length - 1 };
+  } catch (e) {
+    console.log(`K 닫힌문 달력 머리 줄 못 봄 ${L.errorName(e)}`);
+    return { calDenied: null };
+  }
+}
+const calShow = (o) => `달력 「권한 없음」 ${o.calDenied} · 브리핑 「권한 없음」 ${o.briefDenied} · 현금 흐름 상자 ${o.briefCash} · 볼 일정 없음 글 ${o.briefNoView}`;
 // 장면 로그 한 줄(D10 재료 — 403 목록 · 보이는 알림 글 · 값 · 토큰 0)
 function sceneLog(kb, label, o) {
   console.log(`K 닫힌문 장면 ${label} 판정=${o.pass} · 착지 ${o.where}@${L.sanitize(String(o.path), 80)} · 문서 ${L.sanitize((o.docs || []).join(' > ') || '없음', 300)}`
@@ -1113,6 +1246,7 @@ async function sceneHome(st) {
     if (kb.login.seen === 0 || kb.login.redirect !== true || kb.login.terms !== false) {
       throw new K.KitStepError(`첫 로그인 상태 아님(로그인 응답 ${kb.login.seen}회 · 첫 로그인=${kb.login.redirect} · 약관 필요=${kb.login.terms} · status=${kb.login.status})`);
     }
+    const bf = await briefLook(kb.page); // 🔴 20261225 갈래 B(⑫ · G-8) — 닫기 전에 본다
     await DC.closeBriefing(kb.page, kb.br, 3000);
     // ⬛ [낡은 줄 · 고침 3] const band = await errBand(kb.page);
     // ⬛ [낡은 줄 · 고침 3] const navs = [...kb.navs];
@@ -1125,14 +1259,18 @@ async function sceneHome(st) {
     // ⬛ [낡은 줄 · 갈래 B2 이전] const o = gather(kb, s, lk, docs, { notice: cd.notice, hero: cd.hero });
     // 🔴 갈래 B2(D17 ⓒ) — 뜬 적 있는 알림 셈을 판정 재료에
     const sn = snackTally(await seenSnacks(kb.page));
-    const o = gather(kb, s, lk, docs, { notice: cd.notice, hero: cd.hero, ...sn });
+    // ⬛ [낡은 줄 · 20261225 갈래 B ⑫] const o = gather(kb, s, lk, docs, { notice: cd.notice, hero: cd.hero, ...sn });
+    const o = gather(kb, s, lk, docs, { notice: cd.notice, hero: cd.hero, ...sn, ...bf, ...(await calLook(kb.page)) });
     const band = lk.band3 === true || lk.band10 === true ? true : (bandsOff(lk) ? false : null);
     const navs = o.navs;
-    const pass = JUDGE.home(o);
+    // ⬛ [낡은 줄 · 20261225 갈래 B ⑫] const pass = JUDGE.home(o);
+    const pass = JUDGE.home(o) && CAL_JUDGE.staff0(o);
     sceneLog(kb, 'first-home', { ...o, pass });
+    console.log(`K 닫힌문 장면 first-home ${calShow(o)}`);
     // ⬛ [낡은 줄 · 갈래 B2 이전] const got = { ...gotOf(o, ['where', 'path', 'docs', 'band3', 'band10', 'appErr', 'sf403', 'notice', 'hero', 'snacks']), loginRedirectToWelcome: kb.login.redirect };
     // ⬛ [낡은 줄 · B2 고침 1 이전] const got = { ...gotOf(o, ['where', 'path', 'docs', 'band3', 'band10', 'appErr', 'sf403', 'notice', 'hero', 'f403n', 'h403', 'forbidSeen', 'snacks', 'f403list']), loginRedirectToWelcome: kb.login.redirect };
-    const got = { ...gotOf(o, ['where', 'path', 'docs', 'band3', 'band10', 'appErr', 'sf403', 'notice', 'hero', 'f403n', 'h403', 'forbidSeen', 'seenErr', 'mcReq', 'snacks', 'f403list']), loginRedirectToWelcome: kb.login.redirect };
+    // ⬛ [낡은 줄 · 20261225 갈래 B ⑫] const got = { ...gotOf(o, ['where', 'path', 'docs', 'band3', 'band10', 'appErr', 'sf403', 'notice', 'hero', 'f403n', 'h403', 'forbidSeen', 'seenErr', 'mcReq', 'snacks', 'f403list']), loginRedirectToWelcome: kb.login.redirect };
+    const got = { ...gotOf(o, ['where', 'path', 'docs', 'band3', 'band10', 'appErr', 'sf403', 'notice', 'hero', 'calDenied', 'briefDenied', 'briefCash', 'briefNoView', 'f403n', 'h403', 'forbidSeen', 'seenErr', 'mcReq', 'snacks', 'f403list']), loginRedirectToWelcome: kb.login.redirect };
     // ⬛ [낡은 줄 · 고침 1] rec(st, 'home', { pass, got });  — 🔴 고침 2 실패 때만 진단을 싣는다(판정 칸 그대로)
     // ⬛ [낡은 줄 · 고침 2] rec(st, 'home', { pass, got: pass ? got : { ...got, dx: diag(kb, { noticeClosed: s.noticeClosed, noticeCloseErrs: s.noticeCloseErrs }) } });
     // 🔴 고침 3 — 판정 식 그대로 · 거짓일 때만 알려진 꼴 계산(머리 글자는 rec 가 붙임)
@@ -1340,6 +1478,160 @@ async function sceneTerms(st) {
     dev(st, 'termsSlowProg', step2, e); // 🔴 HQA 보류 고침 — 같은 창이라 같이 장치 거짓
   } finally {
     if (kb2) await closeKb(st, kb2);
+  }
+}
+
+// ── DF-E-323-⑷ (12-25 · 첫 바퀴 설계 §4 ⑤) 약관 문 · 확인 못 함 · 저장 실패 — 약관 미동의 직원 한 창(새 계정 0 · 이 직원의 마지막 장면) ──
+async function sceneTermsGate(st) {
+  const step = { now: '약관 미동의 직원 확인' };
+  const sh = { on: 0, seen: 0 };
+  let kb = null;
+  const zero = () => { gtReset(kb); kb.navs.length = 0; kb.dx.docs.length = 0; sh.on = 0; sh.seen = 0; };
+  // 주소 하나를 열고(또는 새로고침) 자리 잡은 뒤 +3초까지 본다
+  const visit = async (open) => {
+    zero();
+    await open();
+    const s = await DC.settleScreen(kb.page, 60000);
+    await K.sleep(3000);
+    return { where: s.where, path: s.path, watch: sh.on, shell: sh.seen, f403n: kb.gt.f403n, band: (await look(kb.page)).band };
+  };
+  const go = (p) => () => kb.page.goto(`${K.BASE}${p}`, { waitUntil: 'commit', timeout: 60000 });
+  const UNKNOWN = { status: 200, contentType: 'application/json', body: '{"hasAgreed":false,"checkFailed":true}' };
+  try {
+    if (!st.termsOk) throw new K.KitStepError(`준비 실패 — ${st.termsWhy}`);
+    step.now = '브라우저 열기 · 화면 로그인';
+    kb = await openCtx(st, 'S3TGATE');
+    await kb.context.addInitScript(SHELL_INIT);
+    kb.page.on('console', (msg) => {
+      const t = String(msg.text());
+      if (t === `${SHELL_TAG} on`) sh.on += 1;
+      if (t === `${SHELL_TAG} seen`) sh.seen += 1;
+    });
+    await loginScreen(kb, TERMS_ID, st.termsPw);
+    if (kb.login.seen === 0 || kb.login.terms !== true) {
+      throw new K.KitStepError(`약관 필요 상태 아님(로그인 응답 ${kb.login.seen}회 · 약관 필요=${kb.login.terms} · status=${kb.login.status})`);
+    }
+    const ways = [];
+    for (const [name, open] of [['첫화면', go(HOME_PATH)], ['업무', go(BIZ_PATH)], ['로그인', go(LOGIN_PATH)], ['메신저', go(CHAT_PATH)],
+      ['새로고침', () => kb.page.reload({ waitUntil: 'commit', timeout: 60000 })]]) {
+      step.now = `길 ${name}`;
+      const w = { name, ...(await visit(open)) };
+      ways.push(w);
+      console.log(`K 닫힌문 장면 terms-gate ${name} · 착지 ${w.where}@${L.sanitize(String(w.path), 80)} · 감시 ${w.watch} · 틀 그려짐 ${w.shell} · 403 ${w.f403n} · 흰 띠 ${w.band}`);
+    }
+    const pass = JUDGE.termsGate({ ways });
+    const got = ways.map((w) => `${w.name} ${w.where}@${w.path} 감시${w.watch} 틀${w.shell} 403:${w.f403n} 띠${w.band}`).join(' · ');
+    rec(st, 'termsGate', { pass, got: pass ? got : { got, dx: diag(kb) } });
+  } catch (e) {
+    dev(st, 'termsGate', step, e);
+  }
+  const step2 = { now: '약관 상태 「확인 못 함」 가로챔' };
+  const held = [];
+  try {
+    if (!kb || !kb.tok.access) throw new K.KitStepError(`로그인 세션 없음 — 앞 장면이 섰다(${step.now})`);
+    const o = {};
+    for (const [name, handler] of [
+      ['unknown', (route) => route.fulfill(UNKNOWN)],
+      ['hang', (route, n) => (n === 1 ? held.push(route) : route.continue())], // 첫 물음에만 답을 안 준다(늦게 켜진 서버 꼴)
+    ]) {
+      step2.now = `약관 상태 ${name}`;
+      let hits = 0;
+      let askedAt = null;
+      let shellAt = null;
+      const h = (route) => { hits += 1; askedAt = askedAt ?? Date.now(); return handler(route, hits); };
+      const onShell = (msg) => { if (String(msg.text()) === `${SHELL_TAG} seen`) shellAt = shellAt ?? Date.now(); };
+      await kb.page.route(IS_TERMS_STATUS, h);
+      kb.page.on('console', onShell);
+      try {
+        const w = await visit(go(HOME_PATH));
+        o[name] = { hits, where: w.where, path: w.path, shell: w.shell, f403n: w.f403n, docs: await docsNow(kb), waitedMs: askedAt && shellAt ? shellAt - askedAt : null };
+      } finally {
+        kb.page.off('console', onShell);
+        for (const r of held.splice(0)) await r.abort().catch((e) => console.log(`K 닫힌문 붙잡은 상태 요청 놓기 ${L.errorName(e)}(화면이 먼저 끊었으면 생김)`));
+        await kb.page.unroute(IS_TERMS_STATUS, h).catch((e) => console.log(`K 닫힌문 약관 상태 가로챔 풀기 실패 ${L.errorName(e)}`));
+      }
+    }
+    const pass = JUDGE.termsGateOpen(o);
+    console.log(`K 닫힌문 장면 terms-gate-open 판정=${pass} · ${JSON.stringify(o)}`);
+    rec(st, 'termsGateOpen', { pass, got: pass ? o : { ...o, dx: diag(kb) } });
+  } catch (e) {
+    dev(st, 'termsGateOpen', step2, e);
+  }
+  const stepOut = { now: '약관 화면 열기' };
+  try {
+    if (!kb || !kb.tok.access) throw new K.KitStepError(`로그인 세션 없음 — 앞 장면이 섰다(${step.now})`);
+    const page = kb.page;
+    await visit(go(TERMS_PATH));
+    stepOut.now = '로그아웃 누름';
+    const answered = page.waitForResponse((r) => /\/api\/auth\/logout(\?|$)/i.test(r.url()), { timeout: 30000 });
+    await page.getByRole('button', { name: '로그아웃', exact: true }).click({ timeout: 30000 });
+    const o = { status: (await answered).status() };
+    kb.tok.access = null; // 이미 끝난 세션 — 닫을 때 다시 로그아웃하지 않는다. 아래 다시 로그인이 새로 채운다
+    o.form = await page.getByRole('button', { name: '로그인', exact: true }).waitFor({ state: 'visible', timeout: 60000 }).then(() => true, () => false);
+    o.path = K.pathOf(page.url()).split('?')[0];
+    o.band = (await look(page)).band;
+    stepOut.now = '다시 로그인';
+    kb.login.terms = null;
+    const s = await loginScreen(kb, TERMS_ID, st.termsPw);
+    o.again = { terms: kb.login.terms, where: s.where, path: s.path };
+    const pass = JUDGE.termsLogout(o);
+    console.log(`K 닫힌문 장면 terms-logout 판정=${pass} · ${JSON.stringify(o)}`);
+    rec(st, 'termsLogout', { pass, got: pass ? o : { ...o, dx: diag(kb) } });
+  } catch (e) {
+    dev(st, 'termsLogout', stepOut, e);
+  }
+  const step3 = { now: '약관 화면 열기 · 필수 넷 체크' };
+  let hAgree = null;
+  try {
+    if (!kb || !kb.tok.access) throw new K.KitStepError(`로그인 세션 없음 — 앞 장면이 섰다(${step.now})`);
+    const page = kb.page;
+    await visit(go(TERMS_PATH));
+    const box = (label) => page.getByRole('checkbox', { name: label, exact: true });
+    for (const label of DC.TERMS_REQUIRED_LABELS) await box(label).check({ timeout: 30000 });
+    const btn = page.getByRole('button', { name: '동의하고 계속', exact: true });
+    let mode = null;
+    let hits = 0;
+    hAgree = (route) => {
+      hits += 1;
+      return mode === 'cut' ? route.abort('connectionfailed')
+        : route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: `${SAVE_FAIL_TEXT} 잠시 후 다시 눌러 주세요.` }) });
+    };
+    await page.route(IS_TERMS_AGREE, hAgree);
+    const o = {};
+    for (const [name, text] of [['cut', SAVE_CUT_TEXT], ['s500', SAVE_FAIL_TEXT]]) {
+      step3.now = `동의 누름 · ${name}`;
+      mode = name;
+      hits = 0;
+      await btn.click({ timeout: 30000 });
+      const said = await seen(page, text, 15000);
+      const shown = (await page.locator('.mud-alert').allInnerTexts()).join(' ');
+      let checked = 0;
+      for (const label of DC.TERMS_REQUIRED_LABELS) if (await box(label).isChecked({ timeout: 5000 })) checked += 1;
+      const sn = await seenSnacks(page);
+      o[name] = { hits, path: K.pathOf(page.url()).split('?')[0], said, raw: /[{}]|exception|error|fail|HTTP/i.test(shown) ? 1 : 0,
+        saved: sn.list === null ? null : sn.list.filter((x) => x.t.includes(SAVE_DONE_TEXT)).length, checked, btnOn: await btn.isEnabled({ timeout: 5000 }) };
+    }
+    await page.unroute(IS_TERMS_AGREE, hAgree);
+    hAgree = null;
+    step3.now = '다시 누름(가로챔 풀고)';
+    const re = await visit(() => btn.click({ timeout: 30000 }));
+    o.retry = { where: re.where, docs: await docsNow(kb), shell: re.shell };
+    step3.now = '동의 뒤 업무 주소';
+    const af = await visit(go(BIZ_PATH));
+    o.after = { where: af.where, path: af.path };
+    step3.now = '동의 뒤 약관 상태 「확인 못 함」';
+    let stayHits = 0;
+    await page.route(IS_TERMS_STATUS, (route) => { stayHits += 1; return route.fulfill(UNKNOWN); }); // 이 창의 마지막 걸음 — 창을 닫으며 풀린다
+    const sy = await visit(go(HOME_PATH));
+    o.stay = { hits: stayHits, where: sy.where, docs: await docsNow(kb) };
+    const pass = JUDGE.termsSaveFail(o);
+    console.log(`K 닫힌문 장면 terms-save-fail 판정=${pass} · ${L.sanitize(JSON.stringify(o), 600)}`);
+    rec(st, 'termsSaveFail', { pass, got: pass ? o : { ...o, dx: diag(kb) } });
+  } catch (e) {
+    dev(st, 'termsSaveFail', step3, e);
+  } finally {
+    if (kb && hAgree) await kb.page.unroute(IS_TERMS_AGREE, hAgree).catch((e) => console.log(`K 닫힌문 동의 저장 가로챔 풀기 실패 ${L.errorName(e)}`));
+    if (kb) await closeKb(st, kb);
   }
 }
 
@@ -1910,6 +2202,7 @@ async function sceneOwner(st) {
     // ⬛ [낡은 줄 · B2 고침 1 이전] const heroP = kb.page.locator('.hp-kpi-hero').first().waitFor({ state: 'visible', timeout: 15000 })
     // ⬛ [낡은 줄 · B2 고침 1 이전]   .then(() => Date.now() - s.landAt, (e) => { console.log(`K 닫힌문 큰 카드 안 보임(15초) ${L.errorName(e)}`); return null; });
     //   🔴 B2 고침 1 ⑤ — 0점 = 착지(자리 잡기 끝) → 로그인 누름(위 beforeClick). CI 3ms = 잴 것이 없던 0점이었다.
+    const bf = await briefLook(kb.page); // 🔴 20261225 갈래 B(⑫ · G-8) — 닫기 전에 본다
     await DC.closeBriefing(kb.page, kb.br, 3000);
     const lk = await landLook(kb, s.landAt);
     const cd = await cards(kb.page);
@@ -1919,12 +2212,15 @@ async function sceneOwner(st) {
     const heroMs = heroAt === null ? null : heroAt - s.clickAt; // 누름 → 큰 카드 보임(ms · 기록만)
     console.log(`K 닫힌문 장면 owner-home 빈 시간(기록) 누름 → 큰 카드 ${heroMs === null ? '못 봄' : `${heroMs}ms`} · 누름 → 착지 ${s.landAt - s.clickAt}ms`);
     // ⬛ [낡은 줄 · 갈래 B2 이전] const o = gather(kb, s, lk, docs, { hero: cd.hero, labels: cd.labels, notice: cd.notice, permAlert: cd.permAlert });
-    const o = gather(kb, s, lk, docs, { hero: cd.hero, labels: cd.labels, notice: cd.notice, permAlert: cd.permAlert, heroMs, ...snackTally(await seenSnacks(kb.page)) });
-    const pass = JUDGE.owner(o);
+    const o = gather(kb, s, lk, docs, { hero: cd.hero, labels: cd.labels, notice: cd.notice, permAlert: cd.permAlert, heroMs, ...snackTally(await seenSnacks(kb.page)), ...bf, ...(await calLook(kb.page)) });
+    // ⬛ [낡은 줄 · 20261225 갈래 B ⑫] const pass = JUDGE.owner(o);
+    const pass = JUDGE.owner(o) && CAL_JUDGE.open(o);
     sceneLog(kb, 'owner-home', { ...o, pass });
+    console.log(`K 닫힌문 장면 owner-home ${calShow(o)}`);
     // ⬛ [낡은 줄 · 갈래 B2 이전] const got = gotOf(o, ['where', 'path', 'hero', 'labels', 'notice', 'band3', 'band10', 'appErr', 'permAlert', 'docs']);
     // ⬛ [낡은 줄 · B2 고침 1 이전] const got = gotOf(o, ['where', 'path', 'hero', 'labels', 'notice', 'band3', 'band10', 'appErr', 'permAlert', 'heroMs', 'docs']);
-    const got = gotOf(o, ['where', 'path', 'hero', 'labels', 'notice', 'band3', 'band10', 'appErr', 'mcReq', 'permAlert', 'heroMs', 'docs']);
+    // ⬛ [낡은 줄 · 20261225 갈래 B ⑫] const got = gotOf(o, ['where', 'path', 'hero', 'labels', 'notice', 'band3', 'band10', 'appErr', 'mcReq', 'permAlert', 'heroMs', 'docs']);
+    const got = gotOf(o, ['where', 'path', 'hero', 'labels', 'notice', 'calDenied', 'briefDenied', 'briefNoView', 'band3', 'band10', 'appErr', 'mcReq', 'permAlert', 'heroMs', 'docs']);
     rec(st, 'owner', { pass, got: pass ? got : { ...got, dx: diag(kb) } });
   } catch (e) {
     dev(st, 'owner', step, e);
@@ -1998,42 +2294,118 @@ async function sceneOwner(st) {
   } finally {
     if (kb && hJson) await kb.page.unroute(IS_DASH, hJson).catch((e) => console.log(`K 닫힌문 JSON 아닌 본문 가로챔 풀기 실패 ${L.errorName(e)}`));
     if (kb && hCtl) await kb.page.unroute(IS_APPROVAL_PENDING, hCtl).catch((e) => console.log(`K 닫힌문 결재 대기 403 가로챔 풀기 실패 ${L.errorName(e)}`));
+    await sceneCompanyPlan(st, kb); // DF-E-001-⑥ — 같은 대표 세션(새 로그인 0) · 세션은 아래에서 닫는다
     if (kb) await closeKb(st, kb);
   }
 }
 
+// ── DF-E-001-⑥ · ③ (12-25) 회사 정보의 요금제 · 인원 = 계정 화면 값 · 옛 기기 등록 글 0 · 조회 실패면 기존 글 ──
+async function companyLook(page) {
+  await page.goto(`${K.BASE}/settings/user-info`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await page.getByText('구독정보 (읽기 전용)', { exact: true }).waitFor({ state: 'visible', timeout: 60000 });
+  return K.withTimeout(page.evaluate(({ fallback, olds }) => {
+    const text = (sel) => { const e = document.querySelector(sel); return e ? String(e.textContent || '').replace(/\s+/g, ' ').trim() : null; };
+    const body = String(document.body.innerText || '');
+    const seats = /^(\d+) ?명$/.exec(text('[data-testid="company-plan-seats"]') || '');
+    return {
+      plan: text('[data-testid="company-plan-name"]'),
+      seats: seats ? Number(seats[1]) : null,
+      fallback: body.includes(fallback) ? 1 : 0,
+      oldText: olds.filter((t) => body.includes(t)).length,
+      deviceBtn: Array.from(document.querySelectorAll('button')).some((b) => b.getClientRects().length > 0 && String(b.innerText || '').includes('접속기기 확인')),
+    };
+  }, { fallback: PLAN_FALLBACK, olds: DEVICE_OLD_TEXTS }), K.EVAL_MS, '회사 정보 보기');
+}
+async function sceneCompanyPlan(st, kb) {
+  const step = { now: '계정 화면 값 읽기' };
+  try {
+    if (!kb || !kb.tok.access) throw new K.KitStepError('로그인 세션 없음 — 대표 장면이 앞에서 섰다');
+    await kb.page.goto(`${K.BASE}/users`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    await kb.page.locator('.hitpan-kpi-label', { hasText: '구독티어' }).first().waitFor({ state: 'visible', timeout: 60000 });
+    const users = await K.withTimeout(kb.page.evaluate(() => {
+      const val = (label) => {
+        const l = Array.from(document.querySelectorAll('.hitpan-kpi-label')).find((e) => String(e.textContent || '').trim() === label);
+        const v = l && l.parentElement ? l.parentElement.querySelector('.hitpan-kpi-value') : null;
+        return v ? String(v.textContent || '').trim() : null;
+      };
+      const m = /^\d+ \/ (\d+)$/.exec(val('계정사용한도') || '');
+      return { tier: val('구독티어'), limit: m ? Number(m[1]) : null };
+    }), K.EVAL_MS, '계정 화면 보기');
+    step.now = '회사 정보 열기';
+    const o = { ...users, ...(await companyLook(kb.page)), band: await errBand(kb.page) };
+    const pass = JUDGE.companyPlan(o);
+    rec(st, 'companyPlan', { pass, got: pass ? o : { ...o, dx: diag(kb) } });
+  } catch (e) {
+    dev(st, 'companyPlan', step, e);
+  }
+  const step2 = { now: '계정 한도 조회 503 가로챔 · 회사 정보 다시 열기' };
+  let h503 = null;
+  try {
+    if (!kb || !kb.tok.access) throw new K.KitStepError('로그인 세션 없음 — 대표 장면이 앞에서 섰다');
+    let hits = 0;
+    h503 = (route) => {
+      hits += 1;
+      return route.fulfill({ status: 503, contentType: 'application/json', body: '{}' });
+    };
+    await kb.page.route(IS_SEATS, h503);
+    const look503 = await companyLook(kb.page);
+    const o = { routeHits: hits, ...look503, band: await errBand(kb.page) };
+    const pass = JUDGE.companyPlan503(o);
+    rec(st, 'companyPlan503', { pass, got: pass ? o : { ...o, dx: diag(kb) } });
+  } catch (e) {
+    dev(st, 'companyPlan503', step2, e);
+  } finally {
+    if (kb && h503) await kb.page.unroute(IS_SEATS, h503).catch((e) => console.log(`K 닫힌문 계정 한도 503 가로챔 풀기 실패 ${L.errorName(e)}`));
+  }
+}
+
 // ── 🔴 갈래 T 장면 — 판매 역할 직원 첫 화면 G12(새 직원 장면이 다 끝난 뒤 · 사원 역할 칸만 바꿈) ──
+//   🔴 20261225 갈래 B(⑫ · G-6) — 뜻이 바뀜: 역할은 손대지 않고(User 그대로) 「회계」 · 「수금」 조회를 켠다. 끝에 그 두 줄을 지운다.
 async function sceneSales(st) {
   const step = { now: '준비 확인' };
   let kb = null;
+  let granted = false;
   try {
     if (!st.prepOk) throw new K.KitStepError(`준비 실패 — ${st.prepWhy}`);
-    step.now = '판매 역할로 바꿈(시험 DB 사원 역할 칸)';
-    setSalesRole(st);
+    // ⬛ [낡은 줄 · 20261225 갈래 B ⑫] step.now = '판매 역할로 바꿈(시험 DB 사원 역할 칸)'; setSalesRole(st);
+    step.now = '회계 · 수금 조회 권한 켬(시험 DB 권한 두 줄)';
+    granted = true; // 넣다가 서도 끝에서 지운다
+    grantCards(st);
     step.now = '브라우저 열기 · 화면 로그인';
     kb = await openCtx(st, 'S3SALES');
     const s = await loginScreen(kb, ID.fresh, st.freshPw);
-    const salesTok = jwtHasRole(kb.tok.access, SALES_ROLE);
-    if (kb.login.seen === 0 || kb.login.terms !== false || !salesTok) {
-      throw new K.KitStepError(`못 만듦 — 판매 역할 로그인 아님(로그인 응답 ${kb.login.seen}회 · 약관 필요=${kb.login.terms} · 출입증 역할 판매=${salesTok})`);
+    // ⬛ [낡은 줄 · 20261225 갈래 B ⑫] const salesTok = jwtHasRole(kb.tok.access, SALES_ROLE);
+    // ⬛ if (kb.login.seen === 0 || kb.login.terms !== false || !salesTok) {
+    // ⬛   throw new K.KitStepError(`못 만듦 — 판매 역할 로그인 아님(로그인 응답 ${kb.login.seen}회 · 약관 필요=${kb.login.terms} · 출입증 역할 판매=${salesTok})`);
+    // ⬛ }
+    //   역할 명단(화면 거름 목록) 밖 역할이어야 이 장면이 뜻이 있다 — 명단으로 되돌리면 카드가 숨어 빨강.
+    const staffTok = jwtHasRole(kb.tok.access, STAFF_ROLE) && !jwtHasRole(kb.tok.access, SALES_ROLE);
+    if (kb.login.seen === 0 || kb.login.terms !== false || !staffTok) {
+      throw new K.KitStepError(`못 만듦 — 역할 User 로그인 아님(로그인 응답 ${kb.login.seen}회 · 약관 필요=${kb.login.terms} · 출입증 역할 User=${staffTok})`);
     }
+    const bf = await briefLook(kb.page); // 닫기 전에 본다
     await DC.closeBriefing(kb.page, kb.br, 3000);
     const lk = await landLook(kb, s.landAt);
     const cd = await cards(kb.page);
     // ⬛ [낡은 줄 · 갈래 B2 이전] const o = gather(kb, s, lk, await docsNow(kb), { hero: cd.hero, labels: cd.labels, notice: cd.notice, role: SALES_ROLE });
     const docs = await docsNow(kb);
     const sn = snackTally(await seenSnacks(kb.page)); // 🔴 갈래 B2(D17 ⓒ)
-    const o = gather(kb, s, lk, docs, { hero: cd.hero, labels: cd.labels, notice: cd.notice, role: SALES_ROLE, ...sn });
-    const pass = JUDGE.sales(o);
+    // ⬛ [낡은 줄 · 20261225 갈래 B ⑫] const o = gather(kb, s, lk, docs, { hero: cd.hero, labels: cd.labels, notice: cd.notice, role: SALES_ROLE, ...sn });
+    const o = gather(kb, s, lk, docs, { hero: cd.hero, labels: cd.labels, notice: cd.notice, role: STAFF_ROLE, ...sn, ...bf, ...(await calLook(kb.page)) });
+    // ⬛ [낡은 줄 · 20261225 갈래 B ⑫] const pass = JUDGE.sales(o);
+    const pass = JUDGE.sales(o) && CAL_JUDGE.open(o);
     sceneLog(kb, 'sales-home', { ...o, pass });
+    console.log(`K 닫힌문 장면 sales-home ${calShow(o)}`);
     // ⬛ [낡은 줄 · 갈래 B2 이전] const got = gotOf(o, ['where', 'path', 'hero', 'labels', 'notice', 'sf403', 'sfReq', 'band3', 'band10', 'appErr']);
     // ⬛ [낡은 줄 · B2 고침 1 이전] const got = gotOf(o, ['where', 'path', 'hero', 'labels', 'notice', 'sf403', 'sfReq', 'band3', 'band10', 'appErr', 'f403n', 'h403', 'forbidSeen', 'f403list']);
-    const got = gotOf(o, ['where', 'path', 'hero', 'labels', 'notice', 'sf403', 'sfReq', 'band3', 'band10', 'appErr', 'f403n', 'h403', 'forbidSeen', 'seenErr', 'mcReq', 'f403list']);
+    // ⬛ [낡은 줄 · 20261225 갈래 B ⑫] const got = gotOf(o, ['where', 'path', 'hero', 'labels', 'notice', 'sf403', 'sfReq', 'band3', 'band10', 'appErr', 'f403n', 'h403', 'forbidSeen', 'seenErr', 'mcReq', 'f403list']);
+    const got = gotOf(o, ['where', 'path', 'hero', 'labels', 'notice', 'calDenied', 'briefDenied', 'briefNoView', 'sf403', 'sfReq', 'band3', 'band10', 'appErr', 'f403n', 'h403', 'forbidSeen', 'seenErr', 'mcReq', 'f403list']);
     rec(st, 'sales', { pass, got: pass ? got : { ...got, dx: diag(kb) } });
   } catch (e) {
     dev(st, 'sales', step, e);
   } finally {
     if (kb) await closeKb(st, kb);
+    if (granted) revokeCards(st); // 뒤 장면(approval-view-home · back-restore)은 권한 0 직원 그대로
   }
 }
 
@@ -2129,16 +2501,19 @@ async function scenePhone(st) {
     step.now = '로그인한 휴대폰 옛 주소';
     const before = kb.oldReq;
     await kb.page.goto(`${K.BASE}/m/device-register?t=${t}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
-    const notice = await seen(kb.page, PHONE_NOTICE);
+    // ⬛ [낡은 줄 · 12-25 주소 닫음(DF-E-001-③)] const notice = await seen(kb.page, PHONE_NOTICE);
+    const homeEnd = Date.now() + TEXT_MS;
+    while (K.pathOf(kb.page.url()).split('?')[0] !== HOME_PATH && Date.now() < homeEnd) await K.sleep(250);
     await K.sleep(2000);
     const signed = {
       path: K.pathOf(kb.page.url()).split('?')[0],
-      notice,
+      notice: await kb.page.getByText(PHONE_NOTICE, { exact: false }).count(),
       oldAsk: await kb.page.getByText(PHONE_OLD_ASK, { exact: false }).count(),
       oldRequests: kb.oldReq - before,
       errBand: await errBand(kb.page),
     };
-    const signedPass = signed.notice && signed.oldAsk === 0 && signed.oldRequests === 0 && signed.errBand === false;
+    // ⬛ [낡은 줄 · 12-25 주소 닫음] const signedPass = signed.notice && signed.oldAsk === 0 && signed.oldRequests === 0 && signed.errBand === false;
+    const signedPass = JUDGE.phoneSigned(signed);
     const pass = anonPass && signedPass;
     rec(st, 'phone', { pass, got: pass ? { anon, signed } : { anon, signed, dx: diag(kb) } });
   } catch (e) {
@@ -2279,7 +2654,7 @@ async function main() {
     K.fillDevice(st.r, [KEY.home, KEY.update, KEY.welcome, KEY.phone, KEY.gate,
       KEY.termsFirst, KEY.termsSlow, KEY.relogin, KEY.loginDirect, KEY.dialog, KEY.owner, KEY.owner503, KEY.sales,
       // ⬛ [낡은 줄 · HQA 보류 고침 전]   KEY.ownerJson], `단언 전 실패 — ${pre}`); // 🔴 갈래 B2 — 새 키 owner-json
-      KEY.ownerJson, KEY.termsSlowProg, KEY.stopAfterLogin, KEY.backRestore], `단언 전 실패 — ${pre}`); // 🔴 갈래 B2 — 새 키 owner-json · 🔴 HQA 보류 고침 — 새 키 셋
+      KEY.ownerJson, KEY.termsSlowProg, KEY.stopAfterLogin, KEY.backRestore, KEY.companyPlan, KEY.companyPlan503, KEY.termsGate, KEY.termsGateOpen, KEY.termsLogout, KEY.termsSaveFail], `단언 전 실패 — ${pre}`); // 🔴 갈래 B2 — 새 키 owner-json · 🔴 HQA 보류 고침 — 새 키 셋
   } else {
     await sceneHome(st);
     await sceneUpdate(st);
@@ -2307,6 +2682,8 @@ async function main() {
     await sceneTerms(st);
     // 🔴 HQA 보류 고침 · 길 A2(⑪) — 약관 미동의 직원 그대로(약관 두 장면 뒤 · 새 계정 0)
     await sceneStopAfterLogin(st);
+    // DF-E-323-⑷ (12-25) — 이 직원의 마지막 장면(끝에 약관에 동의한다)
+    await sceneTermsGate(st);
   }
   await probes(st); // 브라우저 없이도 돈다
   K.fillDevice(st.r, allKeys, '경우 끝 뒤 남은 키(있으면 장치 오류)');
@@ -2362,3 +2739,8 @@ module.exports.decodeStoredToken = decodeStoredToken;
 module.exports.tokFromStore = tokFromStore;
 // 🔴 DF-E-382 v2 [4] 반려(12-21) — 거절 → 로그아웃 실패 1 → endCode 1 을 자체시험(K-C382c)이 closeKb 로 직접 잰다(덧붙임만)
 module.exports.closeKb = closeKb;
+// 🔴 20261225 갈래 B(⑫ · G-8) — 달력 판정(순수 · 덧붙임만)
+module.exports.CAL_JUDGE = CAL_JUDGE;
+// DF-E-323-⑷ (12-25) — 틀 감시 스크립트를 자체시험(K-C32a)이 실제로 돌린다(덧붙임만)
+module.exports.SHELL_INIT = SHELL_INIT;
+module.exports.PATHS = Object.freeze({ HOME_PATH, UPDATE_PATH, WELCOME_PATH, TERMS_PATH, BIZ_PATH, CHAT_PATH, LOGIN_PATH }); // 자체시험 K-C32b

@@ -56,9 +56,14 @@
                 </MudSelect>
             </MudItem>
             <MudItem xs="12">
+                @* ⬛ 20261223 F-S 순 5(DF-B-131-⑷) — 옛 안내 글. 주민번호 꼴은 이제 가려서 저장된다(거부 아님) → 동작과 어긋나 바꿈.
                 <MudTextField T="string" @bind-Value="_body" Label="들은 말 그대로 (필수)" Variant="Variant.Outlined"
                               Lines="4" MaxLength="2000" Counter="2000"
                               HelperText="주민번호·카드·계좌 같은 숫자는 적지 마세요(저장이 거부됩니다)" />
+                *@
+                <MudTextField T="string" @bind-Value="_body" Label="들은 말 그대로 (필수)" Variant="Variant.Outlined"
+                              Lines="4" MaxLength="2000" Counter="2000"
+                              HelperText="주민번호는 가려서 저장됩니다 · 카드·계좌·사업자번호 같은 숫자는 적지 마세요(저장이 거부됩니다)" />
             </MudItem>
         </MudGrid>
     </DialogContent>

@@ -9,6 +9,8 @@
 <CascadingAuthenticationState>
     <AuthorizeView>
         <Authorized>
+            @* 약관 문 (DF-E-323-⑷ · PL-080 · DC-753) — 동의하기 전에는 메뉴 · 브리핑 · 업데이트 창 · 본문을 만들지 않는다. *@
+            <TermsConsentGate>
             <div class="hitpan-shell">
 
                 @* PC 전용 사이드바 — 모바일에서 CSS로 숨김 *@
@@ -39,8 +41,8 @@
                     @* WS-12 1클릭 통신 봉합 배너 (헌법 #27 정합) *@
                     <CommsRecoveryBanner />
 
-                    @* 헌법 #24 약관 v2.0.0 미동의 안내 배너 *@
-                    <TermsConsentBanner />
+                    @* ⬛ [낡은 줄 · DF-E-323-⑷] 헌법 #24 약관 v2.0.0 미동의 안내 배너 — 위 약관 문이 대신한다(같은 것을 두 번 묻지 않게).
+                         `<TermsConsentBanner />` *@
 
                     @* 작14 B-1 N-8 — 「안 읽은 CS 답 N」 전역 표시 (R-7: 안 보이면 쪽지는 안 만든 것보다 나쁘다) *@
                     <CsReplyBadge />
@@ -100,6 +102,7 @@
                     <MobileBottomNav />
                 </div>
             </div>
+            </TermsConsentGate>
         </Authorized>
         <Authorizing>
             <div style="display:flex;justify-content:center;align-items:center;height:100vh">

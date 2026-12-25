@@ -15,6 +15,7 @@
 @inject UpdatePromptBus PromptBus
 @* 20261005작5 §5-4 — 「직원 계정 관리」 단계 읽기(AccountLinkApi · DI 등록 없이) *@
 @inject ILogger<AccountLinkApi> LinkLog
+@inject ILogger<Sidebar> Logger
 @implements IDisposable
 
 @*
@@ -660,7 +661,8 @@
         {
             _csHqUnread = 0;
             _csReplyUnread = 0;
-            Console.Error.WriteLine($"[Sidebar] CS 안읽음 수 조회 실패: {ex.GetType().Name}: {ex.Message}");   // #15
+            // ⬛ [낡은 줄 · DF-E-381 · 화면 아래 오류 띠를 켠다] Console.Error.WriteLine($"[Sidebar] CS 안읽음 수 조회 실패: {ex.GetType().Name}: {ex.Message}");
+            Logger.LogWarning(ex, "[Sidebar] CS 안읽음 수 조회 실패");   // #15
         }
     }
 
@@ -706,7 +708,8 @@
         catch (Exception _hp15Ex)
         {
             // §원칙 #15 빈 catch 금지 — 흔적은 남기되 화면은 막지 않는다.
-            Console.Error.WriteLine("[HP15][Sidebar/Version] " + _hp15Ex.GetType().Name + ": " + _hp15Ex.Message);
+            // ⬛ [낡은 줄 · DF-E-381 · 화면 아래 오류 띠를 켠다] Console.Error.WriteLine("[HP15][Sidebar/Version] " + _hp15Ex.GetType().Name + ": " + _hp15Ex.Message);
+            Logger.LogWarning(_hp15Ex, "[Sidebar/Version] 버전 조회 실패");
         }
     }
 

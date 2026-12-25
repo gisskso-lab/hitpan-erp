@@ -32,6 +32,39 @@ public sealed class UsersLevelModel
     /// <c>false</c> 일 때만 사이드바가 결재 대기 수를 안 부른다 · <c>null</c>(못 읽음 · 옛 서버) = 옛 동작(부르고 서버가 판정).
     /// </summary>
     public bool? ApprovalView { get; set; }
+
+    /// <summary>
+    /// 20261225 직원 권한 갈래 B §3-2 — 내가 볼 수 있는 메뉴 코드(대표 = 전부 · 직원 = 「조회」 가 켜진 것 · 서버 <c>GetViewableMenusAsync</c>).
+    /// <c>null</c>(못 읽음 · 옛 서버) = 옛 동작(부르고 서버가 판정).
+    /// </summary>
+    // ⬛ [낡은 줄 · 20261225 고침] public List<string>? ViewMenus { get; set; } — 칸이 없는 것(옛 서버)과 null 로 온 것(판정 실패)이 같아 보였다.
+    public List<string>? ViewMenus
+    {
+        get => _viewMenus;
+        set
+        {
+            _viewMenus = value;
+            _viewMenusFailed = value is null;
+        }
+    }
+
+    private List<string>? _viewMenus;
+    // 서버가 칸을 보냈는데 값이 null = 판정을 못 했다. 칸이 아예 없으면(옛 서버) 위 set 이 안 불려 false 그대로다.
+    private bool _viewMenusFailed;
+
+    /// <summary>
+    /// 20261225 — 금액을 그리는 화면용. 참 = 볼 수 있음(칸이 없는 옛 서버 포함 = 옛 동작) · 거짓 = 못 봄 ·
+    /// <c>null</c> = <b>판정을 못 받음</b>(응답 실패 또는 서버 판정 실패) → 부르되, 값을 받은 뒤에만 그린다.
+    /// </summary>
+    public static bool? CanViewOrUnknown(UsersLevelModel? me, string menuCode) =>
+        me is null || me._viewMenusFailed ? null : CanView(me, menuCode);
+
+    /// <summary>
+    /// 이 메뉴를 부르기 전에 거를까 — 볼 수 있으면 참. 못 읽었으면(<paramref name="me"/> 또는 목록이 <c>null</c>) 참(부르고 서버가 판정).
+    /// 화면 편의일 뿐 막는 것은 서버다.
+    /// </summary>
+    public static bool CanView(UsersLevelModel? me, string menuCode) =>
+        me?.ViewMenus is not { } menus || menus.Contains(menuCode, StringComparer.OrdinalIgnoreCase);
 }
 
 /// <summary>[구독계정추가] 창이 읽는 숫자(GET api/users/seat-subscription · 3단계 전용).</summary>
@@ -132,23 +165,40 @@ public static class AccountLinkLabels
 /// 20261005작5 §8-8 — 임시 비밀번호 한 곳. [직원 계정 관리](Users.razor 두 칸)와 사원관리 [계정 만들기]가 같은 함수를 쓴다.
 /// </summary>
 /// <remarks>⬛ 종전: 두 화면이 각자 <c>new Random()</c> 으로 뽑았다(CodeQL cs/insecure-randomness 3건) — 문자표·12자는 그대로,
-/// 뽑는 방법만 <see cref="System.Security.Cryptography.RandomNumberGenerator.GetInt32(int)"/> 로 바꿨다.</remarks>
+/// 뽑는 방법만 <see cref="System.Security.Cryptography.RandomNumberGenerator.GetInt32(int)"/> 로 바꿨다.
+/// <para>20261225 (DF-E-003-⑵) — 서버는 대문자 · 숫자 · 특수문자를 하나씩 요구하는데(<c>UserService.ValidatePassword</c>) 12자를 통째로
+/// 아무렇게나 뽑아 규칙에 안 맞는 값이 자주 나왔다. 종류마다 하나씩 먼저 뽑고 나머지를 채운 뒤 자리를 섞는다. 글자 모음 · 길이는 그대로.</para></remarks>
 public static class AccountTempPassword
 {
     /// <summary>헷갈리는 글자(I·l·O·0·1)를 뺀 문자표 — 종전 두 화면과 같은 글자.</summary>
-    private const string Chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$";
+    // ⬛ [낡은 줄 · 20261225 나눔] private const string Chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$"; — 이어 붙이면 같은 글자다.
+    private const string Chars = Upper + Lower + Digits + Special;
+    private const string Upper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+    private const string Lower = "abcdefghijkmnpqrstuvwxyz";
+    private const string Digits = "23456789";
+    private const string Special = "!@#$";
 
     /// <summary>임시 비밀번호 길이 — 종전 그대로 12자.</summary>
     public const int Length = 12;
 
-    /// <summary>임시 비밀번호 한 개.</summary>
+    /// <summary>임시 비밀번호 한 개 — 대문자 · 소문자 · 숫자 · 특수문자가 하나 이상씩 들어 있다.</summary>
     public static string New()
     {
         var buf = new char[Length];
-        for (var i = 0; i < buf.Length; i++)
-            buf[i] = Chars[System.Security.Cryptography.RandomNumberGenerator.GetInt32(Chars.Length)];
+        // ⬛ [낡은 줄 · 20261225 고침] for (var i = 0; …) buf[i] = Chars[…]; — 12자 전부를 한 모음에서 뽑아 빠지는 종류가 있었다.
+        buf[0] = Pick(Upper);
+        buf[1] = Pick(Lower);
+        buf[2] = Pick(Digits);
+        buf[3] = Pick(Special);
+        for (var i = 4; i < buf.Length; i++)
+            buf[i] = Pick(Chars);
+        // 앞 네 자리의 종류가 늘 같으면 짐작하기 쉬워진다 → 자리를 섞는다.
+        System.Security.Cryptography.RandomNumberGenerator.Shuffle(buf.AsSpan());
         return new string(buf);
     }
+
+    private static char Pick(string from) =>
+        from[System.Security.Cryptography.RandomNumberGenerator.GetInt32(from.Length)];
 }
 
 /// <summary>

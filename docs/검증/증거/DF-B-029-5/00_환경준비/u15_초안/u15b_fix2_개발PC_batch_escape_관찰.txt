@@ -1,0 +1,167 @@
+# 개발 PC 실물 관찰 (12-23 밤 KST) - MariaDB 11.4.10 (C:\Program Files\MariaDB 11.4\bin) · 실측팀 · 실측 PC 실행 0 · 운영 접속 0 · 3306/3307 접속 0
+# 방법 1 = u15b_fix2_개발PC_probe_batch_escape.ps1 (sha256 64eb5d88b035ba5cc2999f5ffb654051f69c62d7817370522b8cdb3b6eb66c98) : 스크래치 datadir 를 mariadb-install-db 로 새로 만들고 mariadbd 를 일반 프로세스(127.0.0.1:3391 · --skip-name-resolve)로 띄움
+#   -> 같은 질의를 인자 4 꼴(V1 = eab656dd 그대로 --batch --skip-column-names / V2 = +--raw / V3 = --batch 없음 / V4 = --batch 없음 +--raw)로 보내 stdout 바이트를 셈(ProcessStartInfo · 파이프)
+#   + 같은 호출을 u15b 와 같은 꼴(PS 5.1 '& exe 2>&1' · ErrorRecord 가름)로 받아 탭 나누기 칸 수 · datadir -like 를 셈 · 끝에 띄운 그 pid 만 admin shutdown · 스크래치 지움
+# 방법 2 = u15b_fix2_개발PC_real_u15b_run.ps1 (sha256 b4c097bc3ff0104187d2ae72ca1e4e915c9eae3f3eb2f80d80737cf36b57a5c6) : 실제 u15b_db.ps1 (앞 판 eab656dd / 새 판) 을 -Root <스크래치> -Port 3392 로 실물 MariaDB 에 돌림 -> 그 run 의 pid 파일 pid 가 스크래치 명령줄인지 확인 뒤 그 pid 만 끔 · 스크래치 지움
+# 이 PC 이름은 =COMPUTERNAME 으로 가림 · 비밀번호 칸 읽기 0
+## 방법 1 원본 (probe_out.txt 그대로 · 이 PC 이름만 가림)
+client_version=C:\Program Files\MariaDB 11.4\bin\mariadb.exe from 11.4.10-MariaDB, client 15.2 for Win64 (AMD64), source revision 054a893f1645b77e52a329a7fc8cf614eebd1fad
+port=3391 listen_before=0
+before 3306_listen=0 3307_listen=::/6364,0.0.0.0/6364 mariadbd_pids=
+base_exists_before=False
+installdb_exit=0
+myini_exists=True
+server_pid=23684
+listen_after_sec=1
+up=True listen_addr=127.0.0.1
+BYTES V1_eab656dd_batch_skipcol Q1_u15b exit=0 stderr_len=0 len=46 tab09=0 bslash5c=4 lf0a=1
+HEX   V1_eab656dd_batch_skipcol Q1_u15b 31 31 2e 34 2e 31 30 2d 4d 61 72 69 61 44 42 5c 74 33 33 39 31 5c 74 31 32 37 2e 30 2e 30 2e 31 5c 74 4f 46 46 5c 74 6c 61 74 69 6e 31 0a
+PS    V1_eab656dd_batch_skipcol Q1_u15b stdout_lines=1 stderr_lines=0 split_tab_fields=1 bslash_chars=4
+BYTES V1_eab656dd_batch_skipcol QDD_u15b exit=0 stderr_len=0 len=104 tab09=0 bslash5c=26 lf0a=1
+PS    V1_eab656dd_batch_skipcol QDD_u15b stdout_lines=1 stderr_lines=0 split_tab_fields=1 bslash_chars=26 like_datadir=False expected_bslash_in_path=13
+BYTES V1_eab656dd_batch_skipcol QD4_u15d_shape exit=0 stderr_len=0 len=26 tab09=0 bslash5c=7 lf0a=1
+HEX   V1_eab656dd_batch_skipcol QD4_u15d_shape 32 5c 74 6e 6f 6e 65 5c 74 35 5c 74 32 5c 74 32 5c 74 32 5c 74 32 5c 74 32 0a
+PS    V1_eab656dd_batch_skipcol QD4_u15d_shape stdout_lines=1 stderr_lines=0 split_tab_fields=1 bslash_chars=7
+BYTES V1_eab656dd_batch_skipcol QNL_count exit=0 stderr_len=0 len=2 tab09=0 bslash5c=0 lf0a=1
+HEX   V1_eab656dd_batch_skipcol QNL_count 32 0a
+PS    V1_eab656dd_batch_skipcol QNL_count stdout_lines=1 stderr_lines=0 split_tab_fields=1 bslash_chars=0 value=2
+BYTES V2_batch_skipcol_raw Q1_u15b exit=0 stderr_len=0 len=42 tab09=4 bslash5c=0 lf0a=1
+HEX   V2_batch_skipcol_raw Q1_u15b 31 31 2e 34 2e 31 30 2d 4d 61 72 69 61 44 42 09 33 33 39 31 09 31 32 37 2e 30 2e 30 2e 31 09 4f 46 46 09 6c 61 74 69 6e 31 0a
+PS    V2_batch_skipcol_raw Q1_u15b stdout_lines=1 stderr_lines=0 split_tab_fields=5 bslash_chars=0
+BYTES V2_batch_skipcol_raw QDD_u15b exit=0 stderr_len=0 len=91 tab09=0 bslash5c=13 lf0a=1
+PS    V2_batch_skipcol_raw QDD_u15b stdout_lines=1 stderr_lines=0 split_tab_fields=1 bslash_chars=13 like_datadir=True expected_bslash_in_path=13
+BYTES V2_batch_skipcol_raw QD4_u15d_shape exit=0 stderr_len=0 len=19 tab09=7 bslash5c=0 lf0a=1
+HEX   V2_batch_skipcol_raw QD4_u15d_shape 32 09 6e 6f 6e 65 09 35 09 32 09 32 09 32 09 32 09 32 0a
+PS    V2_batch_skipcol_raw QD4_u15d_shape stdout_lines=1 stderr_lines=0 split_tab_fields=8 bslash_chars=0
+BYTES V2_batch_skipcol_raw QNL_count exit=0 stderr_len=0 len=2 tab09=0 bslash5c=0 lf0a=1
+HEX   V2_batch_skipcol_raw QNL_count 32 0a
+PS    V2_batch_skipcol_raw QNL_count stdout_lines=1 stderr_lines=0 split_tab_fields=1 bslash_chars=0 value=2
+BYTES V3_nobatch_skipcol Q1_u15b exit=0 stderr_len=0 len=46 tab09=0 bslash5c=4 lf0a=1
+HEX   V3_nobatch_skipcol Q1_u15b 31 31 2e 34 2e 31 30 2d 4d 61 72 69 61 44 42 5c 74 33 33 39 31 5c 74 31 32 37 2e 30 2e 30 2e 31 5c 74 4f 46 46 5c 74 6c 61 74 69 6e 31 0a
+PS    V3_nobatch_skipcol Q1_u15b stdout_lines=1 stderr_lines=0 split_tab_fields=1 bslash_chars=4
+BYTES V3_nobatch_skipcol QDD_u15b exit=0 stderr_len=0 len=104 tab09=0 bslash5c=26 lf0a=1
+PS    V3_nobatch_skipcol QDD_u15b stdout_lines=1 stderr_lines=0 split_tab_fields=1 bslash_chars=26 like_datadir=False expected_bslash_in_path=13
+BYTES V3_nobatch_skipcol QD4_u15d_shape exit=0 stderr_len=0 len=26 tab09=0 bslash5c=7 lf0a=1
+HEX   V3_nobatch_skipcol QD4_u15d_shape 32 5c 74 6e 6f 6e 65 5c 74 35 5c 74 32 5c 74 32 5c 74 32 5c 74 32 5c 74 32 0a
+PS    V3_nobatch_skipcol QD4_u15d_shape stdout_lines=1 stderr_lines=0 split_tab_fields=1 bslash_chars=7
+BYTES V3_nobatch_skipcol QNL_count exit=0 stderr_len=0 len=2 tab09=0 bslash5c=0 lf0a=1
+HEX   V3_nobatch_skipcol QNL_count 32 0a
+PS    V3_nobatch_skipcol QNL_count stdout_lines=1 stderr_lines=0 split_tab_fields=1 bslash_chars=0 value=2
+BYTES V4_nobatch_skipcol_raw Q1_u15b exit=0 stderr_len=0 len=42 tab09=4 bslash5c=0 lf0a=1
+HEX   V4_nobatch_skipcol_raw Q1_u15b 31 31 2e 34 2e 31 30 2d 4d 61 72 69 61 44 42 09 33 33 39 31 09 31 32 37 2e 30 2e 30 2e 31 09 4f 46 46 09 6c 61 74 69 6e 31 0a
+PS    V4_nobatch_skipcol_raw Q1_u15b stdout_lines=1 stderr_lines=0 split_tab_fields=5 bslash_chars=0
+BYTES V4_nobatch_skipcol_raw QDD_u15b exit=0 stderr_len=0 len=91 tab09=0 bslash5c=13 lf0a=1
+PS    V4_nobatch_skipcol_raw QDD_u15b stdout_lines=1 stderr_lines=0 split_tab_fields=1 bslash_chars=13 like_datadir=True expected_bslash_in_path=13
+BYTES V4_nobatch_skipcol_raw QD4_u15d_shape exit=0 stderr_len=0 len=19 tab09=7 bslash5c=0 lf0a=1
+HEX   V4_nobatch_skipcol_raw QD4_u15d_shape 32 09 6e 6f 6e 65 09 35 09 32 09 32 09 32 09 32 09 32 0a
+PS    V4_nobatch_skipcol_raw QD4_u15d_shape stdout_lines=1 stderr_lines=0 split_tab_fields=8 bslash_chars=0
+BYTES V4_nobatch_skipcol_raw QNL_count exit=0 stderr_len=0 len=2 tab09=0 bslash5c=0 lf0a=1
+HEX   V4_nobatch_skipcol_raw QNL_count 32 0a
+PS    V4_nobatch_skipcol_raw QNL_count stdout_lines=1 stderr_lines=0 split_tab_fields=1 bslash_chars=0 value=2
+USERS User | host_br | is_role
+USERS PUBLIC | [] | Y
+USERS mariadb.sys | [localhost] | N
+USERS root | [127.0.0.1] | N
+USERS root | [::1] | N
+USERS root | [=COMPUTERNAME] | N
+USERS root | [localhost] | N
+NONLOCAL PUBLIC@[] is_role=Y
+NONLOCAL root@[=COMPUTERNAME] is_role=N
+admin_shutdown_exit=0
+server_gone_after_sec=1
+base_removed=True
+after port_listen=0
+after 3306_listen=0 3307_listen=::/6364,0.0.0.0/6364 mariadbd_pids= same_as_before=True
+## 방법 2-a 앞 판 u15b eab656dd 를 실물에 (real_old2.txt 그대로)
+real_root_exists_before=False
+U15B U15B_begin_utc=2026-12-23T13:40:36Z
+U15B U15B_begin_kst=2026-12-23T22:40:36+09:00
+U15B B_port=3392
+U15B B0_installdb=mariadb-install-db.exe
+U15B B0_server=mariadbd.exe
+U15B B0_client=mariadb.exe
+U15B B0_admin=mariadb-admin.exe
+U15B B0_proc_mariadbd_before=0
+U15B B0_port_listen_before=0
+U15B B0_3306_listen_count=0
+U15B B0_3306_listen_addrs=
+U15B B0_dbdir_exists_before=False
+U15B B1_installdb_exit=0
+U15B B1_installdb_log_lines=4
+U15B B1_myini_keys=[mysqld],datadir,port,[client],port,plugin-dir
+U15B B2_pid=21056
+U15B B2_listen_after_sec=2
+U15B B2_listen_addr=127.0.0.1
+U15B B3_q1_exit=0
+U15B B3_q1_stderr_lines=0 first=none
+U15B B3_q1_stdout_lines=1
+U15B B3_q1_parse=no
+U15B HALT=yes reason=q1
+U15B B3_datadir_is_u15=no
+U15B HALT=yes reason=datadir
+U15B B3_nonlocal_user_count=2
+U15B B9_3306_listen_count=0
+U15B B9_3306_same_as_B0=yes
+U15B B9_svc_MariaDB=other
+U15B B9_client_stderr_lines_total=0 first_words=none
+U15B ERR_count=0
+U15B HALT_final=True
+U15B DONE exit=0
+teardown pid_is_own_scratch_server=True
+teardown admin_exit=0
+teardown gone=True
+teardown realrun_removed=True port_listen_after=0
+## 방법 2-b 새 판 u15b (--raw) 를 실물에 (real_new.txt 그대로)
+real_root_exists_before=False
+U15B U15B_begin_utc=2026-12-23T13:40:49Z
+U15B U15B_begin_kst=2026-12-23T22:40:49+09:00
+U15B B_port=3392
+U15B B0_installdb=mariadb-install-db.exe
+U15B B0_server=mariadbd.exe
+U15B B0_client=mariadb.exe
+U15B B0_admin=mariadb-admin.exe
+U15B B0_proc_mariadbd_before=0
+U15B B0_port_listen_before=0
+U15B B0_3306_listen_count=0
+U15B B0_3306_listen_addrs=
+U15B B0_dbdir_exists_before=False
+U15B B1_installdb_exit=0
+U15B B1_installdb_log_lines=4
+U15B B1_myini_keys=[mysqld],datadir,port,[client],port,plugin-dir
+U15B B2_pid=23760
+U15B B2_listen_after_sec=2
+U15B B2_listen_addr=127.0.0.1
+U15B B3_q1_exit=0
+U15B B3_q1_stderr_lines=0 first=none
+U15B B3_q1_stdout_lines=1
+U15B B3_version=11.4.10-MariaDB
+U15B B3_port=3392
+U15B B3_bind_address=127.0.0.1
+U15B B3_skip_networking=OFF
+U15B B3_charset_server=latin1
+U15B B3_datadir_is_u15=yes
+U15B B3_nonlocal_user_count=2
+U15B B3_nonlocal_users=PUBLIC@[],root@[=COMPUTERNAME]
+U15B B3_create_db_exit=0
+U15B B3_db_exists=1
+U15B B3_db_table_count=0
+U15B B9_3306_listen_count=0
+U15B B9_3306_same_as_B0=yes
+U15B B9_svc_MariaDB=other
+U15B B9_client_stderr_lines_total=0 first_words=none
+U15B ERR_count=0
+U15B HALT_final=False
+U15B DONE exit=0
+teardown pid_is_own_scratch_server=True
+teardown admin_exit=0
+teardown gone=True
+teardown realrun_removed=True port_listen_after=0
+## 읽는 법 (관찰만 · 판정은 검증팀)
+- V1 Q1: 탭 0x09 = 0 개 · 역슬래시 0x5c = 4 개 · 바이트 '5c 74' (= 글자 \t) 가 칸 사이에 4 번 -> PS 탭 나누기 1 칸 (u15b B3_q1_parse=no 와 같음)
+- V2 Q1 (--raw): 0x09 = 4 · 0x5c = 0 -> 5 칸
+- V1 datadir: 0x5c = 26 (경로 속 13 개가 두 배) -> -like False / V2: 13 -> True
+- V3 (--batch 없음) 도 V1 과 바이트 같음 -> escape 는 --batch 가 아니라 '출력이 터미널 아님' 에서 남 · --raw 만 끔
+- u15d CONCAT_WS 8 칸 꼴: V1 0x09 = 0 (\t 7 개) · 1 칸 / V2 0x09 = 7 · 8 칸
+- 원격 사용자 수(host NOT IN localhost,127.0.0.1,::1) = 이 PC 2 = PUBLIC@[] (is_role=Y · MariaDB 역할 PUBLIC · host 빈 글자) + root@[=COMPUTERNAME] (install-db 가 만든 PC 이름 root) · 실측 PC 는 1 (정체 미확인 -> 새 키 B3_nonlocal_users 로 다음 실행에서 봄)
+- 방법 2-a = 실측 PC 둘째 실행의 B3 줄(stderr 0 · stdout 1 · parse no · datadir no) 을 실물로 그대로 재현 / 2-b = 끝까지 (HALT_final=False)
+- 덤 관찰: @@skip_networking = OFF (기대표의 0 아님) · @@character_set_server = latin1 (install-db 가 만든 my.ini 에 서버 문자셋 줄 없음 · DB 는 CREATE DATABASE 에서 utf8mb4 로 정함)

@@ -124,7 +124,7 @@ if ($null -eq $svc -or $svc.Status -ne 'Running') {
         Write-EventLog -LogName Application -Source HitPanSetup `
             -EntryType Warning -EventId 28008 `
             -Message "Guardian restarted HitPanWatchdog" -ErrorAction SilentlyContinue
-    } catch { }
+    } catch { Write-EventLog -LogName Application -Source HitPanSetup -EntryType Error -EventId 28008 -Message ("Guardian could not start HitPanWatchdog: " + $_.Exception.Message) -ErrorAction SilentlyContinue }
 }
 '@
 # ★ 봉합 20260804작1 P0-2 ([4] 검증팀 적발): Out-File 실패를 trap 에 흘리지 않는다.

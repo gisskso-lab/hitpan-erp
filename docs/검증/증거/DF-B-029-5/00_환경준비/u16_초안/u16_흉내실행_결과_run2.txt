@@ -1,0 +1,77 @@
+﻿U16_begin=2026-12-23T14:04:23Z / 2026-12-23T23:04:23+09:00
+M0_self_sha256=9720318f94f443a5739a98fb78eece98e0f6a83d4fb3b9b9186d9360bd6cb309
+M0_self_sha_match=yes
+M0_js_sha256=037f1d50f68beffa4d158e04d198eeb1e3df43aee770c4ddefc37e661c9b21a6
+M0_js_sha_match=yes
+G1_root=mock_under_temp
+G1_admin_shell=False
+P1_node=yes version=v22.14.0
+P1_playwright=yes version=1.62.1
+P1_ms_playwright_dir=True
+P1_node_procs_before=1
+P1_secret_file=yes
+P1_db_client=mariadb.exe
+P2_api pid_alive=yes listen=127.0.0.1 code=200
+P2_web pid_alive=yes listen=127.0.0.1 code=200
+P3_existing_targets=0
+DB_preA super_admin_active=1 reseller_accounts_active=1 tenants_total=2 exit=0
+NA_exit=0 timed_out=False sec=34
+C1_CLOUDFLARE_API_TOKEN_Process=unset
+C1_CLOUDFLARE_API_TOKEN_User=unset
+C1_CLOUDFLARE_API_TOKEN_Machine=unset
+C1_CLOUDFLARE_ZONE_ID_Process=unset
+C1_CLOUDFLARE_ZONE_ID_User=unset
+C1_CLOUDFLARE_ZONE_ID_Machine=unset
+C1_CLOUDFLARE_ACCOUNT_ID_Process=unset
+C1_CLOUDFLARE_ACCOUNT_ID_User=unset
+C1_CLOUDFLARE_ACCOUNT_ID_Machine=unset
+C1_set_count=0 at=2026-12-23T14:05:03Z / 2026-12-23T23:05:03+09:00
+DB_preB_ACT01 tenants=1 status=active devices=1 etax=1 rewards=1 serial_attempts=1 payments=1 signups=1 exit=0
+DB_preB_TRL01 tenants=1 status=trial devices=1 etax=1 rewards=1 serial_attempts=1 payments=1 signups=1 exit=0
+DB_preB_tenants_total=2 exit=0
+NB_exit=0 timed_out=False sec=30
+DB_postB_ACT01 tenants=0 status=none devices=0 etax=0 rewards=0 serial_attempts=0 payments=0 signups=0 exit=0
+DB_postB_TRL01 tenants=0 status=none devices=0 etax=0 rewards=0 serial_attempts=0 payments=0 signups=0 exit=0
+DB_postB_tenants_total=0 exit=0
+C4_api_delta_lines=4
+C4_api_lines_DNS=0
+C4_api_lines_Cloudflare=0
+C4_api_lines_dnsRevoked=2
+C4_api_lines_fail_or_crit=0
+C4_api_deleted_line_TRL01=1 dnsRevoked=False
+C4_api_deleted_line_ACT01=1 dnsRevoked=False
+C4_web_delete_status=DELETE http://127.0.0.1:5291/api/backoffice/tenants/<TRL01> -> 200 ; DELETE http://127.0.0.1:5291/api/backoffice/tenants/<ACT01> -> 200
+E_L3-1_files=18
+E_L3-3_files=17
+E_L4-2_files=19
+E_L4-1_files=19
+E_photo_moved_to=ev\_photo_not_for_carry count=1
+S_L3-1 login_page status=200 url=/backoffice/login pw_inputs=1
+S_L3-1 login_hq=done attempts=1 path=/admin/tenants login_error=none
+S_L3-1 cookies_before_logout count=2 hitpan_bo=1 names=.AspNetCore.Antiforgery.s3FoP6mltio,hitpan_bo
+S_L3-1 logout_click=clicked doc_or_nonget_responses=GET 200 /backoffice/login ; POST 200 /_blazor/negotiate?negotiateVersion=<v>
+S_L3-1 cookies_after_logout count=2 hitpan_bo=1 names=.AspNetCore.Antiforgery.s3FoP6mltio,hitpan_bo
+S_L3-1 protected_request GET /admin/tenants final_status=200 redirects=0 chain=none
+S_L3-1 state_after_protected url=/admin/tenants | title=고객사 관리 — 히트판 백오피스 | head=고객사 관리 | pw_inputs=0 | nav_links=11
+S_L3-1 cookies_after_protected count=2 hitpan_bo=1 names=.AspNetCore.Antiforgery.s3FoP6mltio,hitpan_bo
+S_L3-3 login_page status=200 url=/backoffice/login pw_inputs=1
+S_L3-3 login_rs=done attempts=1 path=/reseller/customers login_error=none
+S_L3-3 logout_word_text_nodes=0 controls_total=7 controls_with_logout_word=0 logout_icons=0 signout_forms=0 logout_or_signout_hrefs=0 logout_aria_or_title=0 profile_blocks=0
+S_L4-2 login_page status=200 url=/backoffice/login pw_inputs=1
+S_L4-2 login_hq=done attempts=1 path=/admin/tenants login_error=none
+S_L4-2 detail_shows_synthetic name=yes code=yes
+S_L4-2 snackbar_count=1 snackbar_text=고객사 영역 + DNS 영역 정리 완료
+S_L4-2 state_after_delete url=/admin/tenants | title=U15 SYNTH TRIAL 01 — 히트판 백오피스 | head=고객사 관리 | pw_inputs=0 | nav_links=11
+S_L4-1 detail_shows_synthetic name=yes code=yes
+S_L4-1 snackbar_count=1 snackbar_text=고객사 영역 + DNS 영역 정리 완료
+S_L4-1 state_after_delete url=/admin/tenants | title=U15 SYNTH ACTIVE 01 — 히트판 백오피스 | head=고객사 관리 | pw_inputs=0 | nav_links=11
+Z_browser_procs_left=0
+Z_session_end_files=3 browser_closed=3
+Z_profile_dirs_left=0 keep=False
+Z_work_dir_left=False
+Z_node_procs_after=1
+Z_db_client_stderr_lines_total=0
+U16_end=2026-12-23T14:05:39Z / 2026-12-23T23:05:39+09:00
+ERR_count=0
+HALT_final=False reasons=none
+DONE exit=0 code=OK

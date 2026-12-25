@@ -21,8 +21,9 @@
                 @if (_data is not null)
                 {
                     <text>
-                        수금 <strong style="color:#10B981">@_data.Totals.Collection</strong> ·
-                        입금 <strong style="color:#F59E0B">@_data.Totals.Payment</strong> ·
+                        @* 20261225 DC-753 · DF-E-241-⑶ — 못 보는 축은 0 이 아니라 「권한 없음」 *@
+                        수금 <strong style="color:#10B981">@(CollectionHidden ? "권한 없음" : _data.Totals.Collection.ToString())</strong> ·
+                        입금 <strong style="color:#F59E0B">@(PaymentHidden ? "권한 없음" : _data.Totals.Payment.ToString())</strong> ·
                         연차 <strong style="color:#3B82F6">@_data.Totals.Leave</strong> ·
                         이슈 <strong style="color:#A855F7">@_data.Totals.Issue</strong>
                     </text>
@@ -50,11 +51,13 @@
 
     @* 필터 토글 4개 *@
     <div class="hp-ucal-filters">
-        <button class="hp-ucal-filter @(_showCollection ? "active" : "")" style="--c:#10B981"
+        <button class="hp-ucal-filter @(_showCollection && !CollectionHidden ? "active" : "")" style="--c:#10B981"
+                disabled="@CollectionHidden" title="@(CollectionHidden ? "수금 내역을 볼 권한이 없습니다" : null)"
                 @onclick="() => Toggle(0)">
             <span class="hp-ucal-dot" style="background:#10B981"></span>수금
         </button>
-        <button class="hp-ucal-filter @(_showPayment ? "active" : "")" style="--c:#F59E0B"
+        <button class="hp-ucal-filter @(_showPayment && !PaymentHidden ? "active" : "")" style="--c:#F59E0B"
+                disabled="@PaymentHidden" title="@(PaymentHidden ? "입금 내역을 볼 권한이 없습니다" : null)"
                 @onclick="() => Toggle(1)">
             <span class="hp-ucal-dot" style="background:#F59E0B"></span>입금
         </button>
@@ -223,6 +226,9 @@
     [Parameter] public EventCallback<DateTime> OnDayClicked { get; set; }
 
     private UnifiedCalendarModel? _data;
+    // 20261225 DC-753 · DF-E-241-⑶ — 서버가 false 라고 한 것만 「권한 없음」(칸이 없는 옛 응답은 지금처럼 그린다).
+    private bool CollectionHidden => _data?.CollectionVisible == false;
+    private bool PaymentHidden => _data?.PaymentVisible == false;
     private int _year = DateTime.Today.Year;
     private int _month = DateTime.Today.Month;
     private bool _loading = true;

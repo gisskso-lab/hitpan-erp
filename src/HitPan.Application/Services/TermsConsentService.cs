@@ -106,7 +106,11 @@ public class TermsConsentService : ITermsConsentService
 
         if (row is null)
         {
-            return new TermsConsentStatus { HasAgreed = false };
+            return new TermsConsentStatus
+            {
+                HasAgreed = false,
+                HasOlderConsent = await HasOlderConsentAsync(db, tenantId, userId, requiredVersion, ct)
+            };
         }
 
         return new TermsConsentStatus
@@ -122,6 +126,22 @@ public class TermsConsentService : ITermsConsentService
         var status = await GetStatusAsync(tenantId, userId, requiredVersion, ct);
         return status.HasAgreed;
     }
+
+    /// <summary>다른 판의 필수 네 칸에 모두 동의한 줄이 있나 — 약관이 바뀌어 다시 묻는 사람인지 가린다(DC-755).</summary>
+    private static async Task<bool> HasOlderConsentAsync(
+        System.Data.IDbConnection db, string tenantId, string userId, string requiredVersion, CancellationToken ct)
+        => await db.ExecuteScalarAsync<int>(new CommandDefinition(@"
+            SELECT COUNT(*)
+            FROM user_terms_consent
+            WHERE tenant_id = @TenantId
+              AND user_id = @UserId
+              AND terms_version <> @Version
+              AND agree_service = 1
+              AND agree_privacy = 1
+              AND agree_subscription = 1
+              AND agree_data_ownership = 1",
+            new { TenantId = tenantId, UserId = userId, Version = requiredVersion },
+            cancellationToken: ct)) > 0;
 
     private sealed class ConsentRow
     {

@@ -1,0 +1,692 @@
+### STATIC
+S u15b_db.ps1 parse_err=0 case_dup=0 imatch_ops=0 empty_catch=0 exit=0 bom=True cr=0 uesc=0 cred_shape=0 stop_word=0 lines=219 sha256=eab656ddf15bc41cb2b18f00586e57b4eb31d8be6034add63f0ca744475c62d0
+S u15d_seed.ps1 parse_err=0 case_dup=0 imatch_ops=0 empty_catch=0 exit=0 bom=True cr=0 uesc=0 cred_shape=0 stop_word=0 lines=209 sha256=8435c5744cc5640e85caf125e8fdb9d9e05934dd0394c6c57451c9c59c81ce07
+S u15b_reset.ps1 parse_err=0 case_dup=0 imatch_ops=0 empty_catch=0 exit=0 bom=True cr=0 uesc=0 cred_shape=0 stop_word=0 lines=257 sha256=6d9b14bd9bff04fffc68fce2298197d265f586933097fc081832d1fa138baa74
+S u15b_fix_static_and_mock.ps1 parse_err=0 case_dup=0 imatch_ops=0 empty_catch=0 exit=0 bom=True cr=0 uesc=0 cred_shape=0 stop_word=0 lines=234 sha256=0291bd5cf69b0580388e5902410b778fb8f50b48008f2bd102daa28ac0951ed6
+STATIC_bad_total=0
+### MOCK_SETUP
+MOCK_fake_exes=4,4
+MOCK_bcrypt_dll_exists=True
+### CASE A1_old_u15b_warn_real script=old_u15\u15b_db.ps1 warn=real
+U15B_begin_utc=2026-12-23T13:30:48Z
+U15B_begin_kst=2026-12-23T22:30:48+09:00
+B_port=3317
+B0_installdb=mariadb-install-db.exe
+B0_server=mariadbd.exe
+B0_client=mariadb.exe
+B0_admin=mariadb-admin.exe
+B0_proc_mariadbd_before=0
+B0_port_listen_before=0
+B0_3306_listen_count=2
+B0_dbdir_exists_before=False
+B1_installdb_exit=0
+B1_installdb_log_lines=1
+B1_myini_keys=[mysqld],datadir,port,[client],port,plugin-dir
+B2_pid=91001
+B2_listen_after_sec=1
+B2_listen_addr=127.0.0.1
+B3_q1_exit=0
+B3_q1_parse=no
+HALT=yes reason=q1
+B3_datadir_is_u15=no
+HALT=yes reason=datadir
+B3_nonlocal_user_count=WARNING: option --ssl-verify-server-cert is disabled, because of an insecure passwordless login.
+B9_3306_listen_count=2
+B9_svc_MariaDB=run
+ERR_count=0
+HALT_final=True
+DONE exit=0
+CASE_RESULT A1_old_u15b_warn_real lines=28 done=1 err_lines=0 expected_lines_missing=0
+POST A1 dbdir_exists=True pidfile_exists=True db_proc_alive=yes keep_pub_build_sdk=True,True,True
+### CASE A1x_new_u15b_without_reset script=u15_段照\u15b_db.ps1 warn=real
+U15B_begin_utc=2026-12-23T13:30:49Z
+U15B_begin_kst=2026-12-23T22:30:49+09:00
+B_port=3317
+B0_installdb=mariadb-install-db.exe
+B0_server=mariadbd.exe
+B0_client=mariadb.exe
+B0_admin=mariadb-admin.exe
+B0_proc_mariadbd_before=1
+HALT=yes reason=mariadbd_already_running
+B0_port_listen_before=1
+HALT=yes reason=port_busy
+B0_3306_listen_count=2
+B0_3306_listen_addrs=::,0.0.0.0
+B0_dbdir_exists_before=True
+HALT=yes reason=dbdir_exists
+B9_3306_listen_count=2
+B9_3306_same_as_B0=yes
+B9_svc_MariaDB=run
+B9_client_stderr_lines_total=0 first_words=none
+ERR_count=0
+HALT_final=True
+DONE exit=0
+CASE_RESULT A1x_new_u15b_without_reset lines=22 done=1 err_lines=0 expected_lines_missing=0
+### CASE R1_reset_ok_after_old_halt script=u15_段照\u15b_reset.ps1 warn=real
+U15BR_begin_utc=2026-12-23T13:30:49Z
+U15BR_begin_kst=2026-12-23T22:30:49+09:00
+ENV_psver=5.1.26100.10248
+ENV_mock=True
+R_port=3317
+R0_self_sha256=6d9b14bd9bff04fffc68fce2298197d265f586933097fc081832d1fa138baa74
+R0_self_sha_match=yes
+G1_root_ok=mock_under_temp
+R1_3306_listen_count=2
+R1_3306_listen_addrs=::,0.0.0.0
+R1_svc_MariaDB=run
+R1_port_listen_count=1
+R1_port_listen_owner_pids=91001
+R1_proc_mariadbd_count=1
+R1_dbdir_exists=yes
+R1_pidfile_exists=yes
+R1_keep=pub:yes,build:yes,sdk:yes,dl:no,src:no,repo:no
+R2_pid=91001
+R2_state=own
+R2_port_other_owner_count=0
+R2_port_nonloopback_count=0
+R3_admin_shutdown_exit=0
+R3_admin_stdout_lines=0 stderr_lines=0 first=none
+R3_db_gone_after_sec=1
+R4_port_listen_after=0
+R5_dbdir_removed=yes
+R5_pidfile_removed=yes
+R6_3306_listen_count=2
+R6_3306_listen_addrs=::,0.0.0.0
+R6_svc_MariaDB=run
+R6_3306_same=yes
+R6_svc_same=yes
+R6_keep=pub:yes,build:yes,sdk:yes,dl:no,src:no,repo:no
+R6_keep_same=yes
+R6_dbdir_exists=no
+R6_pidfile_exists=no
+R6_port_listen_count=0
+R6_proc_mariadbd_count=0
+R_stopped=True
+ERR_count=0
+HALT_final=False reasons=none
+DONE exit=0 code=OK
+CASE_RESULT R1_reset_ok_after_old_halt lines=42 done=1 err_lines=0 expected_lines_missing=0
+POST R1 dbdir_exists=False pidfile_exists=False db_proc_alive=no_pid_file keep_pub_build_sdk=True,True,True
+### CASE R2_reset_again_no_pid_file script=u15_段照\u15b_reset.ps1 warn=real
+U15BR_begin_utc=2026-12-23T13:30:49Z
+U15BR_begin_kst=2026-12-23T22:30:49+09:00
+ENV_psver=5.1.26100.10248
+ENV_mock=True
+R_port=3317
+R0_self_sha256=6d9b14bd9bff04fffc68fce2298197d265f586933097fc081832d1fa138baa74
+R0_self_sha_match=not_given
+G1_root_ok=mock_under_temp
+R1_3306_listen_count=2
+R1_3306_listen_addrs=::,0.0.0.0
+R1_svc_MariaDB=run
+R1_port_listen_count=0
+R1_port_listen_owner_pids=
+R1_proc_mariadbd_count=0
+R1_dbdir_exists=no
+R1_pidfile_exists=no
+R1_keep=pub:yes,build:yes,sdk:yes,dl:no,src:no,repo:no
+HALT=yes reason=no_pid_file
+R5_remove=skipped
+R6_3306_listen_count=2
+R6_3306_listen_addrs=::,0.0.0.0
+R6_svc_MariaDB=run
+R6_3306_same=yes
+R6_svc_same=yes
+R6_keep=pub:yes,build:yes,sdk:yes,dl:no,src:no,repo:no
+R6_keep_same=yes
+R6_dbdir_exists=no
+R6_pidfile_exists=no
+R6_port_listen_count=0
+R6_proc_mariadbd_count=0
+R_stopped=False
+ERR_count=0
+HALT_final=True reasons=no_pid_file
+DONE exit=0 code=HALT
+CASE_RESULT R2_reset_again_no_pid_file lines=34 done=1 err_lines=0 expected_lines_missing=0
+### CASE A2_new_u15b_warn_real_after_reset script=u15_段照\u15b_db.ps1 warn=real
+U15B_begin_utc=2026-12-23T13:30:49Z
+U15B_begin_kst=2026-12-23T22:30:49+09:00
+B_port=3317
+B0_installdb=mariadb-install-db.exe
+B0_server=mariadbd.exe
+B0_client=mariadb.exe
+B0_admin=mariadb-admin.exe
+B0_proc_mariadbd_before=0
+B0_port_listen_before=0
+B0_3306_listen_count=2
+B0_3306_listen_addrs=::,0.0.0.0
+B0_dbdir_exists_before=False
+B1_installdb_exit=0
+B1_installdb_log_lines=1
+B1_myini_keys=[mysqld],datadir,port,[client],port,plugin-dir
+B2_pid=91002
+B2_listen_after_sec=1
+B2_listen_addr=127.0.0.1
+B3_q1_exit=0
+B3_q1_stderr_lines=0 first=none
+B3_q1_stdout_lines=1
+B3_version=11.4.4-MariaDB
+B3_port=3317
+B3_bind_address=127.0.0.1
+B3_skip_networking=0
+B3_charset_server=utf8mb4
+B3_datadir_is_u15=yes
+B3_nonlocal_user_count=0
+B3_create_db_exit=0
+B3_db_exists=1
+B3_db_table_count=0
+B9_3306_listen_count=2
+B9_3306_same_as_B0=yes
+B9_svc_MariaDB=run
+B9_client_stderr_lines_total=0 first_words=none
+ERR_count=0
+HALT_final=False
+DONE exit=0
+CASE_RESULT A2_new_u15b_warn_real_after_reset lines=38 done=1 err_lines=0 expected_lines_missing=0
+### CASE A4_old_u15d_warn_real script=old_u15\u15d_seed.ps1 warn=real
+U15D_begin_utc=2026-12-23T13:30:50Z
+U15D_begin_kst=2026-12-23T22:30:50+09:00
+D0_schema_migrations_rows=WARNING: option --ssl-verify-server-cert is disabled, because of an insecure passwordless login.
+D0_platform_admins_rows=WARNING: option --ssl-verify-server-cert is disabled, because of an insecure passwordless login.
+D0_tenants_rows=WARNING: option --ssl-verify-server-cert is disabled, because of an insecure passwordless login.
+HALT=yes reason=db_not_empty
+D0_secret_dir_exists_before=no
+D4_ACT01=parse_no
+D4_TRL01=parse_no
+D5_login_check=skipped
+ERR_count=0
+HALT_final=True
+DONE exit=0
+CASE_RESULT A4_old_u15d_warn_real lines=13 done=1 err_lines=0 expected_lines_missing=0
+### CASE A5b_new_u15d_warn_real script=u15_段照\u15d_seed.ps1 warn=real
+U15D_begin_utc=2026-12-23T13:30:50Z
+U15D_begin_kst=2026-12-23T22:30:50+09:00
+D0_schema_migrations_rows=15
+D0_platform_admins_rows=0
+D0_tenants_rows=0
+D0_secret_dir_exists_before=no
+D1_columns_expected=69
+D1_columns_found=69
+D2_rows_sql_sha256=a8b57e8cafb3b281da5080c82eeb362c715e9a5366c463b41da08b0de12a1a7b
+D2_rows_sql_exit=0
+D2_rows_sql_out_lines=0
+D3_secret_file_written=yes
+D3_hash_len=60,60
+D3_accounts_sql_exit=0
+D3_accounts_sql_file_removed=True
+D4_ACT01 tenants=1 status=active devices=1 etax=1 rewards=1 serial_attempts=1 payments=1 signups=1
+D4_TRL01 tenants=1 status=trial devices=1 etax=1 rewards=1 serial_attempts=1 payments=1 signups=1
+D4_accounts platform_admins=1 super_admin_active=1 resellers=1 reseller_accounts_active=1 tenants_total=2 tenants_trial=1
+D5_admin_login_code=200
+D5_reseller_login_code=200
+D9_client_stderr_lines_total=0 first_words=none
+ERR_count=0
+HALT_final=False
+DONE exit=0
+CASE_RESULT A5b_new_u15d_warn_real lines=24 done=1 err_lines=0 expected_lines_missing=0
+### CASE R3_reset_admin_fail_forced script=u15_段照\u15b_reset.ps1 warn=real
+U15BR_begin_utc=2026-12-23T13:30:52Z
+U15BR_begin_kst=2026-12-23T22:30:52+09:00
+ENV_psver=5.1.26100.10248
+ENV_mock=True
+R_port=3317
+R0_self_sha256=6d9b14bd9bff04fffc68fce2298197d265f586933097fc081832d1fa138baa74
+R0_self_sha_match=not_given
+G1_root_ok=mock_under_temp
+R1_3306_listen_count=2
+R1_3306_listen_addrs=::,0.0.0.0
+R1_svc_MariaDB=run
+R1_port_listen_count=1
+R1_port_listen_owner_pids=91002
+R1_proc_mariadbd_count=1
+R1_dbdir_exists=yes
+R1_pidfile_exists=yes
+R1_keep=pub:yes,build:yes,sdk:yes,dl:no,src:no,repo:no
+R2_pid=91002
+R2_state=own
+R2_port_other_owner_count=0
+R2_port_nonloopback_count=0
+R3_admin_shutdown_exit=1
+R3_admin_stdout_lines=0 stderr_lines=1 first=fake-admin:
+R3_state_before_force=own
+R3_db_forced=yes gone=True
+R4_port_listen_after=0
+R5_dbdir_removed=yes
+R5_pidfile_removed=yes
+R6_3306_listen_count=2
+R6_3306_listen_addrs=::,0.0.0.0
+R6_svc_MariaDB=run
+R6_3306_same=yes
+R6_svc_same=yes
+R6_keep=pub:yes,build:yes,sdk:yes,dl:no,src:no,repo:no
+R6_keep_same=yes
+R6_dbdir_exists=no
+R6_pidfile_exists=no
+R6_port_listen_count=0
+R6_proc_mariadbd_count=0
+R_stopped=True
+ERR_count=0
+HALT_final=False reasons=none
+DONE exit=0 code=OK
+CASE_RESULT R3_reset_admin_fail_forced lines=43 done=1 err_lines=0 expected_lines_missing=0
+POST R3 dbdir_exists=False pidfile_exists=False db_proc_alive=no_pid_file keep_pub_build_sdk=True,True,True
+### CASE A3_new_u15b_warn_always script=u15_段照\u15b_db.ps1 warn=always
+U15B_begin_utc=2026-12-23T13:30:52Z
+U15B_begin_kst=2026-12-23T22:30:52+09:00
+B_port=3317
+B0_installdb=mariadb-install-db.exe
+B0_server=mariadbd.exe
+B0_client=mariadb.exe
+B0_admin=mariadb-admin.exe
+B0_proc_mariadbd_before=0
+B0_port_listen_before=0
+B0_3306_listen_count=2
+B0_3306_listen_addrs=::,0.0.0.0
+B0_dbdir_exists_before=False
+B1_installdb_exit=0
+B1_installdb_log_lines=1
+B1_myini_keys=[mysqld],datadir,port,[client],port,plugin-dir
+B2_pid=91003
+B2_listen_after_sec=1
+B2_listen_addr=127.0.0.1
+B3_q1_exit=0
+B3_q1_stderr_lines=1 first=WARNING:
+B3_q1_stdout_lines=1
+B3_version=11.4.4-MariaDB
+B3_port=3317
+B3_bind_address=127.0.0.1
+B3_skip_networking=0
+B3_charset_server=utf8mb4
+B3_datadir_is_u15=yes
+B3_nonlocal_user_count=0
+B3_create_db_exit=0
+B3_db_exists=1
+B3_db_table_count=0
+B9_3306_listen_count=2
+B9_3306_same_as_B0=yes
+B9_svc_MariaDB=run
+B9_client_stderr_lines_total=6 first_words=WARNING:
+ERR_count=0
+HALT_final=False
+DONE exit=0
+CASE_RESULT A3_new_u15b_warn_always lines=38 done=1 err_lines=0 expected_lines_missing=0
+### CASE A5_new_u15d_warn_always script=u15_段照\u15d_seed.ps1 warn=always
+U15D_begin_utc=2026-12-23T13:30:53Z
+U15D_begin_kst=2026-12-23T22:30:53+09:00
+D0_schema_migrations_rows=15
+D0_platform_admins_rows=0
+D0_tenants_rows=0
+D0_secret_dir_exists_before=no
+D1_columns_expected=69
+D1_columns_found=69
+D2_rows_sql_sha256=a8b57e8cafb3b281da5080c82eeb362c715e9a5366c463b41da08b0de12a1a7b
+D2_rows_sql_exit=0
+D2_rows_sql_out_lines=0
+D3_secret_file_written=yes
+D3_hash_len=60,60
+D3_accounts_sql_exit=0
+D3_accounts_sql_file_removed=True
+D4_ACT01 tenants=1 status=active devices=1 etax=1 rewards=1 serial_attempts=1 payments=1 signups=1
+D4_TRL01 tenants=1 status=trial devices=1 etax=1 rewards=1 serial_attempts=1 payments=1 signups=1
+D4_accounts platform_admins=1 super_admin_active=1 resellers=1 reseller_accounts_active=1 tenants_total=2 tenants_trial=1
+D5_admin_login_code=200
+D5_reseller_login_code=200
+D9_client_stderr_lines_total=9 first_words=WARNING:
+ERR_count=0
+HALT_final=False
+DONE exit=0
+CASE_RESULT A5_new_u15d_warn_always lines=24 done=1 err_lines=0 expected_lines_missing=0
+### CASE R1b_reset_ok_warn_always script=u15_段照\u15b_reset.ps1 warn=always
+U15BR_begin_utc=2026-12-23T13:30:54Z
+U15BR_begin_kst=2026-12-23T22:30:54+09:00
+ENV_psver=5.1.26100.10248
+ENV_mock=True
+R_port=3317
+R0_self_sha256=6d9b14bd9bff04fffc68fce2298197d265f586933097fc081832d1fa138baa74
+R0_self_sha_match=not_given
+G1_root_ok=mock_under_temp
+R1_3306_listen_count=2
+R1_3306_listen_addrs=::,0.0.0.0
+R1_svc_MariaDB=run
+R1_port_listen_count=1
+R1_port_listen_owner_pids=91003
+R1_proc_mariadbd_count=1
+R1_dbdir_exists=yes
+R1_pidfile_exists=yes
+R1_keep=pub:yes,build:yes,sdk:yes,dl:no,src:no,repo:no
+R2_pid=91003
+R2_state=own
+R2_port_other_owner_count=0
+R2_port_nonloopback_count=0
+R3_admin_shutdown_exit=0
+R3_admin_stdout_lines=0 stderr_lines=1 first=WARNING:
+R3_db_gone_after_sec=1
+R4_port_listen_after=0
+R5_dbdir_removed=yes
+R5_pidfile_removed=yes
+R6_3306_listen_count=2
+R6_3306_listen_addrs=::,0.0.0.0
+R6_svc_MariaDB=run
+R6_3306_same=yes
+R6_svc_same=yes
+R6_keep=pub:yes,build:yes,sdk:yes,dl:no,src:no,repo:no
+R6_keep_same=yes
+R6_dbdir_exists=no
+R6_pidfile_exists=no
+R6_port_listen_count=0
+R6_proc_mariadbd_count=0
+R_stopped=True
+ERR_count=0
+HALT_final=False reasons=none
+DONE exit=0 code=OK
+CASE_RESULT R1b_reset_ok_warn_always lines=42 done=1 err_lines=0 expected_lines_missing=0
+POST R1b dbdir_exists=False pidfile_exists=False db_proc_alive=no_pid_file keep_pub_build_sdk=True,True,True
+### CASE C0_new_u15b_for_halt_cases script=u15_段照\u15b_db.ps1 warn=real
+U15B_begin_utc=2026-12-23T13:30:54Z
+U15B_begin_kst=2026-12-23T22:30:54+09:00
+B_port=3317
+B0_installdb=mariadb-install-db.exe
+B0_server=mariadbd.exe
+B0_client=mariadb.exe
+B0_admin=mariadb-admin.exe
+B0_proc_mariadbd_before=0
+B0_port_listen_before=0
+B0_3306_listen_count=2
+B0_3306_listen_addrs=::,0.0.0.0
+B0_dbdir_exists_before=False
+B1_installdb_exit=0
+B1_installdb_log_lines=1
+B1_myini_keys=[mysqld],datadir,port,[client],port,plugin-dir
+B2_pid=91004
+B2_listen_after_sec=1
+B2_listen_addr=127.0.0.1
+B3_q1_exit=0
+B3_q1_stderr_lines=0 first=none
+B3_q1_stdout_lines=1
+B3_version=11.4.4-MariaDB
+B3_port=3317
+B3_bind_address=127.0.0.1
+B3_skip_networking=0
+B3_charset_server=utf8mb4
+B3_datadir_is_u15=yes
+B3_nonlocal_user_count=0
+B3_create_db_exit=0
+B3_db_exists=1
+B3_db_table_count=0
+B9_3306_listen_count=2
+B9_3306_same_as_B0=yes
+B9_svc_MariaDB=run
+B9_client_stderr_lines_total=0 first_words=none
+ERR_count=0
+HALT_final=False
+DONE exit=0
+CASE_RESULT C0_new_u15b_for_halt_cases lines=38 done=1 err_lines=0 expected_lines_missing=0
+### CASE R4_reset_exe_differs script=u15_段照\u15b_reset.ps1 warn=real
+U15BR_begin_utc=2026-12-23T13:30:55Z
+U15BR_begin_kst=2026-12-23T22:30:55+09:00
+ENV_psver=5.1.26100.10248
+ENV_mock=True
+R_port=3317
+R0_self_sha256=6d9b14bd9bff04fffc68fce2298197d265f586933097fc081832d1fa138baa74
+R0_self_sha_match=not_given
+G1_root_ok=mock_under_temp
+R1_3306_listen_count=2
+R1_3306_listen_addrs=::,0.0.0.0
+R1_svc_MariaDB=run
+R1_port_listen_count=1
+R1_port_listen_owner_pids=91004
+R1_proc_mariadbd_count=1
+R1_dbdir_exists=yes
+R1_pidfile_exists=yes
+R1_keep=pub:yes,build:yes,sdk:yes,dl:no,src:no,repo:no
+R2_pid=91004
+R2_state=exe_differs
+R2_exe_case_only_diff=no
+HALT=yes reason=not_own_db_exe_differs
+R5_remove=skipped
+R6_3306_listen_count=2
+R6_3306_listen_addrs=::,0.0.0.0
+R6_svc_MariaDB=run
+R6_3306_same=yes
+R6_svc_same=yes
+R6_keep=pub:yes,build:yes,sdk:yes,dl:no,src:no,repo:no
+R6_keep_same=yes
+R6_dbdir_exists=yes
+R6_pidfile_exists=yes
+R6_port_listen_count=1
+R6_proc_mariadbd_count=1
+R_stopped=False
+ERR_count=0
+HALT_final=True reasons=not_own_db_exe_differs
+DONE exit=0 code=HALT
+CASE_RESULT R4_reset_exe_differs lines=37 done=1 err_lines=0 expected_lines_missing=0
+POST R4 dbdir_exists=True pidfile_exists=True db_proc_alive=yes keep_pub_build_sdk=True,True,True
+### CASE R5_reset_cmdline_differs script=u15_段照\u15b_reset.ps1 warn=real
+U15BR_begin_utc=2026-12-23T13:30:55Z
+U15BR_begin_kst=2026-12-23T22:30:55+09:00
+ENV_psver=5.1.26100.10248
+ENV_mock=True
+R_port=3317
+R0_self_sha256=6d9b14bd9bff04fffc68fce2298197d265f586933097fc081832d1fa138baa74
+R0_self_sha_match=not_given
+G1_root_ok=mock_under_temp
+R1_3306_listen_count=2
+R1_3306_listen_addrs=::,0.0.0.0
+R1_svc_MariaDB=run
+R1_port_listen_count=1
+R1_port_listen_owner_pids=91004
+R1_proc_mariadbd_count=1
+R1_dbdir_exists=yes
+R1_pidfile_exists=yes
+R1_keep=pub:yes,build:yes,sdk:yes,dl:no,src:no,repo:no
+R2_pid=91004
+R2_state=cmdline_differs
+HALT=yes reason=not_own_db_cmdline_differs
+R5_remove=skipped
+R6_3306_listen_count=2
+R6_3306_listen_addrs=::,0.0.0.0
+R6_svc_MariaDB=run
+R6_3306_same=yes
+R6_svc_same=yes
+R6_keep=pub:yes,build:yes,sdk:yes,dl:no,src:no,repo:no
+R6_keep_same=yes
+R6_dbdir_exists=yes
+R6_pidfile_exists=yes
+R6_port_listen_count=1
+R6_proc_mariadbd_count=1
+R_stopped=False
+ERR_count=0
+HALT_final=True reasons=not_own_db_cmdline_differs
+DONE exit=0 code=HALT
+CASE_RESULT R5_reset_cmdline_differs lines=36 done=1 err_lines=0 expected_lines_missing=0
+POST R5 dbdir_exists=True pidfile_exists=True db_proc_alive=yes keep_pub_build_sdk=True,True,True
+### CASE R6_reset_port_other_owner script=u15_段照\u15b_reset.ps1 warn=real
+U15BR_begin_utc=2026-12-23T13:30:55Z
+U15BR_begin_kst=2026-12-23T22:30:55+09:00
+ENV_psver=5.1.26100.10248
+ENV_mock=True
+R_port=3317
+R0_self_sha256=6d9b14bd9bff04fffc68fce2298197d265f586933097fc081832d1fa138baa74
+R0_self_sha_match=not_given
+G1_root_ok=mock_under_temp
+R1_3306_listen_count=2
+R1_3306_listen_addrs=::,0.0.0.0
+R1_svc_MariaDB=run
+R1_port_listen_count=2
+R1_port_listen_owner_pids=4545,91004
+R1_proc_mariadbd_count=1
+R1_dbdir_exists=yes
+R1_pidfile_exists=yes
+R1_keep=pub:yes,build:yes,sdk:yes,dl:no,src:no,repo:no
+R2_pid=91004
+R2_state=own
+R2_port_other_owner_count=1
+HALT=yes reason=port_listened_by_other_process
+R2_port_nonloopback_count=0
+R5_remove=skipped
+R6_3306_listen_count=2
+R6_3306_listen_addrs=::,0.0.0.0
+R6_svc_MariaDB=run
+R6_3306_same=yes
+R6_svc_same=yes
+R6_keep=pub:yes,build:yes,sdk:yes,dl:no,src:no,repo:no
+R6_keep_same=yes
+R6_dbdir_exists=yes
+R6_pidfile_exists=yes
+R6_port_listen_count=2
+R6_proc_mariadbd_count=1
+R_stopped=False
+ERR_count=0
+HALT_final=True reasons=port_listened_by_other_process
+DONE exit=0 code=HALT
+CASE_RESULT R6_reset_port_other_owner lines=38 done=1 err_lines=0 expected_lines_missing=0
+POST R6 dbdir_exists=True pidfile_exists=True db_proc_alive=yes keep_pub_build_sdk=True,True,True
+### CASE R7_reset_self_sha_wrong script=u15_段照\u15b_reset.ps1 warn=real
+U15BR_begin_utc=2026-12-23T13:30:55Z
+U15BR_begin_kst=2026-12-23T22:30:55+09:00
+ENV_psver=5.1.26100.10248
+ENV_mock=True
+R_port=3317
+R0_self_sha256=6d9b14bd9bff04fffc68fce2298197d265f586933097fc081832d1fa138baa74
+R0_self_sha_match=no
+HALT=yes reason=self_sha
+G1_root_ok=mock_under_temp
+R1_3306_listen_count=2
+R1_3306_listen_addrs=::,0.0.0.0
+R1_svc_MariaDB=run
+R1_port_listen_count=1
+R1_port_listen_owner_pids=91004
+R1_proc_mariadbd_count=1
+R1_dbdir_exists=yes
+R1_pidfile_exists=yes
+R1_keep=pub:yes,build:yes,sdk:yes,dl:no,src:no,repo:no
+R5_remove=skipped
+R6_3306_listen_count=2
+R6_3306_listen_addrs=::,0.0.0.0
+R6_svc_MariaDB=run
+R6_3306_same=yes
+R6_svc_same=yes
+R6_keep=pub:yes,build:yes,sdk:yes,dl:no,src:no,repo:no
+R6_keep_same=yes
+R6_dbdir_exists=yes
+R6_pidfile_exists=yes
+R6_port_listen_count=1
+R6_proc_mariadbd_count=1
+R_stopped=False
+ERR_count=0
+HALT_final=True reasons=self_sha
+DONE exit=0 code=HALT
+CASE_RESULT R7_reset_self_sha_wrong lines=34 done=1 err_lines=0 expected_lines_missing=0
+POST R7 dbdir_exists=True pidfile_exists=True db_proc_alive=yes keep_pub_build_sdk=True,True,True
+### CASE R8_reset_pid_gone script=u15_段照\u15b_reset.ps1 warn=real
+U15BR_begin_utc=2026-12-23T13:30:55Z
+U15BR_begin_kst=2026-12-23T22:30:55+09:00
+ENV_psver=5.1.26100.10248
+ENV_mock=True
+R_port=3317
+R0_self_sha256=6d9b14bd9bff04fffc68fce2298197d265f586933097fc081832d1fa138baa74
+R0_self_sha_match=not_given
+G1_root_ok=mock_under_temp
+R1_3306_listen_count=2
+R1_3306_listen_addrs=::,0.0.0.0
+R1_svc_MariaDB=run
+R1_port_listen_count=0
+R1_port_listen_owner_pids=
+R1_proc_mariadbd_count=0
+R1_dbdir_exists=yes
+R1_pidfile_exists=yes
+R1_keep=pub:yes,build:yes,sdk:yes,dl:no,src:no,repo:no
+R2_pid=91004
+R2_state=gone
+HALT=yes reason=not_own_db_gone
+R5_remove=skipped
+R6_3306_listen_count=2
+R6_3306_listen_addrs=::,0.0.0.0
+R6_svc_MariaDB=run
+R6_3306_same=yes
+R6_svc_same=yes
+R6_keep=pub:yes,build:yes,sdk:yes,dl:no,src:no,repo:no
+R6_keep_same=yes
+R6_dbdir_exists=yes
+R6_pidfile_exists=yes
+R6_port_listen_count=0
+R6_proc_mariadbd_count=0
+R_stopped=False
+ERR_count=0
+HALT_final=True reasons=not_own_db_gone
+DONE exit=0 code=HALT
+CASE_RESULT R8_reset_pid_gone lines=36 done=1 err_lines=0 expected_lines_missing=0
+POST R8 dbdir_exists=True pidfile_exists=True db_proc_alive=no keep_pub_build_sdk=True,True,True
+### CASE R9_reset_pid_not_number script=u15_段照\u15b_reset.ps1 warn=real
+U15BR_begin_utc=2026-12-23T13:30:55Z
+U15BR_begin_kst=2026-12-23T22:30:55+09:00
+ENV_psver=5.1.26100.10248
+ENV_mock=True
+R_port=3317
+R0_self_sha256=6d9b14bd9bff04fffc68fce2298197d265f586933097fc081832d1fa138baa74
+R0_self_sha_match=not_given
+G1_root_ok=mock_under_temp
+R1_3306_listen_count=2
+R1_3306_listen_addrs=::,0.0.0.0
+R1_svc_MariaDB=run
+R1_port_listen_count=0
+R1_port_listen_owner_pids=
+R1_proc_mariadbd_count=0
+R1_dbdir_exists=yes
+R1_pidfile_exists=yes
+R1_keep=pub:yes,build:yes,sdk:yes,dl:no,src:no,repo:no
+HALT=yes reason=pid_file_not_number
+R5_remove=skipped
+R6_3306_listen_count=2
+R6_3306_listen_addrs=::,0.0.0.0
+R6_svc_MariaDB=run
+R6_3306_same=yes
+R6_svc_same=yes
+R6_keep=pub:yes,build:yes,sdk:yes,dl:no,src:no,repo:no
+R6_keep_same=yes
+R6_dbdir_exists=yes
+R6_pidfile_exists=yes
+R6_port_listen_count=0
+R6_proc_mariadbd_count=0
+R_stopped=False
+ERR_count=0
+HALT_final=True reasons=pid_file_not_number
+DONE exit=0 code=HALT
+CASE_RESULT R9_reset_pid_not_number lines=34 done=1 err_lines=0 expected_lines_missing=0
+POST R9 dbdir_exists=True pidfile_exists=True db_proc_alive=pid_not_number keep_pub_build_sdk=True,True,True
+### CASE R10_reset_mock_guard script=u15_段照\u15b_reset.ps1 warn=real
+U15BR_begin_utc=2026-12-23T13:30:55Z
+U15BR_begin_kst=2026-12-23T22:30:55+09:00
+ENV_psver=5.1.26100.10248
+ENV_mock=True
+R_port=3317
+R0_self_sha256=6d9b14bd9bff04fffc68fce2298197d265f586933097fc081832d1fa138baa74
+R0_self_sha_match=not_given
+HALT=yes reason=mock_root_not_under_temp
+R1_3306_listen_count=2
+R1_3306_listen_addrs=::,0.0.0.0
+R1_svc_MariaDB=run
+R1_port_listen_count=0
+R1_port_listen_owner_pids=
+R1_proc_mariadbd_count=0
+R1_dbdir_exists=no
+R1_pidfile_exists=no
+R1_keep=pub:no,build:no,sdk:no,dl:no,src:no,repo:no
+R5_remove=skipped
+R6_3306_listen_count=2
+R6_3306_listen_addrs=::,0.0.0.0
+R6_svc_MariaDB=run
+R6_3306_same=yes
+R6_svc_same=yes
+R6_keep=pub:no,build:no,sdk:no,dl:no,src:no,repo:no
+R6_keep_same=yes
+R6_dbdir_exists=no
+R6_pidfile_exists=no
+R6_port_listen_count=0
+R6_proc_mariadbd_count=0
+R_stopped=False
+ERR_count=0
+HALT_final=True reasons=mock_root_not_under_temp
+DONE exit=0 code=HALT
+CASE_RESULT R10_reset_mock_guard lines=33 done=1 err_lines=0 expected_lines_missing=0
+MOCK_DONE

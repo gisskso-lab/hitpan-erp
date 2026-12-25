@@ -40,6 +40,14 @@ public class PricingAdminController : ControllerBase
         _logger = logger;
     }
 
+    // 요금제 계정 수 범위 (D-1 짝 · DC-747 줄 9) — 이 값이 가입 때 본사 고객 정보와 설치 증표를 거쳐 ERP 까지 그대로 간다.
+    //   받는 두 칸이 모두 tinyint unsigned 라 255 가 상한이다
+    //   (installer/backoffice/00_backoffice_core.sql tenants · installer/hitpan_db_clean.sql local_subscription).
+    //   더 큰 값이 요금표에 들어가면 그 요금제의 가입이 저장에서 실패한다 — 사람이 값을 넣는 이 자리에서 막는다.
+    private const int MaxStorableUsers = 255;
+    private static readonly string UserCountMessage = $"계정 수는 1 이상 {MaxStorableUsers} 이하여야 합니다.";
+    private static bool IsStorableUserCount(int maxUsers) => maxUsers is >= 1 and <= MaxStorableUsers;
+
     [HttpGet("plans")]
     public async Task<IActionResult> ListPlans(CancellationToken ct)
     {
@@ -140,6 +148,8 @@ public class PricingAdminController : ControllerBase
         // PUT 과 같은 규칙(:98) — 음수 가격 거부.
         if (req.MonthlyPrice < 0 || req.YearlyPrice < 0)
             return BadRequest(new { success = false, message = "가격은 0 이상이어야 합니다." });
+        if (!IsStorableUserCount(req.MaxUsers))
+            return BadRequest(new { success = false, message = UserCountMessage });
 
         // 🔴 [4] V-11 봉합 — `plan_id` **만** 재던 길이 검사를 칸 정의에 맞춰 전부 채운다.
         //   종전엔 `plan_name`(varchar 50)·`price_display`(50)·`reason`(500)·`changed_by`(36)·
@@ -252,6 +262,8 @@ public class PricingAdminController : ControllerBase
         if (req is null) return BadRequest(new { success = false, message = "요청 비어있음" });
         if (req.MonthlyPrice < 0 || req.YearlyPrice < 0)
             return BadRequest(new { success = false, message = "가격은 0 이상이어야 합니다." });
+        if (!IsStorableUserCount(req.MaxUsers))
+            return BadRequest(new { success = false, message = UserCountMessage });
 
         try
         {
