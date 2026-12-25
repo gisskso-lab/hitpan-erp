@@ -1012,12 +1012,15 @@ public sealed class UserService : IUserService
 
     /// <summary>
     /// 🔴 작5 §8-4 R-1 — 2단계 직원이 바꿔도 되는 대상(§5-3 · P3-08)의 술어. <see cref="EnsureStaffMayTouchAsync"/> 와 같은 판정을
-    /// UPDATE 의 WHERE 로 옮긴 것 — 대표 아님 · 관리자 아님 · USERS 세 코드 중 하나도 can_view=1 아님. 별칭 <c>u</c> = users.
+    /// UPDATE 의 WHERE 로 옮긴 것 — 대표 아님 · 관리자 아님 · 「직원 계정 관리」 단계 0. 별칭 <c>u</c> = users.
+    /// 20261225 — 단계 판정은 권한 화면과 같은 식 하나(<see cref="PermissionService.HasUsersLevelSql"/>)를 쓴다.
     /// </summary>
+    // ⬛ [낡은 조건 · 20261225 고침] 보기 칸만 봐서, 전체허용에 딸려 켜졌을 뿐 단계가 0인 직원도 「권한자」로 거절했다.
+    // ⬛ + "AND NOT EXISTS (SELECT 1 FROM user_permissions p WHERE p.user_id = u.user_id AND p.tenant_id = u.tenant_id "
+    // ⬛ + "AND p.menu_code IN ('USERS', 'USERS_ACCOUNT', 'USERS_SEAT') AND p.can_view = 1)";
     private const string StaffTouchablePredicate =
         "u.is_parent = 0 AND COALESCE(u.account_type, '') <> 'tenant_admin' "
-        + "AND NOT EXISTS (SELECT 1 FROM user_permissions p WHERE p.user_id = u.user_id AND p.tenant_id = u.tenant_id "
-        + "AND p.menu_code IN ('USERS', 'USERS_ACCOUNT', 'USERS_SEAT') AND p.can_view = 1)";
+        + "AND NOT (" + PermissionService.HasUsersLevelSql + ")";
 
     private static void RejectSelf(string userId, string actorUserId)
     {
@@ -1063,12 +1066,13 @@ public sealed class UserService : IUserService
         if (!linkedRoles.All(IsGeneralEmployeeRole))
             throw new AccountActionForbiddenException("protected_account", "대표·관리자 계정은 대표님만 바꿀 수 있습니다.");
 
+        // ⬛ [낡은 조회 · 20261225 고침] SELECT COUNT(*) FROM user_permissions WHERE … AND menu_code IN (세 코드) AND can_view = 1
+        //   → 위 StaffTouchablePredicate 와 같은 식(문구와 판정이 어긋나지 않게)
         var hasLevel = await _db.ExecuteScalarAsync<long>(new CommandDefinition(
-            """
-            SELECT COUNT(*) FROM user_permissions
-            WHERE user_id = @UserId AND tenant_id = @TenantId
-              AND menu_code IN ('USERS', 'USERS_ACCOUNT', 'USERS_SEAT')
-              AND can_view = 1
+            $"""
+            SELECT COUNT(*) FROM users u
+            WHERE u.user_id = @UserId AND u.tenant_id = @TenantId
+              AND {PermissionService.HasUsersLevelSql}
             """,
             new { UserId = userId, TenantId = tenantId }, cancellationToken: ct)).ConfigureAwait(false);
         if (hasLevel > 0)

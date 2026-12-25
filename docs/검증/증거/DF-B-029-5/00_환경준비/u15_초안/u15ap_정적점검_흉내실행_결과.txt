@@ -1,0 +1,149 @@
+### STATIC
+S u15a_prime_build.ps1 parse_err=0 case_dup=0 i_ops=0 empty_catch=0 exit=0 bom=True cr=0 uesc=0 cred_shape=0 STOP_word=0 ps7_ops=0 lines=571 sha256=1becf515302dd628ac64d35c98f912242b7d4163cbec354d20f4ec28ee1e591a
+S u15a_receive_v2.ps1 parse_err=0 case_dup=0 i_ops=0 empty_catch=0 exit=0 bom=True cr=0 uesc=0 cred_shape=0 STOP_word=0 ps7_ops=0 lines=221 sha256=fff8d50f62b549c6159def51950c747e94eb1f0fcf2b480ca9b8d2be73291915
+S u15ap_static_and_mock.ps1 parse_err=0 case_dup=0 i_ops=1 empty_catch=0 exit=0 bom=True cr=0 uesc=0 cred_shape=0 STOP_word=1 ps7_ops=5 lines=164 sha256=db73bfd4cb1a32fd04b0388442648305a88f968cd10fb281ab79c5b85cd616cd
+S const releases_json_sha256=3d181532c3645faec0f0309c0ed39c9bc9bb3093e08240903cc6885a936a0990 hits=1 sha512_in_script=2 url_in_script=2
+STATIC_bad_total=0
+### MOCK_SETUP
+M fake_sdk_zip_bytes=2397 real_dotnet=True
+M route_c_zip_exit=0
+### MOCK_RUNS
+RUN A_full lines=295 ERR_count=0 HALT_reason=none last=DONE exit=0 code=OK
+   G1_root=<mock>
+   G1_root_ok=mock_under_temp
+   G1_paths_outside_root=0
+   C1_HALT=no
+   P1_git_found=yes
+   P1_test_rows_match=yes
+   B1_sdk_version=8.0.428
+   B1_sdk_url=<mock>
+   B1_zip_reused=no
+   B1_download_tool=curl exit=0
+   B1_zip_bytes=2397
+   B1_zip_sha512=5ff5f23ea6cfc15dbb7ff07712b3f64d8a96807801c57d54a98aa7b9b41b0db3d8b80aa3bee9e7cc28708004750b722d4705b75f36ee02e5dca6f8be319bbfa9
+   B1_sha512_match=yes
+   B2_dotnet_exe=yes
+   B2_dotnet_version=8.0.428
+   B2_runtime_count=14
+   B2_runtime_aspnet_8.0.34=1
+   B2_runtime_netcore_8.0.34=1
+   B3_repo_has_sha=yes
+   B3_route=A
+   B3_archive_exit=0
+   B3_archive_tar_sha256=49c15ac544aee50ba277eb6a23811c1fa2f299bb4d3fec1483979ccec288c94b
+   B3_untar_exit=0
+   B3_src_files=233
+   B3_src_manifest_sha256=8af5d4345d1a324d16ff55bbd23aca9eeeffd1f54b79238442aac3d206a5fc93
+   B3_src_match=yes
+   B4_restore_api_exit=0 log_lines=2 warn=0 err=0
+   B4_publish_api_exit=0 log_lines=2 warn_lines=0 err_lines=0 summary_warn= summary_err=
+   B4_restore_web_exit=0 log_lines=2 warn=0 err=0
+   B4_publish_web_exit=0 log_lines=2 warn_lines=0 err_lines=0 summary_warn= summary_err=
+   B4_build_errors_total=0
+   B4_build_warnings_total=0
+   B4_build_server_shutdown_exit=0
+   B5_bcrypt_net35_sha256=79aba09d60101d7fb5a53964bc710ed616bbbab5a18b86c75c7fb75336be86fa
+   B5_bcrypt_net35_match=yes
+   B5_test_rows_copied_sha256=a8b57e8cafb3b281da5080c82eeb362c715e9a5366c463b41da08b0de12a1a7b
+   CFG_file_count=2
+   CFG api/appsettings.json top_key_count=10 top_keys=Logging,AllowedHosts,ConnectionStrings,Jwt,Backoffice,License,BizVerify,_comment_Release,Release,Smtp
+   CFG api/appsettings.json Cloudflare_section=False
+   CFG api/appsettings.json cs_Default_seg_count=7 secret_seg_nonempty=1
+   CFG api/appsettings.json cs_BackofficeDb_seg_count=7 secret_seg_nonempty=1
+   CFG web/appsettings.json top_key_count=3 top_keys=Logging,AllowedHosts,BackofficeApi
+   CFG web/appsettings.json Cloudflare_section=False
+   CFG_CLOUDFLARE_env_name_lines=0
+   B7_manifest_files=192
+   B7_manifest_sha256=aba711227c1bb9f1f38552c4b9c9b8533ecc3568cd8e7b6d2955b916faa0414f
+   B7_bundle_MB=54
+   Z_trace_appdata_nuget_config_after=yes
+   Z_trace_localappdata_msbuild_after=no
+   Z_trace_localappdata_nuget_after=yes
+   Z_trace_profile_dotnet_after=yes
+   Z_trace_profile_nuget_after=yes
+   Z_path_user_same=yes
+   Z_path_machine_same=yes
+   Z_sdk_processes_left=0
+   Z_process_env_not_restored=0
+RUN A_rerun_exists lines=58 ERR_count=0 HALT_reason=src_exists last=DONE exit=0 code=HALT
+   HALT=yes reason=src_exists
+   HALT=yes reason=build_exists
+RUN B_route_stopB3 lines=82 ERR_count=0 HALT_reason=mock_stop_after_B3 last=DONE exit=0 code=HALT
+   B3_repo_has_sha=yes
+   B3_route=B
+   B3_B_init_exit=0
+   B3_B_fetch_exit=0
+   B3_B_sha_type=commit
+   B3_archive_exit=0
+   B3_archive_tar_sha256=49c15ac544aee50ba277eb6a23811c1fa2f299bb4d3fec1483979ccec288c94b
+   B3_untar_exit=0
+   B3_src_files=233
+   B3_src_manifest_sha256=8af5d4345d1a324d16ff55bbd23aca9eeeffd1f54b79238442aac3d206a5fc93
+   B3_src_match=yes
+   HALT=yes reason=mock_stop_after_B3
+RUN C_route_stopB3 lines=79 ERR_count=0 HALT_reason=mock_stop_after_B3 last=DONE exit=0 code=HALT
+   B3_repo_has_sha=yes
+   B3_route=C
+   B3_C_download_exit=0
+   B3_C_zip_sha256=92d56849d4d48812c9292f9eed0a08e72aedb5754e28305438b1f113fa518322
+   B3_C_entries_taken=233
+   B3_src_files=233
+   B3_src_manifest_sha256=8af5d4345d1a324d16ff55bbd23aca9eeeffd1f54b79238442aac3d206a5fc93
+   B3_src_match=yes
+   HALT=yes reason=mock_stop_after_B3
+RUN H1_sha512_wrong lines=64 ERR_count=0 HALT_reason=sdk_sha512 last=DONE exit=0 code=HALT
+   B1_sha512_match=no
+   HALT=yes reason=sdk_sha512
+RUN H2_root_guard_no_mock lines=16 ERR_count=0 HALT_reason=root_not_C_R1_u15 last=DONE exit=0 code=HALT
+   HALT=yes reason=root_not_C_R1_u15
+   H2_root_created=False
+RUN H3_test_rows_missing lines=56 ERR_count=0 HALT_reason=test_rows_missing last=DONE exit=0 code=HALT
+   P1_test_rows_found=no
+   HALT=yes reason=test_rows_missing
+   H3_dl_created=False
+RUN H4_publish_fail lines=84 ERR_count=0 HALT_reason=publish_api last=DONE exit=0 code=HALT
+   B4_restore_api_exit=0 log_lines=2 warn=0 err=0
+   B4_publish_api_exit=1 log_lines=1 warn_lines=0 err_lines=1 summary_warn= summary_err=
+   HALT=yes reason=publish_api
+   B4_build_errors_total=1
+   B4_build_warnings_total=0
+   B4_build_server_shutdown_exit=0
+   Z_process_env_not_restored=0
+RUN V2_receive lines=55 ERR_count=0 HALT_reason=none last=DONE exit=0 code=OK
+   A0_self_sha256=fff8d50f62b549c6159def51950c747e94eb1f0fcf2b480ca9b8d2be73291915
+   A0_self_sha_match=not_given
+   A0_root_ok=mock_under_temp
+   A0_expect_manifest_given=yes
+   A1_bundle_manifest_found=yes
+   A1_bundle_manifest_sha256=aba711227c1bb9f1f38552c4b9c9b8533ecc3568cd8e7b6d2955b916faa0414f
+   A1_bundle_manifest_match=yes
+   A1_bundle_files=193
+   A2_pub_exists_before=no
+   A2_copied_files=193
+   A3_manifest_sha256=aba711227c1bb9f1f38552c4b9c9b8533ecc3568cd8e7b6d2955b916faa0414f
+   A3_manifest_sha_match=yes
+   A3_manifest_lines=192
+   A3_hash_ok=192
+   A3_hash_mismatch=0
+   A3_missing_count=0
+   A3_extra_count=0
+   A4_hash api/HitPan.Backoffice.API.dll=84eb3ce63b08fe3083a1ca1b3b2fb0a9658bd87c2ba17ba35ce805d954f37a0c
+   A4_hash web/HitPan.Backoffice.dll=57dc81b1fd66d7f0fa1b5807ee1235e9e9f91fb53338b6505d1faa49d9d2a289
+   A4_hash tools/BCrypt.Net-Next.dll=79aba09d60101d7fb5a53964bc710ed616bbbab5a18b86c75c7fb75336be86fa
+   A4_hash tools/u15_test_rows.sql=a8b57e8cafb3b281da5080c82eeb362c715e9a5366c463b41da08b0de12a1a7b
+   A4_schema_count=16
+   A4_schema_const_match_count=16/16
+   A4_schema_src_same_count=16
+   C2_cfg_file_count=2
+   C2 api/appsettings.json Cloudflare_section=False BaseDomain_key=False cf_env_name_lines=0
+   C2 web/appsettings.json Cloudflare_section=False BaseDomain_key=False cf_env_name_lines=0
+   C2_Cloudflare_section_total=0
+   C2_BaseDomain_key_total=0
+   C2_cf_env_name_lines_total=0
+RUN V2_rerun_pub_exists lines=19 ERR_count=0 HALT_reason=pub_exists last=DONE exit=0 code=HALT
+   HALT=yes reason=pub_exists
+RUN V2_wrong_expect lines=18 ERR_count=0 HALT_reason=bundle_manifest_sha last=DONE exit=0 code=HALT
+   A1_bundle_manifest_match=no
+   HALT=yes reason=bundle_manifest_sha
+M parent_env_DOTNET_CLI_HOME_set=False
+MOCK_DONE

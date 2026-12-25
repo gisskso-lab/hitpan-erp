@@ -1,0 +1,26 @@
+﻿u16_measure.ps1 sha256=9720318f94f443a5739a98fb78eece98e0f6a83d4fb3b9b9186d9360bd6cb309 bytes=31056 lines=456
+u16_measure.ps1 bom=True
+u16_measure.ps1 cr=0
+u16_measure.ps1 backslash_u_hex4=0 backslash_u_other(path like C:\R1\u15)=5
+u16_measure.ps1 prod_or_https_words=0
+u16_measure.ps1 url_hosts=http://127.0.0.1
+u16_measure.ps1 empty_catch=0
+u16_bo.js sha256=1f5265ce62dbc1fb8c2ecf2f0f3c90c6fa3f3318c3ddc8888b435a599e1f48af bytes=18962 lines=284
+u16_bo.js bom=False
+u16_bo.js cr=0
+u16_bo.js backslash_u_hex4=0 backslash_u_other(path like C:\R1\u15)=0
+u16_bo.js prod_or_https_words=0
+u16_bo.js url_hosts=
+u16_bo.js empty_catch=0
+ps parse_errors=0
+ps exit_keyword=0
+ps ci_operators=-gex2,-nex1,-gtx12,-lex1,-eqx1
+ps ci_string_operators=0
+ps eq_ne_with_string_literal=0
+ps variables=177 case_only_collisions=0 
+ps secretfile_lines=4 secretfile_content_reads=0
+verdict_words=0
+ps last_line=Write-Output ('DONE exit=0 code=' + $uwCodeOut)
+js node_check_exit=0
+js non_ascii_bytes=0
+STATIC_bad_total=0

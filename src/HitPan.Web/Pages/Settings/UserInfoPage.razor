@@ -265,7 +265,8 @@ else
             *@
             <MudPaper Elevation="0" Class="pa-4 mb-3" Style="border:0.5px solid var(--mud-palette-lines-default);border-radius:12px">
                 <MudText Typo="Typo.subtitle2" Class="mb-2">
-                    <MudIcon Icon="@Icons.Material.Filled.DevicesOther" Size="Size.Small" /> <span>이 컴퓨터 등록</span>
+                    <MudIcon Icon="@Icons.Material.Filled.DevicesOther" Size="Size.Small" /> <span>접속기기 확인</span>
+                    @* ⬛ [옛 제목 · DF-E-001-③ (12-25 · PL-206)] 이 컴퓨터 등록 — 기기 등록은 하지 않는다 *@
                 </MudText>
 
                 @*
@@ -282,19 +283,23 @@ else
                          뺀 뒤로 등록에 도달하는 길이 막혀서, 누르면 안내만 뜨는 상태였다.
                          게다가 지금은 기기가 **로그인할 때 저절로 등록된다**(20260811작1).
                          ⇒ 버튼을 없애고, 실제로 일어나는 일을 적는다. 기기 관리는 전용 화면이 있다. *@
+                    @* ⬛ [낡은 글 · DF-E-001-③ (12-25 · PL-206)] 기기 등록과 기기 수 한도를 없앴다 — 안내할 일이 없다.
                     <MudText Style="font-size:12px;color:var(--mud-palette-text-secondary)" Class="mb-2">
                         이 컴퓨터는 로그인하실 때 자동으로 등록됩니다. 요금제에 포함된 기기 수 안에서 등록됩니다.
                     </MudText>
+                    *@
                     <div style="display:flex;gap:8px;">
                         <MudButton Variant="Variant.Outlined" Size="Size.Small"
                                    OnClick="@(() => Navigation.NavigateTo("/settings/devices"))"
                                    StartIcon="@Icons.Material.Filled.DevicesOther">
                             접속기기 확인 @* ⬛ [옛 이름] 등록된 기기 보기 — 2026-10-05 작4 B-4 *@
                         </MudButton>
+                        @* ⬛ [낡은 단추 · DF-E-001-③ (12-25)] 미룰 일(기기 등록)이 없어졌다.
                         <MudButton Variant="Variant.Text" Size="Size.Small"
                                    OnClick="@(() => _deviceDialogShown = true)">
                             나중에
                         </MudButton>
+                        *@
                     </div>
                 }
                 else if (_deviceRegistered)
@@ -335,7 +340,7 @@ else
                 {
                     <MudGrid Spacing="1">
                         <MudItem xs="5"><MudText Style="font-size:12px;color:var(--mud-palette-text-secondary)">현재 요금제</MudText></MudItem>
-                        <MudItem xs="7"><MudText Style="font-size:12px">@_subscription.PlanName</MudText></MudItem>
+                        <MudItem xs="7"><MudText Style="font-size:12px" data-testid="company-plan-name">@_subscription.PlanName</MudText></MudItem>
                         <MudItem xs="5"><MudText Style="font-size:12px;color:var(--mud-palette-text-secondary)">구독 만료일</MudText></MudItem>
                         <MudItem xs="7">
                             <MudText Style="font-size:12px">
@@ -343,7 +348,7 @@ else
                             </MudText>
                         </MudItem>
                         <MudItem xs="5"><MudText Style="font-size:12px;color:var(--mud-palette-text-secondary)">사용 가능 인원</MudText></MudItem>
-                        <MudItem xs="7"><MudText Style="font-size:12px">@_subscription.LicenseCount 명</MudText></MudItem>
+                        <MudItem xs="7"><MudText Style="font-size:12px" data-testid="company-plan-seats">@_subscription.LicenseCount 명</MudText></MudItem>
                     </MudGrid>
                 }
                 else

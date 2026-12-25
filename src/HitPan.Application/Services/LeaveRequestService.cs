@@ -22,7 +22,11 @@ public sealed class LeaveRequestService : ILeaveRequestService
         _notifier = notifier;
     }
 
-    public async Task<List<LeaveRequestListDto>> GetListAsync(string tenantId, string? employeeId = null, CancellationToken ct = default)
+    // ⬛ 이전 서명: GetListAsync(string tenantId, string? employeeId = null, CancellationToken ct = default) · 이전 칸: lr.reject_reason AS RejectReason
+    // 20261225 DC-753 · DF-E-291-⑵ — 남의 반려 사유는 읽지 않는다(조회문의 CASE). 사원 번호가 없는 계정은 본인 줄이 없어 모두 빈 값.
+    //   나중에 신청 사유(lr.reason)를 이 응답에 실으면 같은 기준으로 가려야 한다.
+    public async Task<List<LeaveRequestListDto>> GetListAsync(string tenantId, string? employeeId,
+        bool canSeeAllRejectReasons, string? viewerEmployeeId, CancellationToken ct = default)
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
 
@@ -36,7 +40,8 @@ public sealed class LeaveRequestService : ILeaveRequestService
               lr.end_date AS EndDate,
               lr.status AS Status,
               lr.created_at AS CreatedAt,
-              lr.reject_reason AS RejectReason
+              CASE WHEN @CanSeeAll = 1 OR lr.employee_id = @ViewerEmployeeId
+                   THEN lr.reject_reason END AS RejectReason
             FROM leave_requests lr
             INNER JOIN employees e
               ON e.employee_id = lr.employee_id
@@ -48,7 +53,13 @@ public sealed class LeaveRequestService : ILeaveRequestService
 
         var rows = await _db.QueryAsync<LeaveRequestListDto>(new CommandDefinition(
             sql,
-            new { TenantId = tenantId, EmployeeId = employeeId },
+            new
+            {
+                TenantId = tenantId,
+                EmployeeId = employeeId,
+                CanSeeAll = canSeeAllRejectReasons ? 1 : 0,
+                ViewerEmployeeId = string.IsNullOrEmpty(viewerEmployeeId) ? null : viewerEmployeeId
+            },
             cancellationToken: ct)).ConfigureAwait(false);
 
         return rows.ToList();

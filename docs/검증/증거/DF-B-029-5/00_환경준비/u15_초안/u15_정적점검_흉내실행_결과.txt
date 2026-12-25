@@ -1,0 +1,192 @@
+﻿### STATIC
+S u15_0_make_bundle.ps1 parse_err=0 case_dup=0 imatch_ops=0 empty_catch=0 exit=0 bom=True cr=0 uesc=0 cred_shape=0 lines=170 sha256=9f667dc05f2c57575377e2aa65ad3f51c57090ff7945aa8cc61f2c7e5a063e08
+S u15a_receive.ps1 parse_err=0 case_dup=0 imatch_ops=0 empty_catch=0 exit=0 bom=True cr=0 uesc=0 cred_shape=0 lines=153 sha256=70be399d9f76486cf96babe33d50628f34c028a0ef384c8a4a1c441ba2f9e34d
+S u15b_db.ps1 parse_err=0 case_dup=0 imatch_ops=0 empty_catch=0 exit=0 bom=True cr=0 uesc=0 cred_shape=0 lines=188 sha256=6f90039a7e94f9db254e9ea0b38faa24ab0a9289354f41750cc36c9d45fce3ca
+S u15c_apps.ps1 parse_err=0 case_dup=0 imatch_ops=0 empty_catch=0 exit=0 bom=True cr=0 uesc=0 cred_shape=0 lines=242 sha256=995db16344751cbb3fa1ed79c08abf3244c83a824425bbe16952607a2eac9a79
+S u15d_seed.ps1 parse_err=0 case_dup=0 imatch_ops=0 empty_catch=0 exit=0 bom=True cr=0 uesc=0 cred_shape=0 lines=192 sha256=26d102ad15b73891d8e629934749a3ce4d935ed8f4d4d477709974ecec56ae58
+S u15e_teardown.ps1 parse_err=0 case_dup=0 imatch_ops=0 empty_catch=0 exit=0 bom=True cr=0 uesc=0 cred_shape=0 lines=129 sha256=043ed3b80a8d5af11bdb01bf3c07459342572ffde25d0a7d354e023c3eddee9a
+STATIC_bad_total=0
+### MOCK_SETUP
+MOCK_fake_exes=4
+### MOCK u15a_receive.ps1
+U15A_begin_utc=2026-12-23T11:21:30Z
+U15A_begin_kst=2026-12-23T20:21:30+09:00
+ENV_psver=5.1.26100.10248
+ENV_osver=10.0.26300.0
+A1_zip_found=yes
+A1_zip_bytes=20237563
+A1_zip_sha256=3620c44289bbf88a75d846dbde4e69eb4a9e7d686cd83cf74b04c5284d0de8f0
+A1_zip_sha_match=yes
+A2_pub_exists_before=no
+A2_expanded_files=193
+A3_manifest_sha256=19e925234a515b6d0f3092b503bafa2559b96caaf99676ac5be0478f886107f5
+A3_manifest_sha_match=yes
+A3_manifest_lines=192
+A3_hash_ok=192
+A3_hash_mismatch=0
+A3_missing_count=0
+A3_extra_count=0
+A4_hash api/HitPan.Backoffice.API.dll=e4d937f8a855fe9c281425a57da97f9d5be6d3ef45dc1f344623dc85f0631588
+A4_hash web/HitPan.Backoffice.dll=a568d6ddbccdb07aa132b30c1427eab05071f3810da32337405fb03f0b58eda4
+A4_hash tools/BCrypt.Net-Next.dll=79aba09d60101d7fb5a53964bc710ed616bbbab5a18b86c75c7fb75336be86fa
+A4_hash tools/u15_test_rows.sql=3e4b04fcb4c75009ae02c3fca0fe8542d75e4f0dca0770da2dd3e7652c14210d
+A4_schema_count=16
+A4_schema 00_backoffice_core.sql=5c1da73fb437ce2a4fc59e427bd00aad493f477fac40fb791f29bde461d78d82
+A4_schema 10_backoffice_payment.sql=b0f69ab05ff10eeb81d199088ad83fa7b9f0efc20c5ba9f80abd6435171ae6b2
+A4_schema 11_backoffice_payment_z3_approved_at.sql=c3f13294e3daa644cdfd8fb3e9b0ba3d5b688af583523db9843f934f41d350e8
+A4_schema 20_backoffice_telemetry.sql=d990f348befd3350803b296f2ab088b1470db56ca5bd08c445cf0b5d3cef56ae
+A4_schema 30_backoffice_tenants_extra_accounts.sql=1f622b5c0d51c0fc08bdd89e193c458f282163b8640ef32590da566eb9730c07
+A4_schema 31_backoffice_z2_landing_signups_tenant_fk.sql=888842b2a9246614e7412d5aa5802daa23b19884d38274d89d99eaf8dcd6665b
+A4_schema 32_backoffice_s2_owner.sql=39ada94ca108637c9bcbd0418b16545d5bdbe6740d117609036f1a60a232b83d
+A4_schema 40_backoffice_cs.sql=f5fd56fa1cc585282a99610d25d567ab0ab0e001d04025302f5e319761879ef6
+A4_schema 41_backoffice_cs_kb.sql=91ece93b31d348bbcd8ec0246939a0d32a9e1475a496f4aad8f83711b3b7516e
+A4_schema 42_backoffice_cs_stages.sql=66bbe5fac9c76711fb284fe917b185c604f3a3b5ff1e799172d0bc8b8aba7cb2
+A4_schema 43_backoffice_promotion_legacy_align.sql=ab02f84f5f07788af8e5c1cd6c39536815b842e4c19cac3cdcfb3f4682a1a40d
+A4_schema 44_backoffice_pricing_plan_columns.sql=7b858013ebaf9b7f9fcabdc29863609d8803afcf49b60eb4a1248e36a54e5db1
+A4_schema 45_backoffice_cs_outbound_retention.sql=d7eadf2c2ce6ef368f1b1d3f3efa7f6c17a56ff9c4dd52b33ac18f1359a222f7
+A4_schema 46_backoffice_email_send_history.sql=2421c440027f2c2a17a30efe26f0312d2755928319aced807c1daa8a59fa166c
+A4_schema 90_seed_permissions.sql=16b16debce49c194b9d36ae992595e23dd186034558a688359df76f6a379b58a
+A4_schema 91_seed_admin.sql=d613646cffef5386eea240b9f8ace272ff349f2db0d4c01733960ac44ab42a40
+C2_cfg_file_count=2
+C2 api/appsettings.json Cloudflare_section=False BaseDomain_key=False cf_env_name_lines=0
+C2 web/appsettings.json Cloudflare_section=False BaseDomain_key=False cf_env_name_lines=0
+C2_Cloudflare_section_total=0
+C2_BaseDomain_key_total=0
+C2_cf_env_name_lines_total=0
+ERR_count=0
+HALT_final=False
+DONE exit=0
+MOCK_u15a_receive.ps1_lines=47 done=1
+### MOCK u15b_db.ps1
+U15B_begin_utc=2026-12-23T11:21:43Z
+U15B_begin_kst=2026-12-23T20:21:43+09:00
+B_port=3317
+B0_installdb=mariadb-install-db.exe
+B0_server=mariadbd.exe
+B0_client=mariadb.exe
+B0_admin=mariadb-admin.exe
+B0_proc_mariadbd_before=0
+B0_port_listen_before=0
+B0_3306_listen_count=1
+B0_dbdir_exists_before=False
+B1_installdb_exit=0
+B1_installdb_log_lines=1
+B1_myini_keys=[mysqld],datadir,port,[client],port
+B2_pid=91001
+B2_listen_after_sec=1
+B2_listen_addr=127.0.0.1
+B3_q1_exit=0
+B3_version=11.4.4-MariaDB
+B3_port=3317
+B3_bind_address=127.0.0.1
+B3_skip_networking=0
+B3_charset_server=utf8mb4
+B3_datadir_is_u15=yes
+B3_nonlocal_user_count=0
+B3_create_db_exit=0
+B3_db_exists=1
+B3_db_table_count=0
+B9_3306_listen_count=1
+B9_svc_MariaDB=run
+ERR_count=0
+HALT_final=False
+DONE exit=0
+MOCK_u15b_db.ps1_lines=33 done=1
+### MOCK u15c_apps.ps1
+U15C_begin_utc=2026-12-23T11:21:45Z
+U15C_begin_kst=2026-12-23T20:21:45+09:00
+C0_db_pid_alive=True
+C0_dlls_present=True
+C0_dotnet=path
+C0_port_5258_listen_before=0
+C0_port_5171_listen_before=0
+C1_CLOUDFLARE_API_TOKEN_Process=unset
+C1_CLOUDFLARE_API_TOKEN_User=unset
+C1_CLOUDFLARE_API_TOKEN_Machine=unset
+C1_CLOUDFLARE_ZONE_ID_Process=unset
+C1_CLOUDFLARE_ZONE_ID_User=unset
+C1_CLOUDFLARE_ZONE_ID_Machine=unset
+C1_CLOUDFLARE_ACCOUNT_ID_Process=unset
+C1_CLOUDFLARE_ACCOUNT_ID_User=unset
+C1_CLOUDFLARE_ACCOUNT_ID_Machine=unset
+C1_set_count=0
+C1_HALT=no
+E1_HITPAN_BO_JWT_SECRET=set:Process+User
+E1_halt_name_set_count=0
+C2b_process_env_names=ConnectionStrings__BackofficeDb,ConnectionStrings__Default,HITPAN_BO_JWT_SECRET,Backoffice__BizNoPepper,License__Pepper,HITPAN_BO_AUTO_MIGRATE,HITPAN_BO_DP_KEYS,HITPAN_BACKOFFICE_API_URL,ASPNETCORE_ENVIRONMENT,Release__ManifestUrl,Release__DownloadBaseUrl,DOTNET_CLI_TELEMETRY_OPTOUT
+C3a_api_pid=91002
+C3a_healthz_200_after_sec=1
+C3b_web_pid=91003
+C3b_login_page_200_after_sec=1
+C3b_admin_tenants_no_cookie_code=302
+C_env_cleared_count=12
+C4_listen_3317=127.0.0.1
+C4_listen_5258=127.0.0.1
+C4_listen_5171=127.0.0.1
+C4_3306_listen_count=1
+C5_mig_applied_lines=15
+C5_mig_skip_lines=0
+C5_mig_file_names_seen=00_backoffice_core.sql,10_backoffice_payment.sql,11_backoffice_payment_z3_approved_at.sql,20_backoffice_telemetry.sql,30_backoffice_tenants_extra_accounts.sql,31_backoffice_z2_landing_signups_tenant_fk.sql,32_backoffice_s2_owner.sql,40_backoffice_cs.sql,41_backoffice_cs_kb.sql,42_backoffice_cs_stages.sql,43_backoffice_promotion_legacy_align.sql,44_backoffice_pricing_plan_columns.sql,45_backoffice_cs_outbound_retention.sql,46_backoffice_email_send_history.sql,90_seed_permissions.sql,91_seed_admin.sql
+C5_api_crit_lines=0
+C5_api_fail_lines=0
+C5_web_crit_lines=0
+C5_web_fail_lines=0
+C3_cloudflare_lines=0
+C3_cloudflare_lines_token_shape=0
+ERR_count=0
+HALT_final=False
+DONE exit=0
+MOCK_u15c_apps.ps1_lines=43 done=1
+### MOCK u15d_seed.ps1
+U15D_begin_utc=2026-12-23T11:21:45Z
+U15D_begin_kst=2026-12-23T20:21:45+09:00
+D0_schema_migrations_rows=15
+D0_platform_admins_rows=0
+D0_tenants_rows=0
+D0_secret_dir_exists_before=no
+D1_columns_expected=69
+D1_columns_found=69
+D2_rows_sql_sha256=3e4b04fcb4c75009ae02c3fca0fe8542d75e4f0dca0770da2dd3e7652c14210d
+D2_rows_sql_exit=0
+D2_rows_sql_out_lines=0
+D3_secret_file_written=yes
+D3_hash_len=60,60
+D3_accounts_sql_exit=0
+D3_accounts_sql_file_removed=True
+D4_ACT01 tenants=1 status=active devices=1 etax=1 rewards=1 serial_attempts=1 payments=1 signups=1
+D4_TRL01 tenants=1 status=trial devices=1 etax=1 rewards=1 serial_attempts=1 payments=1 signups=1
+D4_accounts platform_admins=1 super_admin_active=1 resellers=1 reseller_accounts_active=1 tenants_total=2 tenants_trial=1
+D5_admin_login_code=200
+D5_reseller_login_code=200
+ERR_count=0
+HALT_final=False
+DONE exit=0
+MOCK_u15d_seed.ps1_lines=23 done=1
+### MOCK u15e_teardown.ps1
+U15E_begin_utc=2026-12-23T11:21:47Z
+U15E_begin_kst=2026-12-23T20:21:47+09:00
+E1_web_state_before=own
+E1_web_gone_after=True
+E1_api_state_before=own
+E1_api_gone_after=True
+E2_db_state_before=own
+E2_admin_shutdown_exit=0
+E2_db_forced=yes gone=True
+E3_listen_3317=0
+E3_listen_5258=0
+E3_listen_5171=0
+E3_proc_mariadbd_left=0
+E4_db_removed=True
+E4_dpkeys_removed=True
+E4_secret_removed=True
+E4_logs_pub=kept
+E5_3306_listen_count=1
+E5_svc_MariaDB=run
+ERR_count=0
+DONE exit=0
+MOCK_u15e_teardown.ps1_lines=21 done=1
+### MOCK_calls_log_lines=17
+MOCK_secret_dir_left=False
+MOCK_ERR_total=0
+MOCK_HALT_total=0
+MOCK_DONE

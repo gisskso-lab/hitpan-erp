@@ -25,7 +25,9 @@ namespace HitPan.Tests.Integrity;
 /// <item>G-C-6 외부 AI 잠금장치 fail-closed — 동의 0건·표 부재 = 닫힘(음성) · 1행 = 열림(양성)</item>
 /// <item>G-C-7 8폴더·이슈코드·PRD 틀(레포 실물 · DB 없이도 돈다)</item>
 /// <item>G-C-8 분류 다시 고르기 — 8종 밖 거부 + 기록 행 실존</item>
+/// ⬛ 20261223 F-S 순 5 — DC-706(A)로 식별번호 꼴 거절 → 가려 저장 (바로 아래 옛 줄 그대로 · 그 아래 새 줄 · CTO 가름 1)
 /// <item>G-C-9 전화 접수 — 식별정보 모양 거부(음성) · 깨끗한 통화는 1행(양성)</item>
+/// <item>G-C-9 전화 접수 — 금지 모양 검사가 도는지(사업자 꼴 거부 · 음성) · 식별번호 꼴은 가려 접수(DC-706) · 깨끗한 통화는 접수(양성)</item>
 /// </list>
 /// </summary>
 // 🔴 20261019작B2 절 A (G-P0-A-1) — 하네스가 HITPAN_BO_JWT_SECRET 전역을 쓴다. Collection 직렬화. 삭제 0(#1).
@@ -346,18 +348,37 @@ public sealed class CsKbGateTests : IDisposable
     }
 
     // ── G-C-9 ────────────────────────────────────────────────────────
-    [Fact(DisplayName = "G-C-9 🔴 전화 접수 — 식별정보 모양 거부(음성) · 깨끗한 통화는 1행 + 담당·약속이 함께 박힌다")]
+    // ⬛ 20261223 이전: [Fact(DisplayName = "G-C-9 🔴 전화 접수 — 식별정보 모양 거부(음성) · 깨끗한 통화는 1행 + 담당·약속이 함께 박힌다")]
+    // ⬛ 20261223 F-S 순 5 — 이름 바꿈 필수(옛 이름 그대로면 「식별정보 모양 거부」가 초록으로 뜨는 거짓 초록 · CTO 가름 1 ⓑ 2)
+    [Fact(DisplayName = "G-C-9 🔴 전화 접수 — 사업자 꼴 거부(음성 · 검사가 도는지) · 식별번호 꼴은 가려 접수(DC-706) · 없는 고객사 404 · 깨끗한 통화는 담당 · 약속과 함께 적힌다")]
     public async Task G_C_9_전화접수()
     {
         if (!await _h.TrySetUpAsync("G-C-9")) return;
         var (_, _, tenantCode) = await SeedTicketAsync();
         var cs = Cs("cs-1");
 
-        // 음성 — 받아 적다가 주민번호 모양이 들어간 경우(값은 전부 0 — 모양만)
-        Assert.IsType<BadRequestObjectResult>(await cs.PhoneIntake(new CsAdminController.PhoneRequest
+        // ⬛ 20261223 F-S 순 5 — 옛 단언(작14 설계 · 등급 D · 대표가 DC-706 에서 버린 보기 ①) · 아래 두 단언으로 대체
+        // // 음성 — 받아 적다가 주민번호 모양이 들어간 경우(값은 전부 0 — 모양만)
+        // Assert.IsType<BadRequestObjectResult>(await cs.PhoneIntake(new CsAdminController.PhoneRequest
+        // {
+        //     TenantCode = tenantCode, Category = "use", SubTag = "etc",
+        //     Body = "확인차 000000-0000000 불러 주셨습니다",
+        // }, default));
+
+        // (가) 같은 옛 입력 — 식별번호 꼴은 거절하지 않고 가려 접수된다(DC-706 · A). 뒤집힘이 이 자리에서 보이게.
+        //     저장 글에 원문 0 · 가림 글자 확인은 FsT25CsMaskTimeRetentionGateTests 가 맡는다(겹쳐 쓰지 않음).
+        Assert.IsType<OkObjectResult>(await cs.PhoneIntake(new CsAdminController.PhoneRequest
         {
             TenantCode = tenantCode, Category = "use", SubTag = "etc",
             Body = "확인차 000000-0000000 불러 주셨습니다",
+        }, default));
+
+        // (나) 음성 — 사업자 꼴(값은 전부 0 — 모양만)
+        // 회귀 대조군 — 가림을 Scan 앞에 끼운 뒤에도 이 길에서 Scan 이 돈다는 확인 · 사업자 꼴 거절은 등급 D(지금 구현) · 기대값 아님 · 판정기준 :114 ~ :116 밖
+        Assert.IsType<BadRequestObjectResult>(await cs.PhoneIntake(new CsAdminController.PhoneRequest
+        {
+            TenantCode = tenantCode, Category = "use", SubTag = "etc",
+            Body = "확인차 000-00-00000 불러 주셨습니다",
         }, default));
 
         // 음성 — 없는 고객사

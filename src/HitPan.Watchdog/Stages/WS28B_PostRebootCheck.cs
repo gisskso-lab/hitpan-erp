@@ -13,6 +13,23 @@ public class WS28B_PostRebootCheck
         _flagPath = Path.Combine(dir, "post_reboot_check.flag");
     }
 
+    // 작3 L5 DF-E-383 (U7 시험 자리): 표지 파일 경로를 바꿔 끼운다 — 운영은 위 생성자만 쓴다.
+    internal WS28B_PostRebootCheck(ILogger<WS28B_PostRebootCheck> logger, string flagPath)
+    {
+        _logger = logger;
+        _flagPath = flagPath;
+    }
+
+    // 작3 L5 DF-E-383 ②: ShouldRunPostRebootCheck :40 ~ :41 셈을 그대로 꺼냄(그 본문은 그대로 둠 · #1).
+    public DateTime BootTimeUtc => DateTime.UtcNow - TimeSpan.FromMilliseconds(Environment.TickCount64);
+
+    public bool IsWithinPostBootWindow => TimeSpan.FromMilliseconds(Environment.TickCount64).TotalMinutes < 30;
+
+    // 작3 L5 DF-E-383 ② (C1): 기동 때 재부팅 후 점검을 돌지 — 표지 참이면 돎 · 아니면 부팅 30분 창 안에서 되돌아보기.
+    //   lookBack 을 함수로 받아 표지 참 · 창 밖이면 로그를 읽지 않는다(종전 시작 길 읽기 0 과 같음).
+    internal static bool ShouldRecoverAtStart(bool flagSaysRun, bool withinPostBootWindow, Func<bool> lookBack)
+        => flagSaysRun || (withinPostBootWindow && lookBack());
+
     public void MarkPostRebootCheck()
     {
         try
@@ -56,8 +73,10 @@ public class WS28B_PostRebootCheck
             // 플래그 시각 파싱 실패(구버전 형식 등) — uptime 창만으로 보수적 판정(30분).
             return uptime.TotalMinutes < 30;
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            // 작3 L5 DF-E-383 ③ (#15): 판정 실패를 말없이 「안 돈다」로 두지 않는다.
+            _logger.LogWarning(ex, "WS-28-B: post-reboot 판정 실패 — 정기 루프가 이어 점검");
             return false;
         }
     }

@@ -1,0 +1,9 @@
+# L5 DF-E-383 [1-V] 실측 PC 읽기 전용 덩어리 출력 (원문 그대로)
+# 보낸 이 = PM 브라운킴 · 실행 = 실측 PC Remote Control 세션(관리자 아님 · 1회 · EXIT 0)
+# 덩어리 정본 = 선행검증서 §5 · 18줄 · LF sha256 앞 16자 f2e6b676324ccf74 · 실측 PC 가 sha · 줄 수 · 줄별 글자 수 일치 확인 후 실행
+# 회신 시각 2026-12-23 (KST 18:36 무렵)
+V1 now=2026-12-23T09:36:28.5534746Z lastboot=2026-12-17T02:14:30.4544910Z tick_ms=544925078 tick_boot=2026-12-17T02:14:23.4754746Z diff_sec=-7 hiberboot=1
+V2 boots=3 boottype_rows=3 oldest_boot=2026-12-13T22:19:23.8243905Z
+V3 n1074=2
+V4 t=2026-12-13T23:19:36.4066535Z prov=User32 q=32768 exe=shutdown.exe rc=0x800000ff gap_sec=47 n_to_boot15=135 n_to_boot30m=149 boots_3h=1 boottype=0 wu_3h_before=5
+V4 t=2026-12-17T02:14:06.8789872Z prov=User32 q=32768 exe=RuntimeBroker.exe rc=0x0 gap_sec=28 n_to_boot15=139 n_to_boot30m=169 boots_3h=1 boottype=0 wu_3h_before=0

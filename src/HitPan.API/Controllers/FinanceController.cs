@@ -9,7 +9,9 @@ namespace HitPan.API.Controllers;
 /// <summary>경리·세무 API — 현금출납장, 매입매출장, 부가세, 경비, 손익</summary>
 [ApiController]
 [Route("api/finance")]
-[Authorize(Policy = "SalesOnly")]
+// 20261225 DC-753 · DF-E-009-④ — 클래스 문을 회사 직원으로 내리고 함수마다 권한을 본다(역할이 아니라 권한 표)
+// ⬛ 이전 클래스 문: [Authorize(Policy = "SalesOnly")]
+[Authorize(Policy = "TenantOnly")]
 public class FinanceController : ControllerBase
 {
     private readonly IFinanceService _svc;
@@ -135,7 +137,9 @@ public class FinanceController : ControllerBase
     // ── 대시보드 ──
 
     /// <summary>대시보드 요약 데이터 (KPI, 차트, 최근거래)</summary>
+    // 20261225 DC-753 · DF-E-009-④ — 첫 화면 매출 · 매입 숫자. 클래스 문을 내리면서 「회계」 보기 표식을 붙인다(빠지면 전 직원에게 열림)
     [HttpGet("dashboard")]
+    [RequirePermission("ACCOUNTING", "view")]
     public async Task<IActionResult> GetDashboard(CancellationToken ct)
     {
         var tid = HttpContext.Items["TenantId"]?.ToString();

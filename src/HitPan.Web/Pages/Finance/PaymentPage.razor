@@ -31,19 +31,19 @@ else if (!_showHistory)
             <KpiCard Color="KpiCard.KpiColor.Warning"
                      Icon="@Icons.Material.Filled.AccountBalance"
                      Label="총 미지급금"
-                     Value="@_totalOutstanding.ToString("N0")" />
+                     Value="@(_payablesOk ? _totalOutstanding.ToString("N0") : "—")" />
         </MudItem>
         <MudItem xs="12" sm="4">
             <KpiCard Color="KpiCard.KpiColor.Info"
                      Icon="@Icons.Material.Filled.People"
                      Label="미지급 거래처"
-                     Value="@_payables.Summary.Count.ToString("N0")" />
+                     Value="@(_payablesOk ? _payables.Summary.Count.ToString("N0") : "—")" />
         </MudItem>
         <MudItem xs="12" sm="4">
             <KpiCard Color="KpiCard.KpiColor.Error"
                      Icon="@Icons.Material.Filled.Warning"
                      Label="연체 거래처 (61일+)"
-                     Value="@_overdueCount.ToString("N0")" />
+                     Value="@(_payablesOk ? _overdueCount.ToString("N0") : "—")" />
         </MudItem>
     </MudGrid>
 
@@ -82,9 +82,22 @@ else if (!_showHistory)
                 </MudTd>
             </RowTemplate>
             <NoRecordsContent>
-                <EmptyState Icon="@Icons.Material.Filled.CheckCircle"
-                            Title="미지급금 없음"
-                            Subtitle="모든 거래처의 미지급금이 처리되었습니다." />
+                @* 20261225 (DF-E-229-⑷) — 못 받은 것을 「없음」으로 보이지 않는다. *@
+                @if (!_payablesOk)
+                {
+                    <EmptyState Icon="@Icons.Material.Filled.ErrorOutline"
+                                Title="@CollectionPaymentService.LoadFailedTitle"
+                                Subtitle="@CollectionPaymentService.LoadFailedHint"
+                                ActionText="다시 시도"
+                                ActionIcon="@Icons.Material.Filled.Refresh"
+                                OnAction="ReloadAsync" />
+                }
+                else
+                {
+                    <EmptyState Icon="@Icons.Material.Filled.CheckCircle"
+                                Title="미지급금 없음"
+                                Subtitle="모든 거래처의 미지급금이 처리되었습니다." />
+                }
             </NoRecordsContent>
         </MudTable>
     </SectionCard>
@@ -121,9 +134,22 @@ else
                 <MudTd>@context.Memo</MudTd>
             </RowTemplate>
             <NoRecordsContent>
-                <EmptyState Icon="@Icons.Material.Filled.Receipt"
-                            Title="지급 이력 없음"
-                            Subtitle="아직 처리된 지급이 없습니다." />
+                @* 20261225 (DF-E-229-⑷) — 못 받은 것을 「없음」으로 보이지 않는다. *@
+                @if (_historyFailed)
+                {
+                    <EmptyState Icon="@Icons.Material.Filled.ErrorOutline"
+                                Title="@CollectionPaymentService.LoadFailedTitle"
+                                Subtitle="@CollectionPaymentService.LoadFailedHint"
+                                ActionText="다시 시도"
+                                ActionIcon="@Icons.Material.Filled.Refresh"
+                                OnAction="ReloadAsync" />
+                }
+                else
+                {
+                    <EmptyState Icon="@Icons.Material.Filled.Receipt"
+                                Title="지급 이력 없음"
+                                Subtitle="아직 처리된 지급이 없습니다." />
+                }
             </NoRecordsContent>
         </MudTable>
     </SectionCard>
@@ -343,6 +369,9 @@ else
     private bool _showHistory;
 
     private PayablesResponseModel _payables = new();
+    // 20261225 (DF-E-229-⑷) — 미지급금 자료를 받았나 / 지급 이력을 못 받았나. 못 받은 것을 0 이나 「없음」으로 그리지 않는다.
+    private bool _payablesOk;
+    private bool _historyFailed;
     private decimal _totalOutstanding;
     private int _overdueCount;
 
@@ -396,10 +425,23 @@ else
     {
         _loading = true;
         StateHasChanged();
-        _payables = await CollSvc.GetPayablesAsync();
+        // ⬛ [낡은 줄 · 20261225 고침] _payables = await CollSvc.GetPayablesAsync(); — 못 받아도 빈 자료라 「미지급금 없음」이 됐다.
+        var loaded = await CollSvc.LoadPayablesAsync();
+        _payablesOk = loaded.Ok;
+        _payables = loaded.Data;
         _totalOutstanding = _payables.Summary.Sum(s => s.Outstanding);
         _overdueCount = _payables.Summary.Count(s => s.IsOverdue);
+        // 이력을 못 받은 채 [다시 시도] · [새로고침]을 누르면 이력도 다시 받는다.
+        if (_showHistory && _historyFailed) await LoadHistoryAsync();
         _loading = false;
+    }
+
+    /// <summary>지급 이력을 받는다. 못 받았으면 표시만 남기고 「이력 없음」으로 그리지 않는다(DF-E-229-⑷).</summary>
+    private async Task LoadHistoryAsync()
+    {
+        var loaded = await CollSvc.LoadPaymentsAsync();
+        _historyFailed = !loaded.Ok;
+        _history = loaded.Data;
     }
 
     private async Task ToggleHistory()
@@ -409,9 +451,18 @@ else
         {
             _loading = true;
             StateHasChanged();
-            _history = await CollSvc.GetPaymentsAsync();
+            // ⬛ [낡은 줄 · 20261225 고침] _history = await CollSvc.GetPaymentsAsync();
+            await LoadHistoryAsync();
             _loading = false;
         }
+    }
+
+    /// <summary>20261225 (DF-E-229-⑷) — 못 받은 상태로 0원 엑셀 · 인쇄가 나가지 않게 막고 알린다.</summary>
+    private bool BlockExportWhenNotLoaded()
+    {
+        if (_showHistory ? !_historyFailed : _payablesOk) return false;
+        Snackbar.Add(CollectionPaymentService.LoadFailedExport, Severity.Warning);
+        return true;
     }
 
     /// <summary>화면 자료를 엑셀로 내보낸다 (사장님 지시 2026-08-12).</summary>
@@ -421,6 +472,8 @@ else
     /// </remarks>
     private async Task ExportExcelAsync()
     {
+        if (BlockExportWhenNotLoaded()) return;
+
         if (_showHistory)
         {
             var headers = new[] { "지급일", "거래처", "지급액", "지급수단", "참조 전표", "비고" };
@@ -457,11 +510,15 @@ else
     /// 종이 제목과 내용이 다르면 대사에 못 쓴다 (사장님 지시 2026-08-12).
     /// </remarks>
     private async Task PrintAsync()
-        => await GridExport.PrintAsync(
+    {
+        if (BlockExportWhenNotLoaded()) return;
+
+        await GridExport.PrintAsync(
             _showHistory ? "지급 이력" : "미지급금 현황",
             _showHistory
                 ? null
                 : $"총 {_payables.Summary.Count:N0}개 업체 · 미지급 합계 {_payables.Summary.Sum(s => s.Outstanding):N0}원 · 연체 {_overdueCount:N0}개 업체");
+    }
 
     private void OpenDocsDialog(PayableSummaryModel summary)
     {
@@ -513,8 +570,8 @@ else
         try
         {
             var targets = _dialogDocs.Where(d => _checkedDocIds.Contains(d.ReceiptId)).ToList();
-            int success = 0, fail = 0;
-            string? firstError = null;
+            int success = 0;
+            var notDone = new List<(string DocNo, string? Error)>();
             foreach (var doc in targets)
             {
                 var model = new CreatePaymentModel
@@ -530,16 +587,16 @@ else
                 // 20260915작1 3판 R4 — 실패 이유(서버 문구)를 버리지 않는다.
                 var result = await CollSvc.CreatePaymentWithMessageAsync(model);
                 if (result.Ok) success++;
-                else { fail++; firstError ??= $"{doc.ReceiptNo}: {result.ErrorMessage}"; }
+                else notDone.Add((doc.ReceiptNo, result.ErrorMessage));
             }
 
-            if (fail == 0)
+            if (notDone.Count == 0)
             {
                 Snackbar.Add($"{success}건 일괄 지급 처리되었습니다 (합계 {CheckedTotal:N0}원).", Severity.Success);
             }
             else
             {
-                Snackbar.Add($"{success}건 성공, {fail}건 실패. {firstError}", Severity.Warning);
+                Snackbar.Add(CollectionPaymentService.BulkNotice(success, notDone), Severity.Warning);
             }
             CloseBulkPayDialog();
             CloseDocsDialog();
