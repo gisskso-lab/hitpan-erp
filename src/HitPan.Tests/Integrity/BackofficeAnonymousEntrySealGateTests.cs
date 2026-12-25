@@ -3,7 +3,10 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Dapper;
+using HitPan.API.Services;
+using HitPan.Application.Services;
 using HitPan.Backoffice.API.Services;
+using HitPan.Infrastructure.Configuration;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -41,6 +44,7 @@ public sealed class BackofficeAnonymousEntrySealGateTests : IDisposable
     private readonly string _dbName;
     private readonly bool _overrideDb;
     private bool _createdDb;
+    private string? _erpDbName;
 
     public BackofficeAnonymousEntrySealGateTests()
     {
@@ -170,8 +174,197 @@ public sealed class BackofficeAnonymousEntrySealGateTests : IDisposable
     }
 
     // ══════════════════════════════════════════════════════════════
+    // G0S-PLAN — 고를 수 없는 요금제 가입은 거절 · 쓰기 0 (DF-L-004-⑸ · 작업리뷰서 V-2)
+    // ══════════════════════════════════════════════════════════════
+
+    [Theory(DisplayName = "G0S-PLAN 고를 수 없는 요금제 가입은 400 · 신청 · 고객사 행 그대로 · 옛 신청 그대로 · 메일 0 (대조군 = 파는 요금제 200)")]
+    [InlineData("gatehidden")]      // 보이기 꺼짐
+    [InlineData("gatestopped")]     // 사용 중지
+    [InlineData("gate-none")]       // 요금표에 없음
+    [InlineData("enterprise")]      // 서비스 준비중
+    [InlineData("ENTERPRICE")]      // 서비스 준비중 — 운영 요금표의 철자
+    [InlineData("GatePro")]         // 파는 요금제와 대소문자만 다름
+    public async Task G0S_PLAN_고를_수_없는_요금제는_거절되고_쓰기가_없다(string planType)
+    {
+        var gate = $"G0S-PLAN 요금제 거절({planType})";
+        if (!await TrySetUpDbAsync(gate)) return;
+
+        await using (var seed = new MySqlConnection(DbConnString()))
+        {
+            // 준비중 두 행도 「사용 중 + 보이기」로 둔다 — 준비중 목록이 막는지를 재야 한다.
+            await seed.ExecuteAsync(@"
+                INSERT INTO pricing_plans (plan_id, plan_name, is_active, is_visible) VALUES
+                  ('gatepro', 'g0s-gate', 1, 1), ('gatehidden', 'g0s-gate', 1, 0), ('gatestopped', 'g0s-gate', 0, 1),
+                  ('enterprise', 'g0s-gate', 1, 1), ('ENTERPRICE', 'g0s-gate', 1, 1)");
+        }
+
+        await using var host = new EntryGateFactory(DbConnString());
+        using var http = host.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        // 같은 사업자의 반려된 옛 신청 1건 — 거절된 요청이 이것을 지우면 안 된다.
+        var old = NewSignupProbe();
+        var (oldCode, oldToken) = await PostSignupAsync(http, old);
+        Assert.True(oldCode == HttpStatusCode.OK, $"{gate} 준비 가입이 실패했다(HTTP {(int)oldCode}).");
+        await using var db = new MySqlConnection(DbConnString());
+        Assert.Equal(1, await db.ExecuteAsync(
+            "UPDATE landing_signups SET status = 'rejected' WHERE signup_token = @T", new { T = oldToken }));
+
+        var before = await SnapshotAsync();
+        var mailBefore = host.Mail.Count;
+
+        // 희망 주소는 새것으로 — 「이미 쓰는 주소」로 거절되면 요금제를 잰 것이 아니다.
+        var again = old with { Domain = NewSignupProbe().Domain };
+        var (code, _) = await PostSignupAsync(http, again, planType);
+
+        Assert.True(code == HttpStatusCode.BadRequest, $"{gate} 기대 400 · 실제 {(int)code}.");
+        Assert.Equal(before, await SnapshotAsync());
+        Assert.Equal(mailBefore, host.Mail.Count);
+        Assert.Equal("rejected", await db.ExecuteScalarAsync<string?>(
+            "SELECT status FROM landing_signups WHERE signup_token = @T", new { T = oldToken }));
+
+        // 양성 대조 — 요금제만 바꾸면 같은 요청이 접수된다. 위 400 은 요금제 때문이다.
+        var (okCode, okToken) = await PostSignupAsync(http, again, "gatepro");
+        Assert.True(okCode == HttpStatusCode.OK, $"{gate} 대조군 가입이 실패했다(HTTP {(int)okCode}).");
+        Assert.Equal("gatepro", await db.ExecuteScalarAsync<string?>(
+            "SELECT plan_type FROM landing_signups WHERE signup_token = @T", new { T = okToken }));
+        Assert.Equal(mailBefore + 1, host.Mail.Count);
+    }
+
+    // ══════════════════════════════════════════════════════════════
+    // G0S-D1 — 고른 요금제 · 계정 수가 본사 고객 정보 → 설치 증표 → ERP 한도까지 같은 값으로 간다 (D-1 · DC-747)
+    // ══════════════════════════════════════════════════════════════
+
+    // 칸 기본값(본사 3 · ERP 5)과 다른 수 · 기본 코드(basic)와 다른 코드라야 「기본값이 우연히 맞았다」가 안 된다.
+    private const string RelayPlan = "GATE37";
+    private const int RelayUsers = 37;
+
+    private async Task SeedRelayPlanAsync()
+    {
+        await using var seed = new MySqlConnection(DbConnString());
+        await seed.ExecuteAsync(
+            "INSERT INTO pricing_plans (plan_id, plan_name, max_users, is_active, is_visible) VALUES (@P, 'g0s-gate', @N, 1, 1)",
+            new { P = RelayPlan, N = RelayUsers });
+    }
+
+    [Fact(DisplayName = "G0S-D1 가입한 고객의 본사 정보에 고른 요금제와 그 요금표의 계정 수가 적힌다 · 대리점 두 칸은 그대로")]
+    public async Task G0S_D1_본사_고객_정보가_요금표와_같다()
+    {
+        const string gate = "G0S-D1 요금표 → 본사 고객 정보";
+        if (!await TrySetUpDbAsync(gate)) return;
+        await SeedRelayPlanAsync();
+
+        await using var host = new EntryGateFactory(DbConnString());
+        using var http = host.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var probe = NewSignupProbe();
+        var (code, _) = await PostSignupAsync(http, probe, RelayPlan);
+        Assert.True(code == HttpStatusCode.OK, $"{gate} 가입이 실패했다(HTTP {(int)code}).");
+
+        await using var db = new MySqlConnection(DbConnString());
+        var row = await db.QuerySingleAsync<(long MaxUsers, string Tier, string? ResellerId, long ResellerTier)>(
+            "SELECT CAST(max_users AS SIGNED), subscription_tier, CAST(reseller_id AS CHAR), CAST(reseller_tier AS SIGNED) "
+          + "FROM tenants WHERE domain_alias = @D", new { D = probe.Domain });
+        Assert.Equal((RelayUsers, RelayPlan, null, 0), row);
+    }
+
+    [Fact(DisplayName = "G0S-D1b 이어 달리기 — 그 고객의 설치 증표 → ERP 저장 값 → 계정 한도가 요금표와 같은 수")]
+    public async Task G0S_D1b_증표와_ERP_한도까지_같은_수()
+    {
+        const string gate = "G0S-D1b 요금표 → 증표 → ERP 한도";
+        if (!await TrySetUpDbAsync(gate)) return;
+        await SeedRelayPlanAsync();
+        var erpConn = SetUpErpDb();
+
+        // 증표 서명 키 — 본사와 ERP 가 같은 이름에서 읽는다. 이 묶음은 다른 시험과 나란히 돌지 않는다.
+        const string keyName = "HITPAN_BOOTSTRAP_TOKEN_KEY";
+        var keyBefore = Environment.GetEnvironmentVariable(keyName);
+        Environment.SetEnvironmentVariable(keyName,
+            TenantConfigReader.Get(keyName) ?? Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N"));
+        try
+        {
+            await using var host = new EntryGateFactory(DbConnString());
+            using var http = host.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+            var probe = NewSignupProbe();
+            var (code, _) = await PostSignupAsync(http, probe, RelayPlan);
+            Assert.True(code == HttpStatusCode.OK, $"{gate} 가입이 실패했다(HTTP {(int)code}).");
+
+            // 승인을 흉내 낸다 — 실제 승인도 고객 정보에서 상태와 시리얼 해시만 바꾸고 요금제 · 계정 수는 건드리지 않는다.
+            var serial = "gate-" + Guid.NewGuid().ToString("N");
+            var pepper = host.Services.GetRequiredService<IConfiguration>()["License:Pepper"]!;
+            using var mac = new HMACSHA256(Encoding.UTF8.GetBytes(pepper));
+            var hash = Convert.ToHexString(mac.ComputeHash(Encoding.UTF8.GetBytes(serial))).ToLowerInvariant();
+            await using (var db = new MySqlConnection(DbConnString()))
+            {
+                Assert.Equal(1, await db.ExecuteAsync(
+                    "UPDATE tenants SET status = 'active', license_key_hash = @H WHERE domain_alias = @D",
+                    new { H = hash, D = probe.Domain }));
+            }
+
+            // 설치 프로그램이 부르는 본사 입구에서 증표를 받는다.
+            using var res = await http.PostAsync("/api/landing/license/claim", new StringContent(
+                JsonSerializer.Serialize(new { licenseKey = serial, bizNo = probe.BizNo }), Encoding.UTF8, "application/json"));
+            using var claim = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
+            Assert.True(res.IsSuccessStatusCode && claim.RootElement.GetProperty("valid").GetBoolean(),
+                $"{gate} 증표를 못 받았다(HTTP {(int)res.StatusCode}).");
+            var token = claim.RootElement.GetProperty("bootstrapToken").GetString()!;
+
+            // ERP 실물이 증표를 확인하고 저장한다.
+            var (ok, proof, error) = new SerialProofVerifier(NullLogger<SerialProofVerifier>.Instance).Verify(token);
+            Assert.True(ok, $"{gate} ERP 가 증표를 받아들이지 않았다: {error}");
+            var erpConfig = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:DefaultConnection"] = erpConn
+            }).Build();
+            var (outcome, message) = await new CompanyBootstrapProvisioner(erpConfig, NullLogger<CompanyBootstrapProvisioner>.Instance)
+                .BootstrapCompanyAsync(proof!, new CompanyBootstrapInput { BizNo = probe.BizNo }, default);
+            Assert.True(outcome == CompanyBootstrapProvisioner.BootstrapOutcome.Ok, $"{gate} ERP 저장 실패: {message}");
+
+            await using var erp = new MySqlConnection(erpConn);
+            var seats = await AccountSeatGuard.GetSeatsAsync(erp, proof!.Sub, default);
+            Assert.Equal((RelayUsers, RelayUsers, RelayPlan, false), (seats.BaseLimit, seats.Limit, seats.Tier, seats.UsedFloor));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(keyName, keyBefore);
+        }
+    }
+
+    // ══════════════════════════════════════════════════════════════
     // 도구
     // ══════════════════════════════════════════════════════════════
+
+    /// <summary>출하 DDL(#36)로 빈 ERP DB 를 세운다 — 선례 AccountSeatGateTests. 돌려주는 것은 접속 문자열.</summary>
+    private string SetUpErpDb()
+    {
+        var name = "hitpan_g0s_erp_gate_" + Guid.NewGuid().ToString("N")[..8];
+        using (var admin = new MySqlConnection(ServerConnString()))
+        {
+            admin.Open();
+            admin.Execute($"CREATE DATABASE `{name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;");
+        }
+        _erpDbName = name;
+
+        var psi = new System.Diagnostics.ProcessStartInfo(
+            Environment.GetEnvironmentVariable("HITPAN_MYSQL") ?? @"C:\Program Files\MariaDB 11.4\bin\mysql.exe")
+        {
+            RedirectStandardInput = true, RedirectStandardError = true, UseShellExecute = false
+        };
+        psi.ArgumentList.Add($"--host={Environment.GetEnvironmentVariable("HITPAN_DB_HOST") ?? "localhost"}");
+        psi.ArgumentList.Add($"--port={Environment.GetEnvironmentVariable("HITPAN_DB_PORT") ?? "3306"}");
+        psi.ArgumentList.Add($"-u{Environment.GetEnvironmentVariable("HITPAN_DB_USER") ?? "root"}");
+        var pass = Environment.GetEnvironmentVariable("HITPAN_DB_PASS");
+        if (!string.IsNullOrEmpty(pass)) psi.ArgumentList.Add($"-p{pass}");
+        psi.ArgumentList.Add("--default-character-set=utf8mb4");
+        psi.ArgumentList.Add(name);
+        using var proc = System.Diagnostics.Process.Start(psi)!;
+        proc.StandardInput.Write(File.ReadAllText(Path.Combine(RepoRoot(), "installer", "hitpan_db_clean.sql")));
+        proc.StandardInput.Close();
+        var err = proc.StandardError.ReadToEnd();
+        proc.WaitForExit();
+        Assert.True(proc.ExitCode == 0, $"출하 DDL 적재 실패:\n{err}");
+        return ServerConnString().Replace("User=", $"Database={name};User=") + "Pooling=false;";
+    }
 
     private sealed record SignupProbe(string Company, string BizNo, string Email, string Domain);
 
@@ -183,7 +376,8 @@ public sealed class BackofficeAnonymousEntrySealGateTests : IDisposable
         return new SignupProbe($"g0s-gate-{id[..8]}", digits, $"g0s-{id[..8]}@gate.invalid", $"g0s{id[..10]}");
     }
 
-    private static async Task<(HttpStatusCode code, string? token)> PostSignupAsync(HttpClient http, SignupProbe p)
+    private static async Task<(HttpStatusCode code, string? token)> PostSignupAsync(
+        HttpClient http, SignupProbe p, string planType = "basic")
     {
         var body = JsonSerializer.Serialize(new
         {
@@ -192,7 +386,7 @@ public sealed class BackofficeAnonymousEntrySealGateTests : IDisposable
             ceoName = "g0s-gate",
             email = p.Email,
             phone = "0",
-            planType = "basic",
+            planType,
             desiredDomain = p.Domain,
             agreeTerms = true,
             agreePrivacy = true
@@ -276,6 +470,12 @@ public sealed class BackofficeAnonymousEntrySealGateTests : IDisposable
             var migrator = new SchemaMigrator(
                 DbConnString(), Path.Combine(RepoRoot(), "installer", "backoffice"), NullLogger<SchemaMigrator>.Instance);
             await migrator.ApplyAsync();
+
+            // 가입은 본사 요금표에 있는 요금제만 받는다(DF-L-004-⑸ · 20261223작2 갈래 ⓐ). 새로 세운 본사 요금표는
+            //   0행이라, 이 시험의 가입(PostSignupAsync 의 planType 기본값)이 쓰는 요금제 한 행을 먼저 넣는다.
+            await using var seed = new MySqlConnection(DbConnString());
+            await seed.ExecuteAsync(
+                "INSERT INTO pricing_plans (plan_id, plan_name, is_active, is_visible) VALUES ('basic', 'g0s-gate', 1, 1)");
             return true;
         }
         catch (MySqlException ex)
@@ -287,12 +487,13 @@ public sealed class BackofficeAnonymousEntrySealGateTests : IDisposable
 
     public void Dispose()
     {
-        if (!_createdDb) return;
+        if (!_createdDb && _erpDbName is null) return;
         try
         {
             using var admin = new MySqlConnection(ServerConnString());
             admin.Open();
-            admin.Execute($"DROP DATABASE IF EXISTS `{_dbName}`;");
+            if (_erpDbName is not null) admin.Execute($"DROP DATABASE IF EXISTS `{_erpDbName}`;");
+            if (_createdDb) admin.Execute($"DROP DATABASE IF EXISTS `{_dbName}`;");
         }
         catch (MySqlException ex)
         {
