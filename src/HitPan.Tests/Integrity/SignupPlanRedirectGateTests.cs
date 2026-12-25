@@ -3,6 +3,7 @@ using System.Net;
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using HitPan.Landing.Components.Pages.Landing;
 using HitPan.Landing.Components.Pages.Landing.Components;
 using Microsoft.AspNetCore.Components;
@@ -335,11 +336,13 @@ public sealed class SignupPlanRedirectGateTests
     }
 
     [Theory(DisplayName = "G-SPR-18 필수 세 칸을 모두 켜면 약관 경고가 없어진다 — 두 칸만 켜면 남는다")]
-    [InlineData(false, false)]                               // 전문을 안 열고 제출 → 칸을 하나씩 켬
-    [InlineData(false, true)]                                // 전문을 안 열고 제출 → 약관 창에서 동의
-    [InlineData(true, false)]                                // 전문은 열고 동의 없이 제출
-    [InlineData(true, true)]
-    public async Task 세_칸을_모두_켜면_약관_경고가_없어진다(bool opened, bool fromTermsWindow)
+    [InlineData(false, false, "outsourcing")]                // 전문을 안 열고 제출 → 칸을 하나씩 켬
+    [InlineData(false, true, "outsourcing")]                 // 전문을 안 열고 제출 → 약관 창에서 동의
+    [InlineData(true, false, "service")]                     // 전문은 열고 동의 없이 제출. 어느 칸을 마지막에 켜도 같다
+    [InlineData(true, false, "privacy")]
+    [InlineData(true, false, "outsourcing")]
+    [InlineData(true, true, "service")]
+    public async Task 세_칸을_모두_켜면_약관_경고가_없어진다(bool opened, bool fromTermsWindow, string last)
     {
         await using var page = await SignupHost.OpenAsync("/signup?plan=PRO", "PRO");
         if (opened) foreach (var term in Terms) await page.OpenTermAsync(term);
@@ -347,7 +350,7 @@ public sealed class SignupPlanRedirectGateTests
         var warning = opened ? "필수 약관 3건에 모두 동의해주세요." : "필수 약관 3건의 전문(全文)을 모두 열어보신 후 동의해주세요.";
         Assert.Equal(new[] { warning }, page.Errors());
 
-        foreach (var term in Terms)
+        foreach (var term in Terms.Where(t => t != last).Append(last))
         {
             Assert.Equal(new[] { warning }, page.Errors());  // 아직 다 켜지 않았다
             if (fromTermsWindow) await page.AgreeInTermsWindowAsync(term);
@@ -393,6 +396,63 @@ public sealed class SignupPlanRedirectGateTests
         await using var page = await SignupHost.OpenAsync<HitPan.Landing.Components.Routes>(entry, "PRO");
         Assert.Equal(1, Marks(page, "class=\"landing-header\"") + page.AttributeValues("class").Count(c => c == "landing-header")); // 틀까지 그려졌다
         Assert.Equal(new[] { kept }, page.Footers());
+    }
+
+    // ── 약관 칸 이름 = 열리는 글(DF-L-011-⑶ · DC-707) ───────────────
+    [Fact(DisplayName = "G-SPR-21 가입 화면의 약관 칸 이름은 그 칸의 「전문 열기」가 여는 글의 제목과 같다")]
+    public async Task 약관_칸_이름은_열리는_글의_제목이다()
+    {
+        await using var page = await SignupHost.OpenAsync("/signup?plan=PRO", "PRO");
+        var rows = page.TermLinks();
+        Assert.Equal(4, rows.Length);
+        Assert.All(rows, r => Assert.Equal(TermName(TitleOf(r.Href)), TermName(r.Label)));
+    }
+
+    [Theory(DisplayName = "G-SPR-22 약관 글 아래쪽 — 다음 약관 이름은 그 글의 제목이고, 방금 읽은 글을 다른 이름으로 부르지 않는다")]
+    [InlineData("service.html", 3)]
+    [InlineData("privacy.html", 3)]
+    [InlineData("data-ownership.html", 3)]
+    [InlineData("marketing.html", 0)]                        // 마지막 약관 — 다음이 없다
+    public void 다음_약관_이름은_그_글의_제목이다(string file, int nexts)
+    {
+        var html = LegalText(file);
+        var links = Pairs(html, "nextMap");
+        Assert.Equal(nexts, links.Count);
+        if (nexts > 0)
+        {
+            var names = Pairs(html, "nextLabel");
+            Assert.All(links, l => Assert.Equal(TermName(TitleOf(l.Value)), TermName(names[l.Key])));
+        }
+
+        var read = Regex.Match(html, "위 ([^<]+?) 전문을 확인하셨습니다").Groups[1].Value;
+        Assert.NotEqual("", read);
+        var title = TermName(TitleOf(file));
+        Assert.All(read.Split(' ').Except(new[] { "약관", "동의", "안내" }), word => Assert.Contains(word, title));
+    }
+
+    private static string TitleOf(string href) =>
+        Regex.Match(LegalText(Path.GetFileName(href.Split('?')[0])), "<h1[^>]*>(.*?)</h1>", RegexOptions.Singleline).Groups[1].Value;
+
+    /// <summary>약관 이름만 남긴다 — 띄어쓰기와 「[필수]」 · 「동의」 · 제품 이름은 견주지 않는다.</summary>
+    private static string TermName(string text)
+    {
+        var name = Regex.Replace(text, @"\[필수\]|\[선택\]|\(선택\)|히트판 ERP|동의|\s", "");
+        Assert.NotEqual("", name);
+        return name;
+    }
+
+    private static Dictionary<string, string> Pairs(string html, string name) =>
+        Regex.Matches(Regex.Match(html, $@"var {name} = \{{(.*?)\}}").Groups[1].Value, "([a-z]+):'([^']*)'")
+            .ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value);
+
+    private static string LegalText(string file)
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            var path = Path.Combine(dir.FullName, "src", "HitPan.Landing", "wwwroot", "legal", file);
+            if (File.Exists(path)) return File.ReadAllText(path);
+        }
+        throw new Xunit.Sdk.XunitException($"약관 글 {file} 을 못 찾았다 — 가입 화면의 링크가 없는 글을 가리킨다.");
     }
 
     private static int Marks(SignupHost page, string mark) =>
@@ -457,6 +517,9 @@ public sealed class SignupPlanRedirectGateTests
         public string Heading() => _renderer.Heading();
         public string TabTitle() => _renderer.TabTitle();
         public string[] Footers() => _renderer.Footers();
+
+        /// <summary>약관 줄마다의 칸 이름과 「전문 열기」 주소.</summary>
+        public (string Label, string Href)[] TermLinks() => _renderer.TermLinks();
 
         /// <summary>그 약관 줄의 「전문 열기」를 누른다.</summary>
         public async Task OpenTermAsync(string term)
@@ -654,6 +717,13 @@ public sealed class SignupPlanRedirectGateTests
             return DispatchEventAsync(handler, null, args);
         });
 
+        public (string Label, string Href)[] TermLinks() => TermRows().Select(row =>
+        {
+            var at = Array.FindIndex(row.Frames, f => f.FrameType == RenderTreeFrameType.Element && f.ElementName == "label");
+            var label = string.Concat(row.Frames.Skip(at).Take(row.Frames[at].ElementSubtreeLength).Select(TextOf));
+            return (label, (string)row.Frames.Single(f => f.FrameType == RenderTreeFrameType.Attribute && f.AttributeName == "href").AttributeValue!);
+        }).ToArray();
+
         private IEnumerable<(string Id, RenderTreeFrame[] Frames)> TermRows()
         {
             var frames = AllFrames(_pageId);
@@ -675,8 +745,8 @@ public sealed class SignupPlanRedirectGateTests
                 if (frames[i].FrameType == RenderTreeFrameType.Element && frames[i].ElementName == "h1")
                     return string.Concat(frames.Skip(i).Take(frames[i].ElementSubtreeLength).Select(TextOf));
                 if (frames[i].FrameType == RenderTreeFrameType.Markup
-                    && System.Text.RegularExpressions.Regex.Match(frames[i].MarkupContent, "<h1[^>]*>(.*?)</h1>",
-                        System.Text.RegularExpressions.RegexOptions.Singleline) is { Success: true } hit)
+                    && Regex.Match(frames[i].MarkupContent, "<h1[^>]*>(.*?)</h1>",
+                        RegexOptions.Singleline) is { Success: true } hit)
                     return hit.Groups[1].Value;
             }
             return "";
@@ -703,7 +773,7 @@ public sealed class SignupPlanRedirectGateTests
             return frames.Select((f, i) => (f, i)).SelectMany(x => x.f switch
             {
                 { FrameType: RenderTreeFrameType.Element, ElementName: "footer" } => new[] { frames[x.i + 1].AttributeValue?.ToString() ?? "" },
-                { FrameType: RenderTreeFrameType.Markup } => System.Text.RegularExpressions.Regex
+                { FrameType: RenderTreeFrameType.Markup } => Regex
                     .Matches(x.f.MarkupContent, "<footer class=\"([^\"]*)\"").Select(m => m.Groups[1].Value).ToArray(),
                 _ => Array.Empty<string>()
             }).ToArray();

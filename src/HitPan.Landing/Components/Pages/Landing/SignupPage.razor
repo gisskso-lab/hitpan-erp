@@ -157,7 +157,8 @@
 
                 <div class="terms-row">
                     <input type="checkbox" id="agreeOutsourcing" @bind="_form.AgreeOutsourcing" @bind:after="ClearTermsWarning" disabled="@(!_opened.Outsourcing)" />
-                    <label for="agreeOutsourcing" class="@(!_opened.Outsourcing ? "locked" : "")">[필수] 개인정보 처리 위탁 동의</label>
+                    @* ⬛ 앞 이름 「[필수] 개인정보 처리 위탁 동의」 — 여는 글은 데이터 주권·책임 분산 약관이라 이름을 글에 맞췄다(DF-L-011-⑶ · DC-707). 신호 이름 outsourcing 은 그대로 *@
+                    <label for="agreeOutsourcing" class="@(!_opened.Outsourcing ? "locked" : "")">[필수] 데이터 주권·책임 분산 약관 동의</label>
                     <a href="/legal/data-ownership.html?return=signup&next=marketing" target="_blank" rel="noopener" @onclick="@(() => MarkOpened("outsourcing"))">전문 열기</a>
                     @if (_form.AgreeOutsourcing)
                     {
