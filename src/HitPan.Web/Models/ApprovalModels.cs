@@ -228,7 +228,14 @@ public sealed record SaveResultModel(bool Ok, string? ErrorMessage);
 /// 20261225 (DF-E-229-⑷) — 자료 조회 결과. <paramref name="Ok"/> 가 거짓이면 <b>못 받은 것</b>이고
 /// <paramref name="Data"/> 는 빈 자료다. 「0건」은 <paramref name="Ok"/> 가 참일 때만 0건이다.
 /// </summary>
-public sealed record LoadResultModel<T>(bool Ok, T Data);
+public sealed record LoadResultModel<T>(bool Ok, T Data)
+{
+    /// <summary>권한 없음(403)으로 못 받았다. 공통 처리기가 이미 알렸으므로 화면은 다시 알리지 않는다.</summary>
+    public bool Denied { get; init; }
+
+    /// <summary>화면이 「불러오지 못했습니다」를 보여야 하는가.</summary>
+    public bool ShowFailure => !Ok && !Denied;
+}
 
 /// <summary>
 /// 20260915작1 3판 R4 — 수금·지급 화면 이름표 <b>한 곳</b>.

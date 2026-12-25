@@ -16,7 +16,8 @@
         <MudText Typo="Typo.h5" Class="mb-2">히트판 ERP 약관 동의</MudText>
         <MudText Typo="Typo.body2" Class="mud-text-secondary mb-6">
             첫 로그인 시 아래 4가지 약관에 모두 동의해야 서비스를 이용하실 수 있습니다.
-            (전자상거래법 · 개인정보보호법 · 헌법 #24 책임 분산)
+            @* ⬛ [낡은 줄 · DF-E-323-⑶] (전자상거래법 · 개인정보보호법 · 헌법 #24 책임 분산) *@
+            (전자상거래법 · 개인정보보호법)
         </MudText>
 
         @if (_loading)
@@ -48,7 +49,8 @@
                     <MudLink Href="/legal/subscription.html" Target="_blank" Class="ml-8">전문 보기</MudLink>
                 </MudListItem>
                 <MudListItem T="string">
-                    <MudCheckBox @bind-Value="_agreeDataOwnership" Color="Color.Primary" Dense="true" Label="(필수) 데이터 주권·책임 분산에 동의합니다. (헌법 #22·#24)" />
+                    @* ⬛ [낡은 줄 · DF-E-323-⑶] Label="(필수) 데이터 주권·책임 분산에 동의합니다. (헌법 #22·#24)" — 이 글자를 바꾸면 scripts/playwright-audit/ci/device-check.js 의 목록도 같이 바꾼다. *@
+                    <MudCheckBox @bind-Value="_agreeDataOwnership" Color="Color.Primary" Dense="true" Label="(필수) 데이터 주권·책임 분산에 동의합니다." />
                     <MudLink Href="/legal/data-ownership.html" Target="_blank" Class="ml-8">전문 보기</MudLink>
                 </MudListItem>
                 <MudListItem T="string">
