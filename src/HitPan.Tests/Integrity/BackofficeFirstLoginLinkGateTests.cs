@@ -1,6 +1,8 @@
 using System.Reflection;
+using System.Security.Claims;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.HtmlRendering.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.JSInterop;
@@ -68,6 +70,8 @@ public sealed class BackofficeFirstLoginLinkGateTests
         services.AddHttpClient();
         services.AddSingleton<NavigationManager, FixedNavigation>();
         services.AddSingleton<IJSRuntime, NoJs>();
+        // 첫 화면은 로그인 상태를 읽어 로그인한 계정을 옮긴다(DF-B-133-⑷). 여기서 재는 것은 로그인 안 한 사람이 보는 고리다.
+        services.AddSingleton<AuthenticationStateProvider, SignedOut>();
         services.AddSingleton<IComponentActivator>(new Activator(type, submitted));
         await using var provider = services.BuildServiceProvider();
         await using var renderer = new ScreenRenderer(provider);
@@ -118,6 +122,13 @@ public sealed class BackofficeFirstLoginLinkGateTests
     private sealed class FixedNavigation : NavigationManager
     {
         public FixedNavigation() => Initialize("http://localhost/", "http://localhost/");
+    }
+
+    /// <summary>로그인 안 한 상태 — 인증 방식이 없는 신원이라 IsAuthenticated 가 false 다.</summary>
+    private sealed class SignedOut : AuthenticationStateProvider
+    {
+        public override Task<AuthenticationState> GetAuthenticationStateAsync()
+            => Task.FromResult(new AuthenticationState(new ClaimsPrincipal(new ClaimsIdentity())));
     }
 
     private sealed class NoJs : IJSRuntime
