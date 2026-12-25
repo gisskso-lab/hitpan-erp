@@ -8,6 +8,7 @@
     백오피스 v2 사이드바 (사장님 결재 2026-06-01 · 작14 메뉴 재구성 2026-10-08)
     - 본사 8대메뉴 틀(작14 §10 M-6): 1 대시보드 · 2 대리점관리 · 3 고객 · 4 CS · 5 결제·구독 · 6 운영현황 · 7 마케팅 · 8 설정
       이 중 화면 실물이 있는 2·3·5·7·8 만 노출 (빈 껍데기 금지)
+      🆕 20261225 — 윗줄은 10-08 때 글이다. 지금 보이는 것은 3·4·5 (2·7 = DF-B-122-⑷ 로 숨김 · 8 = 지금 아무에게도 안 그려짐 DF-B-122-⑴)
     - 대리점 로그인: 내 고객사 · 내 정산 2줄
 *@
 
@@ -23,10 +24,15 @@
     <nav class="bo2-nav">
         @* 작14 묶음 A (사장님 결재 2026-10-08): 본사 8대메뉴 틀 재배치.
             화면이 없거나 껍데기인 대메뉴(1 대시보드 · 4 CS · 6 운영현황)는 미노출 — 빈 껍데기 금지.
-            각 소메뉴는 후속 사이클에서 화면이 실물로 붙을 때 노출한다. *@
+            각 소메뉴는 후속 사이클에서 화면이 실물로 붙을 때 노출한다.
+            🆕 20261225 — 위 「4 CS 미노출」은 낡은 글이다(작14 B-8 에서 노출). 지금 보이는 것은 3·4·5. *@
         @if (_isPlatformAdmin || _isPlatformOwner)
         {
             @* 2 대리점 관리 — 본사 전용 *@
+            @* 🔴 20261223 수정 F-S PR② T-20 DF-B-122-⑷ (CTO 전결 · 착수카드 §4 · 기준 :43 = 베타 후보에서 대리점 메뉴 닫힘/숨김 · PL-009 · PL-014 · DC-723)
+               아래 ⬛ 묶음은 지우지 않고 그림만 숨긴다 — 뒤 판에서 주석만 풀면 그대로 돌아온다.
+               숨김 ≠ 닫힘: 화면 주소 직접 열기 · 권한(BoPermission · BackofficePolicies · 화면 [Authorize])은 손 0(F-L 경계 밖 · R2 메모). *@
+            @* ⬛ 옛 줄(20261223 숨김 · 원문 그대로)
             <div class="bo2-nav-section">
                 <div class="bo2-nav-section-label">대리점 관리</div>
                 <NavLinkItem Href="/admin/resellers" Icon="store" Label="대리점 목록" Count="@_countResellers" />
@@ -34,6 +40,7 @@
                 <NavLinkItem Href="/admin/reseller-serials" Icon="qr_code" Label="대리점 시리얼" />
                 <NavLinkItem Href="/admin/reseller-settlements" Icon="monetization_on" Label="대리점 정산" />
             </div>
+            *@
 
             @* 3 고객 관리 *@
             <div class="bo2-nav-section">
@@ -63,10 +70,13 @@
             </div>
 
             @* 7 마케팅 *@
+            @* 🔴 20261223 수정 F-S PR② T-20 DF-B-122-⑷ — 프로모션 관리도 베타 후보에서 숨김(위 대리점 묶음과 같은 까닭 · 숨김 ≠ 닫힘) *@
+            @* ⬛ 옛 줄(20261223 숨김 · 원문 그대로)
             <div class="bo2-nav-section">
                 <div class="bo2-nav-section-label">마케팅</div>
                 <NavLinkItem Href="/admin/promotions" Icon="campaign" Label="프로모션 관리" />
             </div>
+            *@
 
             @* 8 설정 — 노출 조건은 platform_owner 다. System Config 는 안내 껍데기라 미노출.
                🔴 그 값은 토큰에 영영 들어가지 않는다 — BoRoles.DeriveAccountType 이 본사 2역할을
@@ -122,7 +132,8 @@
 
     // 카운트 뱃지 — 시드 0건 시 null로 숨김 처리
     private int? _countTenants = null;
-    private int? _countResellers = null;
+    // ⬛ 옛 줄(20261223 F-S PR② DF-B-122-⑷ — 읽는 곳이 숨긴 「대리점 목록」 줄 하나뿐이라 함께 주석 · 경고 0 · #19 · 숨김 풀 때 같이 풂):
+    // private int? _countResellers = null;
 
     // 안 읽은 CS — 화면 아래 띠(CsStatusBar)와 **같은 서비스**에서 읽는다(숫자 어긋남 방지)
     private int? _countCsUnread = null;

@@ -23,7 +23,8 @@
         <div>
             <MudText Typo="Typo.h5" Style="font-weight:600;">@(_item?.CompanyName ?? "로딩 중...")</MudText>
             <MudText Typo="Typo.body2" Color="Color.Secondary">
-                @(_item?.TenantCode) · 가입 @(_item?.CreatedAt.ToString("yyyy-MM-dd") ?? "")
+                @* ⬛ 20261225 DF-B-021-⑶ — 옛 식: CreatedAt.ToString(…) · UTC 그대로 *@
+                @(_item?.TenantCode) · 가입 @(_item is null ? "" : TenantInstallText.FormatKst(_item.CreatedAt, "yyyy-MM-dd"))
             </MudText>
         </div>
     </div>
@@ -86,7 +87,8 @@ else
                         <MudText Typo="Typo.caption" Color="Color.Secondary" Style="display:block;">@TenantInstallText.Help(_item.InstallState, _item.LastErpStartAt)</MudText>
                     </div>
                 </div>
-                @RowText("가입일", _item.CreatedAt.ToString("yyyy-MM-dd HH:mm"))
+                @* ⬛ 20261225 DF-B-021-⑶ — 옛 식: _item.CreatedAt.ToString(…) *@
+                @RowText("가입일", TenantInstallText.FormatKst(_item.CreatedAt))
                 @RowText("라이선스 해시(앞 12자)", _item.LicenseHashPrefix ?? "-", mono: true)
             </MudPaper>
         </MudItem>
@@ -118,7 +120,8 @@ else
                     <div class="bo-row-value">
                         @if (_item.LinkedSignupId.HasValue)
                         {
-                            <span>가입서 #@_item.LinkedSignupId (@(_item.LinkedSignupSubmittedAt?.ToString("yyyy-MM-dd")) 신청)에 키로 묶임</span>
+                            @* ⬛ 20261225 DF-B-021-⑶ — 옛 식: LinkedSignupSubmittedAt?.ToString(…) *@
+                            <span>가입서 #@_item.LinkedSignupId (@(_item.LinkedSignupSubmittedAt is DateTime submittedAt ? TenantInstallText.FormatKst(submittedAt, "yyyy-MM-dd") : "") 신청)에 키로 묶임</span>
                         }
                         else
                         {
@@ -162,7 +165,8 @@ else
                                 <td>
                                     <MudChip T="string" Size="Size.Small" Color="@PaymentStatusColor(p.Status)">@p.Status</MudChip>
                                 </td>
-                                <td style="font-size:12px;color:#6B7280;">@(p.ApprovedAt ?? p.CreatedAt.ToString("yyyy-MM-dd HH:mm"))</td>
+                                @* ⬛ 20261225 DF-B-021-⑶ — 옛 식: p.CreatedAt.ToString(…) · ApprovedAt 은 결제사가 준 글자라 그대로 둔다 *@
+                                <td style="font-size:12px;color:#6B7280;">@(p.ApprovedAt ?? TenantInstallText.FormatKst(p.CreatedAt))</td>
                             </tr>
                         }
                         </tbody>

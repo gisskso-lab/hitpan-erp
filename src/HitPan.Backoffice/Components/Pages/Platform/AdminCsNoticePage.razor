@@ -132,7 +132,10 @@
                                 <span title="@context.Item.OneLine" style="display:block;max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">@context.Item.OneLine</span>
                             </CellTemplate>
                         </TemplateColumn>
-                        <PropertyColumn Property="x => x.CreatedAt" Title="쓴 때" Format="MM-dd HH:mm" />
+                        @* ⬛ 20261225 DF-B-021-⑶ — 옛 줄은 Format="MM-dd HH:mm" 뿐이라 UTC 그대로 보였다. 정렬은 저장 값 그대로 쓴다 *@
+                        <PropertyColumn Property="x => x.CreatedAt" Title="쓴 때">
+                            <CellTemplate>@TenantInstallText.FormatKst(context.Item.CreatedAt, "MM-dd HH:mm")</CellTemplate>
+                        </PropertyColumn>
                         <TemplateColumn Title="상태">
                             <CellTemplate>
                                 <MudChip T="string" Size="Size.Small" Color="@StatusColor(context.Item)">@context.Item.StatusLabel</MudChip>

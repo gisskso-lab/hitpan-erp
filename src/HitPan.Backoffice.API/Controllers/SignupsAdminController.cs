@@ -82,7 +82,11 @@ public class SignupsAdminController : ControllerBase
                        s.submitted_at AS SubmittedAt,
                        t.tenant_code AS TenantCode,
                        t.domain_alias AS DomainAlias,
-                       t.status AS TenantStatus
+                       t.status AS TenantStatus,
+                       -- 20261225 DF-B-021-⑴: 해시가 있는지만 참/거짓으로 보낸다. 해시 값 · 시리얼 글자는 보내지 않는다.
+                       --   키(s.tenant_id)가 없는 줄은 아래 글자 폴백이 동명 회사를 집을 수 있어 승인된 줄만 센다.
+                       (COALESCE(t.license_key_hash, '') <> ''
+                        AND (s.tenant_id IS NOT NULL OR s.status IN ('approved', 'active'))) AS SerialIssued
                 -- license_key_plain 폐기 (사장님 결재 2026-06-18, 보안 P0): 평문 시리얼키 영구저장 금지.
                 --   목록에서 시리얼 평문 노출 제거. 분실 시 재발송 API가 신규 시리얼을 재발급(해시만 저장).
                 FROM landing_signups s
@@ -824,6 +828,8 @@ public class SignupsAdminController : ControllerBase
         public string? TenantCode { get; set; }
         public string? TenantStatus { get; set; }
         public string? LicenseKey { get; set; }
+        /// <summary>시리얼 발급 여부만(20261225 DF-B-021-⑴). 화면 짝 = SignupSerialFields.SerialIssued.</summary>
+        public bool SerialIssued { get; set; }
         public string? DesiredDomain { get; set; }
         public string? DomainAlias { get; set; }
     }

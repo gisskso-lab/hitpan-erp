@@ -185,6 +185,10 @@
     <Compile Include="..\HitPan.Backoffice\Components\Pages\Platform\Components\TenantInstallText.cs"
              Link="Linked\TenantInstallText.cs" />
 
+    <!-- 20261225 DF-B-021-⑴ — 가입 신청 목록 「시리얼」 칸. 서버 응답을 화면이 읽는 그 형으로 받는다(위와 같은 이유 · 같은 방식). -->
+    <Compile Include="..\HitPan.Backoffice\Components\Pages\Platform\Components\SignupSerialFields.cs"
+             Link="Linked\SignupSerialFields.cs" />
+
     <!-- 🔴 20261107작 갈래 B (§7-2) — 아래 CS 표시줄의 주소 해석기. 시험이 제품이 쓰는 그 코드를 **불러서** 잰다.
          Blazor 의존 0 순수 C#(TenantInstallText.cs 선례). HitPan.Backoffice 는 형 참조가 없어 CS0436 위험 0. -->
     <Compile Include="..\HitPan.Backoffice\Services\CsBarScope.cs"
