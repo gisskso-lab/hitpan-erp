@@ -9,6 +9,7 @@ using HitPan.API.Controllers;
 using HitPan.API.Middleware;
 using HitPan.Application.Interfaces;
 using HitPan.Application.Services;
+using HitPan.Contracts.Legal;
 using HitPan.Infrastructure.Security;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
@@ -120,13 +121,13 @@ public sealed partial class ApprovalRetiredAccessGateDbTests
         return sid;
     }
 
-    /// <summary>약관 4건 동의 — <c>TermsConsentMiddleware.CurrentTermsVersion</c>(v2.0.0). 안 넣으면 약관 미들웨어가 먼저 막는다.</summary>
+    /// <summary>약관 4건 동의 — 지금 판(<c>RequiredTerms.Version</c>). 안 넣으면 약관 미들웨어가 먼저 막는다.</summary>
     private async Task AgreeTermsAsync(MySqlConnection db, string userId) =>
         await db.ExecuteAsync(@"
             INSERT INTO user_terms_consent (consent_id, tenant_id, user_id, terms_version,
                 agree_service, agree_privacy, agree_subscription, agree_data_ownership, agreed_at, client_ip)
-            VALUES (@C, @T, @U, 'v2.0.0', 1, 1, 1, 1, NOW(3), '127.0.0.1')",
-            new { C = Guid.NewGuid().ToString(), T = _tenantA, U = userId });
+            VALUES (@C, @T, @U, @V, 1, 1, 1, 1, NOW(3), '127.0.0.1')",
+            new { C = Guid.NewGuid().ToString(), T = _tenantA, U = userId, V = RequiredTerms.Version });
 
     private async Task<PipeOutcome> PipeAsync(MySqlConnection db, string pathAndQuery, string? userId, string? accountType,
         string? sid, string? deviceId, bool oldDeviceJudge, string? employeeId = null, IPermissionService? permission = null)

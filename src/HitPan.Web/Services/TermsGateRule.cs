@@ -13,13 +13,16 @@ public enum TermsGateState
     Open,
 }
 
-/// <summary><c>GET api/auth/terms/status</c> 의 답에서 문이 쓰는 두 칸.</summary>
+/// <summary><c>GET api/auth/terms/status</c> 의 답에서 약관 문과 약관 화면이 쓰는 칸.</summary>
 public sealed class TermsGateAnswer
 {
     public bool HasAgreed { get; set; }
 
     /// <summary>서버가 동의 기록을 읽지 못했다. 이때 <see cref="HasAgreed"/> 는 「미동의」가 아니라 「모름」이다.</summary>
     public bool CheckFailed { get; set; }
+
+    /// <summary>지금 판에는 동의하지 않았지만 옛 판에 동의한 기록이 있다. 약관 화면이 다시 묻는 까닭을 보일 때만 쓴다(문 판정에는 안 쓴다).</summary>
+    public bool HasOlderConsent { get; set; }
 }
 
 /// <summary>
@@ -39,6 +42,13 @@ public static class TermsGateRule
 
     /// <summary>약관 화면이 동의 상태를 읽지 못했을 때 고객이 읽는 글. 이때도 동의는 누를 수 있다.</summary>
     public const string StatusUnknownText = "동의 여부를 확인하지 못했습니다. 이미 동의하셨어도 아래에서 다시 동의하시면 계속할 수 있습니다.";
+
+    /// <summary>약관이 바뀌어 다시 동의를 받을 때 고객이 읽는 까닭 한 줄(DC-755).</summary>
+    public const string ReconsentText = "유료 구독·환불 약관이 바뀌어 다시 동의를 받습니다. 베타 기간에는 요금을 청구하지 않습니다.";
+
+    /// <summary>다시 동의받는 까닭을 보일 사람이면 그 글, 아니면 null(처음 동의하는 사람 · 이미 동의함 · 확인 못 함).</summary>
+    public static string? ReconsentReason(TermsGateAnswer? answer)
+        => answer is { HasAgreed: false, CheckFailed: false, HasOlderConsent: true } ? ReconsentText : null;
 
     /// <summary>답이 없으면(null) 확인 못 함.</summary>
     public static TermsGateState Decide(TermsGateAnswer? answer)

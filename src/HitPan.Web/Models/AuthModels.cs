@@ -59,7 +59,7 @@ public sealed class LoginApiResponse
     //     DTO 가 두 벌(서버/웹)이라 한쪽만 고치면 값이 조용히 false 로 온다.
     public bool DeviceAwaitingApproval { get; set; }
 
-    // 헌법 #24: 약관 v2.0.0 미동의 시 true (Login.razor에서 /terms 강제 이동)
+    // 헌법 #24: 지금 약관 판 미동의 시 true (Login.razor에서 /terms 강제 이동)
     public bool RequiresTermsConsent { get; set; }
 
     // ── 고리2(A안): 업데이트 동의 Y/N 팝업 (Login.razor에서 UpdateAvailable=true면 팝업) ──

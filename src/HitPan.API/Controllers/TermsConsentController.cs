@@ -2,6 +2,7 @@ using System.Data;
 using Dapper;
 using HitPan.Application.DTOs.Auth;
 using HitPan.Application.Interfaces;
+using HitPan.Contracts.Legal;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -16,11 +17,17 @@ public class TermsConsentController : ControllerBase
 {
     // 서버 차단(TermsConsentMiddleware) · 로그인(AuthController)과 같은 판. 셋이 갈리면 약관 화면과 본 화면을 되풀이해 오간다
     //   (TermsConsentGateDbTests 가 상태 답과 서버 차단을 같은 기록으로 함께 잰다).
-    private const string CurrentTermsVersion = "v2.0.0";
+    private const string CurrentTermsVersion = RequiredTerms.Version;
 
     /// <summary>동의 저장이 실패했을 때 고객이 읽는 글.</summary>
     public const string SaveFailedMessage =
         "약관 동의를 저장하지 못했습니다. 잠시 후 다시 눌러 주세요. 계속 안 되면 고객센터로 연락 주세요.";
+
+    /// <summary>
+    /// 지금 판이 아닌 판으로 동의를 보냈을 때 고객이 읽는 글. 업데이트 전에 열어 둔 화면이 옛 판을 보낸다.
+    /// 저장하면 서버 차단이 그대로 막아 약관 화면을 되풀이하게 되므로 저장하지 않는다.
+    /// </summary>
+    public const string StaleVersionMessage = "화면을 새로고침한 뒤 다시 동의해 주세요.";
 
     private readonly IDbConnection _db;
     private readonly ITermsConsentService _terms;
@@ -71,6 +78,12 @@ public class TermsConsentController : ControllerBase
             !request.AgreeSubscription || !request.AgreeDataOwnership)
         {
             return BadRequest(new { message = "필수 약관 4건 모두 동의해야 합니다." });
+        }
+
+        // 지금 판이 아닌 동의는 저장하지 않는다 — 업데이트 전에 열어 둔 화면이 옛 판을 보낸다(DC-755).
+        if (!string.Equals(request.TermsVersion, CurrentTermsVersion, StringComparison.Ordinal))
+        {
+            return BadRequest(new { message = StaleVersionMessage });
         }
 
         var consentId = Guid.NewGuid().ToString();

@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using HitPan.Contracts.Legal;
 
 namespace HitPan.Application.DTOs.Auth;
 
@@ -11,7 +12,7 @@ public class TermsConsentRequest
     [Required] public bool AgreeDataOwnership { get; set; } // 데이터 주권·책임 분산 (필수, 헌법 #22·#24)
     public bool? AgreeMarketing { get; set; }               // 마케팅 수신 (선택)
 
-    [Required] public string TermsVersion { get; set; } = "v2.0.0";
+    [Required] public string TermsVersion { get; set; } = RequiredTerms.Version;
 }
 
 public class TermsConsentResponse
@@ -29,5 +30,7 @@ public class TermsConsentStatus
     public DateTime? AgreedAt { get; set; }
     /// <summary>동의 기록을 읽지 못했다. 이때 HasAgreed=false 는 「미동의」가 아니라 「모름」이다(약관 문은 이 값을 보고 연다).</summary>
     public bool CheckFailed { get; set; }
+    /// <summary>지금 판에는 동의하지 않았고, 다른 판의 필수 네 칸에 모두 동의한 기록이 있다(= 약관이 바뀌어 다시 묻는 사람).</summary>
+    public bool HasOlderConsent { get; set; }
     public List<string> Required { get; set; } = new() { "service", "privacy", "subscription", "data_ownership" };
 }
