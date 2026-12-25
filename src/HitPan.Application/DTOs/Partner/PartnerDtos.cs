@@ -26,7 +26,13 @@ public class PartnerListDto
 
     public decimal CreditLimit { get; set; }
 
-    public decimal Balance { get; set; }
+    // ⬛ [낡은 줄 · 20261225 DF-E-030-⑵] public decimal Balance { get; set; }
+    /// <summary>
+    /// 거래처 잔액. <c>null</c> = 볼 권한이 없어 읽지 않음(0원과 다르다) — 그때는 응답에서 칸을 뺀다.
+    /// 칸을 null 로 보내면 업데이트 전에 열어 둔 화면이 목록 전체를 못 읽는다.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? Balance { get; set; }
 
     public bool IsActive { get; set; } = true;
 

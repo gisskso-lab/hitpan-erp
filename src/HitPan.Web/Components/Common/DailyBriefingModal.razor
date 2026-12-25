@@ -50,8 +50,16 @@
                 @* 일정 0건: 평온한 하루 메시지 *@
                 <div class="hp-brief-empty">
                     <div class="hp-brief-empty-icon">☕</div>
-                    <div class="hp-brief-empty-title">오늘은 평온한 하루입니다</div>
-                    <div class="hp-brief-empty-sub">등록된 일정이 없어요. 여유로운 하루 보내세요.</div>
+                    @if (CollectionHidden || PaymentHidden)
+                    {
+                        @* 20261225 DC-753 · DF-E-241-⑶ — 못 보는 축이 있으면 「일정이 없다」고 말할 수 없다 *@
+                        <div class="hp-brief-empty-title">오늘 볼 수 있는 일정이 없습니다</div>
+                    }
+                    else
+                    {
+                        <div class="hp-brief-empty-title">오늘은 평온한 하루입니다</div>
+                        <div class="hp-brief-empty-sub">등록된 일정이 없어요. 여유로운 하루 보내세요.</div>
+                    }
                 </div>
             }
             else
@@ -62,7 +70,7 @@
                         @* 수금 *@
                         <div class="hp-brief-card" style="--accent:#10B981">
                             <div class="hp-brief-card-label">수금</div>
-                            <div class="hp-brief-card-count">@(_data!.Collections.Count)건</div>
+                            <div class="hp-brief-card-count">@(CollectionHidden ? "권한 없음" : $"{_data!.Collections.Count}건")</div>
                             @if (_data.Collections.Count > 0)
                             {
                                 <div class="hp-brief-card-preview">
@@ -71,7 +79,7 @@
                                 </div>
                                 <div class="hp-brief-card-amount">@FormatMoney(_data.Collections.Sum(c => c.Amount))</div>
                             }
-                            else
+                            else if (!CollectionHidden)
                             {
                                 <div class="hp-brief-card-preview hp-brief-card-empty">예정 없음</div>
                             }
@@ -80,7 +88,7 @@
                         @* 입금 *@
                         <div class="hp-brief-card" style="--accent:#F59E0B">
                             <div class="hp-brief-card-label">입금</div>
-                            <div class="hp-brief-card-count">@(_data.Payments.Count)건</div>
+                            <div class="hp-brief-card-count">@(PaymentHidden ? "권한 없음" : $"{_data.Payments.Count}건")</div>
                             @if (_data.Payments.Count > 0)
                             {
                                 <div class="hp-brief-card-preview">
@@ -89,7 +97,7 @@
                                 </div>
                                 <div class="hp-brief-card-amount">@FormatMoney(_data.Payments.Sum(p => p.Amount))</div>
                             }
-                            else
+                            else if (!PaymentHidden)
                             {
                                 <div class="hp-brief-card-preview hp-brief-card-empty">예정 없음</div>
                             }
@@ -133,6 +141,9 @@
                     </div>
 
                     @* 현금 흐름 요약 *@
+                    @* 20261225 DC-753 · DF-E-241-⑶ — 두 축을 다 볼 때만. 한쪽만으로 낸 「순 현금 흐름」은 틀린 숫자다 *@
+                    @if (!CollectionHidden && !PaymentHidden)
+                    {
                     <div class="hp-brief-cashflow">
                         <div class="hp-brief-cashflow-row">
                             <span class="hp-brief-cashflow-label">오늘 예상 수금</span>
@@ -150,6 +161,7 @@
                             </span>
                         </div>
                     </div>
+                    }
                 </div>
             }
 
@@ -262,6 +274,9 @@
     [Parameter] public EventCallback<DateTime> OnDetailRequested { get; set; }
 
     private UnifiedDayDetailModel? _data;
+    // 20261225 DC-753 · DF-E-241-⑶ — 서버가 false 라고 한 것만 「권한 없음」(칸이 없는 옛 응답은 지금처럼 그린다).
+    private bool CollectionHidden => _data?.CollectionVisible == false;
+    private bool PaymentHidden => _data?.PaymentVisible == false;
     private bool _loading;
     private bool _loadedOnce;
     private decimal _collectionSum;

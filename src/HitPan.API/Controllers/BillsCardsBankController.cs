@@ -1,3 +1,4 @@
+using HitPan.API.Authorization;
 using HitPan.Application.DTOs.Finance;
 using HitPan.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
@@ -11,6 +12,7 @@ namespace HitPan.API.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/finance")]
+// 20261225 DC-753 · DF-E-260-⑴ — 회계 메뉴인데 권한 표식이 없었다. 8곳 모두 「회계」 권한을 함수마다 본다(클래스 문 그대로)
 [Authorize(Policy = "TenantOnly")]
 public sealed class BillsCardsBankController : HitPanControllerBase
 {
@@ -23,6 +25,7 @@ public sealed class BillsCardsBankController : HitPanControllerBase
 
     // ─── Bills ────────────────────────────────────────────
     [HttpGet("bills")]
+    [RequirePermission("ACCOUNTING", "view")]
     public async Task<IActionResult> ListBills(
         [FromQuery] string? type, [FromQuery] string? status,
         [FromQuery] DateTime? from, [FromQuery] DateTime? to,
@@ -34,6 +37,7 @@ public sealed class BillsCardsBankController : HitPanControllerBase
     }
 
     [HttpPost("bills")]
+    [RequirePermission("ACCOUNTING", "create")]
     public async Task<IActionResult> CreateBill([FromBody] CreateBillRequest req, CancellationToken ct)
     {
         if (EnsureTenant() is { } err) return err;
@@ -42,6 +46,7 @@ public sealed class BillsCardsBankController : HitPanControllerBase
     }
 
     [HttpPut("bills/{billId}/status")]
+    [RequirePermission("ACCOUNTING", "update")]
     public async Task<IActionResult> UpdateBillStatus(string billId, [FromBody] UpdateBillStatusRequest req, CancellationToken ct)
     {
         if (EnsureTenant() is { } err) return err;
@@ -51,6 +56,7 @@ public sealed class BillsCardsBankController : HitPanControllerBase
 
     // ─── Card Payments ───────────────────────────────────
     [HttpGet("card-payments")]
+    [RequirePermission("ACCOUNTING", "view")]
     public async Task<IActionResult> ListCardPayments(
         [FromQuery] DateTime? from, [FromQuery] DateTime? to, CancellationToken ct = default)
     {
@@ -60,6 +66,7 @@ public sealed class BillsCardsBankController : HitPanControllerBase
     }
 
     [HttpGet("card-payments/{cardPaymentId}")]
+    [RequirePermission("ACCOUNTING", "view")]
     public async Task<IActionResult> GetCardPayment(string cardPaymentId, CancellationToken ct)
     {
         if (EnsureTenant() is { } err) return err;
@@ -68,6 +75,7 @@ public sealed class BillsCardsBankController : HitPanControllerBase
     }
 
     [HttpPost("card-payments")]
+    [RequirePermission("ACCOUNTING", "create")]
     public async Task<IActionResult> CreateCardPayment([FromBody] CreateCardPaymentRequest req, CancellationToken ct)
     {
         if (EnsureTenant() is { } err) return err;
@@ -77,6 +85,7 @@ public sealed class BillsCardsBankController : HitPanControllerBase
 
     // ─── Bank Transactions ──────────────────────────────
     [HttpGet("bank-transactions")]
+    [RequirePermission("ACCOUNTING", "view")]
     public async Task<IActionResult> ListBankTx(
         [FromQuery] string? accountNo,
         [FromQuery] DateTime? from, [FromQuery] DateTime? to,
@@ -90,6 +99,7 @@ public sealed class BillsCardsBankController : HitPanControllerBase
     }
 
     [HttpPost("bank-transactions")]
+    [RequirePermission("ACCOUNTING", "create")]
     public async Task<IActionResult> CreateBankTx([FromBody] CreateBankTxRequest req, CancellationToken ct)
     {
         if (EnsureTenant() is { } err) return err;
