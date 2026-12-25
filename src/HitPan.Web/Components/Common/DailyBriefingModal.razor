@@ -5,14 +5,13 @@
     본질:
     - 사장님이 출근 → 로그인 → 자동 1회 팝업 (하루 1번)
     - 4축 일정 요약(수금/입금/연차/이슈) + 현금 흐름(수금-입금)
-    - "오늘 그만 보기" 클릭 시 그날 끝까지 안 보임 (localStorage 날짜 키)
+    - 어떻게 닫아도 그 사람에게는 그날 다시 안 뜬다 (localStorage · 날짜 + 사람 — DailyBriefingRule · DC-753)
     - 일정 0건이면 "평온한 하루입니다 ☕"
     - UnifiedDayDetailModal과 톤·spring 애니메이션·색상 일관성 유지
 
     헌법 정합:
-    - #15 빈 catch 금지 — Console.Error.WriteLine 로그 남김
+    - #15 빈 catch 금지 — ILogger 경고로 남김(Console.Error 는 화면 아래 오류 띠를 켠다 · DF-E-381)
     - #22 본사 전송 0 — localStorage(고객 PC)만 사용
-    - #24 "팝업 설정에서 끌 수 있어요" 안내 — 가르침 의무
     - #25 쉽게(자동)·정확하게(4축)·안전하게(조회 only)
 *@
 @using HitPan.Web.Models
@@ -21,6 +20,7 @@
 @inject UnifiedCalendarService UnifiedSvc
 @inject IJSRuntime JS
 @inject AuthenticationStateProvider AuthProvider
+@inject ILogger<DailyBriefingModal> Logger
 
 @if (IsOpen)
 {
@@ -29,7 +29,8 @@
             <div class="hp-brief-header">
                 <div>
                     <h2 class="hp-brief-title">
-                        @(_greeting) 사장님 ☀️
+                        @* ⬛ [낡은 줄 · DF-E-378-—] @(_greeting) 사장님 ☀️ *@
+                        @(_greeting) ☀️
                     </h2>
                     <p class="hp-brief-sub">@DateTime.Today.ToString("yyyy년 M월 d일 (ddd)") · 오늘의 일정 브리핑</p>
                 </div>
@@ -174,9 +175,7 @@
                 </button>
             </div>
 
-            <div class="hp-brief-hint">
-                이 팝업은 설정에서 끌 수 있어요.
-            </div>
+            @* ⬛ [낡은 줄 · DF-E-378-⑵ — 그런 설정이 없다] <div class="hp-brief-hint">이 팝업은 설정에서 끌 수 있어요.</div> *@
         </div>
     </div>
 }
@@ -283,7 +282,8 @@
     private decimal _paymentSum;
     private decimal _cashflow;
     private int _totalCount;
-    private string _greeting = "좋은 아침이에요,";
+    private string _greeting = "";
+    private DateTime _shownDay = DateTime.Today; // 뜬 날 — 자정을 넘겨 닫아도 다음 날 창을 막지 않는다
 
     private string CashflowColor =>
         _cashflow > 0 ? "#10B981" : _cashflow < 0 ? "#EF4444" : "#6B7280";
@@ -293,7 +293,9 @@
         if (IsOpen && !_loadedOnce)
         {
             _loadedOnce = true;
-            _greeting = GetGreeting(DateTime.Now.Hour);
+            _shownDay = DateTime.Today;
+            // ⬛ [낡은 줄 · DF-E-378-—] _greeting = GetGreeting(DateTime.Now.Hour);
+            _greeting = DailyBriefingRule.Greeting(GetGreeting(DateTime.Now.Hour), null); // 이름은 LoadAsync 가 붙인다
             await LoadAsync();
         }
         else if (!IsOpen)
@@ -326,6 +328,8 @@
                 StateHasChanged();
                 return;
             }
+            _greeting = DailyBriefingRule.Greeting(GetGreeting(DateTime.Now.Hour), auth.User);
+            StateHasChanged();
             _data = await UnifiedSvc.GetDayDetailAsync(DateTime.Today);
             if (_data != null)
             {
@@ -343,7 +347,8 @@
         catch (Exception ex)
         {
             // §원칙 #15 — silent swallow 금지.
-            Console.Error.WriteLine($"[DailyBriefingModal.LoadAsync] {ex.GetType().Name}: {ex.Message}");
+            // ⬛ [낡은 줄 · DF-E-381] Console.Error.WriteLine($"[DailyBriefingModal.LoadAsync] {ex.GetType().Name}: {ex.Message}");
+            Logger.LogWarning(ex, "하루 브리핑 일정을 읽지 못했습니다.");
             _data = null;
             _totalCount = 0;
         }
@@ -354,8 +359,20 @@
         }
     }
 
+    // [닫기] · X · 바깥 누름 · Esc · [오늘 그만 보기] · [자세히 보기] 가 모두 여기를 지난다 — 어떻게 닫아도 그날은 다시 안 뜬다(DC-753).
     private async Task Close()
     {
+        try
+        {
+            // §원칙 #22 — 본사 전송 0. localStorage(고객 PC)만 사용.
+            var auth = await AuthProvider.GetAuthenticationStateAsync();
+            await JS.InvokeVoidAsync("hitpanStorage_set", DailyBriefingRule.DismissedKey(auth.User, _shownDay), "1");
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "하루 브리핑을 닫은 표시를 남기지 못했습니다. 창은 닫습니다.");
+        }
+
         if (OnClosed.HasDelegate) await OnClosed.InvokeAsync();
     }
 
@@ -364,20 +381,8 @@
         if (e.Key == "Escape") await Close();
     }
 
-    private async Task DismissForToday()
-    {
-        try
-        {
-            var key = $"hitpan_briefing_dismissed_{DateTime.Today:yyyyMMdd}";
-            // §원칙 #22 — 본사 전송 0. localStorage(고객 PC)만 사용.
-            await JS.InvokeVoidAsync("hitpanStorage_set", key, "1");
-        }
-        catch (Exception ex)
-        {
-            Console.Error.WriteLine($"[DailyBriefingModal.DismissForToday] {ex.GetType().Name}: {ex.Message}");
-        }
-        await Close();
-    }
+    // ⬛ [낡은 몸 · DF-E-378-—] 여기서만 날짜 표시(hitpan_briefing_dismissed_yyyyMMdd · 사람 구분 없음)를 남겼다. 이제 Close 가 남긴다.
+    private Task DismissForToday() => Close();
 
     private async Task GoDetail()
     {

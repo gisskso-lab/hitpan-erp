@@ -607,7 +607,35 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
         }
     }
 
-    public async Task<List<PurchaseReturnListItem>> GetPurchaseReturnListAsync(
+    // ── 20261225 — 반품 자료를 「못 받음」과 「0건」으로 가른다(수금 · 지급의 DF-E-229-⑷ 와 같은 방식) ──
+    //   어떤 실패든 빈 목록으로 돌려주면 화면이 「조회된 반품이 없습니다」로 그린다.
+
+    /// <summary>반품 자료를 못 받았을 때 화면에 보이는 글.</summary>
+    public const string ReturnLoadFailedTitle = "반품 자료를 불러오지 못했습니다";
+
+    /// <summary>그 아래 안내.</summary>
+    public const string ReturnLoadFailedHint = "반품이 없다는 뜻이 아닙니다. 잠시 후 다시 시도해 주세요. 계속되면 관리자에게 문의하세요.";
+
+    private static LoadResultModel<List<T>> NotLoaded<T>(Exception ex)
+        => new(false, new()) { Denied = ex is HttpRequestException { StatusCode: HttpStatusCode.Forbidden } };
+
+    /// <summary>반품현황 집계(기간별 · 품목별 · 업체별 · 사원별) + 받았는지.</summary>
+    public async Task<LoadResultModel<List<ReportRow>>> GetReturnReportAsync(string path, CancellationToken ct = default)
+    {
+        try
+        {
+            return new(true, await http.GetFromJsonAsync<List<ReportRow>>(path, ct) ?? new());
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "반품현황 집계를 읽지 못했습니다.");
+            return NotLoaded<ReportRow>(ex);
+        }
+    }
+
+    // ⬛ [낡은 줄 · 20261225] public async Task<List<PurchaseReturnListItem>> GetPurchaseReturnListAsync(
+    /// <summary>매입반품 목록 + 받았는지. 반품현황(전표별) · 매입반품 목록 · 모바일 반품이 함께 쓴다.</summary>
+    public async Task<LoadResultModel<List<PurchaseReturnListItem>>> GetPurchaseReturnListAsync(
         DateTime? from = null, DateTime? to = null, CancellationToken ct = default)
     {
         try
@@ -617,15 +645,17 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
             if (to.HasValue) qs.Add($"to={to:yyyy-MM-dd}");
             var path = "api/purchase/returns" + (qs.Count > 0 ? "?" + string.Join("&", qs) : "");
             var list = await http.GetFromJsonAsync<List<PurchaseReturnListItem>>(path, JsonOptions, ct);
-            return list ?? new();
+            return new(true, list ?? new());
         }
         catch (Exception ex)
         {
             // 🔴 20260825작18 (헌법 #15) — 종전 `catch { return new(); }` 는 예외 변수조차 없었다.
             //   401·500·역직렬화 실패가 전부 "조회 0건" 과 구별되지 않아, 고장이 빈 화면으로
             //   위장됐다. 오류를 오류로 보이게 하지 않으면 원인 규명 자체가 불가능하다.
-            Console.Error.WriteLine("[작18] 매입반품 목록 조회 실패: " + ex.GetType().Name + ": " + ex.Message);
-            return new();
+            // ⬛ [낡은 줄 · DF-E-381 · 화면 아래 오류 띠를 켠다] Console.Error.WriteLine("[작18] 매입반품 목록 조회 실패: " + ex.GetType().Name + ": " + ex.Message);
+            logger.LogWarning(ex, "[작18] 매입반품 목록 조회 실패");
+            // ⬛ [낡은 줄 · 20261225] return new();
+            return NotLoaded<PurchaseReturnListItem>(ex);
         }
     }
 
