@@ -147,6 +147,16 @@
     <!-- 🔴 20261225 직원 권한(G-5 ⓕ) — 첫 화면이 읽는 my-level 모델을 **실제로 불러** 「못 받음」 · 「옛 서버」 · 「권한 없음」이 갈리는지 잰다.
          Blazor 비의존 순수 C# 이라 소스만 링크한다(위와 같은 방식 · CS0436 위험 0).
          AccountLinkApi.cs · UserModels.cs 링크는 위 DF-E-001-⑥ 묶음에 있다(두 번 적으면 NETSDK1022 로 빌드가 깨진다). -->
+    <!-- 🔴 20261225 첫 바퀴 작은 고침(DF-E-229-⑷ · DF-E-200-⑵) — 수금 · 지급 조회와 견적 · 수주 · 거래명세서 저장을
+         가짜 응답으로 **실제로 불러** 「못 받음 ≠ 0건」 · 「막힌 글은 한글」을 잰다. 위와 같은 방식 · CS0436 위험 0. -->
+    <Compile Include="..\HitPan.Web\Services\CollectionPaymentService.cs" Link="Linked\CollectionPaymentService.cs" />
+    <Compile Include="..\HitPan.Web\Services\QuotationService.cs" Link="Linked\QuotationService.cs" />
+    <Compile Include="..\HitPan.Web\Services\DeliveryService.cs" Link="Linked\DeliveryService.cs" />
+    <Compile Include="..\HitPan.Web\Models\ApprovalModels.cs" Link="Linked\ApprovalModels.cs" />
+    <Compile Include="..\HitPan.Web\Models\PagedResponse.cs" Link="Linked\PagedResponse.cs" />
+    <Compile Include="..\HitPan.Web\Models\QuotationModels.cs" Link="Linked\QuotationModels.cs" />
+    <Compile Include="..\HitPan.Web\Models\DeliveryModels.cs" Link="Linked\DeliveryModels.cs" />
+    <Compile Include="..\HitPan.Web\Models\WorkTabModels.cs" Link="Linked\WorkTabModels.cs" />
     <!-- 🔴 20261225 업체 잔액(G-11 앞단) — 화면이 읽는 그 형으로 「권한 없음」과 0원이 갈리는지 본다(순수 POCO). -->
     <Compile Include="..\HitPan.Web\Models\PartnerModels.cs" Link="Linked\PartnerModels.cs" />
 

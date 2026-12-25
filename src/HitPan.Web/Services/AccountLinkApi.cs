@@ -165,23 +165,40 @@ public static class AccountLinkLabels
 /// 20261005작5 §8-8 — 임시 비밀번호 한 곳. [직원 계정 관리](Users.razor 두 칸)와 사원관리 [계정 만들기]가 같은 함수를 쓴다.
 /// </summary>
 /// <remarks>⬛ 종전: 두 화면이 각자 <c>new Random()</c> 으로 뽑았다(CodeQL cs/insecure-randomness 3건) — 문자표·12자는 그대로,
-/// 뽑는 방법만 <see cref="System.Security.Cryptography.RandomNumberGenerator.GetInt32(int)"/> 로 바꿨다.</remarks>
+/// 뽑는 방법만 <see cref="System.Security.Cryptography.RandomNumberGenerator.GetInt32(int)"/> 로 바꿨다.
+/// <para>20261225 (DF-E-003-⑵) — 서버는 대문자 · 숫자 · 특수문자를 하나씩 요구하는데(<c>UserService.ValidatePassword</c>) 12자를 통째로
+/// 아무렇게나 뽑아 규칙에 안 맞는 값이 자주 나왔다. 종류마다 하나씩 먼저 뽑고 나머지를 채운 뒤 자리를 섞는다. 글자 모음 · 길이는 그대로.</para></remarks>
 public static class AccountTempPassword
 {
     /// <summary>헷갈리는 글자(I·l·O·0·1)를 뺀 문자표 — 종전 두 화면과 같은 글자.</summary>
-    private const string Chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$";
+    // ⬛ [낡은 줄 · 20261225 나눔] private const string Chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$"; — 이어 붙이면 같은 글자다.
+    private const string Chars = Upper + Lower + Digits + Special;
+    private const string Upper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+    private const string Lower = "abcdefghijkmnpqrstuvwxyz";
+    private const string Digits = "23456789";
+    private const string Special = "!@#$";
 
     /// <summary>임시 비밀번호 길이 — 종전 그대로 12자.</summary>
     public const int Length = 12;
 
-    /// <summary>임시 비밀번호 한 개.</summary>
+    /// <summary>임시 비밀번호 한 개 — 대문자 · 소문자 · 숫자 · 특수문자가 하나 이상씩 들어 있다.</summary>
     public static string New()
     {
         var buf = new char[Length];
-        for (var i = 0; i < buf.Length; i++)
-            buf[i] = Chars[System.Security.Cryptography.RandomNumberGenerator.GetInt32(Chars.Length)];
+        // ⬛ [낡은 줄 · 20261225 고침] for (var i = 0; …) buf[i] = Chars[…]; — 12자 전부를 한 모음에서 뽑아 빠지는 종류가 있었다.
+        buf[0] = Pick(Upper);
+        buf[1] = Pick(Lower);
+        buf[2] = Pick(Digits);
+        buf[3] = Pick(Special);
+        for (var i = 4; i < buf.Length; i++)
+            buf[i] = Pick(Chars);
+        // 앞 네 자리의 종류가 늘 같으면 짐작하기 쉬워진다 → 자리를 섞는다.
+        System.Security.Cryptography.RandomNumberGenerator.Shuffle(buf.AsSpan());
         return new string(buf);
     }
+
+    private static char Pick(string from) =>
+        from[System.Security.Cryptography.RandomNumberGenerator.GetInt32(from.Length)];
 }
 
 /// <summary>
