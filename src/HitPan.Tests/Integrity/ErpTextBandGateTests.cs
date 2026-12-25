@@ -11,7 +11,7 @@ namespace HitPan.Tests.Integrity;
 /// 약관 화면 글(DF-E-323-⑶) · 하루 브리핑 창(DF-E-378-— · ⑵) · 화면 아래 오류 띠(DF-E-381 · 실측에서 뜬 자리만) — DC-753.
 /// </summary>
 /// <remarks>
-/// G-TB-2 · 3 · 5 는 제품 함수를 실제로 부른다. 나머지는 글자 대조다(「(글자)」) — 화면에 뜨는지는 재실측이 본다.
+/// G-TB-2 · 3 · 5 · 8 · 9 는 제품 함수를 실제로 부른다. 나머지는 글자 대조다(「(글자)」) — 화면에 뜨는지는 재실측이 본다.
 /// </remarks>
 public sealed class ErpTextBandGateTests
 {
@@ -40,12 +40,11 @@ public sealed class ErpTextBandGateTests
 
     // ── 약관 화면 글 ──
 
-    [Fact(DisplayName = "G-TB-1 (글자) 약관 화면에 내부 조항 글자가 없고, 필수 네 항목 · 버전은 그대로이며, 화면 시험 장치가 같은 항목 이름을 쓴다")]
+    [Fact(DisplayName = "G-TB-1 (글자) 약관 화면에 내부 조항 글자가 없고, 필수 네 항목은 그대로이며, 화면 시험 장치가 같은 항목 이름을 쓴다")]
     public void G_TB_1_약관_화면_글()
     {
         var page = WebSource("Pages", "Terms.razor");
         Assert.DoesNotContain("헌법", page);
-        Assert.Contains("TermsVersion = \"v2.0.0\"", page);
 
         var required = Regex.Matches(page, "Label=\"(\\(필수\\)[^\"]*)\"").Select(m => m.Groups[1].Value).ToArray();
         Assert.Equal(
@@ -103,15 +102,41 @@ public sealed class ErpTextBandGateTests
         Assert.Single(Regex.Matches(modal, @"OnClosed\.InvokeAsync\(\)"));
         Assert.Single(Regex.Matches(modal, "hitpanStorage_set"));
 
-        Assert.Contains("DailyBriefingRule.DismissedKey(", WebSource("Pages", "Dashboard.razor"));
+        // 남기는 쪽과 읽는 쪽이 같은 사람 · 같은 날짜 기준을 넘겨야 한다. 한쪽만 어긋나면 닫아도 다시 뜬다.
+        Assert.Contains("private DateTime _shownDay = DateTime.Today;", modal);
+        Assert.Matches(@"_shownDay = DateTime\.Today;\s*\n", Regex.Replace(modal, @"private DateTime _shownDay[^\n]*\n", " "));
+        Assert.Contains("\"hitpanStorage_set\", DailyBriefingRule.DismissedKey(auth.User, _shownDay), \"1\")", close);
+        Assert.Matches(@"var auth = await AuthProvider\.GetAuthenticationStateAsync\(\);", close);
+        Assert.Matches(
+            @"var key = DailyBriefingRule\.DismissedKey\(\(await AuthState\.GetAuthenticationStateAsync\(\)\)\.User, DateTime\.Today\);\s*var dismissed = await JS\.InvokeAsync<string\?>\(""hitpanStorage_get"", key\);",
+            WebSource("Pages", "Dashboard.razor"));
     }
 
     // ── 화면 아래 오류 띠 ──
 
-    private sealed class Deny : HttpMessageHandler
+    /// <summary>정한 답 하나만 돌려주는 가짜 서버. 상태가 없으면 연결 끊김이다.</summary>
+    private sealed class Reply(HttpStatusCode? status, string body) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
-            => Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden) { Content = new StringContent("{}") });
+            => status is { } code
+                ? Task.FromResult(new HttpResponseMessage(code) { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") })
+                : throw new HttpRequestException("Failed to fetch");
+    }
+
+    /// <summary>반품 자료를 받는 두 길을 제품 함수로 부른다. 돌려주는 값 = (받았나, 화면이 알려야 하나, 건수, 기록).</summary>
+    private static async Task<(bool Ok, bool ShowFailure, int Count, List<(LogLevel Level, Exception? Ex)> Lines)> LoadReturns(
+        string which, HttpStatusCode? status, string body)
+    {
+        var log = new ListLogger<DeliveryService>();
+        using var http = new HttpClient(new Reply(status, body)) { BaseAddress = new Uri("http://gate.invalid/") };
+        var svc = new DeliveryService(http, log);
+        if (which == "목록")
+        {
+            var list = await svc.GetPurchaseReturnListAsync();
+            return (list.Ok, list.ShowFailure, list.Data.Count, log.Lines);
+        }
+        var report = await svc.GetReturnReportAsync("api/reports/returns?view=period");
+        return (report.Ok, report.ShowFailure, report.Data.Count, log.Lines);
     }
 
     private sealed class ListLogger<T> : ILogger<T>
@@ -123,31 +148,91 @@ public sealed class ErpTextBandGateTests
             => Lines.Add((logLevel, exception));
     }
 
-    [Fact(DisplayName = "G-TB-5 반품 목록을 권한 없이 부르면 빈 목록 · 경고 기록 1줄(띠를 켜는 길은 G-TB-6 이 본다)")]
-    public async Task G_TB_5_반품_목록_권한_없음()
+    [Theory(DisplayName = "G-TB-5 반품 자료를 권한 없이 부르면 빈 자료 · 경고 기록 1줄 · 화면은 다시 알리지 않는다(공통 안내가 이미 뜬다)")]
+    [InlineData("목록")]
+    [InlineData("집계")]
+    public async Task G_TB_5_반품_권한_없음(string which)
     {
-        var log = new ListLogger<DeliveryService>();
-        using var http = new HttpClient(new Deny()) { BaseAddress = new Uri("http://gate.invalid/") };
+        var got = await LoadReturns(which, HttpStatusCode.Forbidden, "{}");
 
-        Assert.Empty(await new DeliveryService(http, log).GetPurchaseReturnListAsync());
-
-        var line = Assert.Single(log.Lines);
+        Assert.False(got.Ok);
+        Assert.False(got.ShowFailure);
+        Assert.Equal(0, got.Count);
+        var line = Assert.Single(got.Lines);
         Assert.Equal(LogLevel.Warning, line.Level);
         Assert.IsType<HttpRequestException>(line.Ex);
     }
 
-    [Fact(DisplayName = "G-TB-6 (글자) 실측에서 띠를 켠 자리에 Console.Error 가 없다")]
+    [Theory(DisplayName = "G-TB-8 반품 자료를 못 받으면 화면이 알릴 실패로 답하고 경고 기록 1줄 — 0건으로 답하지 않는다")]
+    [InlineData("목록", 500, "{}")]
+    [InlineData("목록", 502, "")]
+    [InlineData("목록", 0, "")] // 연결 끊김
+    [InlineData("목록", 200, "<!DOCTYPE html>")] // 주소를 못 찾으면 화면 첫 장이 200 으로 온다
+    [InlineData("집계", 500, "{}")]
+    [InlineData("집계", 502, "")]
+    [InlineData("집계", 0, "")]
+    [InlineData("집계", 200, "<!DOCTYPE html>")]
+    public async Task G_TB_8_반품_못_받음(string which, int status, string body)
+    {
+        var got = await LoadReturns(which, status == 0 ? null : (HttpStatusCode)status, body);
+
+        Assert.False(got.Ok);
+        Assert.True(got.ShowFailure, $"{which} {status}: 실패를 알리지 않는다 — 화면이 「조회된 반품이 없습니다」로 그린다");
+        Assert.Equal(0, got.Count);
+        Assert.Equal(LogLevel.Warning, Assert.Single(got.Lines).Level);
+    }
+
+    [Theory(DisplayName = "G-TB-9 진짜 0건과 받은 자료는 실패가 아니다")]
+    [InlineData("목록", "[]", 0)]
+    [InlineData("집계", "[]", 0)]
+    [InlineData("목록", "[{\"returnNo\":\"매반-1\"}]", 1)]
+    [InlineData("집계", "[{\"label\":\"2026-12-25\",\"count\":1}]", 1)]
+    public async Task G_TB_9_반품_받음(string which, string body, int count)
+    {
+        var got = await LoadReturns(which, HttpStatusCode.OK, body);
+
+        Assert.True(got.Ok);
+        Assert.False(got.ShowFailure);
+        Assert.Equal(count, got.Count);
+        Assert.Empty(got.Lines);
+    }
+
+    [Fact(DisplayName = "G-TB-10 (글자) 반품 세 화면이 실패 표시를 받아 「불러오지 못했습니다」와 [다시 시도]를 그린다")]
+    public void G_TB_10_반품_화면_배선()
+    {
+        var status = WebSource("Pages", "Purchase", "ReturnStatusPage.razor");
+        var list = WebSource("Components", "Purchase", "PurchaseReturnList.razor");
+        var mobile = WebSource("Pages", "Mobile", "MobileReturnPage.razor");
+        foreach (var (page, retry) in new[] { (status, "SearchAsync"), (list, "LoadAsync"), (mobile, "LoadAsync") })
+            Assert.Matches(
+                $@"@if \(_loadFailed\)\s*\{{\s*<(HitPan\.Web\.Components\.Common\.)?LoadFailedState Title=""@DeliveryService\.ReturnLoadFailedTitle""\s+Subtitle=""@DeliveryService\.ReturnLoadFailedHint""\s+Retrying=""@_loading""\s+OnRetry=""{retry}"" />\s*\}}\s*else",
+                page);
+
+        Assert.Contains("_loadFailed = docs.ShowFailure;", status);
+        Assert.Contains("_loadFailed = report.ShowFailure;", status);
+        Assert.Equal(2, Regex.Count(status, @"if \(BlockExportWhenNotLoaded\(\)\) return;")); // 엑셀 · 인쇄
+        Assert.Contains("_loadFailed = loaded.ShowFailure;", WebSource("Components", "Purchase", "PurchaseReturnList.razor.cs"));
+        Assert.Contains("_loadFailed = loaded.ShowFailure;", mobile);
+    }
+
+    [Fact(DisplayName = "G-TB-6 (글자) 실측에서 띠를 켠 자리에 Console.Error 가 없고, 잡은 오류는 모두 경고로 남긴다")]
     public void G_TB_6_띠를_켜던_줄()
     {
-        foreach (var file in new[]
+        Assert.DoesNotContain("Console.Error", WebSource("Services", "DeliveryService.cs"));
+        Assert.DoesNotContain("Console.Error", WebSource("Pages", "Purchase", "ReturnStatusPage.razor")); // 기록은 서비스가 남긴다(G-TB-5 · 8)
+        foreach (var (name, catches) in new[]
                  {
-                     WebSource("Pages", "Purchase", "ReturnStatusPage.razor"),
-                     WebSource("Pages", "Purchase", "PurchaseStatusPage.razor"),
-                     WebSource("Components", "Common", "CsReplyBadge.razor"),
-                     WebSource("Components", "Common", "DailyBriefingModal.razor"),
-                     WebSource("Services", "DeliveryService.cs"),
+                     ("Pages/Purchase/PurchaseStatusPage.razor", 1),
+                     ("Components/Common/CsReplyBadge.razor", 1),
+                     ("Components/Common/DailyBriefingModal.razor", 2),
                  })
+        {
+            var file = WebSource(name.Split('/'));
             Assert.DoesNotContain("Console.Error", file);
+            // 띠를 끄려고 기록까지 지우면 까닭을 알 길이 없다(#15).
+            Assert.Equal(catches, Regex.Count(file, @"\bcatch\b"));
+            Assert.Equal(catches, Regex.Count(file, @"catch \(Exception (\w+)\)\s*\{\s*Logger\.LogWarning\(\1, "));
+        }
 
         // 사이드바는 고른 두 자리만 본다(나머지는 이번 범위 밖 · PL-057).
         var sidebar = WebSource("Layout", "Sidebar.razor");

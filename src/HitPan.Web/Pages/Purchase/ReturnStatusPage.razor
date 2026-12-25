@@ -3,7 +3,6 @@
 @attribute [Authorize]
 @using HitPan.Web.Models
 @using System.Net.Http.Json
-@inject HttpClient Http
 @inject IJSRuntime Js
 @inject ISnackbar Snackbar
 @inject GridExportService GridExport
@@ -11,7 +10,6 @@
 @inject ItemMasterService ItemsApi
 @* 🔴 20260827작3 — 전표별 반품장부가 쓰는 전표 목록 서비스 *@
 @inject DeliveryService DeliverySvc
-@inject ILogger<ReturnStatusPage> Logger
 
 <PageTitle>반품현황</PageTitle>
 <MudText Typo="Typo.h6" Class="mb-3">반품현황</MudText>
@@ -68,7 +66,15 @@
 </MudPaper>
 
 @* 사장님 결재 2026-04-29: 4종 풀스택 → 가드 제거 *@
-@if (_viewType == "doc")
+@if (_loadFailed)
+{
+    @* 20261225 — 못 받은 것을 「조회된 반품이 없습니다」로 보이지 않는다. *@
+    <LoadFailedState Title="@DeliveryService.ReturnLoadFailedTitle"
+                     Subtitle="@DeliveryService.ReturnLoadFailedHint"
+                     Retrying="@_loading"
+                     OnRetry="SearchAsync" />
+}
+else if (_viewType == "doc")
 {
     @* 🔴 20260827작3 — 전표별 반품장부. 집계가 아니라 **전표 한 건씩** 보여준다.
          「원 매입전표」 칸이 있어 어느 매입에서 나온 반품인지 여기서 바로 읽힌다. *@
@@ -175,6 +181,9 @@ else
     // 🔴 20260827작3 — 기본을 「전표별」로 둔다. 사장님이 확인하려던 것은 장부다.
     private string _viewType = "doc";
     private List<ReportRow> _reportData = new();
+    // 20261225 — 반품 자료를 못 받았나(0건과 다르다) / 부르는 중인가.
+    private bool _loadFailed;
+    private bool _loading;
 
     /// <summary>🔴 20260827작3 — 전표별 반품장부 행. 집계(_reportData)와 별개 축이다.</summary>
     private List<PurchaseReturnListItem> _docRows = new();
@@ -206,6 +215,8 @@ else
 
     private async Task SearchAsync()
     {
+        var view = _viewType;
+        _loading = true;
         // 🔴 20260827작3 — 「전표별」은 집계 API 가 아니라 **전표 목록 API** 를 부른다.
         //   집계(api/reports/returns)는 GROUP BY 라 전표 한 건씩이 안 나온다.
         //
@@ -217,7 +228,13 @@ else
         //   ⇒ 대신 상태 칸으로 구분되게 하고, 아래 안내줄로 차이를 명시한다.
         if (_viewType == "doc")
         {
-            _docRows = await DeliverySvc.GetPurchaseReturnListAsync(_from, _to);
+            // ⬛ [낡은 줄 · 20261225] _docRows = await DeliverySvc.GetPurchaseReturnListAsync(_from, _to);
+            var docs = await DeliverySvc.GetPurchaseReturnListAsync(_from, _to);
+            // 기다리는 사이 조회유형을 바꿨으면 늦게 온 앞 답이 새 화면을 덮지 않게 버린다.
+            if (view != _viewType) return;
+            _docRows = docs.Data;
+            _loadFailed = docs.ShowFailure;
+            _loading = false;
             StateHasChanged();
             return;
         }
@@ -228,22 +245,29 @@ else
         if (_to.HasValue) qs.Add($"to={_to:yyyy-MM-dd}");
         if (!string.IsNullOrWhiteSpace(_searchText)) qs.Add($"partner={Uri.EscapeDataString(_searchText)}");
         var path = "api/reports/returns?" + string.Join("&", qs);
-        try
-        {
-            _reportData = await Http.GetFromJsonAsync<List<ReportRow>>(path) ?? new();
-        }
-        catch (Exception _hp15Ex)
-        {
-            // ⬛ [낡은 줄 · DF-E-381 · 화면 아래 오류 띠를 켠다] Console.Error.WriteLine($"[HP15] " + _hp15Ex.GetType().Name + ": " + _hp15Ex.Message);
-            Logger.LogWarning(_hp15Ex, "반품현황 집계를 읽지 못했습니다.");
-            _reportData = new();
-        }
+        // ⬛ [낡은 몸 · 20261225] 여기서 직접 부르고 실패를 빈 자료로 바꿨다(그 앞에는 Console.Error 로 적어 오류 띠를 켰다 · DF-E-381).
+        //   부름과 실패 기록은 GetReturnReportAsync 가 한다 — 못 받은 것과 0건을 갈라 돌려준다.
+        var report = await DeliverySvc.GetReturnReportAsync(path);
+        if (view != _viewType) return;
+        _reportData = report.Data;
+        _loadFailed = report.ShowFailure;
+        _loading = false;
         StateHasChanged();
+    }
+
+    /// <summary>못 받은 상태로 빈 엑셀 · 인쇄가 나가지 않게 막고 알린다(수금 · 지급 화면과 같은 글).</summary>
+    private bool BlockExportWhenNotLoaded()
+    {
+        if (!_loadFailed) return false;
+        Snackbar.Add(CollectionPaymentService.LoadFailedExport, Severity.Warning);
+        return true;
     }
 
     /// <summary>화면 데이터를 엑셀로 내보낸다.</summary>
     private async Task ExportExcelAsync()
     {
+        if (BlockExportWhenNotLoaded()) return;
+
         // 🔴 봉합 2026-08-12 — 종전에는 "준비중입니다" 스낵바만 띄우는 가짜 버튼이었다.
         // 수량 열은 화면에서 품목별 조회일 때만 나온다 — 파일도 같아야 한다.
         var showQty = _viewType == "item";
@@ -275,7 +299,11 @@ else
     /// 제목·기간을 같이 넘긴다 — 안 넘기면 종이에 표만 나와서
     /// 거래처·세무사가 무슨 자료인지 알 수 없다 (사장님 지시 2026-08-12).
     /// </remarks>
-    private async Task PrintAsync() => await GridExport.PrintAsync("반품 현황", BuildSubtitle());
+    private async Task PrintAsync()
+    {
+        if (BlockExportWhenNotLoaded()) return;
+        await GridExport.PrintAsync("반품 현황", BuildSubtitle());
+    }
 
     private string GetLabelHeader() => _viewType switch
     {
