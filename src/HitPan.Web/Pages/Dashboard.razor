@@ -269,8 +269,7 @@ else if (_vizMode == "aging")
                    OnSaved="OnEditSaved" />
 
 @* 사장님 결재 2026-05-26 ("모두갤재!!! 즉시 가도"): 9시 출근 첫 로그인 시 일일 브리핑 자동 팝업.
-   하루 1번 (localStorage 날짜 키 hitpan_briefing_dismissed_YYYYMMDD).
-   "오늘 그만 보기" 클릭 시 그날 끝까지 안 보임. *@
+   한 사람에게 하루 1번 (localStorage · 날짜 + 사람 — DailyBriefingRule). 어떻게 닫아도 그날은 다시 안 뜬다(DC-753). *@
 <DailyBriefingModal IsOpen="_briefingOpen"
                     OnClosed="OnBriefingClosed"
                     OnDetailRequested="OnBriefingDetail" />
@@ -353,7 +352,8 @@ else if (_vizMode == "aging")
             _briefingChecked = true;
             try
             {
-                var key = $"hitpan_briefing_dismissed_{DateTime.Today:yyyyMMdd}";
+                // ⬛ [낡은 줄 · DF-E-378-—] var key = $"hitpan_briefing_dismissed_{DateTime.Today:yyyyMMdd}";
+                var key = DailyBriefingRule.DismissedKey((await AuthState.GetAuthenticationStateAsync()).User, DateTime.Today);
                 // §원칙 #22 — 본사 전송 0. localStorage(고객 PC)만 사용.
                 var dismissed = await JS.InvokeAsync<string?>("hitpanStorage_get", key);
                 if (string.IsNullOrEmpty(dismissed))
