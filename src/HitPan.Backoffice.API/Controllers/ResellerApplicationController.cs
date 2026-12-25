@@ -43,9 +43,19 @@ public class ResellerApplicationController : ControllerBase
         _logger = logger;
     }
 
+    // 20261225작6 — 정식 이후로 결재된 대리점 신청 입구를 서버에서 닫음(DC-345).
+    //   정식 때 여는 자리는 여기 한 곳이다(true → false). 아래 접수 코드는 그대로 남긴다(#1).
+    //   const 가 아니라 속성인 까닭: 시험이 「다시 연 상태」로 남긴 코드를 계속 잰다. 요청 값으로는 못 바꾼다.
+    internal bool IsClosed { get; init; } = true;
+
+    // 신청 화면(ResellerApplyPage)이 이 글을 그대로 보여 준다.
+    internal const string MsgClosed = "대리점 신청은 정식 출시 뒤에 받습니다";
+
     [HttpPost]
     public async Task<IActionResult> Submit([FromBody] ApplyRequest req, CancellationToken ct)
     {
+        if (IsClosed) return StatusCode(StatusCodes.Status410Gone, new { success = false, message = MsgClosed });
+
         if (req is null)
             return BadRequest(new { success = false, message = "요청 비어 있음" });
 
