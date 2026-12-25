@@ -171,6 +171,9 @@ const EXPECT_S3_ROWS = [
   ['K35-S3-5', 'S3', 'terms-slow-prog', 'chromium'], // PM 덧 — terms-slow-doc 의 「늦춤 중 +5초 진행 그림」 기록을 판정으로(막대 보임 · 아이디 칸 0) · 변이 Y2 CI 빨강
   ['K35-S3-10', 'S3', 'stop-after-login', 'chromium'], // 길 A2 — 첫 문서 붙잡음 → 중지(CDP Page.stopLoading) → 45초 → 빈 로그인 입력 화면 · 새 문서 0
   ['K35-S3-10', 'S3', 'back-restore', 'chromium'], // 길 B — 복원 캐시 켠 브라우저 · / 착지 → 뒤로 가기 → 45초 → 빈 로그인 입력 화면 · 복원 뒤 문서 0
+  // DF-E-001-⑥ · ③ (12-25 · 첫 바퀴 설계 §5 · §6) — 같은 K 본문에 2 더함(19 → 21 · 판정기 44 → 46) · 선택 키 0 · N4 0. 자체시험 따로 적은 목록 · K-C22k 수 같은 커밋에서.
+  ['K35-S3-11', 'S3', 'company-plan', 'chromium'], // 대표 회사 정보의 요금제 · 인원 = 계정 화면 값 · 「확인할 수 없습니다」 0 · 옛 기기 등록 글 0
+  ['K35-S3-11', 'S3', 'company-plan-503', 'chromium'], // 같은 화면 · 그 조회만 503(시험 장치 가로챔) → 기존 글 그대로 · 흰 띠 0
 ];
 // ⬛ [낡은 줄 · K 연결 1~3차] const EXPECT_G = EXPECT_G_ROWS.map(([id, g, p, browser]) => rowKey({ scope: 'K', id, g, path: p, browser }));
 // ⬛ [낡은 줄 · 쿨타임 화면 실측 3] const EXPECT_G = [...EXPECT_G_ROWS, ...EXPECT_CT_ROWS].map(([id, g, p, browser]) => rowKey({ scope: 'K', id, g, path: p, browser }));

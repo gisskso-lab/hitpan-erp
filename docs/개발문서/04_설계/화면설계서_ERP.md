@@ -102,7 +102,7 @@
 
 | 화면(파일) | 제목 | 주소 | 화면 표식 | 표 · 입력 칸 | 단추(글자로 뽑힌 것) | 대화상자 | 부르는 서버 입구 | 기능 |
 |---|---|---|---|---|---|---|---|---|
-| `MobileDeviceRegisterPage` 405줄 | 히트판 휴대폰 로그인 안내 | `/m/device-register` | AllowAnonymous | 0 · 0 | 로그인 | — | `api/devices/mobile-register` | 328 |
+| `MobileDeviceRegisterPage` 405줄 | 히트판 휴대폰 로그인 안내 | `/m/device-register` → 🆕 12-25 닫힘(`BetaClosedNoticePage` 가 받아 `/` 로) | AllowAnonymous | 0 · 0 | 로그인 | — | `api/devices/mobile-register` | 328 |
 | `MobileItemsPage` 179줄 | 상품마스터 | `/m/items` | Authorize | 0 · 1 | — | — | (서비스 경유) | 360 |
 | `MobilePartnersPage` 181줄 | 업체마스터 | `/m/partners` | Authorize | 0 · 1 | — | — | (서비스 경유) | 360 |
 | `MobilePurchaseOrderPage` 48줄 | 발주서 | `/m/purchase-orders` | Authorize | 0 · 0 | — | — | (서비스 경유) | 362 |
