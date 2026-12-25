@@ -4,10 +4,11 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using HitPan.Web.Models;
+using Microsoft.Extensions.Logging;
 
 namespace HitPan.Web.Services;
 
-public sealed class DeliveryService(HttpClient http)
+public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> logger)
 {
     private static readonly Dictionary<string, int> DailyCounter = new();
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
@@ -38,6 +39,23 @@ public sealed class DeliveryService(HttpClient http)
         };
 
         return Task.FromResult(draft);
+    }
+
+    /// <summary>
+    /// 20261225 (DF-E-200-⑵) — 저장 요청을 보낸다. 답을 받지 못하면(끊김 · 시간초과) 까닭을 기록하고 <c>null</c>.
+    /// 종전엔 예외가 화면까지 올라가 그 영어 글이 그대로 떴다.
+    /// </summary>
+    private async Task<HttpResponseMessage?> TrySendSaveAsync(Func<Task<HttpResponseMessage>> send, string caller)
+    {
+        try
+        {
+            return await send();
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "저장 요청의 답을 받지 못함: {Caller}", caller);
+            return null;
+        }
     }
 
     public async Task<DeliverySaveResult> SaveAsync(DeliveryDraftModel draft, CancellationToken ct = default)
@@ -81,7 +99,8 @@ public sealed class DeliveryService(HttpClient http)
         using var content = JsonContent.Create(payload, options: PostJsonOptions);
         using var req = new HttpRequestMessage(HttpMethod.Post, "api/sales/deliveries") { Content = content };
         req.Headers.TryAddWithoutValidation("Idempotency-Key", idemKey);
-        using var resp = await http.SendAsync(req, ct);
+        using var resp = await TrySendSaveAsync(() => http.SendAsync(req, ct), nameof(SaveAsync));
+        if (resp is null) return new DeliverySaveResult(false, null, ApiErrorText.NewSaveUnknownText);
 
         if (resp.IsSuccessStatusCode)
         {
@@ -108,7 +127,8 @@ public sealed class DeliveryService(HttpClient http)
         }
 
         var errBody = await resp.Content.ReadAsStringAsync(ct);
-        return new DeliverySaveResult(false, null, string.IsNullOrWhiteSpace(errBody) ? $"HTTP {(int)resp.StatusCode}" : errBody);
+        // 20261225 (DF-E-200-⑵) — 종전엔 본문이 비면 상태 숫자만, 있으면 서버 응답을 통째로 보였다 → 사람이 읽을 글만.
+        return new DeliverySaveResult(false, null, ApiErrorText.ExtractNewSave(errBody, (int)resp.StatusCode));
     }
 
     // 봉합 (2026-06-22, 10차 전수조사 P0-1): 종전 SalesOrderPage 신규저장이 SaveAsync→api/sales/deliveries
@@ -134,7 +154,8 @@ public sealed class DeliveryService(HttpClient http)
                 }).ToList()
         };
 
-        using var resp = await http.PostAsJsonAsync("api/sales/orders", payload, PostJsonOptions, ct);
+        using var resp = await TrySendSaveAsync(() => http.PostAsJsonAsync("api/sales/orders", payload, PostJsonOptions, ct), nameof(CreateOrderAsync));
+        if (resp is null) return new DeliverySaveResult(false, null, ApiErrorText.NewSaveUnknownText);
         if (resp.IsSuccessStatusCode)
         {
             var body = await resp.Content.ReadFromJsonAsync<DeliverySaveApiResponse>(JsonOptions, ct);
@@ -153,7 +174,8 @@ public sealed class DeliveryService(HttpClient http)
         }
 
         var errBody = await resp.Content.ReadAsStringAsync(ct);
-        return new DeliverySaveResult(false, null, string.IsNullOrWhiteSpace(errBody) ? $"HTTP {(int)resp.StatusCode}" : errBody);
+        // 20261225 (DF-E-200-⑵) — 종전엔 본문이 비면 상태 숫자만, 있으면 서버 응답을 통째로 보였다 → 사람이 읽을 글만.
+        return new DeliverySaveResult(false, null, ApiErrorText.ExtractNewSave(errBody, (int)resp.StatusCode));
     }
 
     // 봉합 (2026-06-22, 11차전 수주재편집): 종전 수주 수정이 UpdateAsync→PUT api/sales/deliveries 로 가서
@@ -183,14 +205,16 @@ public sealed class DeliveryService(HttpClient http)
                 }).ToList()
         };
 
-        using var resp = await http.PutAsJsonAsync($"api/sales/orders/{Uri.EscapeDataString(orderId)}", payload, PostJsonOptions, ct);
+        using var resp = await TrySendSaveAsync(() => http.PutAsJsonAsync($"api/sales/orders/{Uri.EscapeDataString(orderId)}", payload, PostJsonOptions, ct), nameof(UpdateOrderAsync));
+        if (resp is null) return new DeliverySaveResult(false, null, ApiErrorText.SaveConnectionText);
         if (resp.IsSuccessStatusCode)
         {
             return new DeliverySaveResult(true, draft.DocumentNumber ?? orderId, null);
         }
 
         var errBody = await resp.Content.ReadAsStringAsync(ct);
-        return new DeliverySaveResult(false, null, string.IsNullOrWhiteSpace(errBody) ? $"HTTP {(int)resp.StatusCode}" : errBody);
+        // 20261225 (DF-E-200-⑵) — 종전엔 본문이 비면 상태 숫자만, 있으면 서버 응답을 통째로 보였다 → 사람이 읽을 글만.
+        return new DeliverySaveResult(false, null, ApiErrorText.Extract(errBody, (int)resp.StatusCode));
     }
 
     public async Task ConfirmAsync(DeliveryDraftModel draft, CancellationToken ct = default)
@@ -393,6 +417,13 @@ public sealed class DeliveryService(HttpClient http)
         string deliveryId,
         UpdateDeliveryRequest req,
         CancellationToken ct = default)
+        => (await UpdateWithMessageAsync(deliveryId, req, ct)).Success;
+
+    /// <summary>저장된 거래명세서를 고치고, 막혔으면 화면에 보일 글을 함께 돌려준다(DF-E-200-⑵).</summary>
+    public async Task<DeliverySaveResult> UpdateWithMessageAsync(
+        string deliveryId,
+        UpdateDeliveryRequest req,
+        CancellationToken ct = default)
     {
         try
         {
@@ -400,11 +431,14 @@ public sealed class DeliveryService(HttpClient http)
                 $"api/sales/deliveries/{Uri.EscapeDataString(deliveryId)}",
                 req,
                 ct);
-            return res.IsSuccessStatusCode;
+            if (res.IsSuccessStatusCode) return new DeliverySaveResult(true, null, null);
+            return new DeliverySaveResult(false, null,
+                ApiErrorText.Extract(await res.Content.ReadAsStringAsync(ct), (int)res.StatusCode));
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            return false;
+            logger.LogWarning(ex, "거래명세서 고쳐 저장 실패");
+            return new DeliverySaveResult(false, null, ApiErrorText.SaveConnectionText);
         }
     }
 
@@ -573,7 +607,35 @@ public sealed class DeliveryService(HttpClient http)
         }
     }
 
-    public async Task<List<PurchaseReturnListItem>> GetPurchaseReturnListAsync(
+    // ── 20261225 — 반품 자료를 「못 받음」과 「0건」으로 가른다(수금 · 지급의 DF-E-229-⑷ 와 같은 방식) ──
+    //   어떤 실패든 빈 목록으로 돌려주면 화면이 「조회된 반품이 없습니다」로 그린다.
+
+    /// <summary>반품 자료를 못 받았을 때 화면에 보이는 글.</summary>
+    public const string ReturnLoadFailedTitle = "반품 자료를 불러오지 못했습니다";
+
+    /// <summary>그 아래 안내.</summary>
+    public const string ReturnLoadFailedHint = "반품이 없다는 뜻이 아닙니다. 잠시 후 다시 시도해 주세요. 계속되면 관리자에게 문의하세요.";
+
+    private static LoadResultModel<List<T>> NotLoaded<T>(Exception ex)
+        => new(false, new()) { Denied = ex is HttpRequestException { StatusCode: HttpStatusCode.Forbidden } };
+
+    /// <summary>반품현황 집계(기간별 · 품목별 · 업체별 · 사원별) + 받았는지.</summary>
+    public async Task<LoadResultModel<List<ReportRow>>> GetReturnReportAsync(string path, CancellationToken ct = default)
+    {
+        try
+        {
+            return new(true, await http.GetFromJsonAsync<List<ReportRow>>(path, ct) ?? new());
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "반품현황 집계를 읽지 못했습니다.");
+            return NotLoaded<ReportRow>(ex);
+        }
+    }
+
+    // ⬛ [낡은 줄 · 20261225] public async Task<List<PurchaseReturnListItem>> GetPurchaseReturnListAsync(
+    /// <summary>매입반품 목록 + 받았는지. 반품현황(전표별) · 매입반품 목록 · 모바일 반품이 함께 쓴다.</summary>
+    public async Task<LoadResultModel<List<PurchaseReturnListItem>>> GetPurchaseReturnListAsync(
         DateTime? from = null, DateTime? to = null, CancellationToken ct = default)
     {
         try
@@ -583,15 +645,17 @@ public sealed class DeliveryService(HttpClient http)
             if (to.HasValue) qs.Add($"to={to:yyyy-MM-dd}");
             var path = "api/purchase/returns" + (qs.Count > 0 ? "?" + string.Join("&", qs) : "");
             var list = await http.GetFromJsonAsync<List<PurchaseReturnListItem>>(path, JsonOptions, ct);
-            return list ?? new();
+            return new(true, list ?? new());
         }
         catch (Exception ex)
         {
             // 🔴 20260825작18 (헌법 #15) — 종전 `catch { return new(); }` 는 예외 변수조차 없었다.
             //   401·500·역직렬화 실패가 전부 "조회 0건" 과 구별되지 않아, 고장이 빈 화면으로
             //   위장됐다. 오류를 오류로 보이게 하지 않으면 원인 규명 자체가 불가능하다.
-            Console.Error.WriteLine("[작18] 매입반품 목록 조회 실패: " + ex.GetType().Name + ": " + ex.Message);
-            return new();
+            // ⬛ [낡은 줄 · DF-E-381 · 화면 아래 오류 띠를 켠다] Console.Error.WriteLine("[작18] 매입반품 목록 조회 실패: " + ex.GetType().Name + ": " + ex.Message);
+            logger.LogWarning(ex, "[작18] 매입반품 목록 조회 실패");
+            // ⬛ [낡은 줄 · 20261225] return new();
+            return NotLoaded<PurchaseReturnListItem>(ex);
         }
     }
 

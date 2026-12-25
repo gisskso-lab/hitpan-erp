@@ -1,9 +1,10 @@
 @*
     PricingSection — 3티어 동적 로드 (사장님 결재 2026-06-11 B안)
-    백오피스 마스터 가격 변경 → 랜딩 즉시 반영. API 실패 시 폴백 (29k/49k/100k).
+    백오피스 마스터 가격 변경 → 랜딩 즉시 반영. 못 읽으면 카드 대신 한 줄 안내(PricingPage.PlanNotice).
 *@
 @rendermode InteractiveServer
 @inject HttpClient Http
+@inject ILogger<PricingSection> Logger
 @using System.Net.Http.Json
 @using System.Text.Json
 
@@ -17,21 +18,35 @@
             </p>
         </div>
 
+        @* ⬛ 기기 추가 상자 — 요금제 화면과 같은 까닭으로 걷음(DC-054 · DC-754).
         <div class="lv2-pricing-addon">
             <span class="lv2-pricing-addon-label">옵션</span>
             <span class="lv2-pricing-addon-text">기기 추가 — <b>PC + 모바일 1+1 세트 월 10,000원</b> (전 티어 공통)</span>
         </div>
+        *@
 
+        @if (PricingPage.PlanNotice(_loading, _plans?.Count) is { } notice)
+        {
+            <div style="text-align:center;">
+                <p>@notice</p>
+                @if (!_loading && _plans is null)
+                {
+                    <button type="button" class="lv2-pricing-cta lv2-pricing-cta-secondary" @onclick="LoadPlansAsync">다시 불러오기</button>
+                }
+            </div>
+        }
         <div class="lv2-pricing-grid">
-            @foreach (var p in _plans)
+            @foreach (var p in _plans ?? new())
             {
                 <PricingCard Name="@p.PlanName.ToUpper()"
-                             Price="@($"₩{p.MonthlyPrice:N0}")"
+                             Price="@(PricingPage.ShowPrices ? $"₩{p.MonthlyPrice:N0}" : "")"
+                             NoPriceText="@(PricingPage.ShowPrices ? null : PricingPage.PriceHiddenText)"
                              Desc="@p.Tagline"
                              Featured="@(p.PlanId == "pro")"
-                             PriceNote="@(p.PlanId == "enterprise" ? "+ 서버 구축비용 (상담)" : null)"
+                             PriceNote="@(PricingPage.ShowPrices && p.PlanId == "enterprise" ? "+ 서버 구축비용 (상담)" : null)"
                              Features="@p.Features.ToArray()"
                              CtaText="@(p.PlanId == "enterprise" ? "상담 신청" : $"{p.PlanName} 시작하기")"
+                             NoLinkCtaText="@(PricingPage.IsComingSoon(p.PlanId) ? "서비스 준비중" : null)"
                              Href="@($"/signup?plan={p.PlanId}")" />
             }
         </div>
@@ -39,22 +54,29 @@
 </section>
 
 @code {
-    private List<PlanView> _plans = GetFallback();
+    // ⬛ private List<PlanView> _plans = GetFallback();
+    private List<PlanView>? _plans;   // null = 못 읽음 · 빈 목록 = 파는 요금제 없음
+    private bool _loading = true;
 
-    protected override async Task OnInitializedAsync()
+    protected override Task OnInitializedAsync() => LoadPlansAsync();
+
+    private async Task LoadPlansAsync()
     {
+        _loading = true;
+        _plans = null;
         try
         {
             var resp = await Http.GetFromJsonAsync<PublicPricingResponse>("api/landing/pricing/public");
-            if (resp?.Success == true && resp.Data is { Count: > 0 } rows)
-            {
+            if (resp is { Success: true, Data: { } rows })
                 _plans = rows.Select(MapRow).OrderBy(p => p.DisplayOrder).ToList();
-            }
+            else
+                Logger.LogWarning("[Pricing] 홈 요금표 응답이 성공이 아니다 — 못 읽은 것으로 본다");
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            _plans = GetFallback();
+            Logger.LogWarning(ex, "[Pricing] 홈 요금표 조회 실패");
         }
+        _loading = false;
     }
 
     private static PlanView MapRow(PublicPlanRow r)
@@ -92,18 +114,17 @@
 
     private static List<string> GetDefaultFeatures(string planId) => planId switch
     {
-        "basic" => new() { "사용자 5명", "기기 5대 (모바일 포함)", "매입·판매·재고 기본", "전자세금계산서 발행 월 50건", "BOM 생산관리", "전자세금계산서 연동", "AI CS 챗봇" },
-        "pro" => new() { "사용자 10명", "기기 15대 (모바일 포함)", "매입·판매·재고 기본", "전자세금계산서 발행 월 50건", "BOM 생산관리", "전자세금계산서 연동", "AI CS 챗봇", "전화 CS·원격지원 응대" },
-        "enterprise" => new() { "사용자 무제한", "기기 무제한", "매입·판매·재고 기본", "전자세금계산서 발행 월 50건", "BOM 생산관리", "전자세금계산서 연동", "AI CS 챗봇", "다지점 통합운영", "전담 매니저 배정" },
+        // 기기 수는 적지 않는다 — 요금제는 계정 수로 정한다(DC-054 · DC-055).
+        // ⬛ "basic" => new() { "사용자 5명", "기기 5대 (모바일 포함)", "매입·판매·재고 기본", "전자세금계산서 발행 월 50건", "BOM 생산관리", "전자세금계산서 연동", "AI CS 챗봇" },
+        "basic" => new() { "사용자 5명", "매입·판매·재고 기본", "전자세금계산서 발행 월 50건", "BOM 생산관리", "전자세금계산서 연동", "AI CS 챗봇" },
+        // ⬛ "pro" => new() { "사용자 10명", "기기 15대 (모바일 포함)", "매입·판매·재고 기본", "전자세금계산서 발행 월 50건", "BOM 생산관리", "전자세금계산서 연동", "AI CS 챗봇", "전화 CS·원격지원 응대" },
+        "pro" => new() { "사용자 10명", "매입·판매·재고 기본", "전자세금계산서 발행 월 50건", "BOM 생산관리", "전자세금계산서 연동", "AI CS 챗봇", "전화 CS·원격지원 응대" },
+        // ⬛ "enterprise" => new() { "사용자 무제한", "기기 무제한", "매입·판매·재고 기본", "전자세금계산서 발행 월 50건", "BOM 생산관리", "전자세금계산서 연동", "AI CS 챗봇", "다지점 통합운영", "전담 매니저 배정" },
+        "enterprise" => new() { "사용자 무제한", "매입·판매·재고 기본", "전자세금계산서 발행 월 50건", "BOM 생산관리", "전자세금계산서 연동", "AI CS 챗봇", "다지점 통합운영", "전담 매니저 배정" },
         _ => new()
     };
 
-    private static List<PlanView> GetFallback() => new()
-    {
-        new PlanView { PlanId = "basic", PlanName = "베이직", MonthlyPrice = 29000, Tagline = GetDefaultTagline("basic"), Features = GetDefaultFeatures("basic"), DisplayOrder = 1 },
-        new PlanView { PlanId = "pro", PlanName = "프로", MonthlyPrice = 49000, Tagline = GetDefaultTagline("pro"), Features = GetDefaultFeatures("pro"), DisplayOrder = 2 },
-        new PlanView { PlanId = "enterprise", PlanName = "엔터프라이즈", MonthlyPrice = 100000, Tagline = GetDefaultTagline("enterprise"), Features = GetDefaultFeatures("enterprise"), DisplayOrder = 3 },
-    };
+    // ⬛ 코드 속 대체값 목록 — 더는 화면에 그리지 않는다(요금제 화면과 같음 · 옛 값은 PricingPage.razor 의 ⬛ 줄과 같다).
 
     private class PlanView
     {

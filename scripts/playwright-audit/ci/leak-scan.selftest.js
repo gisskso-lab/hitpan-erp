@@ -1359,14 +1359,17 @@ const c16Timers = () => (typeof process.getActiveResourcesInfo === 'function' ? 
     // 참고 런 24행 키(범위 H · 브라우저 없음 5 + 두 브라우저 7×2 + 첫 브라우저만 2 + 갈래 묶음) — 판정기 상수와 따로 적는다.
     const fRow = (id, kind, browser = null, pass = true) => ({ id, g: null, path: null, browser, what: 'f', got: 'f', pass, kind, scope: 'H' });
     const fBranch = (b, how) => {
-      if (how === 'obs') return [fRow('H-OBS-TERMS', 'OBS', b, false), fRow('H-D2b', 'DEVICE', b)];
+      if (how === 'obs') return [ // DF-E-323-⑷ (12-25) — 이제 빨강이어야 하는 꼴(F-C21c)
+        fRow('H-OBS-TERMS', 'OBS', b, false), fRow('H-D2b', 'DEVICE', b)];
       if (how === 'normal') return [fRow('H-D2', 'DEVICE', b)]; // 이미 동의된 길
       // 🔴 [3-V] 01 — 약관 화면 길(장치가 통과 경로에서 실제로 적는 줄 · 약관 결함이 고쳐진 뒤 첫 브라우저 꼴)
       if (how === 'terms') return [fRow('H-D2', 'DEVICE', b), fRow('H-D2a', 'DEVICE', b), fRow('H-D2b', 'DEVICE', b)];
-      if (how === 'both') return [fRow('H-OBS-TERMS', 'OBS', b, false), fRow('H-D2b', 'DEVICE', b), fRow('H-D2', 'DEVICE', b)];
+      // ⬛ [낡은 줄 · DF-E-323-⑷ 관찰 길 걷음] if (how === 'both') return [fRow('H-OBS-TERMS', 'OBS', b, false), fRow('H-D2b', 'DEVICE', b), fRow('H-D2', 'DEVICE', b)];
+      if (how === 'both') return [fRow('H-D2', 'DEVICE', b), fRow('H-D2b', 'DEVICE', b)]; // 두 갈래가 섞인 꼴(약관 화면 길에서 동의 전 대조 줄이 빠짐)
       return []; // 'none'
     };
-    const fHRows = (cHow = 'obs', wHow = 'normal') => [
+    // ⬛ [낡은 줄 · DF-E-323-⑷ 관찰 길 걷음] const fHRows = (cHow = 'obs', wHow = 'normal') => [
+    const fHRows = (cHow = 'terms', wHow = 'normal') => [
       fRow('H-S5a', 'DEVICE'), fRow('H-S5b', 'DEVICE'), fRow('H-S5c', 'DEVICE'),
       fRow('H-D1', 'DEVICE', 'chromium'), ...fBranch('chromium', cHow), fRow('H-D2c', 'DEVICE', 'chromium'),
       fRow('H-BRIEF', 'DEVICE', 'chromium'), fRow('H-D3', 'DEVICE', 'chromium'), fRow('H-T1', 'TEST', 'chromium'),
@@ -1419,6 +1422,10 @@ const c16Timers = () => (typeof process.getActiveResourcesInfo === 'function' ? 
       // 🔴 HQA 보류 고침 · 물러남(작업지시서 §8-13 · 고침2 설계 §7-2 · PM 결재 E4 + 덧 · 개발명세서 갈래 A 「고침 2」 절에서 따로 적는다)
       fG('K35-S3-5', 'S3', 'terms-slow-prog', 'chromium'),
       fG('K35-S3-10', 'S3', 'stop-after-login', 'chromium'), fG('K35-S3-10', 'S3', 'back-restore', 'chromium'),
+      // DF-E-001-⑥ · ③ (12-25 · 첫 바퀴 설계 §5 ⑤ 표에서 따로 적는다)
+      fG('K35-S3-11', 'S3', 'company-plan', 'chromium'), fG('K35-S3-11', 'S3', 'company-plan-503', 'chromium'),
+      // DF-E-323-⑷ (12-25 · 첫 바퀴 설계 §4 ⑤ 표에서 따로 적는다)
+      fG('K35-S3-12', 'S3', 'terms-gate', 'chromium'), fG('K35-S3-12', 'S3', 'terms-gate-open', 'chromium'), fG('K35-S3-12', 'S3', 'terms-logout', 'chromium'), fG('K35-S3-12', 'S3', 'terms-save-fail', 'chromium'),
     ];
     const F_G_N = fGRows().length;
     // 🔴 K 연결 1차 — 판정기를 부르는 칸은 사본 폴더(K 본문 꼴 1개 기본)에서 돈다 · 실물 폴더의 K 본문 수에 묶이지 않게(§5-1).
@@ -1608,7 +1615,8 @@ const c16Timers = () => (typeof process.getActiveResourcesInfo === 'function' ? 
     { // F-C20f [3-V] 2차 P2 — 관찰 결과 칸 · 외부 호스트 · 줄 꼴 이상 줄 안 제어 글자(줄바꿈 · 색 제어)
       const nl = (tag) => ['F20F-', tag, '\n', `F20F-${tag}-NEXT`, '\u001b', '[31m'].join('');
       // ⬛ [낡은 줄 · F-PR] const rows = fHRows().map(…) — G 키 없음
-      const rows = [...fHRows(), ...fGRows()].map((w) => (w.id === 'H-OBS-TERMS' ? { ...w, got: nl('OBS') } : w)); // K 연결 1차 — G 전 키
+      // ⬛ [낡은 줄 · DF-E-323-⑷ 허용된 관찰 id 0] const rows = [...fHRows(), ...fGRows()].map((w) => (w.id === 'H-OBS-TERMS' ? { ...w, got: nl('OBS') } : w)); // K 연결 1차 — G 전 키
+      const rows = [...fHRows(), ...fGRows()];
       rows.push({ ...fRow(nl('BAD'), 'DEVICE'), kind: 'obs' });
       // ⬛ [낡은 줄 · F-PR] const x = fNode([F_JUDGE], { UI_OUT: fTable('c20f', rows, { external_blocked: 1, external_hosts: [nl('HOST')] }) });
       const x = fJudge('c20f', fTable('c20f', rows, { external_blocked: 1, external_hosts: [nl('HOST')] })); // K 연결 1차 — 사본 폴더
@@ -1618,7 +1626,8 @@ const c16Timers = () => (typeof process.getActiveResourcesInfo === 'function' ? 
         seen: lines.some((s) => s.includes(head) && s.includes(`F20F-${tag}`)),
         split: lines.some((s) => s.startsWith(`F20F-${tag}-NEXT`)),
       });
-      const ps = [part('OBS', '🟡 OBS'), part('HOST', '외부 요청 끊음'), part('BAD', '줄 꼴 이상')];
+      // ⬛ [낡은 줄 · DF-E-323-⑷] const ps = [part('OBS', '🟡 OBS'), part('HOST', '외부 요청 끊음'), part('BAD', '줄 꼴 이상')];
+      const ps = [part('HOST', '외부 요청 끊음'), part('BAD', '줄 꼴 이상')];
       const esc = x.out.includes('\u001b');
       const ok = x.code === 1 && ps.every((p) => p.seen && !p.split) && !esc && x.out.includes('\\u000a');
       check('F-C20f N3 판정기 관찰 결과 칸 · 외부 호스트 줄 · 줄 꼴 이상 줄 제어 글자 → 줄 갈라짐 0 · 제어 글자 0 · 가린 글자 있음', ok,
@@ -1638,7 +1647,8 @@ const c16Timers = () => (typeof process.getActiveResourcesInfo === 'function' ? 
     }
     { // F-C21c 양성 — 전 키(첫 브라우저 관찰 갈래 · 둘째 일반 갈래)
       const x = fJ('c21c', fHRows('obs', 'normal'));
-      check('F-C21c L14 양성 · 전 키(관찰 갈래 + 일반 갈래) → rc 0(대조 줄)', x.code === 0 && /🟢 PASS 전부/.test(x.out), `rc=${x.code}`);
+      // ⬛ [낡은 줄 · DF-E-323-⑷ 관찰 길 걷음] check('F-C21c L14 양성 · 전 키(관찰 갈래 + 일반 갈래) → rc 0(대조 줄)', x.code === 0 && /🟢 PASS 전부/.test(x.out), `rc=${x.code}`);
+      check('F-C21c L14 약관 미동의자가 본 화면에 자리 잡은 옛 관찰 꼴 → rc 1 · 허용 목록 밖(약관 결함이 되살아나면 빨강)', x.code === 1 && /OBS 허용 목록 밖/.test(x.out), `rc=${x.code}`);
     }
     // ⬛ [낡은 칸 · F-PR 첫 꼴] F-C21d 양성 = 두 브라우저 다 「이미 동의된 길」 · 관찰 0 — 장치가 실제로 만들 수 없는 꼴([3-V] 01)
     { // F-C21d 양성 — 약관 고친 뒤 장치가 실제로 만드는 꼴(첫 브라우저 약관 화면 길 · 둘째 이미 동의된 길 · 관찰 0)
@@ -1652,7 +1662,7 @@ const c16Timers = () => (typeof process.getActiveResourcesInfo === 'function' ? 
     }
     { // F-C21f 한 브라우저 두 갈래 / 갈래 없음 — 두 벌
       const a = fJ('c21f-1', fHRows('both', 'normal'));
-      const b = fJ('c21f-2', fHRows('obs', 'none'));
+      const b = fJ('c21f-2', fHRows('terms', 'none')); // ⬛ 옛 = 'obs' (DF-E-323-⑷)
       const ok = a.code === 1 && /갈래 [1-9]/.test(a.out) && b.code === 1 && /갈래 [1-9]/.test(b.out);
       check('F-C21f L14 한 브라우저 두 갈래 / 갈래 없음 → 둘 다 rc 1 · 갈래', ok, `두 갈래 rc=${a.code} · 갈래 없음 rc=${b.code}`);
     }
@@ -1949,8 +1959,10 @@ const c16Timers = () => (typeof process.getActiveResourcesInfo === 'function' ? 
       // ⬛ [낡은 줄 · HQA 보류 고침 전] const ok = theirs.length === 41 && mine.length === 41 && new Set(theirs).size === 41 && mine.every((k, i) => k === theirs[i]);
       // ⬛ [낡은 줄 · HQA 보류 고침 전] check('K-C22k G 기대 키 수 41 고정(G 16 · N4 2 · 쿨타임 시험 6 · 쿨타임 N4 1 · W-S-03 시험 7 · 로그인 경합 갈래 T 시험 8 · 갈래 B2 시험 1) · 판정기 목록 = 따로 적은 목록', ok, `판정기 ${theirs.length} · 따로 ${mine.length}`);
       // 🔴 HQA 보류 고침 · 물러남(11/29 · 작업지시서 §8-13) — terms-slow-prog · stop-after-login · back-restore 3 더해 44(판정기 · 이 목록 · 이 숫자 세 곳을 같은 커밋에서)
-      const ok = theirs.length === 44 && mine.length === 44 && new Set(theirs).size === 44 && mine.every((k, i) => k === theirs[i]);
-      check('K-C22k G 기대 키 수 44 고정(G 16 · N4 2 · 쿨타임 시험 6 · 쿨타임 N4 1 · W-S-03 시험 7 · 로그인 경합 갈래 T 시험 8 · 갈래 B2 시험 1 · HQA 보류 고침 시험 3) · 판정기 목록 = 따로 적은 목록', ok, `판정기 ${theirs.length} · 따로 ${mine.length}`);
+      // DF-E-001-⑥ (12-25) — company-plan · company-plan-503 2 더해 46(판정기 · 이 목록 · 이 숫자 세 곳을 같은 커밋에서)
+      // DF-E-323-⑷ (12-25) — terms-gate · terms-gate-open · terms-logout · terms-save-fail 4 더해 50(판정기 · 이 목록 · 이 숫자 세 곳을 같은 커밋에서)
+      const ok = theirs.length === 50 && mine.length === 50 && new Set(theirs).size === 50 && mine.every((k, i) => k === theirs[i]);
+      check('K-C22k G 기대 키 수 50 고정(약관 문 시험 4 · G 16 · N4 2 · 쿨타임 시험 6 · 쿨타임 N4 1 · W-S-03 시험 7 · 로그인 경합 갈래 T 시험 8 · 갈래 B2 시험 1 · HQA 보류 고침 시험 3 · 회사 정보 시험 2) · 판정기 목록 = 따로 적은 목록', ok, `판정기 ${theirs.length} · 따로 ${mine.length}`);
     }
     // ── 🔴 K 연결 2차(PM 결정 4V-1 ②③④) ──
     { // K-C24g 줄바꿈 든 이름(NUL 로만 나눔) → 문서 아님 = 돈다 · 껍데기도 같음
@@ -3073,6 +3085,79 @@ const c16Timers = () => (typeof process.getActiveResourcesInfo === 'function' ? 
       }
       // ⬛ [낡은 줄 · B2 고침 1 이전] check('K-C29d owner-json 판정 · 양성 1 · 일반 catch 표(경고 JsonException 또는 색 Error) 하나면 참 · 반례 14 전부 거짓', ok, why);
       check('K-C29d owner-json 판정 · 양성 1 · 일반 catch 표(경고 JsonException 또는 색 Error) 하나면 참 · 반례 16(+ 403 응답 셈 죽음 · 칸 없음) 전부 거짓', ok, why);
+    }
+    { // K-C31a 회사 정보 요금제 판정 — 양성 · 반례(DF-E-001-⑥ · ③ 12-25)
+      const W = b2Kit();
+      let ok = false;
+      let why = W.loadErr ? `K 본문 불러오기 실패 ${W.loadErr}` : 'JUDGE.companyPlan 없음';
+      const J31 = W.JUDGE;
+      if (J31 && typeof J31.companyPlan === 'function') {
+        const pos = { tier: 'PRO', limit: 12, plan: 'PRO', seats: 12, fallback: 0, oldText: 0, deviceBtn: true, band: false };
+        const neg = [{ plan: 'BASIC' }, { seats: 5 }, { fallback: 1, plan: null, seats: null }, { tier: null, plan: null }, { limit: null, seats: null },
+          { oldText: 1 }, { deviceBtn: false }, { band: true }];
+        const pos5 = { routeHits: 1, fallback: 1, plan: null, seats: null, band: false };
+        const neg5 = [{ routeHits: 0 }, { fallback: 0 }, { plan: 'BASIC' }, { band: true }];
+        const bad = neg.filter((p) => J31.companyPlan({ ...pos, ...p }) !== false).length
+          + neg5.filter((p) => J31.companyPlan503({ ...pos5, ...p }) !== false).length;
+        const posOk = J31.companyPlan(pos) === true && J31.companyPlan503(pos5) === true;
+        const phOk = J31.phoneSigned({ path: '/', notice: 0, oldAsk: 0, oldRequests: 0, errBand: false }) === true
+          && [{ path: '/m/device-register' }, { notice: 1 }, { oldAsk: 1 }, { oldRequests: 1 }, { errBand: true }]
+            .every((p) => J31.phoneSigned({ path: '/', notice: 0, oldAsk: 0, oldRequests: 0, errBand: false, ...p }) === false);
+        ok = posOk && bad === 0 && phOk;
+        why = `양성 ${posOk} · 반례 참 ${bad}(반례 ${neg.length + neg5.length}) · 휴대폰 ${phOk}`;
+      }
+      check('K-C31a 회사 정보 요금제 · 조회 실패 · 옛 기기 등록 주소 판정 — 양성 3 · 반례 17 전부 거짓', ok, why);
+    }
+    { // K-C32a 약관 문 판정 셋 — 양성 · 반례 · 틀 감시 스크립트를 가짜 문서로 실제로 돌림(DF-E-323-⑷ 12-25)
+      const W = b2Kit();
+      let ok = false;
+      let why = W.loadErr ? `K 본문 불러오기 실패 ${W.loadErr}` : 'JUDGE.termsGate 없음';
+      const J32 = W.JUDGE;
+      if (J32 && typeof J32.termsGate === 'function' && typeof W.SHELL_INIT === 'string') {
+        const way = { where: 'terms', path: '/terms', watch: 1, shell: 0, f403n: 0, band: false };
+        const five = (p) => ({ ways: [way, way, { ...way, ...p }, way, way] });
+        const g1 = J32.termsGate(five({})) === true;
+        const g0 = [{ where: 'main', path: '/' }, { shell: 1 }, { f403n: 1 }, { band: true }, { band: null }, { watch: 0 }].filter((p) => J32.termsGate(five(p)) !== false).length
+          + [{ ways: [way, way, way, way] }, { ways: null }].filter((o) => J32.termsGate(o) !== false).length;
+        const op = { hits: 1, where: 'terms', path: '/terms', shell: 1, f403n: 2, docs: ['/=200', '/terms=200'], waitedMs: 5200 };
+        const o1 = J32.termsGateOpen({ unknown: { ...op, waitedMs: 40 }, hang: op }) === true;
+        const o0 = [{ unknown: { ...op, where: 'main', path: '/' }, hang: op }, { unknown: { ...op, shell: 0 }, hang: op }, { unknown: { ...op, f403n: 0 }, hang: op },
+          { unknown: { ...op, docs: ['/=200', '/terms=200', '/=200', '/terms=200'] }, hang: op }, { unknown: { ...op, docs: ['/terms=200'] }, hang: op }, { unknown: op, hang: { ...op, waitedMs: 300 } }, { unknown: op, hang: { ...op, waitedMs: null } },
+          { unknown: op, hang: { ...op, hits: 0 } }, { unknown: op }, { unknown: op, hang: { ...op, where: null } }].filter((o) => J32.termsGateOpen(o) !== false).length;
+        const lo = { status: 200, path: '/login', form: true, band: false, again: { terms: true, where: 'terms', path: '/terms' } };
+        const l1 = J32.termsLogout(lo) === true;
+        const l0 = [{ status: 401 }, { path: '/terms' }, { form: false }, { band: true }, { again: null }, { again: { ...lo.again, terms: false } }, { again: { ...lo.again, where: 'main', path: '/' } }]
+          .filter((p) => J32.termsLogout({ ...lo, ...p }) !== false).length;
+        const f = { hits: 1, path: '/terms', said: true, raw: 0, saved: 0, checked: 4, btnOn: true };
+        const sv = (p, q = {}) => ({ cut: f, s500: { ...f, ...p }, retry: { where: 'main', docs: ['/=200'], shell: 1 }, after: { where: 'main', path: '/quotations' }, stay: { hits: 1, where: 'main', docs: ['/=200'] }, ...q });
+        const s1 = J32.termsSaveFail(sv({})) === true;
+        const s0 = [{ hits: 0 }, { path: '/' }, { said: false }, { raw: 1 }, { saved: 1 }, { saved: null }, { checked: 3 }, { btnOn: false }].filter((p) => J32.termsSaveFail(sv(p)) !== false).length
+          + [{ retry: { where: 'terms', docs: ['/=200', '/terms=200'], shell: 0 } }, { after: { where: 'terms', path: '/terms' } }, { cut: undefined },
+            { stay: { hits: 1, where: 'terms', docs: ['/=200', '/terms=200'] } }, { stay: { hits: 0, where: 'main', docs: ['/=200'] } }, { stay: undefined }]
+            .filter((q) => J32.termsSaveFail(sv({}, q)) !== false).length;
+        // 틀 감시 — 넣자마자 뺀 틀도 잡고, 다른 요소는 안 잡고, 문서마다 켜짐 한 줄
+        const run = (nodes) => {
+          const out = [];
+          let cb = null;
+          const doc = { querySelector: () => null };
+          class MO { constructor(fn) { cb = fn; } observe() {} }
+          require('vm').runInNewContext(W.SHELL_INIT, { document: doc, MutationObserver: MO, console: { log: (s) => out.push(s) } });
+          for (const n of nodes) cb([{ addedNodes: [n] }]);
+          return out.join('|');
+        };
+        const node = (own, inner) => ({ nodeType: 1, matches: () => own, querySelector: () => (inner ? {} : null) });
+        const w = [run([node(false, false), { nodeType: 3 }]), run([node(true, false), node(true, false)]), run([node(false, true)])];
+        const wOk = w[0] === '[K-SHELL] on' && w[1] === '[K-SHELL] on|[K-SHELL] seen' && w[2] === '[K-SHELL] on|[K-SHELL] seen';
+        ok = g1 && o1 && l1 && s1 && g0 + o0 + l0 + s0 === 0 && wOk;
+        why = `양성 ${g1}/${o1}/${l1}/${s1} · 반례 참 ${g0}/${o0}/${l0}/${s0}(반례 8/10/7/14) · 틀 감시 ${wOk}`;
+      }
+      check('K-C32a 약관 문 · 확인 못 함 · 로그아웃 · 저장 실패 판정 — 양성 4 · 반례 39 전부 거짓 · 틀 감시 3꼴', ok, why);
+    }
+    { // K-C32b 장면이 여는 주소는 전부 「/」 로 시작한다 — 셸이 바꿔 놓은 PC 경로가 들어오면 장면이 장치 실패로만 끝난다(12-25)
+      const W = b2Kit();
+      const bad = Object.entries(W.PATHS || {}).filter(([, p]) => !/^\/(?!\/)/.test(p) || new URL(p, 'http://ui.test').pathname !== p);
+      const n = Object.keys(W.PATHS || {}).length;
+      check('K-C32b 장면이 여는 주소 7 이 전부 / 로 시작하는 앱 주소', !W.loadErr && n === 7 && bad.length === 0, W.loadErr || `주소 ${n} · 어긋남 ${bad.map(([k]) => k).join(',') || '0'}`);
     }
     { // K-C29e 뜬 알림 초기 스크립트 — 가짜 문서 · MutationObserver 대역으로 실제로 돌림(찍기 사이에 사라진 알림까지 · 같은 요소 두 번 0 · 두 번 걸어도 1벌)
       const W = b2Kit();

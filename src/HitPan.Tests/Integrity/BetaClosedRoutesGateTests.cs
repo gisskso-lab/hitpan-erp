@@ -32,6 +32,8 @@ public sealed class BetaClosedRoutesGateTests
         "/accounting/export",
         // 🔴 W-S-03 (2026-11-28 · 설계 §5 G-S3-3) — 17·S18 첫 방문 환영. G-A5-1 전수 대조도 이 글자를 센다(Login.razor 의 옛 이동 글자 0 포함).
         "/welcome",
+        // DF-E-001-③ (12-25 · PL-206) — 옛 휴대폰 기기 등록.
+        "/m/device-register",
     };
 
     // ─────────────────────────────────────────────────────────────
@@ -39,7 +41,8 @@ public sealed class BetaClosedRoutesGateTests
     // ─────────────────────────────────────────────────────────────
 
     // ⬛ [낡은 표시 이름] "G-A4-1 닫힌 주소 목록 = 정확히 5개(행 순서)" — W-S-03 이 /welcome 을 더해 6(함수 이름은 그대로 둠).
-    [Fact(DisplayName = "G-A4-1 닫힌 주소 목록 = 정확히 6개(행 순서 · W-S-03 /welcome 더함)")]
+    // ⬛ [낡은 표시 이름] "G-A4-1 닫힌 주소 목록 = 정확히 6개(행 순서 · W-S-03 /welcome 더함)" — 12-25 기기 등록 주소를 더해 7.
+    [Fact(DisplayName = "G-A4-1 닫힌 주소 목록 = 정확히 7개(행 순서 · 12-25 /m/device-register 더함)")]
     public void G_A4_1_목록이_정확히_5개다()
     {
         Assert.Equal(Closed, BetaClosedRoutes.All.ToArray());
@@ -59,6 +62,10 @@ public sealed class BetaClosedRoutesGateTests
     [InlineData("/welcome")]
     [InlineData("/Welcome/")]
     [InlineData("/welcome?x=1")]
+    // DF-E-001-③ (12-25) — 옛 QR 주소는 뒤에 표(?t=…)가 붙어 온다.
+    [InlineData("/m/device-register")]
+    [InlineData("/M/Device-Register/")]
+    [InlineData("/m/device-register?t=abc")]
     public void G_A4_2_닫힌_주소는_닫힘(string href)
     {
         Assert.True(BetaClosedRoutes.IsClosed(href), $"G-A4 {href} 가 닫히지 않았다.");
@@ -79,7 +86,7 @@ public sealed class BetaClosedRoutesGateTests
     // 🔴 W-S-03 (설계 §5 G-S3-3) — 로그인 흐름 이웃 화면(로그인 · 약관 · 폰 안내)은 열림. 수동 업데이트 화면도(G-S3-4 짝).
     [InlineData("/login")]
     [InlineData("/terms")]
-    [InlineData("/m/device-register")]
+    // ⬛ [낡은 대조 · 12-25] [InlineData("/m/device-register")] — 이제 닫힌 주소다(DF-E-001-③).
     [InlineData(LocalSwapUiText.UpdatePath)]
     public void G_A4_3_대조군은_열림(string? href)
     {
@@ -229,7 +236,8 @@ public sealed class BetaClosedRoutesGateTests
         Assert.True(violations.Count == 0,
             $"{gate} 닫힌 주소로 가는 길이 규칙 밖에 {violations.Count} 곳 있다(W-S-01 갈래 A · 설계 §2-7):\n" + string.Join("\n", violations));
         // ⬛ [낡은 줄] Assert.True(noticePages == 5, …(기대 5)…) — W-S-03 이 안내 화면에 @page "/welcome" 을 더해 6.
-        Assert.True(noticePages == 6, $"{gate} 안내 화면 @page 를 {noticePages} 개 찾았다(기대 6 · W-S-03 /welcome 포함) — 훑기가 안 문다.");
+        // ⬛ [낡은 줄] Assert.True(noticePages == 6, …(기대 6)…) — 12-25 기기 등록 주소를 더해 7.
+        Assert.True(noticePages == 7, $"{gate} 안내 화면 @page 를 {noticePages} 개 찾았다(기대 7 · /welcome · /m/device-register 포함) — 훑기가 안 문다.");
         Assert.True(guarded >= 9, $"{gate} 규칙으로 감싼 메뉴 자리를 {guarded} 개만 찾았다(기대 9 이상 · 사이드바 5 · 전체 메뉴 3 · 도우미 바 1).");
     }
 
@@ -300,6 +308,26 @@ public sealed class BetaClosedRoutesGateTests
         var rx = new Regex(@"@page\s+""/welcome""", RegexOptions.IgnoreCase);
         Assert.False(rx.IsMatch(raw), "G-S3-3 Pages/Welcome.razor 에 /welcome 라우트가 살아 있다 — 안내 화면과 겹치면 화면이 터진다.");
         Assert.Contains("⬛ W-S-03", raw); // 원문 보존 줄(#1)
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    //  DF-E-001-③ — 옛 휴대폰 기기 등록 주소(12-25 · PL-206 · PL-279)
+    // ─────────────────────────────────────────────────────────────
+
+    [Fact(DisplayName = "G-DR-1 원래 기기 등록 화면에 @page 가 없다(⬛ 주석으로만 남음 · 안내 화면과 겹침 방지)")]
+    public void G_DR_1_기기등록_화면에_라우트가_없다()
+    {
+        var raw = ReadWeb("Pages", "Mobile", "MobileDeviceRegisterPage.razor");
+        Assert.False(Regex.IsMatch(raw, @"@page\s+"""), "G-DR-1 MobileDeviceRegisterPage.razor 에 살아 있는 @page 가 있다.");
+        Assert.Contains("⬛ DF-E-001-③", raw); // 원문 보존 줄(#1)
+    }
+
+    [Fact(DisplayName = "G-DR-2 「다시 열지 않음」은 기기 등록 주소 하나뿐 — 나머지 닫힌 주소는 안내 글 그대로")]
+    public void G_DR_2_다시_열지_않는_주소는_하나()
+    {
+        Assert.Equal(new[] { "/m/device-register" }, BetaClosedRoutes.All.Where(r => BetaClosedRoutes.IsRetired(r)).ToArray());
+        Assert.True(BetaClosedRoutes.IsRetired("/m/device-register?t=abc"));
+        Assert.False(BetaClosedRoutes.IsRetired("/settings/devices")); // 접속기기 확인은 그대로 열림
     }
 
     [Theory(DisplayName = "G-S3-4-1 로그인 뒤 갈 곳: 첫 로그인이어도 환영 화면 아님 · 넘긴 길 그대로(첫 화면 · 수동 업데이트)")]

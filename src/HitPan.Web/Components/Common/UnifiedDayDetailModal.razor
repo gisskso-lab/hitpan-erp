@@ -41,9 +41,14 @@
                     <div class="hp-udm-card" style="--accent:#10B981">
                         <div class="hp-udm-card-head">
                             <span class="hp-udm-card-title">수금</span>
-                            <span class="hp-udm-card-count">@(_data?.Collections.Count ?? 0)건</span>
+                            <span class="hp-udm-card-count">@(CollectionHidden ? "권한 없음" : $"{_data?.Collections.Count ?? 0}건")</span>
                         </div>
-                        @if (_data?.Collections.Count > 0)
+                        @* 20261225 DC-753 · DF-E-241-⑶ — 못 보는 카드도 자리는 그대로 *@
+                        @if (CollectionHidden)
+                        {
+                            <div class="hp-udm-empty">수금 내역을 볼 권한이 없습니다. 대표님께 권한을 요청하세요.</div>
+                        }
+                        else if (_data?.Collections.Count > 0)
                         {
                             <ul class="hp-udm-list">
                                 @foreach (var c in _data.Collections)
@@ -74,9 +79,13 @@
                     <div class="hp-udm-card" style="--accent:#F59E0B">
                         <div class="hp-udm-card-head">
                             <span class="hp-udm-card-title">입금</span>
-                            <span class="hp-udm-card-count">@(_data?.Payments.Count ?? 0)건</span>
+                            <span class="hp-udm-card-count">@(PaymentHidden ? "권한 없음" : $"{_data?.Payments.Count ?? 0}건")</span>
                         </div>
-                        @if (_data?.Payments.Count > 0)
+                        @if (PaymentHidden)
+                        {
+                            <div class="hp-udm-empty">입금 내역을 볼 권한이 없습니다. 대표님께 권한을 요청하세요.</div>
+                        }
+                        else if (_data?.Payments.Count > 0)
                         {
                             <ul class="hp-udm-list">
                                 @foreach (var p in _data.Payments)
@@ -269,6 +278,9 @@
     [Parameter] public EventCallback<UnifiedDayDetailModel.IssueItem> OnEditRequested { get; set; }
 
     private UnifiedDayDetailModel? _data;
+    // 20261225 DC-753 · DF-E-241-⑶ — 서버가 false 라고 한 것만 「권한 없음」(칸이 없는 옛 응답은 지금처럼 그린다).
+    private bool CollectionHidden => _data?.CollectionVisible == false;
+    private bool PaymentHidden => _data?.PaymentVisible == false;
     private bool _loading;
     private DateTime _lastLoadedDate = DateTime.MinValue;
     private ElementReference _rootRef;

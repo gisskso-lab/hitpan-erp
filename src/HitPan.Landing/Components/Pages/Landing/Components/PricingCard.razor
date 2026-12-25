@@ -11,10 +11,17 @@
 
     <p class="lv2-pricing-name">@Name</p>
 
+    @if (NoPriceText is not null)
+    {
+        <p class="lv2-pricing-soon">@NoPriceText</p>
+    }
+    else
+    {
     <div class="lv2-pricing-price">
         <span class="lv2-pricing-amount">@Price</span>
         <span class="lv2-pricing-unit">@Unit</span>
     </div>
+    }
 
     @if (!string.IsNullOrEmpty(PriceNote))
     {
@@ -30,10 +37,18 @@
         }
     </ul>
 
+    @if (NoLinkCtaText is not null)
+    {
+        @* 링크 없는 단추(DC-745). hover 규칙이 붙은 -primary · -secondary 꾸밈 클래스는 달지 않는다. *@
+        <button type="button" class="lv2-pricing-cta" disabled>@NoLinkCtaText</button>
+    }
+    else
+    {
     <a href="@Href"
        class="lv2-pricing-cta @(Featured ? "lv2-pricing-cta-primary" : "lv2-pricing-cta-secondary")">
         @CtaText
     </a>
+    }
 </article>
 
 @code {
@@ -45,6 +60,9 @@
 
     /// <summary>단위 (/월).</summary>
     [Parameter] public string Unit { get; set; } = "/월";
+
+    /// <summary>값이 있으면 가격과 단위 대신 이 글을 그린다 (DC-754).</summary>
+    [Parameter] public string? NoPriceText { get; set; }
 
     /// <summary>한 줄 설명.</summary>
     [Parameter] public string Desc { get; set; } = "";
@@ -60,6 +78,9 @@
 
     /// <summary>강조 카드 여부 (Pro).</summary>
     [Parameter] public bool Featured { get; set; } = false;
+
+    /// <summary>값이 있으면 링크 대신 이 글의 누를 수 없는 단추를 그린다 (서비스 준비중).</summary>
+    [Parameter] public string? NoLinkCtaText { get; set; }
 
     /// <summary>가격 보조 문구 (예: + 서버 구축비용 상담).</summary>
     [Parameter] public string? PriceNote { get; set; }

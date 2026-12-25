@@ -19,9 +19,9 @@
             </div>
             <div class="summary-row">
                 <span>첫 달</span>
-                <strong>@_priceText</strong>
+                <strong>@PriceText</strong>
             </div>
-            @if (!string.IsNullOrEmpty(_planNote))
+            @if (PricingPage.ShowPrices && !string.IsNullOrEmpty(_planNote))
             {
                 <div class="summary-row" style="color:#0F6E56;font-size:13px;">
                     <span>추가 비용</span>
@@ -30,7 +30,7 @@
             }
             <div class="summary-row total">
                 <span>총 결제 금액</span>
-                <strong>@_priceText</strong>
+                <strong>@PriceText</strong>
             </div>
         </div>
 
@@ -63,7 +63,7 @@
         }
 
         <button class="btn-pay" @onclick="HandlePay" disabled="@(_processing || _tossConfigured == false)">
-            @(_processing ? "결제 진행 중..." : $"{_priceText} 결제하기")
+            @(_processing ? "결제 진행 중..." : PricingPage.ShowPrices ? $"{_priceText} 결제하기" : "결제하기")
         </button>
 
         <p class="security">
@@ -82,6 +82,8 @@
     private string _planLabel = "PRO";
     private string _priceText = "49,000원";
     private string _planNote = "";
+    // 가격을 보이지 않는 동안에는 금액 자리에 요금제 화면과 같은 안내를 적는다(DC-754).
+    private string PriceText => PricingPage.ShowPrices ? _priceText : PricingPage.PriceHiddenText;
     private string _method = "card";
     private bool _processing;
     private bool? _tossConfigured;
@@ -214,6 +216,8 @@
 .lead { color: #6B7280; margin-bottom: 24px; font-size: 14px; }
 .summary { background: #F9FAFB; border-radius: 8px; padding: 20px; margin-bottom: 24px; }
 .summary-row { display: flex; justify-content: space-between; padding: 8px 0; font-size: 14px; }
+.summary-row { gap: 12px; word-break: keep-all; }
+.summary-row strong { text-align: right; }
 .summary-row.total { border-top: 1px solid #E5E7EB; margin-top: 8px; padding-top: 16px; font-size: 16px; }
 .summary-row.total strong { color: #0F6E56; font-size: 20px; }
 .methods { margin-bottom: 24px; }

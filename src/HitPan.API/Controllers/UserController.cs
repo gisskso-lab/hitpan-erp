@@ -404,8 +404,22 @@ public sealed class UserController : ControllerBase
             Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(logger, ex, "[my-level] 결재 보기 판정 실패 — 칸을 비워 둔다(화면은 옛 동작)");
             approvalView = null;
         }
+        // 20261225 직원 권한 갈래 B §3-2 — 내가 볼 수 있는 메뉴 코드(viewMenus). 첫 화면 · 업체 화면이 권한 있는 카드만 그리고,
+        //   못 보는 주소는 아예 부르지 않게 할 재료다. 막는 것은 서버 문이 그대로 한다.
+        //   판정이 던지면 null(화면은 옛 동작 = 부르고 서버가 판정) · 응답은 200 그대로(#15 · approvalView 와 같은 꼴).
+        List<string>? viewMenus;
+        try
+        {
+            viewMenus = await permission.GetViewableMenusAsync(userId, tenantId, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(logger, ex, "[my-level] 볼 수 있는 메뉴 읽기 실패 — 칸을 비워 둔다(화면은 옛 동작)");
+            viewMenus = null;
+        }
         // ⬛ 20261128작 B2 이전 응답: return Ok(new { level, isAdmin, dataResetGate });
-        return Ok(new { level, isAdmin, dataResetGate, approvalView });
+        // ⬛ 20261225 갈래 B 이전 응답: return Ok(new { level, isAdmin, dataResetGate, approvalView });
+        return Ok(new { level, isAdmin, dataResetGate, approvalView, viewMenus });
     }
 
     /// <summary>계정을 만들 수 있는 사원(재직 · 계정 없음 · 2단계 직원이면 일반 직무만). 「기존 사원 고르기」(§4).</summary>

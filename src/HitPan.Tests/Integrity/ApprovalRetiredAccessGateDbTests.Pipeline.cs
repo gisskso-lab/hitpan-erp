@@ -9,6 +9,7 @@ using HitPan.API.Controllers;
 using HitPan.API.Middleware;
 using HitPan.Application.Interfaces;
 using HitPan.Application.Services;
+using HitPan.Contracts.Legal;
 using HitPan.Infrastructure.Security;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
@@ -120,16 +121,16 @@ public sealed partial class ApprovalRetiredAccessGateDbTests
         return sid;
     }
 
-    /// <summary>약관 4건 동의 — <c>TermsConsentMiddleware.CurrentTermsVersion</c>(v2.0.0). 안 넣으면 약관 미들웨어가 먼저 막는다.</summary>
+    /// <summary>약관 4건 동의 — 지금 판(<c>RequiredTerms.Version</c>). 안 넣으면 약관 미들웨어가 먼저 막는다.</summary>
     private async Task AgreeTermsAsync(MySqlConnection db, string userId) =>
         await db.ExecuteAsync(@"
             INSERT INTO user_terms_consent (consent_id, tenant_id, user_id, terms_version,
                 agree_service, agree_privacy, agree_subscription, agree_data_ownership, agreed_at, client_ip)
-            VALUES (@C, @T, @U, 'v2.0.0', 1, 1, 1, 1, NOW(3), '127.0.0.1')",
-            new { C = Guid.NewGuid().ToString(), T = _tenantA, U = userId });
+            VALUES (@C, @T, @U, @V, 1, 1, 1, 1, NOW(3), '127.0.0.1')",
+            new { C = Guid.NewGuid().ToString(), T = _tenantA, U = userId, V = RequiredTerms.Version });
 
     private async Task<PipeOutcome> PipeAsync(MySqlConnection db, string pathAndQuery, string? userId, string? accountType,
-        string? sid, string? deviceId, bool oldDeviceJudge)
+        string? sid, string? deviceId, bool oldDeviceJudge, string? employeeId = null, IPermissionService? permission = null)
     {
         var config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["DeviceApproval:Enabled"] = "true" })   // 출하 appsettings 그대로
@@ -161,6 +162,16 @@ public sealed partial class ApprovalRetiredAccessGateDbTests
         services.AddSingleton<ITenantDeviceService>(sp => new TenantDeviceService(
             db, sp.GetRequiredService<IAuditService>(), config, sp.GetRequiredService<ILogger<TenantDeviceService>>()));
         services.AddSingleton<IUserService>(sp => new UserService(db, sp.GetRequiredService<IAuditService>()));
+        // 20261225 DC-753 — 달력 · 연차 목록이 권한을 함수 안에서 본다(G-7 · G-9). 권한 서비스는 실물 · 알림만 대역.
+        services.AddScoped<ICurrentTenant>(sp => sp.GetRequiredService<CurrentTenant>());
+        if (permission is null) services.AddScoped<IPermissionService, PermissionService>();
+        else services.AddSingleton(permission);   // 「판정이 던지면」 장면에서만 준다
+        services.AddScoped<ILeaveRequestService, LeaveRequestService>();
+        services.AddSingleton(Moq.Mock.Of<INotificationService>());
+        // 20261225 DF-E-030-⑵ — 업체 목록 · 한 건 조회(G-11). 업체 서비스는 실물 · 단건 잔액 저장소와 좌표 찾기만 대역(이 세 길은 안 씀).
+        services.AddScoped<IPartnerService, PartnerService>();
+        services.AddSingleton(Moq.Mock.Of<IPartnerBalanceRepository>());
+        services.AddSingleton(Moq.Mock.Of<IGeocodingService>());
 
         await using var sp = services.BuildServiceProvider();
         var app = new ApplicationBuilder(sp);
@@ -170,14 +181,16 @@ public sealed partial class ApprovalRetiredAccessGateDbTests
         {
             if (userId is not null)
             {
-                ctx.User = new ClaimsPrincipal(new ClaimsIdentity(new[]
+                var claims = new List<Claim>
                 {
                     new Claim("account_type", accountType!),
                     new Claim("tenant_id", _tenantA),
                     new Claim("user_id", userId),
                     new Claim("sid", sid!),
                     new Claim("role", accountType == "tenant_admin" ? "admin" : "user"),
-                }, authenticationType: "GateJwt"));
+                };
+                if (employeeId is not null) claims.Add(new Claim("employee_id", employeeId));
+                ctx.User = new ClaimsPrincipal(new ClaimsIdentity(claims, authenticationType: "GateJwt"));
             }
             await next(ctx);
         });

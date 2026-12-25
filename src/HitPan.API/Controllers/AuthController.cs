@@ -1,6 +1,7 @@
 using HitPan.Application.DTOs.Auth;
 using HitPan.Application.DTOs.Device;
 using HitPan.Application.Interfaces;
+using HitPan.Contracts.Legal;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -10,7 +11,7 @@ namespace HitPan.API.Controllers;
 [Route("api/auth")]
 public class AuthController : ControllerBase
 {
-    private const string CurrentTermsVersion = "v2.0.0";
+    private const string CurrentTermsVersion = RequiredTerms.Version;
 
     private readonly IAuthService _authService;
     private readonly IHrService _hrService;
@@ -287,7 +288,7 @@ public class AuthController : ControllerBase
                 }
             }
 
-            // 헌법 #24: 약관 v2.0.0 동의 여부 저장 (미동의 시 /terms 강제 이동)
+            // 헌법 #24: 지금 약관 판 동의 여부 저장 (미동의 시 /terms 강제 이동)
             if (!string.IsNullOrEmpty(response.TenantId))
             {
                 try

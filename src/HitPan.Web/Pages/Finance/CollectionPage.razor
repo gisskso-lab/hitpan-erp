@@ -34,19 +34,19 @@ else if (!_showHistory)
             <KpiCard Color="KpiCard.KpiColor.Warning"
                      Icon="@Icons.Material.Filled.AccountBalance"
                      Label="총 미수금"
-                     Value="@_totalOutstanding.ToString("N0")" />
+                     Value="@(_receivablesOk ? _totalOutstanding.ToString("N0") : "—")" />
         </MudItem>
         <MudItem xs="12" sm="4">
             <KpiCard Color="KpiCard.KpiColor.Info"
                      Icon="@Icons.Material.Filled.People"
                      Label="미수 거래처"
-                     Value="@_receivables.Summary.Count.ToString("N0")" />
+                     Value="@(_receivablesOk ? _receivables.Summary.Count.ToString("N0") : "—")" />
         </MudItem>
         <MudItem xs="12" sm="4">
             <KpiCard Color="KpiCard.KpiColor.Error"
                      Icon="@Icons.Material.Filled.Warning"
                      Label="연체 거래처 (61일+)"
-                     Value="@_overdueCount.ToString("N0")" />
+                     Value="@(_receivablesOk ? _overdueCount.ToString("N0") : "—")" />
         </MudItem>
     </MudGrid>
 
@@ -85,9 +85,22 @@ else if (!_showHistory)
                 </MudTd>
             </RowTemplate>
             <NoRecordsContent>
-                <EmptyState Icon="@Icons.Material.Filled.CheckCircle"
-                            Title="미수금 없음"
-                            Subtitle="모든 거래처의 미수금이 처리되었습니다." />
+                @* 20261225 (DF-E-229-⑷) — 못 받은 것을 「없음」으로 보이지 않는다. *@
+                @if (!_receivablesOk)
+                {
+                    <EmptyState Icon="@Icons.Material.Filled.ErrorOutline"
+                                Title="@CollectionPaymentService.LoadFailedTitle"
+                                Subtitle="@CollectionPaymentService.LoadFailedHint"
+                                ActionText="다시 시도"
+                                ActionIcon="@Icons.Material.Filled.Refresh"
+                                OnAction="ReloadAsync" />
+                }
+                else
+                {
+                    <EmptyState Icon="@Icons.Material.Filled.CheckCircle"
+                                Title="미수금 없음"
+                                Subtitle="모든 거래처의 미수금이 처리되었습니다." />
+                }
             </NoRecordsContent>
         </MudTable>
     </SectionCard>
@@ -131,9 +144,22 @@ else
                 <MudTd>@context.Memo</MudTd>
             </RowTemplate>
             <NoRecordsContent>
-                <EmptyState Icon="@Icons.Material.Filled.Receipt"
-                            Title="수금 이력 없음"
-                            Subtitle="아직 처리된 수금이 없습니다." />
+                @* 20261225 (DF-E-229-⑷) — 못 받은 것을 「없음」으로 보이지 않는다. *@
+                @if (_historyFailed)
+                {
+                    <EmptyState Icon="@Icons.Material.Filled.ErrorOutline"
+                                Title="@CollectionPaymentService.LoadFailedTitle"
+                                Subtitle="@CollectionPaymentService.LoadFailedHint"
+                                ActionText="다시 시도"
+                                ActionIcon="@Icons.Material.Filled.Refresh"
+                                OnAction="ReloadAsync" />
+                }
+                else
+                {
+                    <EmptyState Icon="@Icons.Material.Filled.Receipt"
+                                Title="수금 이력 없음"
+                                Subtitle="아직 처리된 수금이 없습니다." />
+                }
             </NoRecordsContent>
         </MudTable>
     </SectionCard>
@@ -354,6 +380,9 @@ else
 
     // 미수금 데이터
     private ReceivablesResponseModel _receivables = new();
+    // 20261225 (DF-E-229-⑷) — 미수금 자료를 받았나 / 수금 이력을 못 받았나. 못 받은 것을 0 이나 「없음」으로 그리지 않는다.
+    private bool _receivablesOk;
+    private bool _historyFailed;
     private decimal _totalOutstanding;
     private int _overdueCount;
 
@@ -411,7 +440,10 @@ else
     {
         _loading = true;
         StateHasChanged();
-        _receivables = await CollSvc.GetReceivablesAsync();
+        // ⬛ [낡은 줄 · 20261225 고침] _receivables = await CollSvc.GetReceivablesAsync(); — 못 받아도 빈 자료라 「미수금 없음」이 됐다.
+        var loaded = await CollSvc.LoadReceivablesAsync();
+        _receivablesOk = loaded.Ok;
+        _receivables = loaded.Data;
         _totalOutstanding = _receivables.Summary.Sum(s => s.Outstanding);
         _overdueCount = _receivables.Summary.Count(s => s.IsOverdue);
         _loading = false;
@@ -421,6 +453,14 @@ else
     {
         _showHistory = !_showHistory;
         // ServerData 패턴 — MudTable이 첫 렌더 시 자동으로 LoadHistoryServerDataAsync 호출.
+    }
+
+    /// <summary>20261225 (DF-E-229-⑷) — 못 받은 상태로 0원 엑셀 · 인쇄가 나가지 않게 막고 알린다.</summary>
+    private bool BlockExportWhenNotLoaded()
+    {
+        if (_showHistory ? !_historyFailed : _receivablesOk) return false;
+        Snackbar.Add(CollectionPaymentService.LoadFailedExport, Severity.Warning);
+        return true;
     }
 
     /// <summary>화면 자료를 엑셀로 내보낸다.</summary>
@@ -433,10 +473,19 @@ else
     /// </remarks>
     private async Task ExportExcelAsync()
     {
+        if (BlockExportWhenNotLoaded()) return;
+
         if (_showHistory)
         {
             // 수금 이력은 ServerData(페이징)라 화면에 현재 페이지만 있다 ⇒ 전체를 다시 받는다.
-            var all = await CollSvc.GetCollectionsPagedAsync(page: 1, pageSize: int.MaxValue);
+            var loaded = await CollSvc.LoadCollectionsPagedAsync(page: 1, pageSize: int.MaxValue);
+            if (!loaded.Ok)
+            {
+                // 화면 표는 받았는데 내보낼 전체를 못 받았다 — 빈 파일을 내보내지 않는다(DF-E-229-⑷).
+                Snackbar.Add(CollectionPaymentService.LoadFailedExport, Severity.Warning);
+                return;
+            }
+            var all = loaded.Data;
 
             var headers = new[] { "수금일", "거래처", "수금액", "수금수단", "참조 전표", "비고" };
             var rows = all.Items.Select(c => (IReadOnlyList<object?>)new object?[]
@@ -476,11 +525,15 @@ else
     /// ⚠️ 수금 이력은 페이징이라 <b>화면에 보이는 쪽만</b> 인쇄된다. 전부 뽑으려면 엑셀을 쓴다.
     /// </remarks>
     private async Task PrintAsync()
-        => await GridExport.PrintAsync(
+    {
+        if (BlockExportWhenNotLoaded()) return;
+
+        await GridExport.PrintAsync(
             _showHistory ? "수금 이력" : "미수금 현황",
             _showHistory
                 ? null
                 : $"총 {_receivables.Summary.Count:N0}개 업체 · 미수 합계 {_receivables.Summary.Sum(s => s.Outstanding):N0}원 · 연체 {_overdueCount:N0}개 업체");
+    }
 
     /// <summary>
     /// 수금 이력 ServerData 콜백 (2026-05-13 야간 신규, 헌법 #25 정공법).
@@ -492,7 +545,10 @@ else
         try
         {
             var page = state.Page + 1;
-            var paged = await CollSvc.GetCollectionsPagedAsync(page, state.PageSize, ct: ct);
+            var loaded = await CollSvc.LoadCollectionsPagedAsync(page, state.PageSize, ct: ct);
+            // 표가 스스로 그만둔 요청(쪽 넘김)은 실패로 적지 않는다 — 뒤따르는 요청의 결과를 덮지 않게(DF-E-229-⑷).
+            if (!ct.IsCancellationRequested) _historyFailed = !loaded.Ok;
+            var paged = loaded.Data;
             return new TableData<CollectionModel> { Items = paged.Items, TotalItems = paged.TotalCount };
         }
         finally
@@ -551,8 +607,8 @@ else
         try
         {
             var targets = _dialogDocs.Where(d => _checkedDocIds.Contains(d.DeliveryId)).ToList();
-            int success = 0, fail = 0;
-            string? firstError = null;
+            int success = 0;
+            var notDone = new List<(string DocNo, string? Error)>();
             foreach (var doc in targets)
             {
                 var model = new CreateCollectionModel
@@ -568,16 +624,16 @@ else
                 // 20260915작1 3판 R4 — 실패 이유(서버 문구)를 버리지 않는다.
                 var result = await CollSvc.CreateCollectionWithMessageAsync(model);
                 if (result.Ok) success++;
-                else { fail++; firstError ??= $"{doc.DeliveryNo}: {result.ErrorMessage}"; }
+                else notDone.Add((doc.DeliveryNo, result.ErrorMessage));
             }
 
-            if (fail == 0)
+            if (notDone.Count == 0)
             {
                 Snackbar.Add($"{success}건 일괄 수금 처리되었습니다 (합계 {CheckedTotal:N0}원).", Severity.Success);
             }
             else
             {
-                Snackbar.Add($"{success}건 성공, {fail}건 실패. {firstError}", Severity.Warning);
+                Snackbar.Add(CollectionPaymentService.BulkNotice(success, notDone), Severity.Warning);
             }
             CloseBulkCollectDialog();
             CloseDocsDialog();
