@@ -1,5 +1,6 @@
 using System.Data;
 using Dapper;
+using HitPan.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using MySqlConnector;
@@ -19,11 +20,36 @@ public sealed class UnifiedCalendarController : ControllerBase
 {
     private readonly IDbConnection _db;
     private readonly ILogger<UnifiedCalendarController> _logger;
+    private readonly IPermissionService _permission;
 
-    public UnifiedCalendarController(IDbConnection db, ILogger<UnifiedCalendarController> logger)
+    // ⬛ 이전 생성자: public UnifiedCalendarController(IDbConnection db, ILogger<UnifiedCalendarController> logger)
+    public UnifiedCalendarController(IDbConnection db, ILogger<UnifiedCalendarController> logger, IPermissionService permission)
     {
         _db = db;
         _logger = logger;
+        _permission = permission;
+    }
+
+    /// <summary>
+    /// 20261225 DC-753 · DF-E-241-⑶ — 돈이 보이는 두 축을 누가 보나. 수금 = 「수금」 보기 · 입금(은행 출금) = 「회계」 보기.
+    /// 403 으로 막지 않는다(연차 · 일정까지 사라진다). 대표는 <see cref="IPermissionService.HasPermissionAsync"/> 가 늘 참을 준다.
+    /// 판정이 던지면 두 축을 닫고 기록만 남긴다(#15) — 응답은 200.
+    /// </summary>
+    private async Task<(bool Collection, bool Payment)> GetVisibleMoneyAxesAsync(string tenantId, CancellationToken ct)
+    {
+        var userId = HttpContext.Items["UserId"]?.ToString();
+        if (string.IsNullOrEmpty(userId)) return (false, false);
+        try
+        {
+            var collection = await _permission.HasPermissionAsync(userId, tenantId, "COLLECTION", "view", ct).ConfigureAwait(false);
+            var payment = await _permission.HasPermissionAsync(userId, tenantId, "ACCOUNTING", "view", ct).ConfigureAwait(false);
+            return (collection, payment);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "[UnifiedCalendar] 수금 · 입금 축 권한 판정 실패 — 두 축을 닫는다 tenant={TenantId}", tenantId);
+            return (false, false);
+        }
     }
 
     /// <summary>월간 4축 통합 데이터(셀별 카운트).</summary>
@@ -40,12 +66,16 @@ public sealed class UnifiedCalendarController : ControllerBase
         var monthStart = new DateTime(year, month, 1);
         var monthEnd = monthStart.AddMonths(1).AddDays(-1);
 
+        // 20261225 DC-753 · DF-E-241-⑶ — 못 보는 축은 읽지 않는다(WHERE 조건). 조회문 순서 · 개수는 그대로.
+        var (canCollection, canPayment) = await GetVisibleMoneyAxesAsync(tenantId, ct).ConfigureAwait(false);
+
         // §#16: MySqlConnection + Task.WhenAll 금지 → QueryMultipleAsync 단일 커넥션 직렬 실행.
         const string sql = @"
             -- 1) 수금 (collections) — §#13 DESCRIBE 정합: is_active 컬럼 없음 (5/26 봉합)
             SELECT collection_date AS Day, COUNT(*) AS Cnt, SUM(amount) AS Amt
             FROM collections
             WHERE tenant_id=@TenantId
+              AND @CanCollection = 1
               AND collection_date BETWEEN @MonthStart AND @MonthEnd
             GROUP BY collection_date;
 
@@ -53,6 +83,7 @@ public sealed class UnifiedCalendarController : ControllerBase
             SELECT tx_date AS Day, COUNT(*) AS Cnt, SUM(amount) AS Amt
             FROM bank_transactions
             WHERE tenant_id=@TenantId AND tx_type='2'
+              AND @CanPayment = 1
               AND tx_date BETWEEN @MonthStart AND @MonthEnd
             GROUP BY tx_date;
 
@@ -76,7 +107,14 @@ public sealed class UnifiedCalendarController : ControllerBase
 
             using var multi = await _db.QueryMultipleAsync(new CommandDefinition(
                 sql,
-                new { TenantId = tenantId, MonthStart = monthStart.Date, MonthEnd = monthEnd.Date },
+                new
+                {
+                    TenantId = tenantId,
+                    MonthStart = monthStart.Date,
+                    MonthEnd = monthEnd.Date,
+                    CanCollection = canCollection ? 1 : 0,
+                    CanPayment = canPayment ? 1 : 0
+                },
                 cancellationToken: ct)).ConfigureAwait(false);
 
             foreach (var row in await multi.ReadAsync<DayAgg>().ConfigureAwait(false))
@@ -142,6 +180,9 @@ public sealed class UnifiedCalendarController : ControllerBase
             year,
             month,
             dayCount = DateTime.DaysInMonth(year, month),
+            // 20261225 DC-753 — 화면이 「0건」과 「권한 없음」을 가르는 칸. 있던 칸은 그대로(값만 0).
+            collectionVisible = canCollection,
+            paymentVisible = canPayment,
             days,
             totals = new
             {
@@ -171,13 +212,18 @@ public sealed class UnifiedCalendarController : ControllerBase
         var leaves = new List<object>();
         var issues = new List<object>();
 
+        // 20261225 DC-753 · DF-E-241-⑶ — 못 보는 축은 읽지 않는다. 연차 사유(lr.reason AS Reason)는 그리는 화면이 없어
+        //   누구에게도 보내지 않는다(DC-174 「인사 조회 = 본인 + 권한 받은 사람」).
+        // ⬛ 이전 연차 조회 끝 칸: lr.start_date AS StartDate, lr.end_date AS EndDate, lr.status AS Status, lr.reason AS Reason
+        var (canCollection, canPayment) = await GetVisibleMoneyAxesAsync(tenantId, ct).ConfigureAwait(false);
+
         const string sql = @"
             SELECT c.collection_id AS Id, c.partner_id AS PartnerId, p.partner_name AS PartnerName,
                    c.amount AS Amount, c.collection_method AS Method, c.memo AS Memo,
                    c.ref_doc_type AS RefDocType, c.ref_doc_id AS RefDocId
             FROM collections c
             LEFT JOIN partners p ON p.partner_id = c.partner_id AND p.tenant_id = c.tenant_id
-            WHERE c.tenant_id=@TenantId AND c.collection_date=@Day;
+            WHERE c.tenant_id=@TenantId AND @CanCollection = 1 AND c.collection_date=@Day;
 
             SELECT bt.bank_tx_id AS Id, bt.partner_id AS PartnerId,
                    COALESCE(p.partner_name, bt.partner_name_legacy) AS PartnerName,
@@ -185,12 +231,11 @@ public sealed class UnifiedCalendarController : ControllerBase
                    bt.description AS Description
             FROM bank_transactions bt
             LEFT JOIN partners p ON p.partner_id = bt.partner_id AND p.tenant_id = bt.tenant_id
-            WHERE bt.tenant_id=@TenantId AND bt.tx_type='2' AND bt.tx_date=@Day;
+            WHERE bt.tenant_id=@TenantId AND @CanPayment = 1 AND bt.tx_type='2' AND bt.tx_date=@Day;
 
             SELECT lr.request_id AS Id, lr.employee_id AS EmployeeId, e.emp_name AS EmpName,
                    lr.leave_type AS LeaveType, lr.leave_days AS LeaveDays,
-                   lr.start_date AS StartDate, lr.end_date AS EndDate, lr.status AS Status,
-                   lr.reason AS Reason
+                   lr.start_date AS StartDate, lr.end_date AS EndDate, lr.status AS Status
             FROM leave_requests lr
             LEFT JOIN employees e ON e.employee_id = lr.employee_id AND e.tenant_id = lr.tenant_id
             WHERE lr.tenant_id=@TenantId
@@ -203,7 +248,9 @@ public sealed class UnifiedCalendarController : ControllerBase
             // §5/26 봉합: IDbConnection DI 주입 사용
             if (_db.State != ConnectionState.Open) ((System.Data.Common.DbConnection)_db).Open();
             using var multi = await _db.QueryMultipleAsync(new CommandDefinition(
-                sql, new { TenantId = tenantId, Day = dayStart }, cancellationToken: ct)).ConfigureAwait(false);
+                sql,
+                new { TenantId = tenantId, Day = dayStart, CanCollection = canCollection ? 1 : 0, CanPayment = canPayment ? 1 : 0 },
+                cancellationToken: ct)).ConfigureAwait(false);
 
             collections.AddRange((await multi.ReadAsync().ConfigureAwait(false)).Cast<object>());
             payments.AddRange((await multi.ReadAsync().ConfigureAwait(false)).Cast<object>());
@@ -242,6 +289,8 @@ public sealed class UnifiedCalendarController : ControllerBase
         return Ok(new
         {
             date = dayStart,
+            collectionVisible = canCollection,
+            paymentVisible = canPayment,
             collections,
             payments,
             leaves,

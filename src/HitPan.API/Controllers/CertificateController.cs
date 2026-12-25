@@ -10,7 +10,9 @@ namespace HitPan.API.Controllers;
 /// <summary>범용인증서 관리 API — 민감정보 AES-256 + DPAPI 보호</summary>
 [ApiController]
 [Route("api/certificates")]
-[Authorize(Policy = "TenantAdminOnly")]
+// 20261225 DC-753 · DF-E-009-⑤ — 6곳 모두 「범용인증서」 권한 표식이 이미 있다. 클래스 문만 회사 직원으로 내린다
+// ⬛ 이전 클래스 문: [Authorize(Policy = "TenantAdminOnly")]
+[Authorize(Policy = "TenantOnly")]
 public sealed class CertificateController : ControllerBase
 {
     private readonly ITenantCertificateService _svc;

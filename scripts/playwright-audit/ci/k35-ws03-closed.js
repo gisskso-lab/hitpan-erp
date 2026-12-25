@@ -29,6 +29,10 @@
 //      끝 = 고치기 전 꼴(빈 로그인 입력 화면 · 막대 0 · 아이디 칸 있음 · 아이디 · 비밀번호 넣으면 「로그인」 단추 켜짐 — 누르지 않음) · 새 문서 0(덮어쓰기 0).
 //      장치 불성립(중지 응답 실패 · 붙잡은 문서 취소 안 됨 · 복원 안 됨 · pageshow 못 봄) = 그 키 DEVICE 거짓(통과로 안 셈).
 //      계정 자리: 새 계정 0 — stop-after-login = 약관 미동의 직원(TERMS_ID) · back-restore = 준비 직원(prep · relogin-home 과 같은 직원 · 치우기 전에 돈다).
+//   ⑫ 🔴 20261225 직원 권한 갈래 B(DC-750 · DC-190 · DC-753 · 개발명세서 docs/개발/erp/20261225_첫바퀴_직원권한_화면_개발명세서.md)
+//      — 첫 화면 카드는 역할 명단이 아니라 권한(「회계」 · 「수금」 조회)으로 그린다. 그래서 G12(sales-home)의 뜻이 바뀐다:
+//      「역할을 sales_user 로 바꿈 → 카드 보임」 ⇒ 「역할은 User 그대로 두고 권한 두 줄을 켬 → 카드 보임 · 403 0」. 판정 칸은 한 칸도 안 뺐다.
+//      달력(G-8)은 새 키를 만들지 않고 first-home · owner-home · sales-home 판정에 CAL_JUDGE 를 **더한다**(JUDGE 손 0 · 자체시험 K-C28a 그대로).
 'use strict';
 
 const crypto = require('crypto');
@@ -74,6 +78,11 @@ const DASH_WARN_TAG = '[Dashboard.LoadDashboardAsync]'; // 같은 자리 ILogger
 const OWNER_LABELS = ['재고 자산', '이번달 매입', '미수금']; // Dashboard.razor KPI 보조 카드 이름(판매·재무 묶음)
 const SALES_FIN_PATHS = ['/api/finance/dashboard', '/api/partners/aging']; // 판매·재무 카드가 부르는 두 주소(SalesOnly)
 const SALES_ROLE = 'sales_user'; // 서버 SalesOnly · 화면 거름 목록 안 역할(EmployeeService 기본 역할과 같은 값)
+// 🔴 20261225 갈래 B(⑫) — G12 직원의 출입증 역할(만든 그대로) · 켤 권한 두 줄 · 달력 글자(제품 글자는 따로 적어 잠금)
+const STAFF_ROLE = 'User';
+const CARD_MENUS = ['ACCOUNTING', 'COLLECTION']; // finance/dashboard = 「회계」 조회 · partners/aging = 「수금」 조회
+const CAL_DENIED = '권한 없음'; // UnifiedCalendar 머리 줄 · DailyBriefingModal 카드(못 보는 축)
+const BRIEF_NO_VIEW = '오늘 볼 수 있는 일정이 없습니다'; // DailyBriefingModal — 못 보는 축이 있고 나머지가 0건일 때
 const HOLD_MS = 20000; // 장면 G 줄 둘 — 알림 열어 둠 · 문서 요청 늦춤(안전망 15초보다 길게)
 // 새 기기 꼴 — 지문 재료(device-fingerprint.js _envSeed = 화면 크기 · 언어 · 시간대 · UA 숫자 뺀 글자)가 앞 장면들과 다른 창(측정 M D1 그대로 · 새 기기=참 실측)
 const D1_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36 HitPanCiNewDevice/1';
@@ -384,7 +393,8 @@ const WHAT = {
   // ⬛ [낡은 줄 · DF-E-382] dialog: '새 기기 꼴 창 + [최신버젼업데이트] → 새 기기 알림 20초 열어 둠(그동안 알림 보임 · 문서 이동 0) → [확인] → 문서 이동 정확히 1건 /data/update=200 · 흰 띠 0 · 앱 표준오류 꼴 0',
   owner: '대표 화면 로그인 첫 화면 → 판매·재무 카드 전부 보임(큰 카드 · 보조 3) · 안내 한 장 0 · 흰 띠 0(+3초 · +10초) · 앱 표준오류 꼴 0 · 「권한 설정 필요」 안내는 기록만',
   owner503: '대표 첫 화면 다시 열기 · 대시보드 조회만 503(시험 장치 가로챔 · 앱 손 0) → 쉬운 알림 보임 · 흰 띠 0 · 경고 기록 [Dashboard.LoadDashboardAsync] 1 이상 · 앱 표준오류 꼴 0 · 알림 글 예외 꼴 0',
-  sales: '판매 역할 직원(사원 역할 sales_user · 시험 DB) 로그인 → 출입증 역할 sales_user · 판매·재무 카드 보임 · 판매·재무 403 0 · 안내 한 장 0',
+  // ⬛ [낡은 줄 · 20261225 갈래 B ⑫] sales: '판매 역할 직원(사원 역할 sales_user · 시험 DB) 로그인 → 출입증 역할 sales_user · 판매·재무 카드 보임 · 판매·재무 403 0 · 안내 한 장 0',
+  sales: '역할 User 그대로인 직원 + 「회계」 · 「수금」 조회 권한(시험 DB 두 줄) 로그인 → 판매·재무 카드 보임 · 판매·재무 403 0 · 안내 한 장 0 · 달력 「권한 없음」 0(G-6)',
   // 🔴 갈래 B2(D17) — 직원 4장면(home · update · dialog · sales) 판정에 「403 알림 0」 세 겹(ⓐ 403 응답 0 · ⓑ 처리기 경고 줄 0 · ⓒ 뜬 처리기 알림 0)을 더함 ·
   //   update 는 G2 고유 글(본문 h6 「최신 버전 확인/업데이트」 · 직원 경고 알림 1)도 더함(D18 R-④). 위 글은 그대로 두고 여기 덧붙여 적음(#1).
   ownerJson: '대표 첫 화면 다시 열기 · 대시보드 조회만 200 + JSON 아닌 본문(일반 catch) · 결재 대기만 403(양성 대조 · 시험 장치 가로챔 · 앱 손 0) → 쉬운 알림 보임 · 뜬 알림 전부 허용 목록 안 · 날 글 0 · 흰 띠 0 · 경고 기록 [Dashboard.LoadDashboardAsync] 1 이상 · 처리기 경고 줄 1 이상 · 처리기 알림 1 이상',
@@ -640,11 +650,35 @@ async function releasePrep(st) {
 //   출입증 역할 = 사원 역할 칸(Application AuthService 출입증 만들기 · employees.role) · 칸은 출하 DDL employees `role` varchar(30)(#13).
 //   제품이 만드는 꼴과 같은 값(EmployeeService 사원 등록 기본 역할 sales_user). /api/users 는 역할을 User · Manager 등 enum 으로만 받아 이 값을 못 만든다.
 //   계정 하나를 더 만들지 않는다(계정 한도) — 새 직원 장면이 다 끝난 뒤 마지막에 부른다.
-function setSalesRole(st) {
+// ⬛ [낡은 몸 · 20261225 갈래 B ⑫] 역할을 바꾸면 카드가 보이던 때의 장치 — 이제 카드는 권한으로 보인다. 역할은 손대지 않고 권한 두 줄만 켠다.
+// ⬛ function setSalesRole(st) {
+// ⬛   const uid = idOk(st.freshUid, '새 직원 번호');
+// ⬛   const t = idOk(st.tid, '회사 번호');
+// ⬛   const n = dbCount(`UPDATE employees SET role = '${SALES_ROLE}' WHERE user_id = '${uid}' AND tenant_id = '${t}'; SELECT ROW_COUNT();`);
+// ⬛   if (n !== 1) throw new K.KitStepError(`못 만듦 — 판매 역할 바꿈 바뀐 행 ${n}(1 이어야 함)`);
+// ⬛ }
+// 🔴 20261225 갈래 B(⑫) — 새 직원에게 「회계」 · 「수금」 조회만 켠다(시험 DB · user_permissions 칸은 G13 과 같은 확인 #13).
+function grantCards(st) {
   const uid = idOk(st.freshUid, '새 직원 번호');
   const t = idOk(st.tid, '회사 번호');
-  const n = dbCount(`UPDATE employees SET role = '${SALES_ROLE}' WHERE user_id = '${uid}' AND tenant_id = '${t}'; SELECT ROW_COUNT();`);
-  if (n !== 1) throw new K.KitStepError(`못 만듦 — 판매 역할 바꿈 바뀐 행 ${n}(1 이어야 함)`);
+  const menus = CARD_MENUS.map((m) => `'${m}'`).join(', ');
+  const before = dbCount(`SELECT COUNT(*) FROM user_permissions WHERE tenant_id = '${t}' AND user_id = '${uid}' AND menu_code IN (${menus});`);
+  if (before !== 0) throw new K.KitStepError(`못 만듦 — 회계 · 수금 권한 행이 이미 ${before}개(0 이어야 함)`);
+  const rows = CARD_MENUS.map((m) => `(UUID(), '${t}', '${uid}', '${m}', 1)`).join(', ');
+  const n = dbCount(`INSERT INTO user_permissions (perm_id, tenant_id, user_id, menu_code, can_view) VALUES ${rows}; SELECT ROW_COUNT();`);
+  if (n !== CARD_MENUS.length) throw new K.KitStepError(`못 만듦 — 권한 넣은 행 ${n}(${CARD_MENUS.length} 이어야 함)`);
+}
+// 켠 두 줄을 지운다(뒤 장면 영향 0 · 실패해도 판정 손 0 — 기록 줄만)
+function revokeCards(st) {
+  try {
+    const uid = idOk(st.freshUid, '새 직원 번호');
+    const t = idOk(st.tid, '회사 번호');
+    const menus = CARD_MENUS.map((m) => `'${m}'`).join(', ');
+    const n = dbCount(`DELETE FROM user_permissions WHERE tenant_id = '${t}' AND user_id = '${uid}' AND menu_code IN (${menus}); SELECT ROW_COUNT();`);
+    console.log(`K 닫힌문 장면 sales-home 권한 행 지움 ${n}`);
+  } catch (e) {
+    console.log(`K 닫힌문 권한 행 지우기 실패 ${e instanceof K.KitStepError ? L.sanitize(e.message, 120) : L.errorName(e)}`);
+  }
 }
 
 // ── 브라우저 한 벌(컨텍스트) — 외부 끊음 · 토큰 가림 · 막기/녹음기 초기 스크립트(앞 몸과 같은 꼴) ──
@@ -965,6 +999,15 @@ const JUDGE = Object.freeze({
     && o.docsAfter === 0 && o.prog >= BACK_MIN_PROG && fellLateBack(o),
 });
 
+// 🔴 20261225 갈래 B(⑫ · G-8) — 달력 · 브리핑 창 판정(순수). 못 봄(null)은 늘 거짓.
+//   staff0 = 권한 0 직원: 머리 줄 「권한 없음」 둘 · 현금 흐름 상자 0 · 브리핑 창이 못 보는 축을 말함(카드 둘 「권한 없음」 또는 「볼 수 있는 일정이 없습니다」)
+//            — 현금 흐름 상자는 일정이 0건이어도 안 그려지므로, 마지막 칸이 있어야 「화면이 표시 칸을 안 읽음」이 빨강이 된다.
+//   open   = 두 축을 다 보는 사람(대표 · 「회계」 + 「수금」 조회 직원): 「권한 없음」 0
+const CAL_JUDGE = Object.freeze({
+  staff0: (o) => o.calDenied === 2 && o.briefCash === 0 && (o.briefDenied >= 2 || o.briefNoView === true),
+  open: (o) => o.calDenied === 0 && o.briefDenied === 0 && o.briefNoView === false,
+});
+
 // 문서 이동 기록(끝이 「대기」 인 것은 5초까지 기다림 — requestfinished 뒤 응답 읽기가 비동기)
 async function docsNow(kb, ms = 5000) {
   const end = Date.now() + ms;
@@ -1009,6 +1052,35 @@ async function cards(page) {
     return { hero: null, labels: null, notice: null, permAlert: null };
   });
 }
+// 🔴 20261225 갈래 B(⑫ · G-8) — 브리핑 창 보기(닫기 전에 부른다). 안 뜨거나 못 읽으면 null 셋.
+async function briefLook(page) {
+  try {
+    await page.locator(DC.BRIEF_BACKDROP).first().waitFor({ state: 'visible', timeout: 10000 });
+    await page.locator('.hp-brief-loading').first().waitFor({ state: 'hidden', timeout: 15000 });
+    return await K.withTimeout(page.evaluate(({ denied, noView }) => {
+      const m = document.querySelector('.hp-brief-modal');
+      const t = String((m && (m.innerText || m.textContent)) || '').replace(/\s+/g, ' ');
+      if (!m || t.trim() === '') return { briefDenied: null, briefCash: null, briefNoView: null };
+      return { briefDenied: t.split(denied).length - 1, briefCash: m.querySelectorAll('.hp-brief-cashflow').length, briefNoView: t.includes(noView) };
+    }, { denied: CAL_DENIED, noView: BRIEF_NO_VIEW }), K.EVAL_MS, '브리핑 창 보기');
+  } catch (e) {
+    console.log(`K 닫힌문 브리핑 창 못 봄 ${e instanceof K.KitStepError ? L.sanitize(e.message, 80) : L.errorName(e)}`);
+    return { briefDenied: null, briefCash: null, briefNoView: null };
+  }
+}
+// 달력 머리 줄의 「권한 없음」 수. 「연차」 글자가 나올 때까지(= 달력 값을 받음) 15초 · 못 보면 null.
+async function calLook(page) {
+  try {
+    const sub = page.locator('.hp-ucal-sub').first();
+    await page.locator('.hp-ucal-sub', { hasText: '연차' }).first().waitFor({ state: 'visible', timeout: 15000 });
+    const t = String(await sub.innerText({ timeout: 5000 })).replace(/\s+/g, ' ');
+    return { calDenied: t.split(CAL_DENIED).length - 1 };
+  } catch (e) {
+    console.log(`K 닫힌문 달력 머리 줄 못 봄 ${L.errorName(e)}`);
+    return { calDenied: null };
+  }
+}
+const calShow = (o) => `달력 「권한 없음」 ${o.calDenied} · 브리핑 「권한 없음」 ${o.briefDenied} · 현금 흐름 상자 ${o.briefCash} · 볼 일정 없음 글 ${o.briefNoView}`;
 // 장면 로그 한 줄(D10 재료 — 403 목록 · 보이는 알림 글 · 값 · 토큰 0)
 function sceneLog(kb, label, o) {
   console.log(`K 닫힌문 장면 ${label} 판정=${o.pass} · 착지 ${o.where}@${L.sanitize(String(o.path), 80)} · 문서 ${L.sanitize((o.docs || []).join(' > ') || '없음', 300)}`
@@ -1113,6 +1185,7 @@ async function sceneHome(st) {
     if (kb.login.seen === 0 || kb.login.redirect !== true || kb.login.terms !== false) {
       throw new K.KitStepError(`첫 로그인 상태 아님(로그인 응답 ${kb.login.seen}회 · 첫 로그인=${kb.login.redirect} · 약관 필요=${kb.login.terms} · status=${kb.login.status})`);
     }
+    const bf = await briefLook(kb.page); // 🔴 20261225 갈래 B(⑫ · G-8) — 닫기 전에 본다
     await DC.closeBriefing(kb.page, kb.br, 3000);
     // ⬛ [낡은 줄 · 고침 3] const band = await errBand(kb.page);
     // ⬛ [낡은 줄 · 고침 3] const navs = [...kb.navs];
@@ -1125,14 +1198,18 @@ async function sceneHome(st) {
     // ⬛ [낡은 줄 · 갈래 B2 이전] const o = gather(kb, s, lk, docs, { notice: cd.notice, hero: cd.hero });
     // 🔴 갈래 B2(D17 ⓒ) — 뜬 적 있는 알림 셈을 판정 재료에
     const sn = snackTally(await seenSnacks(kb.page));
-    const o = gather(kb, s, lk, docs, { notice: cd.notice, hero: cd.hero, ...sn });
+    // ⬛ [낡은 줄 · 20261225 갈래 B ⑫] const o = gather(kb, s, lk, docs, { notice: cd.notice, hero: cd.hero, ...sn });
+    const o = gather(kb, s, lk, docs, { notice: cd.notice, hero: cd.hero, ...sn, ...bf, ...(await calLook(kb.page)) });
     const band = lk.band3 === true || lk.band10 === true ? true : (bandsOff(lk) ? false : null);
     const navs = o.navs;
-    const pass = JUDGE.home(o);
+    // ⬛ [낡은 줄 · 20261225 갈래 B ⑫] const pass = JUDGE.home(o);
+    const pass = JUDGE.home(o) && CAL_JUDGE.staff0(o);
     sceneLog(kb, 'first-home', { ...o, pass });
+    console.log(`K 닫힌문 장면 first-home ${calShow(o)}`);
     // ⬛ [낡은 줄 · 갈래 B2 이전] const got = { ...gotOf(o, ['where', 'path', 'docs', 'band3', 'band10', 'appErr', 'sf403', 'notice', 'hero', 'snacks']), loginRedirectToWelcome: kb.login.redirect };
     // ⬛ [낡은 줄 · B2 고침 1 이전] const got = { ...gotOf(o, ['where', 'path', 'docs', 'band3', 'band10', 'appErr', 'sf403', 'notice', 'hero', 'f403n', 'h403', 'forbidSeen', 'snacks', 'f403list']), loginRedirectToWelcome: kb.login.redirect };
-    const got = { ...gotOf(o, ['where', 'path', 'docs', 'band3', 'band10', 'appErr', 'sf403', 'notice', 'hero', 'f403n', 'h403', 'forbidSeen', 'seenErr', 'mcReq', 'snacks', 'f403list']), loginRedirectToWelcome: kb.login.redirect };
+    // ⬛ [낡은 줄 · 20261225 갈래 B ⑫] const got = { ...gotOf(o, ['where', 'path', 'docs', 'band3', 'band10', 'appErr', 'sf403', 'notice', 'hero', 'f403n', 'h403', 'forbidSeen', 'seenErr', 'mcReq', 'snacks', 'f403list']), loginRedirectToWelcome: kb.login.redirect };
+    const got = { ...gotOf(o, ['where', 'path', 'docs', 'band3', 'band10', 'appErr', 'sf403', 'notice', 'hero', 'calDenied', 'briefDenied', 'briefCash', 'briefNoView', 'f403n', 'h403', 'forbidSeen', 'seenErr', 'mcReq', 'snacks', 'f403list']), loginRedirectToWelcome: kb.login.redirect };
     // ⬛ [낡은 줄 · 고침 1] rec(st, 'home', { pass, got });  — 🔴 고침 2 실패 때만 진단을 싣는다(판정 칸 그대로)
     // ⬛ [낡은 줄 · 고침 2] rec(st, 'home', { pass, got: pass ? got : { ...got, dx: diag(kb, { noticeClosed: s.noticeClosed, noticeCloseErrs: s.noticeCloseErrs }) } });
     // 🔴 고침 3 — 판정 식 그대로 · 거짓일 때만 알려진 꼴 계산(머리 글자는 rec 가 붙임)
@@ -1910,6 +1987,7 @@ async function sceneOwner(st) {
     // ⬛ [낡은 줄 · B2 고침 1 이전] const heroP = kb.page.locator('.hp-kpi-hero').first().waitFor({ state: 'visible', timeout: 15000 })
     // ⬛ [낡은 줄 · B2 고침 1 이전]   .then(() => Date.now() - s.landAt, (e) => { console.log(`K 닫힌문 큰 카드 안 보임(15초) ${L.errorName(e)}`); return null; });
     //   🔴 B2 고침 1 ⑤ — 0점 = 착지(자리 잡기 끝) → 로그인 누름(위 beforeClick). CI 3ms = 잴 것이 없던 0점이었다.
+    const bf = await briefLook(kb.page); // 🔴 20261225 갈래 B(⑫ · G-8) — 닫기 전에 본다
     await DC.closeBriefing(kb.page, kb.br, 3000);
     const lk = await landLook(kb, s.landAt);
     const cd = await cards(kb.page);
@@ -1919,12 +1997,15 @@ async function sceneOwner(st) {
     const heroMs = heroAt === null ? null : heroAt - s.clickAt; // 누름 → 큰 카드 보임(ms · 기록만)
     console.log(`K 닫힌문 장면 owner-home 빈 시간(기록) 누름 → 큰 카드 ${heroMs === null ? '못 봄' : `${heroMs}ms`} · 누름 → 착지 ${s.landAt - s.clickAt}ms`);
     // ⬛ [낡은 줄 · 갈래 B2 이전] const o = gather(kb, s, lk, docs, { hero: cd.hero, labels: cd.labels, notice: cd.notice, permAlert: cd.permAlert });
-    const o = gather(kb, s, lk, docs, { hero: cd.hero, labels: cd.labels, notice: cd.notice, permAlert: cd.permAlert, heroMs, ...snackTally(await seenSnacks(kb.page)) });
-    const pass = JUDGE.owner(o);
+    const o = gather(kb, s, lk, docs, { hero: cd.hero, labels: cd.labels, notice: cd.notice, permAlert: cd.permAlert, heroMs, ...snackTally(await seenSnacks(kb.page)), ...bf, ...(await calLook(kb.page)) });
+    // ⬛ [낡은 줄 · 20261225 갈래 B ⑫] const pass = JUDGE.owner(o);
+    const pass = JUDGE.owner(o) && CAL_JUDGE.open(o);
     sceneLog(kb, 'owner-home', { ...o, pass });
+    console.log(`K 닫힌문 장면 owner-home ${calShow(o)}`);
     // ⬛ [낡은 줄 · 갈래 B2 이전] const got = gotOf(o, ['where', 'path', 'hero', 'labels', 'notice', 'band3', 'band10', 'appErr', 'permAlert', 'docs']);
     // ⬛ [낡은 줄 · B2 고침 1 이전] const got = gotOf(o, ['where', 'path', 'hero', 'labels', 'notice', 'band3', 'band10', 'appErr', 'permAlert', 'heroMs', 'docs']);
-    const got = gotOf(o, ['where', 'path', 'hero', 'labels', 'notice', 'band3', 'band10', 'appErr', 'mcReq', 'permAlert', 'heroMs', 'docs']);
+    // ⬛ [낡은 줄 · 20261225 갈래 B ⑫] const got = gotOf(o, ['where', 'path', 'hero', 'labels', 'notice', 'band3', 'band10', 'appErr', 'mcReq', 'permAlert', 'heroMs', 'docs']);
+    const got = gotOf(o, ['where', 'path', 'hero', 'labels', 'notice', 'calDenied', 'briefDenied', 'briefNoView', 'band3', 'band10', 'appErr', 'mcReq', 'permAlert', 'heroMs', 'docs']);
     rec(st, 'owner', { pass, got: pass ? got : { ...got, dx: diag(kb) } });
   } catch (e) {
     dev(st, 'owner', step, e);
@@ -2003,37 +2084,52 @@ async function sceneOwner(st) {
 }
 
 // ── 🔴 갈래 T 장면 — 판매 역할 직원 첫 화면 G12(새 직원 장면이 다 끝난 뒤 · 사원 역할 칸만 바꿈) ──
+//   🔴 20261225 갈래 B(⑫ · G-6) — 뜻이 바뀜: 역할은 손대지 않고(User 그대로) 「회계」 · 「수금」 조회를 켠다. 끝에 그 두 줄을 지운다.
 async function sceneSales(st) {
   const step = { now: '준비 확인' };
   let kb = null;
+  let granted = false;
   try {
     if (!st.prepOk) throw new K.KitStepError(`준비 실패 — ${st.prepWhy}`);
-    step.now = '판매 역할로 바꿈(시험 DB 사원 역할 칸)';
-    setSalesRole(st);
+    // ⬛ [낡은 줄 · 20261225 갈래 B ⑫] step.now = '판매 역할로 바꿈(시험 DB 사원 역할 칸)'; setSalesRole(st);
+    step.now = '회계 · 수금 조회 권한 켬(시험 DB 권한 두 줄)';
+    granted = true; // 넣다가 서도 끝에서 지운다
+    grantCards(st);
     step.now = '브라우저 열기 · 화면 로그인';
     kb = await openCtx(st, 'S3SALES');
     const s = await loginScreen(kb, ID.fresh, st.freshPw);
-    const salesTok = jwtHasRole(kb.tok.access, SALES_ROLE);
-    if (kb.login.seen === 0 || kb.login.terms !== false || !salesTok) {
-      throw new K.KitStepError(`못 만듦 — 판매 역할 로그인 아님(로그인 응답 ${kb.login.seen}회 · 약관 필요=${kb.login.terms} · 출입증 역할 판매=${salesTok})`);
+    // ⬛ [낡은 줄 · 20261225 갈래 B ⑫] const salesTok = jwtHasRole(kb.tok.access, SALES_ROLE);
+    // ⬛ if (kb.login.seen === 0 || kb.login.terms !== false || !salesTok) {
+    // ⬛   throw new K.KitStepError(`못 만듦 — 판매 역할 로그인 아님(로그인 응답 ${kb.login.seen}회 · 약관 필요=${kb.login.terms} · 출입증 역할 판매=${salesTok})`);
+    // ⬛ }
+    //   역할 명단(화면 거름 목록) 밖 역할이어야 이 장면이 뜻이 있다 — 명단으로 되돌리면 카드가 숨어 빨강.
+    const staffTok = jwtHasRole(kb.tok.access, STAFF_ROLE) && !jwtHasRole(kb.tok.access, SALES_ROLE);
+    if (kb.login.seen === 0 || kb.login.terms !== false || !staffTok) {
+      throw new K.KitStepError(`못 만듦 — 역할 User 로그인 아님(로그인 응답 ${kb.login.seen}회 · 약관 필요=${kb.login.terms} · 출입증 역할 User=${staffTok})`);
     }
+    const bf = await briefLook(kb.page); // 닫기 전에 본다
     await DC.closeBriefing(kb.page, kb.br, 3000);
     const lk = await landLook(kb, s.landAt);
     const cd = await cards(kb.page);
     // ⬛ [낡은 줄 · 갈래 B2 이전] const o = gather(kb, s, lk, await docsNow(kb), { hero: cd.hero, labels: cd.labels, notice: cd.notice, role: SALES_ROLE });
     const docs = await docsNow(kb);
     const sn = snackTally(await seenSnacks(kb.page)); // 🔴 갈래 B2(D17 ⓒ)
-    const o = gather(kb, s, lk, docs, { hero: cd.hero, labels: cd.labels, notice: cd.notice, role: SALES_ROLE, ...sn });
-    const pass = JUDGE.sales(o);
+    // ⬛ [낡은 줄 · 20261225 갈래 B ⑫] const o = gather(kb, s, lk, docs, { hero: cd.hero, labels: cd.labels, notice: cd.notice, role: SALES_ROLE, ...sn });
+    const o = gather(kb, s, lk, docs, { hero: cd.hero, labels: cd.labels, notice: cd.notice, role: STAFF_ROLE, ...sn, ...bf, ...(await calLook(kb.page)) });
+    // ⬛ [낡은 줄 · 20261225 갈래 B ⑫] const pass = JUDGE.sales(o);
+    const pass = JUDGE.sales(o) && CAL_JUDGE.open(o);
     sceneLog(kb, 'sales-home', { ...o, pass });
+    console.log(`K 닫힌문 장면 sales-home ${calShow(o)}`);
     // ⬛ [낡은 줄 · 갈래 B2 이전] const got = gotOf(o, ['where', 'path', 'hero', 'labels', 'notice', 'sf403', 'sfReq', 'band3', 'band10', 'appErr']);
     // ⬛ [낡은 줄 · B2 고침 1 이전] const got = gotOf(o, ['where', 'path', 'hero', 'labels', 'notice', 'sf403', 'sfReq', 'band3', 'band10', 'appErr', 'f403n', 'h403', 'forbidSeen', 'f403list']);
-    const got = gotOf(o, ['where', 'path', 'hero', 'labels', 'notice', 'sf403', 'sfReq', 'band3', 'band10', 'appErr', 'f403n', 'h403', 'forbidSeen', 'seenErr', 'mcReq', 'f403list']);
+    // ⬛ [낡은 줄 · 20261225 갈래 B ⑫] const got = gotOf(o, ['where', 'path', 'hero', 'labels', 'notice', 'sf403', 'sfReq', 'band3', 'band10', 'appErr', 'f403n', 'h403', 'forbidSeen', 'seenErr', 'mcReq', 'f403list']);
+    const got = gotOf(o, ['where', 'path', 'hero', 'labels', 'notice', 'calDenied', 'briefDenied', 'briefNoView', 'sf403', 'sfReq', 'band3', 'band10', 'appErr', 'f403n', 'h403', 'forbidSeen', 'seenErr', 'mcReq', 'f403list']);
     rec(st, 'sales', { pass, got: pass ? got : { ...got, dx: diag(kb) } });
   } catch (e) {
     dev(st, 'sales', step, e);
   } finally {
     if (kb) await closeKb(st, kb);
+    if (granted) revokeCards(st); // 뒤 장면(approval-view-home · back-restore)은 권한 0 직원 그대로
   }
 }
 
@@ -2362,3 +2458,5 @@ module.exports.decodeStoredToken = decodeStoredToken;
 module.exports.tokFromStore = tokFromStore;
 // 🔴 DF-E-382 v2 [4] 반려(12-21) — 거절 → 로그아웃 실패 1 → endCode 1 을 자체시험(K-C382c)이 closeKb 로 직접 잰다(덧붙임만)
 module.exports.closeKb = closeKb;
+// 🔴 20261225 갈래 B(⑫ · G-8) — 달력 판정(순수 · 덧붙임만)
+module.exports.CAL_JUDGE = CAL_JUDGE;

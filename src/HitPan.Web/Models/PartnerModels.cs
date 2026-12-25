@@ -70,7 +70,12 @@ public class PartnerListRow
 
     public decimal CreditLimit { get; set; }
 
-    public decimal Balance { get; set; }
+    // ⬛ [낡은 줄 · 20261225 DF-E-030-⑵] public decimal Balance { get; set; }
+    /// <summary>거래처 잔액. <c>null</c> = 서버가 칸을 안 보냄 = 볼 권한이 없음(0원과 다르다).</summary>
+    public decimal? Balance { get; set; }
+
+    /// <summary>잔액을 못 볼 때 화면 · 엑셀 · 모바일이 함께 쓰는 글자(달력과 같은 말).</summary>
+    public const string BalanceHiddenText = "권한 없음";
 
     public bool IsActive { get; set; }
 

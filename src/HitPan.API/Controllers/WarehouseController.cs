@@ -10,7 +10,9 @@ namespace HitPan.API.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/warehouses")]
-[Authorize(Policy = "TenantAdminOnly")]
+// 20261225 DC-753 · DF-E-009-⑤ — 클래스 「대표만」 + 함수 「직원도」는 둘 다 지나야 해서 조회까지 막혔다. 클래스는 회사 직원, 쓰기는 함수마다 대표만
+// ⬛ 이전 클래스 문: [Authorize(Policy = "TenantAdminOnly")]
+[Authorize(Policy = "TenantOnly")]
 public class WarehouseController : ControllerBase
 {
     private readonly IDbConnection _db;
@@ -57,6 +59,7 @@ public class WarehouseController : ControllerBase
     /// 창고 신규 등록
     /// </summary>
     [HttpPost]
+    [Authorize(Policy = "TenantAdminOnly")]
     public async Task<IActionResult> Create([FromBody] WarehouseCreateDto dto, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -83,6 +86,7 @@ public class WarehouseController : ControllerBase
     /// 창고 정보 수정
     /// </summary>
     [HttpPut("{id}")]
+    [Authorize(Policy = "TenantAdminOnly")]
     public async Task<IActionResult> Update(string id, [FromBody] WarehouseCreateDto dto, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -116,6 +120,7 @@ public class WarehouseController : ControllerBase
     /// 창고 소프트 삭제 (is_active = 0)
     /// </summary>
     [HttpDelete("{id}")]
+    [Authorize(Policy = "TenantAdminOnly")]
     public async Task<IActionResult> Delete(string id, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();

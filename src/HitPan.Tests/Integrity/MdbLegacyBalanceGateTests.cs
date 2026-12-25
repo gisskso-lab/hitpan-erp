@@ -273,12 +273,12 @@ public sealed class MdbLegacyBalanceGateTests : IDisposable
             .UseMySql(DbConnString(), new MariaDbServerVersion(new Version(11, 4, 0))).Options;
         await using var ef = new AppDbContext(ctxOptions, tenantMock.Object, Mock.Of<IEncryptionService>());
         var partnerSvc = new PartnerService(tenantMock.Object, new PartnerBalanceRepository(ef), db, Mock.Of<IGeocodingService>());
-        var list = await partnerSvc.GetPartnerListAsync(_tenant);
+        var list = await partnerSvc.GetPartnerListAsync(_tenant, canSeeBalance: true);
         Assert.Equal(170_000m, list.Single(p => p.PartnerId == P1).Balance);
         Assert.Equal(0m, list.Single(p => p.PartnerId == P2).Balance);   // − 잔액은 미수 칸에 안 들어간다
-        var paged = await partnerSvc.GetPartnerListPagedAsync(_tenant, new PagedRequest { Page = 1, PageSize = 50 });
+        var paged = await partnerSvc.GetPartnerListPagedAsync(_tenant, canSeeBalance: true, new PagedRequest { Page = 1, PageSize = 50 });
         Assert.Equal(170_000m, paged.Items.Single(p => p.PartnerId == P1).Balance);
-        Assert.Equal(6_000m, (await partnerSvc.GetPartnerDetailAsync(P4, _tenant))!.Balance);
+        Assert.Equal(6_000m, (await partnerSvc.GetPartnerDetailAsync(P4, _tenant, canSeeBalance: true))!.Balance);
 
         // ⑥ 식 6 v_partner_balance → 잔액 API
         var b2 = await partnerSvc.GetBalanceAsync(P2);
@@ -288,7 +288,7 @@ public sealed class MdbLegacyBalanceGateTests : IDisposable
         Assert.Equal(170_000m, (await partnerSvc.GetBalanceAsync(P1))!.ReceivableBalance);
 
         // ⑦ 식 8 연체 버킷 API
-        var ctl = new PartnerController(partnerSvc) { ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() } };
+        var ctl = new PartnerController(partnerSvc, null!, null!) { ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() } };
         ctl.HttpContext.Items["TenantId"] = _tenant;
         var ok = Assert.IsType<OkObjectResult>(await ctl.GetAging(db, CancellationToken.None));
         var aging = ((IEnumerable<object>)ok.Value!).Cast<IDictionary<string, object>>().ToList();

@@ -216,7 +216,8 @@ public sealed class PartnerService : IPartnerService
         return rows.ToList();
     }
 
-    public async Task<List<PartnerListDto>> GetPartnerListAsync(string tenantId, string? search = null, string? type = null, CancellationToken ct = default)
+    // 20261225 DC-753 · DF-E-030-⑵ — 아래 세 조회의 잔액은 canSeeBalance 일 때만 읽는다(조회문의 CASE · 아니면 NULL). 줄 수와 다른 칸은 그대로.
+    public async Task<List<PartnerListDto>> GetPartnerListAsync(string tenantId, bool canSeeBalance, string? search = null, string? type = null, CancellationToken ct = default)
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
 
@@ -233,7 +234,7 @@ public sealed class PartnerService : IPartnerService
                              p.manager_name AS ManagerName,
                              IFNULL(p.price_grade, 'A') AS PriceGrade,
                              IFNULL(p.credit_limit, 0) AS CreditLimit,
-                             COALESCE(pb.balance, 0) + GREATEST(COALESCE(plb.balance_amount, 0), 0) AS Balance, -- 20260915작1 갈래 E: + 이전 프로그램 이월 미수(partner_balance 는 이관분을 안 담는다)
+                             CASE WHEN @CanSeeBalance = 1 THEN COALESCE(pb.balance, 0) + GREATEST(COALESCE(plb.balance_amount, 0), 0) END AS Balance, -- 20260915작1 갈래 E: + 이전 프로그램 이월 미수(partner_balance 는 이관분을 안 담는다)
                              p.is_active AS IsActive,
                              p.created_at AS CreatedAt
                            FROM partners p
@@ -257,7 +258,7 @@ public sealed class PartnerService : IPartnerService
 
         var rows = await _db.QueryAsync<PartnerListDto>(new CommandDefinition(
             sql,
-            new { TenantId = tenantId, Search = search?.Trim(), Type = type?.Trim() },
+            new { TenantId = tenantId, CanSeeBalance = canSeeBalance ? 1 : 0, Search = search?.Trim(), Type = type?.Trim() },
             cancellationToken: ct)).ConfigureAwait(false);
 
         return rows.ToList();
@@ -269,7 +270,7 @@ public sealed class PartnerService : IPartnerService
     /// SQL 본문은 GetPartnerListAsync와 동일 — LIMIT/OFFSET + COUNT 분리만 추가.
     /// </summary>
     public async Task<PagedResult<PartnerListDto>> GetPartnerListPagedAsync(
-        string tenantId, PagedRequest req, string? type = null, CancellationToken ct = default)
+        string tenantId, bool canSeeBalance, PagedRequest req, string? type = null, CancellationToken ct = default)
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
 
@@ -306,7 +307,7 @@ public sealed class PartnerService : IPartnerService
                          p.manager_name AS ManagerName,
                          IFNULL(p.price_grade, 'A') AS PriceGrade,
                          IFNULL(p.credit_limit, 0) AS CreditLimit,
-                         COALESCE(pb.balance, 0) + GREATEST(COALESCE(plb.balance_amount, 0), 0) AS Balance, -- 20260915작1 갈래 E: + 이전 프로그램 이월 미수(partner_balance 는 이관분을 안 담는다)
+                         CASE WHEN @CanSeeBalance = 1 THEN COALESCE(pb.balance, 0) + GREATEST(COALESCE(plb.balance_amount, 0), 0) END AS Balance, -- 20260915작1 갈래 E: + 이전 프로그램 이월 미수(partner_balance 는 이관분을 안 담는다)
                          p.is_active AS IsActive,
                          p.created_at AS CreatedAt
                        {whereSql}
@@ -317,6 +318,7 @@ public sealed class PartnerService : IPartnerService
         var parameters = new
         {
             TenantId = tenantId,
+            CanSeeBalance = canSeeBalance ? 1 : 0,
             Search = req.Search?.Trim(),
             Type = type?.Trim(),
             req.Skip,
@@ -340,7 +342,7 @@ public sealed class PartnerService : IPartnerService
         };
     }
 
-    public async Task<PartnerDetailDto?> GetPartnerDetailAsync(string partnerId, string tenantId, CancellationToken ct = default)
+    public async Task<PartnerDetailDto?> GetPartnerDetailAsync(string partnerId, string tenantId, bool canSeeBalance, CancellationToken ct = default)
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
 
@@ -370,7 +372,7 @@ public sealed class PartnerService : IPartnerService
                              IFNULL(p.payment_terms, 30) AS PaymentTerms,
                              p.memo AS Memo,
                              IFNULL(p.row_version, 0) AS RowVersion,
-                             COALESCE(pb.balance, 0) + GREATEST(COALESCE(plb.balance_amount, 0), 0) AS Balance, -- 20260915작1 갈래 E: + 이전 프로그램 이월 미수(partner_balance 는 이관분을 안 담는다)
+                             CASE WHEN @CanSeeBalance = 1 THEN COALESCE(pb.balance, 0) + GREATEST(COALESCE(plb.balance_amount, 0), 0) END AS Balance, -- 20260915작1 갈래 E: + 이전 프로그램 이월 미수(partner_balance 는 이관분을 안 담는다)
                              p.is_active AS IsActive,
                              p.created_at AS CreatedAt
                            FROM partners p
@@ -387,7 +389,7 @@ public sealed class PartnerService : IPartnerService
 
         return await _db.QueryFirstOrDefaultAsync<PartnerDetailDto>(new CommandDefinition(
             sql,
-            new { PartnerId = partnerId, TenantId = tenantId },
+            new { PartnerId = partnerId, TenantId = tenantId, CanSeeBalance = canSeeBalance ? 1 : 0 },
             cancellationToken: ct)).ConfigureAwait(false);
     }
 
