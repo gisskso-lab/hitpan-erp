@@ -514,10 +514,11 @@ public sealed class SignupPlanRedirectGateTests
     [InlineData("/pricing", "landing-footer")]
     [InlineData("/signup?plan=PRO", "landing-footer")]
     [InlineData("/signup/verify", "landing-footer")]
-    [InlineData("/landing/signup", "landing-footer")]        // 첫 화면 주소로 시작하지만 첫 화면이 아니다
+    [InlineData("/landing/signup?plan=PRO", "landing-footer")] // 첫 화면 주소로 시작하지만 첫 화면이 아니다
     public async Task 맨_아래_띠는_하나다(string entry, string kept)
     {
         await using var page = await SignupHost.OpenAsync<HitPan.Landing.Components.Routes>(entry, "PRO");
+        Assert.Empty(page.Moves);                            // 다른 화면으로 옮겨 갔으면 이 주소의 띠를 잰 것이 아니다
         Assert.Equal(1, Marks(page, "class=\"landing-header\"") + page.AttributeValues("class").Count(c => c == "landing-header")); // 틀까지 그려졌다
         Assert.Equal(new[] { kept }, page.Footers());
     }
