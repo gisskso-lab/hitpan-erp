@@ -175,6 +175,8 @@
     <Compile Include="..\HitPan.Web\Services\PartnerMasterService.cs" Link="Linked\PartnerMasterService.cs" />
     <Compile Include="..\HitPan.Web\Services\ItemMasterService.cs" Link="Linked\ItemMasterService.cs" />
     <Compile Include="..\HitPan.Web\Models\ItemModels.cs" Link="Linked\ItemModels.cs" />
+    <!-- DF-E-243-⑵ · DF-E-228-⑶ (12-27 · 세부는 비공개) — 전체 받기 도우미(순수 C#)를 실제로 불러 잰다(PagedExportGateTests). -->
+    <Compile Include="..\HitPan.Web\Services\PagedFetchAll.cs" Link="Linked\PagedFetchAll.cs" />
 
     <!-- 🔴 20261013작1 갈래③ (G-W7-6) — 「히트판공지 전송」 화면이 읽는 **그 형**을 게이트가 본다.
          베낀 모양으로 재면 화면이 바뀌어도 게이트는 초록이다(2026-10-12 사고: 게이트는 사전으로 읽어

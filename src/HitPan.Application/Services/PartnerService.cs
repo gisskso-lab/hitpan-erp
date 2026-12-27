@@ -311,7 +311,7 @@ public sealed class PartnerService : IPartnerService
                          p.is_active AS IsActive,
                          p.created_at AS CreatedAt
                        {whereSql}
-                       ORDER BY p.partner_name
+                       ORDER BY p.partner_name, p.partner_id -- 20261227 DF-E-243-⑵ · 세부는 비공개
                        LIMIT @Take OFFSET @Skip
                        """;
 

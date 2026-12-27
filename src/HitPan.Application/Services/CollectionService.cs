@@ -86,7 +86,7 @@ public class CollectionService : ICollectionService
                               c.ref_doc_type AS RefDocType, c.ref_doc_id AS RefDocId, c.memo AS Memo,
                               c.source_type AS SourceType
                        {listWhere}
-                       ORDER BY c.collection_date DESC, c.created_at DESC
+                       ORDER BY c.collection_date DESC, c.created_at DESC, c.collection_id DESC -- 20261227 DF-E-228-⑶ · 세부는 비공개
                        LIMIT @Take OFFSET @Skip
                        """;
 

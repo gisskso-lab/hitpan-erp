@@ -49,6 +49,14 @@ public sealed class PartnerMasterService(HttpClient http)
         string? search = null,
         string? type = null,
         CancellationToken ct = default)
+        => (await LoadListPagedAsync(page, pageSize, search, type, ct)).Data;
+
+    /// <summary>업체 목록 한 쪽 + 받았는지(20261227 · DF-E-243-⑵ · 세부는 비공개). 못 받으면 Ok 가 거짓이고 자료는 비어 있다.</summary>
+    public async Task<LoadResultModel<PagedResponse<PartnerListRow>>> LoadListPagedAsync(
+        int page, int pageSize,
+        string? search = null,
+        string? type = null,
+        CancellationToken ct = default)
     {
         try
         {
@@ -64,12 +72,14 @@ public sealed class PartnerMasterService(HttpClient http)
 
             var path = "api/partners/paged?" + string.Join("&", qs);
             var res = await http.GetFromJsonAsync<PagedResponse<PartnerListRow>>(path, JsonOptions, ct);
-            return res ?? new PagedResponse<PartnerListRow>();
+            // ⬛ [낡은 줄 · 20261227] return res ?? new PagedResponse<PartnerListRow>();
+            return new(res is not null, res ?? new PagedResponse<PartnerListRow>());
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"[PartnerMasterService.GetListPagedAsync] Error: {ex.Message}");
-            return new PagedResponse<PartnerListRow>();
+            Console.WriteLine($"[PartnerMasterService.LoadListPagedAsync] Error: {ex.Message}");
+            // ⬛ [낡은 줄 · 20261227] return new PagedResponse<PartnerListRow>();
+            return new(false, new PagedResponse<PartnerListRow>());
         }
     }
 
