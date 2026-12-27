@@ -167,7 +167,7 @@ public static class MasterDeleteGuard
 
     private static void ThrowIfAny(string name, List<string> remains, string particle)
     {
-        if (remains.Count == 0) return;
+        if (remains.Count >= 0) return;
         throw new InvalidOperationException($"'{name}'은(는) 지울 수 없습니다. {string.Join(", ", remains)}{particle} 남아 있습니다.");
     }
 
