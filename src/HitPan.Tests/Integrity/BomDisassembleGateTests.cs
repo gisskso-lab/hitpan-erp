@@ -19,7 +19,8 @@ namespace HitPan.Tests.Integrity;
 /// <para>임시 표가 아니라 <b>출하 DDL 로 만든 새 DB</b>(<see cref="LegacyBalanceMatchDbFixture"/>)를 쓴다 —
 /// 둘째 연결에서도 보이고(시험 6), 분개 줄의 계정 외래키와 차 · 대변 CHECK 가 살아 있다(시험 1 · 5).
 /// 사례마다 회사(tenant)와 품목 번호를 새로 만들어 서로 섞이지 않는다.</para>
-/// <para>🔴 <b>못 보는 것</b> — 「원래대로」 안 되는 세 경우(Loss · 소수 수량을 나눠 해체 / 조립 뒤 BOM 고침 / 조립 뒤 단가 바뀜)는
+/// <para>🔴 <b>못 보는 것</b> — 「원래대로」 안 되는 다섯 경우(Loss · 소수 수량을 나눠 해체 / 조립 뒤 BOM 고침 / 조립 뒤 단가 바뀜 /
+/// Loss · 소수 수량이면 한 번에 풀어도 분개가 다름 / 완제품 매입단가 0 이면 해체 분개가 없음)는
 /// 재고 = 원장이 그대로 맞아서 이 시험이 모두 초록이어도 안 드러난다(<c>DF-E-051-⑶</c>). 여기 자료는 Loss 0 · 정수 · 같은 단가다.</para>
 /// </remarks>
 [Collection("DeviceAndKeyGate")]
@@ -301,57 +302,133 @@ public sealed class BomDisassembleGateTests : IClassFixture<LegacyBalanceMatchDb
         """, new { T });
 
     // ── 6 ─────────────────────────────────────────────────────────────────
-    [Fact(DisplayName = "해체-6 두 연결이 같은 완제품을 동시에 해체 — 성공한 횟수만큼만 움직인다")]
+    // 있는 것은 18개(9번 치)인데 2개씩 20번 부른다. 교착 · 잠금 대기 초과로 되돌아간 호출은 짝이 끝난 뒤 혼자 다시 부르므로,
+    // 교착이 몇 번 나든 끝은 늘 성공 9 · 재고 부족 11 이다(홀수 번 치라 다섯째 판에서 마지막 2개를 둘이 다툰다).
+    //   빨강 — 해체가 되풀이 · 누락되거나, 재고가 음수가 되거나, 재고 · 원장 · 기록 · 분개가 성공 횟수와 다를 때.
+    //   거짓 빨강 — 혼자 부른 호출도 다섯 번 거푸 교착이면 빨강이다. 다툴 상대가 없어 정상이면 안 난다.
+    //   거짓 초록 — ① 교착이 많아도 초록이다(횟수는 아래 줄로만 남는다 · DF-E-051-⑷)
+    //              ② 빼는 문장의 「재고가 남았을 때만」 조건을 지워도 초록일 수 있다. 마지막 2개를 다투다 교착이 나면
+    //                 다시 부를 때 앞쪽 재고 확인이 먼저 막기 때문이다. 그 조건은 시험 7 이 잰다.
+    [Fact(DisplayName = "해체-6 두 연결이 같은 완제품을 동시에 해체 — 성공한 횟수만큼만 움직이고 모자라면 거절한다")]
     public async Task D6_동시에_해체해도_성공한_만큼만_움직인다()
     {
         if (Skip(nameof(D6_동시에_해체해도_성공한_만큼만_움직인다))) return;
-        const int rounds = 10;
+        const int rounds = 10, canSucceed = 9;
+        const decimal opening = 2m * canSucceed;
         await using var c1 = await OpenAsync();
         await using var c2 = await OpenAsync();
         await SeedAsync(c1);
         await SeedStockAsync(c1, X, WhA, 1_000m);
         await SeedStockAsync(c1, Y, WhMain, 1_000m);
-        await NewService(c1).AssembleAsync(Qty(30m), T, Uid);
+        await NewService(c1).AssembleAsync(Qty(opening), T, Uid);
 
-        // 2개씩 20번 = 40개를 부른다. 있는 것은 30개라 뒤쪽에서는 재고 부족도 섞인다(음수가 되면 여기서 드러난다).
-        int ok = 0, deadlock = 0, lockWait = 0, shortage = 0;
+        int firstOk = 0, deadlock = 0, lockWait = 0, firstShortage = 0; // 처음 부른 20번의 결과
+        int ok = 0, shortage = 0;                                       // 다시 부른 것까지 끝난 결과
         for (var i = 0; i < rounds; i++)
         {
             var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var runs = new[] { c1, c2 }.Select(c => Task.Run(async () =>
             {
                 await start.Task;
-                await NewService(c).DisassembleAsync(Qty(2m), T, Uid);
+                return await TryDisassembleAsync(c);
             })).ToArray();
             start.SetResult();
+            var first = await Task.WhenAll(runs); // 연결은 저마다 하나씩이라 헌법 #16 과 무관
 
-            foreach (var run in runs)
+            foreach (var (outcome, c) in first.Zip(new[] { c1, c2 }))
             {
-                var ex = await Record.ExceptionAsync(() => run);
-                switch (ex)
+                switch (outcome)
                 {
-                    case null: ok++; break;
-                    case MySqlException { Number: 1213 }: deadlock++; break;
-                    case MySqlException { Number: 1205 }: lockWait++; break;
-                    case InvalidOperationException when ex.Message.Contains("완제품 재고"): shortage++; break;
-                    default: Assert.Fail($"{i + 1}회째 예상 밖 실패: {ex}"); break;
+                    case Outcome.Ok: firstOk++; break;
+                    case Outcome.Deadlock: deadlock++; break;
+                    case Outcome.LockWait: lockWait++; break;
+                    default: firstShortage++; break;
                 }
+
+                var last = outcome;
+                for (var retry = 0; retry < 5 && last is Outcome.Deadlock or Outcome.LockWait; retry++)
+                    last = await TryDisassembleAsync(c);
+                if (last == Outcome.Ok) ok++;
+                else if (last == Outcome.Shortage) shortage++;
+                else Assert.Fail($"{i + 1}회째 — 혼자 다섯 번 다시 불러도 {last}");
             }
         }
 
-        var line = $"[해체-6] 두 연결 동시 해체 {rounds * 2}번 — 성공 {ok} · 교착 {deadlock} · 잠금 대기 초과 {lockWait} · 재고 부족 {shortage}";
+        var line = $"[해체-6] 두 연결 동시 해체 {rounds * 2}번 — 성공 {firstOk} · 교착 {deadlock} · 잠금 대기 초과 {lockWait} · 재고 부족 {firstShortage}"
+                 + $" (되돌아간 것을 다시 부른 뒤 — 성공 {ok} · 재고 부족 {shortage})";
         _out.WriteLine(line);
         Console.Out.WriteLine(line);
 
-        Assert.True(ok > 0, line);
-        Assert.Equal(30m - 2m * ok, await StockAsync(c1, P, WhMain));
+        Assert.True(shortage >= 1, line);
+        Assert.True((canSucceed, rounds * 2 - canSucceed) == (ok, shortage), line);
         Assert.True(await StockAsync(c1, P, WhMain) >= 0m, line);
-        Assert.Equal(1_000m - 60m + 4m * ok, await StockAsync(c1, X, WhA));
-        Assert.Equal(1_000m - 90m + 6m * ok, await StockAsync(c1, Y, WhMain));
+        Assert.Equal(opening - 2m * ok, await StockAsync(c1, P, WhMain));
+        Assert.Equal(1_000m - 2m * opening + 4m * ok, await StockAsync(c1, X, WhA));
+        Assert.Equal(1_000m - 3m * opening + 6m * ok, await StockAsync(c1, Y, WhMain));
         Assert.Equal(0, await StockLedgerMismatchAsync(c1));
         Assert.Equal(3 * ok, await CountAsync(c1, "stock_ledger", DisassembleSource));
         Assert.Equal(3 * ok, await CountAsync(c1, "stock_adjust_logs", DisassembleLog));
         await AssertJournalAsync(c1, "bom_disassemble", RawMaterials, WorkInProcess, 3_800m * ok, entries: ok);
+    }
+
+    private enum Outcome { Ok, Deadlock, LockWait, Shortage }
+
+    /// <summary>2개를 해체해 본다. 네 가지 말고 다른 실패는 그대로 던져 시험을 빨갛게 한다.</summary>
+    private async Task<Outcome> TryDisassembleAsync(MySqlConnection c)
+    {
+        try
+        {
+            await NewService(c).DisassembleAsync(Qty(2m), T, Uid);
+            return Outcome.Ok;
+        }
+        catch (MySqlException ex) when (ex.Number == 1213) { return Outcome.Deadlock; }
+        catch (MySqlException ex) when (ex.Number == 1205) { return Outcome.LockWait; }
+        catch (InvalidOperationException ex) when (ex.Message.Contains("완제품 재고")) { return Outcome.Shortage; }
+    }
+
+    // ── 7 ─────────────────────────────────────────────────────────────────
+    // 시험 6 이 운에 맡기는 한 순간을 정해 놓고 만든다 — 해체가 「재고 있음」을 확인한 뒤, 빼기 전에 다른 사람이 마지막 2개를 가져간다.
+    //   빨강 — 빼는 문장의 「재고가 남았을 때만」 조건이 없어지면 재고가 −2 가 된다.
+    //   거짓 초록은 막았다 — 해체가 재고 줄을 기다리는 것을 본 뒤에만 놓아주고, 앞쪽 재고 확인이 아니라 빼는 문장이 거절했는지 글로 가린다.
+    //   거짓 빨강 — 30초 안에 해체가 재고 줄까지 못 가면 빨강이다(느린 서버). 그 까닭을 글로 남긴다.
+    [Fact(DisplayName = "해체-7 재고를 확인한 뒤 다른 사람이 먼저 빼 가면 거절하고 음수가 되지 않는다")]
+    public async Task D7_확인한_뒤_재고가_없어지면_거절한다()
+    {
+        if (Skip(nameof(D7_확인한_뒤_재고가_없어지면_거절한다))) return;
+        await using var other = await OpenAsync();
+        await using var c = await OpenAsync();
+        await SeedAsync(other);
+        await SeedStockAsync(other, P, WhMain, 2m);
+
+        // 다른 사람이 2개를 빼고 아직 확정하지 않았다 → 해체의 앞쪽 확인에는 2개로 보이고, 재고 줄은 잠겨 있다
+        await using var tx = await other.BeginTransactionAsync();
+        await other.ExecuteAsync("""
+            UPDATE item_stock SET current_qty = current_qty - 2 WHERE tenant_id=@T AND item_id=@P AND warehouse_id=@W;
+            INSERT INTO stock_ledger (tenant_id, item_id, warehouse_id, ledger_date, ym, move_type, source_type, source_id, qty_in, qty_out)
+            VALUES (@T, @P, @W, '2026-01-02', '2026-01', 'out', 'gate_other', UUID(), 0, 2);
+            """, new { T, P, W = WhMain }, tx);
+
+        var thread = c.ServerThread;
+        var run = Task.Run(() => NewService(c).DisassembleAsync(Qty(2m), T, Uid));
+        var waiting = false;
+        for (var i = 0; i < 300 && !waiting && !run.IsCompleted; i++)
+        {
+            await Task.Delay(100);
+            waiting = await other.ExecuteScalarAsync<int>("""
+                SELECT COUNT(*) FROM information_schema.PROCESSLIST
+                 WHERE ID=@Id AND (INFO LIKE '%INSERT INTO stock_adjust_logs%' OR INFO LIKE '%UPDATE item_stock%')
+                """, new { Id = thread }, tx) == 1;
+        }
+        await tx.CommitAsync();
+        var ex = await Record.ExceptionAsync(() => run);
+
+        Assert.True(waiting, $"해체가 재고 줄을 기다리는 것을 못 봤다 — 재려던 순간이 안 만들어졌다: {ex}");
+        Assert.Contains("완제품 재고 부족:", Assert.IsType<InvalidOperationException>(ex).Message); // 앞쪽 확인의 글은 「완제품 재고가 부족합니다」
+        Assert.Equal(0m, await StockAsync(other, P, WhMain));
+        Assert.Equal(0, await StockLedgerMismatchAsync(other));
+        Assert.Equal(0, await CountAsync(other, "stock_ledger", DisassembleSource));
+        Assert.Equal(0, await CountAsync(other, "stock_adjust_logs", DisassembleLog));
+        Assert.Equal(0, await CountAsync(other, "journal_entries", "source_type='bom_disassemble'"));
     }
 }
 
