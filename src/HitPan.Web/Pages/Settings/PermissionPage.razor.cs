@@ -100,7 +100,9 @@ public partial class PermissionPage : ComponentBase
         // 20261005작5 §5-2 · §8-3 — 서버가 [RequireUsersLevel(n)] 로 강제한다(2 = USERS_ACCOUNT · 3 = USERS_SEAT · UserController).
         //   ⚠️ 화면은 USERS·USERS_ACCOUNT·USERS_SEAT 를 「직원 계정 관리」 한 줄 4선택으로 그린다(갈래 3 몫) — 그 전까지는 줄이 따로 보인다.
         //   → 갈래 3 반영(10/5): PermissionPage.razor 표에서 세 줄을 빼고 한 줄 MudSelect(UsersLevelOf·SetUsersLevel).
-        "USERS_ACCOUNT", "USERS_SEAT"
+        "USERS_ACCOUNT", "USERS_SEAT",
+        // 20261227 DC-753 · DF-E-048-⑵ · DF-E-044-— — 서버가 강제한다(BomController = BOM · ItemController · ItemSpecController = ITEM).
+        "BOM", "ITEM"
     };
 
     /// <summary>화면에 보여줄 메뉴 — 실제로 먹는 것만.</summary>

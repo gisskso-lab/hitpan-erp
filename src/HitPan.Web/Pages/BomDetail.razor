@@ -7,6 +7,10 @@
 @inject ISnackbar Snackbar
 @inject IDialogService DialogService
 @inject DeliveryService DeliveryService
+@* 20261227 (DC-753 · 설계 §4-2) — 「조회」가 있나 읽기(AccountLinkApi · DI 등록 없이 · Partners 와 같은 꼴) *@
+@inject HttpClient Http
+@inject ILogger<AccountLinkApi> LinkLog
+@inject AuthenticationStateProvider AuthState
 
 <PageTitle>@(_isNew ? "BOM 등록" : "BOM 수정")</PageTitle>
 
@@ -234,6 +238,13 @@ else
         }
         else
         {
+            if (!await new AccountLinkApi(Http, LinkLog).CanViewMenuAsync(AuthState, "BOM"))
+            {
+                Snackbar.Add(AccountLinkApi.NoBomViewText, Severity.Warning);
+                Nav.NavigateTo("/bom");
+                return;
+            }
+
             var detail = await BomApi.GetAsync(Id!);
             if (detail is null)
             {

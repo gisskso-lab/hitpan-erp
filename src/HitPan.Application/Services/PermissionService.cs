@@ -278,6 +278,9 @@ public class PermissionService : IPermissionService
         //   세 줄 중 하나라도 왔으면 단계를 하나로 정하고 세 줄을 다시 만든다. 하나도 안 왔으면 손대지 않는다.
         NormalizeUsersLevelRows(dto);
 
+        // 20261227 DF-E-009-② — 한 번의 저장은 한 거래다. 모든 줄이 저장되거나 하나도 바뀌지 않는다(실패 · 취소면 확정 전에 끝나 되돌아간다).
+        using var tx = _db.BeginTransaction();
+
         foreach (var p in dto.Permissions)
         {
             await _db.ExecuteAsync(new CommandDefinition(
@@ -313,8 +316,11 @@ public class PermissionService : IPermissionService
                     CanDelete = p.CanDelete ? 1 : 0,
                     CanExport = p.CanExport ? 1 : 0
                 },
+                transaction: tx,
                 cancellationToken: ct)).ConfigureAwait(false);
         }
+
+        tx.Commit();
     }
 
     public async Task<bool> HasPermissionAsync(string userId, string tenantId, string menuCode, string action, CancellationToken ct = default)

@@ -65,6 +65,8 @@
     <!-- DF-E-001-⑥ (12-25 · CompanyPlanGateTests) — 회사 정보 요금제 · 인원을 읽는 호출을 대역 응답으로 실제로 불러 잰다(HttpClient · ILogger 만). -->
     <Compile Include="..\HitPan.Web\Services\AccountSeatApi.cs" Link="Linked\AccountSeatApi.cs" />
     <Compile Include="..\HitPan.Web\Services\AccountLinkApi.cs" Link="Linked\AccountLinkApi.cs" />
+    <!-- 20261227 (DC-753 · 설계 §4-2) — AccountLinkApi 의 「조회」 판정이 대표 판정(순수 C#)을 함께 쓴다. -->
+    <Compile Include="..\HitPan.Web\Helpers\AccountTypeHelper.cs" Link="Linked\AccountTypeHelper.cs" />
     <Compile Include="..\HitPan.Web\Models\UserModels.cs" Link="Linked\UserModels.cs" />
     <Compile Include="..\HitPan.Web\Models\BillingModels.cs" Link="Linked\BillingModels.cs" />
     <!-- DF-E-323-⑷ (12-25) — 약관 문 판정(순수 C#)을 실제로 불러 잰다(TermsConsentGateTests · TermsConsentGateDbTests). -->

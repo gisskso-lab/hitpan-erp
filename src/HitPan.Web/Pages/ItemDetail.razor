@@ -7,13 +7,16 @@
 @inject ISnackbar Snackbar
 @inject IDialogService DialogService
 @inject HttpClient Http
+@* 20261227 (DC-753 · 설계 §4-2) — 「조회」가 있나 읽기(AccountLinkApi · DI 등록 없이 · Partners 와 같은 꼴) *@
+@inject ILogger<AccountLinkApi> LinkLog
+@inject AuthenticationStateProvider AuthState
 
 <PageTitle>@(_isNew ? "상품 등록" : "상품 수정")</PageTitle>
 
 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
     <MudText Typo="Typo.h6">@(_isNew ? "상품 등록" : "상품 수정")</MudText>
     <div style="display:flex;gap:8px">
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Disabled="_saving">저장</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Disabled="_saving || _loading">저장</MudButton>
         <MudButton Variant="Variant.Outlined" Color="Color.Error" OnClick="DeleteAsync" Disabled="_isNew || _saving">삭제</MudButton>
         <MudButton Variant="Variant.Text" OnClick="BackToList">목록으로</MudButton>
     </div>
@@ -133,6 +136,13 @@ else
     {
         _isNew = string.IsNullOrWhiteSpace(Id) || string.Equals(Id, "new", StringComparison.OrdinalIgnoreCase);
         _loading = true;
+        // 20261227 (DC-753 · 설계 §4-2) — 볼 수 없는 상품은 빈 칸 화면으로 열지 않고 목록으로 돌려보낸다.
+        if (!_isNew && !await new AccountLinkApi(Http, LinkLog).CanViewMenuAsync(AuthState, "ITEM"))
+        {
+            Snackbar.Add(AccountLinkApi.NoItemViewText, Severity.Warning);
+            BackToList();
+            return;
+        }
         _partners = await PartnersApi.GetListAsync() ?? new List<PartnerListRow>();
         // 창고 목록 로드 (기본 창고 드롭다운용)
         try { _warehouses = await Http.GetFromJsonAsync<List<WarehouseItem>>("api/warehouses") ?? new(); }
@@ -150,7 +160,14 @@ else
         else
         {
             var loaded = await ItemsApi.GetAsync(Id!);
-            _model = loaded ?? new ItemDetailModel();
+            // ⬛ [낡은 줄 · 20261227] _model = loaded ?? new ItemDetailModel();
+            if (loaded is null)
+            {
+                Snackbar.Add("상품 정보를 불러오지 못했습니다. 목록에서 다시 열어 주세요.", Severity.Error);
+                BackToList();
+                return;
+            }
+            _model = loaded;
         }
 
         _loading = false;
@@ -170,6 +187,8 @@ else
 
     private async Task SaveAsync()
     {
+        if (_loading) return; // 상품을 다 읽기 전에는 저장하지 않는다(20261227)
+
         if (string.IsNullOrWhiteSpace(_model.ItemName))
         {
             Snackbar.Add("상품명은 필수입니다.", Severity.Warning);

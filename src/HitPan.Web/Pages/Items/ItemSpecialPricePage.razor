@@ -6,6 +6,10 @@
 @inject PartnerMasterService PartnersApi
 @inject ISnackbar Snackbar
 @inject IDialogService DialogService
+@* 20261227 (DC-753 · 설계 §4-2) — 「조회」가 있나 읽기(AccountLinkApi · DI 등록 없이 · Partners 와 같은 꼴) *@
+@inject HttpClient Http
+@inject ILogger<AccountLinkApi> LinkLog
+@inject AuthenticationStateProvider AuthState
 
 <PageTitle>상품 특별단가</PageTitle>
 
@@ -37,20 +41,24 @@
                        Size="Size.Small"
                        Style="font-size:12px"
                        StartIcon="@Icons.Material.Filled.Add"
-                       Disabled="@(_selectedItem is null)"
+                       Disabled="@(_selectedItem is null || !_canView)"
                        OnClick="AddRow">추가</MudButton>
             <MudButton Variant="Variant.Filled"
                        Color="Color.Primary"
                        Size="Size.Small"
                        Style="font-size:12px"
                        StartIcon="@Icons.Material.Filled.Save"
-                       Disabled="@(_selectedItem is null || _saving)"
+                       Disabled="@(_selectedItem is null || _saving || !_canView)"
                        OnClick="SaveAllAsync">저장</MudButton>
         </MudItem>
     </MudGrid>
 </MudPaper>
 
-@if (_selectedItem is null)
+@if (!_canView)
+{
+    <MudAlert Severity="Severity.Info" Class="ma-4">@AccountLinkApi.NoItemViewText</MudAlert>
+}
+else if (_selectedItem is null)
 {
     <MudAlert Severity="Severity.Info" Class="ma-4">상품을 선택하면 업체별 특별단가를 관리할 수 있습니다.</MudAlert>
 }
@@ -149,9 +157,11 @@ else
     private List<ItemSpecialPriceModel> _prices = new();
     private bool _loading;
     private bool _saving;
+    private bool _canView = true; // 「상품마스터」 조회(20261227) — 없으면 특별단가를 부르지 않고 권한 글만 보인다
 
     protected override async Task OnInitializedAsync()
     {
+        _canView = await new AccountLinkApi(Http, LinkLog).CanViewMenuAsync(AuthState, "ITEM");
         _allItems = await ItemsApi.GetListAsync() ?? new();
         _partners = await PartnersApi.GetListAsync() ?? new();
     }
@@ -169,7 +179,7 @@ else
     private async Task OnItemChanged(ItemListModel? item)
     {
         _selectedItem = item;
-        if (item is null) return;
+        if (item is null || !_canView) return;
         _loading = true;
         StateHasChanged();
         _prices = await ItemsApi.GetSpecialPricesAsync(item.ItemId);
@@ -189,7 +199,14 @@ else
         foreach (var p in _prices)
         {
             if (string.IsNullOrEmpty(p.PartnerId)) continue;
-            await ItemsApi.UpsertSpecialPriceAsync(_selectedItem.ItemId, p);
+            // ⬛ [낡은 줄 · 20261227] await ItemsApi.UpsertSpecialPriceAsync(_selectedItem.ItemId, p);
+            // 하나라도 안 되면 거기서 멈춘다. 넣은 값은 화면에 남긴다(같은 거래처는 한 줄이라 다시 저장해도 늘지 않음).
+            if (!await ItemsApi.UpsertSpecialPriceAsync(_selectedItem.ItemId, p))
+            {
+                _saving = false;
+                Snackbar.Add("저장하지 못했습니다. 특별단가 표를 확인한 뒤 다시 저장해 주세요.", Severity.Error);
+                return;
+            }
         }
 
         _prices = await ItemsApi.GetSpecialPricesAsync(_selectedItem.ItemId);
@@ -217,7 +234,12 @@ else
                 yesText: "삭제", cancelText: "취소");
             if (confirm != true) return;
 
-            await ItemsApi.DeleteSpecialPriceAsync(_selectedItem.ItemId, item.PriceId);
+            // ⬛ [낡은 줄 · 20261227] await ItemsApi.DeleteSpecialPriceAsync(_selectedItem.ItemId, item.PriceId);
+            if (!await ItemsApi.DeleteSpecialPriceAsync(_selectedItem.ItemId, item.PriceId))
+            {
+                Snackbar.Add("삭제하지 못했습니다.", Severity.Error);
+                return;
+            }
             _prices = await ItemsApi.GetSpecialPricesAsync(_selectedItem.ItemId);
             Snackbar.Add("삭제되었습니다.", Severity.Success);
         }
