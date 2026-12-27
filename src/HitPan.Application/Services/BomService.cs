@@ -886,7 +886,7 @@ public class BomService : IBomService
                 """
                 UPDATE item_stock
                 SET current_qty = current_qty - @Qty, last_updated_at = NOW(6)
-                WHERE tenant_id=@TenantId AND item_id=@ItemId AND warehouse_id=@WarehouseId AND current_qty >= @Qty
+                WHERE tenant_id=@TenantId AND item_id=@ItemId AND warehouse_id=@WarehouseId
                 """,
                 new { TenantId = tenantId, ItemId = bom.ProductItemId, WarehouseId = productWarehouseId, Qty = dto.ProduceQty },
                 transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
