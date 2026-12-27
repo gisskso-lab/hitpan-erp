@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.RegularExpressions;
 using Dapper;
 using HitPan.Application.DTOs.Item;
@@ -79,6 +80,14 @@ public sealed class ItemSpecAndSpecialPriceGateTests : IClassFixture<LegacyBalan
 
     private Task<string?> ItemsSpecAsync(MySqlConnection db) =>
         db.ExecuteScalarAsync<string?>("SELECT spec FROM items WHERE tenant_id = @T AND item_id = @I", new { T = _tenant, I = _item });
+
+    /// <summary>이 시험 DB 에서 지금 상품 줄 잠금 문장을 돌리고 있는 다른 연결 수.</summary>
+    private static Task<int> WaitingAtItemLockAsync(MySqlConnection db) =>
+        db.ExecuteScalarAsync<int>(
+            """
+            SELECT COUNT(*) FROM information_schema.PROCESSLIST
+            WHERE DB = DATABASE() AND ID <> CONNECTION_ID() AND COMMAND = 'Query' AND INFO LIKE '%FROM items%FOR UPDATE%'
+            """);
 
     private static async Task<string> RejectedAsync(Func<Task> act) =>
         (await Assert.ThrowsAsync<InvalidOperationException>(act)).Message;
@@ -275,9 +284,29 @@ public sealed class ItemSpecAndSpecialPriceGateTests : IClassFixture<LegacyBalan
             if (round == 0)
             {
                 // 둘 다 상품 줄 앞에서 기다린다 — 그동안 규격은 하나도 안 바뀐다.
-                await Task.Delay(700);
+                // 커밋 전 값까지 보이는 연결(READ UNCOMMITTED)로 읽는다. 서비스의 상품 줄 잠금(FOR UPDATE)을 빼면
+                // 먼저 온 쪽이 규격의 기본을 이미 바꿔 놓고 뒤의 UPDATE items 에서야 멈춘다. 그 값은 커밋 전이라
+                // 보통 연결로 읽으면 처음 값 그대로여서 초록이 되고, 이 연결로 읽으면 바뀐 값이 보여 빨강이 된다.
+                // 정한 시간을 자지 않고 셋 중 하나가 보일 때까지 본다: 둘 다 잠금 문장에서 기다림(정상) · 값이 바뀜 · 하나가 끝남.
+                // 잠금은 holder 가 쥐고 있으므로 둘 다 그 문장에 있으면 더 나아갈 수 없다. 30초는 멈춤 방지 상한일 뿐이다.
+                const string untouched = "10kg:1:1 20kg:0:1 30kg:0:1 | 10kg";
+                await using var peek = new MySqlConnection(_fx.DbConnString());
+                await peek.OpenAsync();
+                await peek.ExecuteAsync("SET SESSION TRANSACTION ISOLATION LEVEL READ UNCOMMITTED");
+                var clock = Stopwatch.StartNew();
+                int waiting;
+                string during;
+                while (true)
+                {
+                    waiting = await WaitingAtItemLockAsync(peek);
+                    during = await StateAsync(peek); // 기다림을 센 다음에 읽어야 「둘 다 멈춘 뒤의 값」이다
+                    if (waiting == 2 || during != untouched || first.IsCompleted || second.IsCompleted
+                        || clock.Elapsed > TimeSpan.FromSeconds(30)) break;
+                    await Task.Delay(50);
+                }
+                Assert.Equal(untouched, during);
                 Assert.False(first.IsCompleted || second.IsCompleted, "상품 줄을 잠그지 않고 규격을 고쳤다");
-                Assert.Equal("10kg:1:1 20kg:0:1 30kg:0:1 | 10kg", await StateAsync(db));
+                Assert.Equal(2, waiting);
             }
             await hold.CommitAsync();
             await first;
