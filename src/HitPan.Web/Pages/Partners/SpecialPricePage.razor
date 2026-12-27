@@ -181,6 +181,8 @@
     private string FilterItem = string.Empty;
     private bool ShowActiveOnly = true;
     private List<SpecialPriceItem> Items = new();
+    // 🔴 20261227 (DF-E-035-⑵) — 불러온 때의 줄 값. [저장]이 「바뀐 줄」을 가를 때 견준다. Items 와 늘 같이 바꾼다.
+    private Dictionary<string, SpecialPriceOriginal> _originals = new();
 
     private List<SpecialPriceItem> FilteredItems =>
         Items.Where(x =>
@@ -189,6 +191,17 @@
              x.ItemName.Contains(FilterItem, StringComparison.OrdinalIgnoreCase) ||
              (x.Spec ?? string.Empty).Contains(FilterItem, StringComparison.OrdinalIgnoreCase)))
             .ToList();
+
+    /// <summary>목록을 새로 받고, 그 값을 원래 값으로 적어 둔다. 이 화면이 목록을 받는 길은 여기 하나다.</summary>
+    /// <remarks>
+    /// 저장이 일부만 됐어도 서버가 가진 값을 다시 받아 적으므로, 원래 값은 늘 서버 값과 같다.
+    /// </remarks>
+    private async Task LoadAsync()
+    {
+        var rows = await SpService.GetAsync(SelectedPartnerId);
+        Items = rows;
+        _originals = SpecialPriceChanges.Remember(rows);
+    }
 
     // 봉합 (2026-06-22, 10차 P0-3): 거래처명이 아닌 실제 PartnerId를 SelectedPartnerId에 넣는다.
     // 기존에는 SelectedPartnerId = name(거래처명)이라 조회·저장 API가 무동작했다.
@@ -199,11 +212,12 @@
         SelectedPartnerId = partner?.PartnerId ?? string.Empty;
         if (!string.IsNullOrEmpty(SelectedPartnerId))
         {
-            Items = await SpService.GetAsync(SelectedPartnerId);
+            await LoadAsync();
         }
         else
         {
             Items = new();
+            _originals = new();
         }
     }
 
@@ -229,7 +243,20 @@
             return;
         }
 
-        foreach (var item in ready)
+        // 🔴 20261227 (DF-E-035-⑵) — 새 줄과 값이 바뀐 줄만 보낸다. 서버는 받은 줄을 켜므로, 모든 줄을 보내면
+        //   이 화면을 열어 둔 사이 다른 사람이 지운 단가가 되살아난다.
+        var changed = SpecialPriceChanges.PickToSave(ready, _originals);
+        if (changed.Count == 0)
+        {
+            Snackbar.Add(
+                skipped > 0
+                    ? $"바뀐 줄이 없습니다. 품목을 안 고른 {skipped}건은 저장하지 않았습니다."
+                    : "바뀐 줄이 없습니다.",
+                skipped > 0 ? Severity.Warning : Severity.Info);
+            return;
+        }
+
+        foreach (var item in changed)
         {
             await SpService.SaveAsync(SelectedPartnerId, new SpecialPriceUpsertDto
             {
@@ -245,12 +272,12 @@
             });
         }
 
-        Items = await SpService.GetAsync(SelectedPartnerId);
+        await LoadAsync();
 
         Snackbar.Add(
             skipped > 0
-                ? $"{ready.Count}건 저장했습니다. 품목을 안 고른 {skipped}건은 저장하지 않았습니다."
-                : $"{ready.Count}건 저장했습니다.",
+                ? $"{changed.Count}건 저장했습니다. 품목을 안 고른 {skipped}건은 저장하지 않았습니다."
+                : $"{changed.Count}건 저장했습니다.",
             skipped > 0 ? Severity.Warning : Severity.Success);
     }
 
@@ -267,7 +294,7 @@
         }
 
         await SpService.DeleteAsync(SelectedPartnerId, item.ItemId);
-        Items = await SpService.GetAsync(SelectedPartnerId);
+        await LoadAsync();
     }
 
     private void AddRow()
