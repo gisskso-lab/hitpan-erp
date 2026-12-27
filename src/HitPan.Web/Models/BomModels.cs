@@ -136,4 +136,11 @@ public class OrderAlertResultModel
 
     /// <summary>사슬을 안 탄 이유. 사람에게 그대로 보여주는 글이다.</summary>
     public string? ChainSkippedReason { get; set; }
+
+    /// <summary>
+    /// 20261227 (DC-753 · 설계 §4-2) — 권한이 없어 서버가 거절했나(403). 서버가 보내는 칸이 아니라 화면 쪽 표시다.
+    /// 권한 알림은 HitPanApiAuthHandler 가 이미 띄우므로 화면은 멈추기만 한다.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool Denied { get; set; }
 }

@@ -1,3 +1,4 @@
+using HitPan.API.Authorization;
 using HitPan.Application.DTOs.Item;
 using HitPan.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
@@ -7,7 +8,9 @@ namespace HitPan.API.Controllers;
 
 [ApiController]
 [Route("api/items")]
-[Authorize]
+// 20261227 DC-753 · DF-E-048-⑵ · DF-E-044-—
+// ⬛ 이전 문은 깃 이력
+[Authorize(Policy = "TenantOnly")]
 public sealed class ItemController : ControllerBase
 {
     private readonly IItemService _svc;
@@ -17,6 +20,7 @@ public sealed class ItemController : ControllerBase
         _svc = svc;
     }
 
+    // 상품 찾기 — 견적 · 수주 · 발주 · 매입 화면이 함께 쓴다(권한 줄을 보지 않음 · 20261227)
     [HttpGet]
     [Authorize(Policy = "TenantOnly")]
     public async Task<IActionResult> GetList(
@@ -52,6 +56,7 @@ public sealed class ItemController : ControllerBase
 
     [HttpGet("{id}/special-prices")]
     [Authorize(Policy = "TenantOnly")]
+    [RequirePermission("ITEM", "view")]
     public async Task<IActionResult> GetSpecialPrices(string id, CancellationToken ct)
     {
         var tid = HttpContext.Items["TenantId"]?.ToString();
@@ -65,7 +70,8 @@ public sealed class ItemController : ControllerBase
     }
 
     [HttpPut("{id}/special-prices")]
-    [Authorize(Policy = "TenantAdminOnly")]
+    // ⬛ 이전 문(20261227): [Authorize(Policy = "TenantAdminOnly")]
+    [RequirePermission("ITEM", "update")]
     public async Task<IActionResult> UpsertSpecialPrice(string id, [FromBody] ItemSpecialPriceDto dto, CancellationToken ct)
     {
         var tid = HttpContext.Items["TenantId"]?.ToString();
@@ -79,7 +85,8 @@ public sealed class ItemController : ControllerBase
     }
 
     [HttpDelete("{id}/special-prices/{priceId}")]
-    [Authorize(Policy = "TenantAdminOnly")]
+    // ⬛ 이전 문(20261227): [Authorize(Policy = "TenantAdminOnly")]
+    [RequirePermission("ITEM", "delete")]
     public async Task<IActionResult> DeleteSpecialPrice(string id, string priceId, CancellationToken ct)
     {
         var tid = HttpContext.Items["TenantId"]?.ToString();
@@ -95,6 +102,7 @@ public sealed class ItemController : ControllerBase
 
     [HttpGet("{id}")]
     [Authorize(Policy = "TenantOnly")]
+    [RequirePermission("ITEM", "view")]
     public async Task<IActionResult> Get(string id, CancellationToken ct)
     {
         var tid = HttpContext.Items["TenantId"]?.ToString();
@@ -113,7 +121,8 @@ public sealed class ItemController : ControllerBase
     }
 
     [HttpPost]
-    [Authorize(Policy = "TenantAdminOnly")]
+    // ⬛ 이전 문(20261227): [Authorize(Policy = "TenantAdminOnly")]
+    [RequirePermission("ITEM", "create")]
     public async Task<IActionResult> Create([FromBody] CreateItemDto dto, CancellationToken ct)
     {
         var tid = HttpContext.Items["TenantId"]?.ToString();
@@ -134,7 +143,8 @@ public sealed class ItemController : ControllerBase
     }
 
     [HttpPut("{id}")]
-    [Authorize(Policy = "TenantAdminOnly")]
+    // ⬛ 이전 문(20261227): [Authorize(Policy = "TenantAdminOnly")]
+    [RequirePermission("ITEM", "update")]
     public async Task<IActionResult> Update(string id, [FromBody] UpdateItemDto dto, CancellationToken ct)
     {
         var tid = HttpContext.Items["TenantId"]?.ToString();
@@ -155,7 +165,8 @@ public sealed class ItemController : ControllerBase
     }
 
     [HttpDelete("{id}")]
-    [Authorize(Policy = "TenantAdminOnly")]
+    // ⬛ 이전 문(20261227): [Authorize(Policy = "TenantAdminOnly")]
+    [RequirePermission("ITEM", "delete")]
     public async Task<IActionResult> Delete(string id, CancellationToken ct)
     {
         var tid = HttpContext.Items["TenantId"]?.ToString();

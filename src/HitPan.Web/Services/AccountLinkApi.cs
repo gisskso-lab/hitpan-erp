@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using HitPan.Web.Models;
+using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.Logging;
 
 namespace HitPan.Web.Services;
@@ -224,6 +225,30 @@ public sealed class AccountLinkApi(HttpClient http, ILogger logger)
         {
             logger.LogWarning(ex, "직원 계정 관리 단계 조회 실패");
             return null;
+        }
+    }
+
+    /// <summary>「BOM 자재명세서」 조회가 없는 직원에게 보이는 글.</summary>
+    public const string NoBomViewText = "BOM을 볼 권한이 없습니다. 대표님께 권한을 요청하세요.";
+    /// <summary>「상품마스터」 조회가 없는 직원에게 보이는 글.</summary>
+    public const string NoItemViewText = "상품 정보를 볼 권한이 없습니다. 대표님께 권한을 요청하세요.";
+
+    /// <summary>
+    /// 20261227 (DC-753 · 설계 §4-2) — 이 메뉴의 「조회」가 있나. 상품 · BOM 화면 다섯이 함께 쓴다(Partners.CanSeeAgingAsync 와 같은 꼴).
+    /// 대표는 늘 참 · 못 읽으면 참(부르고 서버가 판정). 화면 편의일 뿐 막는 것은 서버다.
+    /// </summary>
+    public async Task<bool> CanViewMenuAsync(AuthenticationStateProvider authState, string menuCode, CancellationToken ct = default)
+    {
+        try
+        {
+            var auth = await authState.GetAuthenticationStateAsync().ConfigureAwait(false);
+            if (HitPan.Web.Helpers.AccountTypeHelper.IsTenantAdmin(auth.User)) return true;
+            return UsersLevelModel.CanView(await GetMyLevelAsync(ct).ConfigureAwait(false), menuCode);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "메뉴 조회 권한 읽기 실패({Menu}) — 부르고 서버가 판정", menuCode);
+            return true;
         }
     }
 

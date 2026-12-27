@@ -9,6 +9,10 @@
 @inject NavigationManager Nav
 @inject IDialogService DialogService
 @inject DeliveryService DeliveryService
+@* 20261227 (DC-753 · 설계 §4-2) — 「조회」가 있나 읽기(AccountLinkApi · DI 등록 없이 · Partners 와 같은 꼴) *@
+@inject HttpClient Http
+@inject ILogger<AccountLinkApi> LinkLog
+@inject AuthenticationStateProvider AuthState
 
 <PageTitle>BOM 자재명세서</PageTitle>
 
@@ -114,7 +118,11 @@
   </MudPaper>
 }
 
-@if (_loading)
+@if (!_canView)
+{
+  <MudAlert Severity="Severity.Info" Class="ma-4">@AccountLinkApi.NoBomViewText</MudAlert>
+}
+else if (_loading)
 {
   <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
 }
@@ -215,6 +223,7 @@ else
 private List<BomListModel> _boms = new();
 private List<StockAlertModel> _alerts = new();
 private bool _loading = true;
+private bool _canView = true; // 「BOM 자재명세서」 조회(20261227) — 없으면 부르지 않고 권한 글만 보인다
 
 // 완성품 검색 필터
 private ItemListModel? _selectedProduct;
@@ -233,6 +242,12 @@ protected override async Task OnInitializedAsync()
 {
     _productItems = (await ItemSvc.GetListAsync() ?? new())
         .Where(i => i.ItemGroup is "semi_finished" or "finished").ToList();
+    _canView = await new AccountLinkApi(Http, LinkLog).CanViewMenuAsync(AuthState, "BOM");
+    if (!_canView)
+    {
+        _loading = false;
+        return;
+    }
     await Task.WhenAll(LoadBoms(), LoadAlerts());
 }
 
@@ -331,7 +346,8 @@ private async Task ExecuteProduceAsync()
                 yesText: "생산", cancelText: "취소");
             if (confirm != true) return;
 
-            var ok = await BomApi.AssembleAsync(_produceBom.BomId, _produceQty, _produceMemo);
+            // ⬛ [낡은 줄 · 20261227] var ok = await BomApi.AssembleAsync(_produceBom.BomId, _produceQty, _produceMemo);
+            var (ok, err) = await BomApi.AssembleWithErrorAsync(_produceBom.BomId, _produceQty, _produceMemo);
             if (ok)
             {
                 Snackbar.Add($"'{_produceBom.ProductItemName}' {_produceQty}개 생산 완료! 재고에 반영되었습니다.", Severity.Success);
@@ -340,7 +356,8 @@ private async Task ExecuteProduceAsync()
             }
             else
             {
-                Snackbar.Add("생산에 실패했습니다. 자재 재고를 확인해주세요.", Severity.Error);
+                // ⬛ [낡은 줄 · 20261227] Snackbar.Add("생산에 실패했습니다. 자재 재고를 확인해주세요.", Severity.Error);
+                Snackbar.Add($"생산에 실패했습니다. {err ?? "잠시 후 다시 시도해주세요."}", Severity.Error);
             }
             return;
         }
@@ -520,6 +537,7 @@ private async Task OrderAlert(string alertId)
     try
     {
         var r = await BomApi.OrderAlertAsync(alertId, autoReceive: choice == true);
+        if (r is { Denied: true }) return; // 권한 알림은 이미 한 번 떴다(20261227)
         if (r is null || !r.OrderCreated)
         {
             Snackbar.Add("발주하지 못했습니다. 자동발주 공급처가 설정됐는지 확인해주세요.", Severity.Warning);

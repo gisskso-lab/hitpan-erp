@@ -9,6 +9,10 @@
 @inject IDialogService DialogService
 @inject BomService BomApi
 @inject DeliveryService DeliveryService
+@* 20261227 (DC-753 · 설계 §4-2) — 「조회」가 있나 읽기(AccountLinkApi · DI 등록 없이 · Partners 와 같은 꼴) *@
+@inject HttpClient Http
+@inject ILogger<AccountLinkApi> LinkLog
+@inject AuthenticationStateProvider AuthState
 
 <PageTitle>상품 마스터</PageTitle>
 
@@ -173,6 +177,8 @@ else
                     </MudChip>
                 </MudTd>
                 <MudTd>
+                    @if (_canViewBom)
+                    {
                     <MudTooltip Text="이 상품의 BOM 자재명세서 보기">
                         <MudButton Variant="Variant.Outlined"
                                    Size="Size.Small"
@@ -182,6 +188,7 @@ else
                             BOM 보기
                         </MudButton>
                     </MudTooltip>
+                    }
                     <MudIconButton Icon="@Icons.Material.Filled.Edit"
                                    Size="Size.Small"
                                    OnClick="@(() => Nav.NavigateTo($"/items/{context.ItemId}"))" />
@@ -216,10 +223,19 @@ else
     private List<StockAlertModel> _safetyAlerts = new();
     private bool _orderingSafety = false;
 
+    // 「BOM 자재명세서」 조회(20261227) — 있을 때만 알림 띠를 부르고 [BOM 보기]를 그린다. 확인 전에는 그리지 않는다.
+    private bool _canViewBom;
+
     protected override async Task OnInitializedAsync()
     {
+        // ⬛ [낡은 줄 · 20261227] await LoadList(); await LoadSafetyAlerts();
+        var canViewBom = new AccountLinkApi(Http, LinkLog).CanViewMenuAsync(AuthState, "BOM");
         await LoadList();
-        await LoadSafetyAlerts();
+        _canViewBom = await canViewBom;
+        if (_canViewBom)
+        {
+            await LoadSafetyAlerts();
+        }
     }
 
     // 변경 (2026-08-25, 20260825작1 W3, 사장님 지시): 배너가 세 가지가 됐다.
@@ -292,6 +308,7 @@ else
             {
                 if (string.IsNullOrWhiteSpace(a.AlertId)) continue;
                 var r = await BomApi.OrderAlertAsync(a.AlertId, autoChain);
+                if (r is { Denied: true }) break; // 권한 알림은 이미 한 번 떴다 — 건수만큼 되풀이하지 않는다(20261227)
                 if (r is null || !r.OrderCreated) { failed++; continue; }
 
                 if (r.ReceiptConfirmed) chained++; else ordered++;

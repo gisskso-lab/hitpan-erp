@@ -224,6 +224,58 @@ public sealed class StaffPermissionViewGateTests
         }
     }
 
+    // ══ G-4 ⓕ — 한 번의 저장은 한 거래(20261227 DF-E-009-②) ══
+
+    [Theory(DisplayName = "G-4 ⓕ 🔴 권한 저장이 도중에 멈추면(실패 · 취소) 모든 줄이 저장 전 그대로 · 단계 그대로 — 다시 저장하면 모두 바뀜")]
+    [InlineData("USERS_ACCOUNT", false)]
+    [InlineData("USERS_ACCOUNT", true)]
+    [InlineData("USERS_SEAT", false)]
+    [InlineData("USERS_SEAT", true)]
+    public async Task G4f_저장은_모두_바뀌거나_그대로(string stopAt, bool cancel)
+    {
+        var db = new MemoryDb();
+        foreach (var code in PermissionService.UsersLevelCodes) db.Put(Tenant, Staff, AllOn(code));
+        db.Put(Tenant, Staff, Row("COLLECTION", view: true));
+        var svc = Service(db);
+        SavePermissionsDto Dto() => new()
+        {
+            UserId = Staff,
+            Permissions = { AllOn("COLLECTION"), AllOn("USERS"), AllOn("USERS_ACCOUNT"), AllOn("USERS_SEAT") }
+        };
+        Assert.Equal(0, await svc.GetUsersLevelAsync(Staff, Tenant));
+
+        using var cts = new CancellationTokenSource();
+        var stopped = 0;
+        db.BeforeWrite = menu =>
+        {
+            if (menu != stopAt) return;
+            stopped++;
+            if (cancel) { cts.Cancel(); cts.Token.ThrowIfCancellationRequested(); }
+            throw new InvalidOperationException("시험 — 저장 도중 멈춤");
+        };
+        if (cancel) await Assert.ThrowsAnyAsync<OperationCanceledException>(() => svc.SaveAsync(Dto(), Tenant, cts.Token));
+        else await Assert.ThrowsAsync<InvalidOperationException>(() => svc.SaveAsync(Dto(), Tenant));
+
+        Assert.Equal(1, stopped); // 대조군 — 도중에 멈춘 것이 맞다
+        Assert.False(db.InTransaction, "🔴 멈춘 저장이 거래를 열어 둔 채 끝났다.");
+        foreach (var code in PermissionService.UsersLevelCodes)
+        {
+            var row = db.Find(Tenant, Staff, code)!;
+            Assert.True(row.CanView && row.CanCreate && row.CanUpdate && row.CanDelete && row.CanExport, $"🔴 멈춘 저장이 {code} 줄을 바꿨다.");
+        }
+        var other = db.Find(Tenant, Staff, "COLLECTION")!;
+        Assert.True(other.CanView && !other.CanCreate, "🔴 멈춘 저장이 「수금」 줄을 바꿨다.");
+        Assert.Equal(0, await svc.GetUsersLevelAsync(Staff, Tenant));
+
+        db.BeforeWrite = null;
+        await svc.SaveAsync(Dto(), Tenant);
+        Assert.False(db.InTransaction);
+        Assert.True(db.Find(Tenant, Staff, "COLLECTION")!.CanCreate, "🔴 끝까지 간 저장이 남지 않았다(확정 빠짐).");
+        foreach (var code in PermissionService.UsersLevelCodes)
+            Assert.False(AnyOn(db.Find(Tenant, Staff, code)!), $"🔴 끝까지 간 저장이 {code} 줄에 남지 않았다.");
+        Assert.Equal(0, await svc.GetUsersLevelAsync(Staff, Tenant));
+    }
+
     // ══ G-4 ⓓ — 대표계정은 늘 3단계 ══
 
     [Fact(DisplayName = "G-4 ⓓ 🔴 대표계정 — 저장된 줄과 상관없이 단계 3(권한표를 읽지 않음)")]
@@ -375,6 +427,12 @@ public sealed class StaffPermissionViewGateTests
 
         public int Reads { get; private set; }
 
+        // 20261227 DF-E-009-② — 거래 흉내: 열 때 사본을 뜨고, 확정 없이 끝나면 되돌린다.
+        private Tx? _tx;
+        public bool InTransaction => _tx is not null;
+        /// <summary>한 줄을 쓰기 직전에 불린다(메뉴 코드) — 저장이 도중에 멈추는 것을 만드는 자리.</summary>
+        public Action<string>? BeforeWrite { get; set; }
+
         public void Put(string tenant, string user, MenuPermissionDto row) => _rows[(tenant, user, row.MenuCode)] = row;
 
         public MenuPermissionDto? Find(string tenant, string user, string menu) => _rows.GetValueOrDefault((tenant, user, menu));
@@ -417,6 +475,7 @@ public sealed class StaffPermissionViewGateTests
         {
             if (!sql.Contains("INSERT INTO user_permissions", StringComparison.Ordinal)) throw new NotSupportedException(sql);
             bool On(string name) => Convert.ToInt32(arg(name), System.Globalization.CultureInfo.InvariantCulture) == 1;
+            BeforeWrite?.Invoke((string)arg("MenuCode")!);
             Put((string)arg("TenantId")!, (string)arg("UserId")!,
                 Row((string)arg("MenuCode")!, On("CanView"), On("CanCreate"), On("CanUpdate"), On("CanDelete"), On("CanExport")));
             return 1;
@@ -438,7 +497,43 @@ public sealed class StaffPermissionViewGateTests
         public override void ChangeDatabase(string databaseName) => throw new NotSupportedException();
         public override void Open() => _state = ConnectionState.Open;
         public override void Close() => _state = ConnectionState.Closed;
-        protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel) => throw new NotSupportedException();
+        // ⬛ [낡은 줄 · 20261227] protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel) => throw new NotSupportedException();
+        protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel) =>
+            _tx is null ? _tx = new Tx(this, isolationLevel) : throw new InvalidOperationException("거래가 이미 열려 있다.");
+
+        private sealed class Tx(MemoryDb db, IsolationLevel level) : DbTransaction
+        {
+            private readonly Dictionary<(string, string, string), MenuPermissionDto> _before = new(db._rows);
+
+            public override IsolationLevel IsolationLevel => level;
+            protected override DbConnection? DbConnection => db;
+
+            public override void Commit()
+            {
+                if (db._tx != this) throw new InvalidOperationException("이미 끝난 거래다.");
+                db._tx = null;
+            }
+
+            public override void Rollback()
+            {
+                if (db._tx != this) throw new InvalidOperationException("이미 끝난 거래다.");
+                db._rows.Clear();
+                foreach (var (key, row) in _before) db._rows[key] = row;
+                db._tx = null;
+            }
+
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing && db._tx == this) Rollback();
+                base.Dispose(disposing);
+            }
+        }
+
+        /// <summary>실물 드라이버처럼 — 거래가 열려 있으면 그 거래를 단 명령만 받는다.</summary>
+        private void CheckTransaction(DbTransaction? used)
+        {
+            if (used != _tx) throw new InvalidOperationException("열린 거래와 명령의 거래가 다르다.");
+        }
         protected override DbCommand CreateDbCommand() => new Command(this);
 
         private sealed class Command(MemoryDb db) : DbCommand
@@ -464,8 +559,17 @@ public sealed class StaffPermissionViewGateTests
             public override void Cancel() { }
             public override void Prepare() { }
             protected override DbParameter CreateDbParameter() => new MySqlConnector.MySqlParameter();
-            protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior) => db.Read(CommandText, Arg);
-            public override int ExecuteNonQuery() => db.Write(CommandText, Arg);
+            protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior)
+            {
+                db.CheckTransaction(DbTransaction);
+                return db.Read(CommandText, Arg);
+            }
+
+            public override int ExecuteNonQuery()
+            {
+                db.CheckTransaction(DbTransaction);
+                return db.Write(CommandText, Arg);
+            }
             public override object? ExecuteScalar() => throw new NotSupportedException(CommandText);
 
             protected override void Dispose(bool disposing)

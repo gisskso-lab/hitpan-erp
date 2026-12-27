@@ -179,6 +179,10 @@ const EXPECT_S3_ROWS = [
   ['K35-S3-12', 'S3', 'terms-gate-open', 'chromium'], // 상태를 못 읽음 · 답이 안 옴(5초) → 본 화면이 열림 → 서버가 미동의로 거절하면 약관 화면으로 한 번만
   ['K35-S3-12', 'S3', 'terms-logout', 'chromium'], // 약관 화면 [로그아웃] → 로그인 화면 → 다시 로그인 → 약관 화면
   ['K35-S3-12', 'S3', 'terms-save-fail', 'chromium'], // 동의 저장 실패(연결 끊김 · 500) → 그 자리 · 읽을 수 있는 글 · 다시 누르면 첫 화면
+  // 20261227 (DC-753 · G-15) — 같은 K 본문에 3 더함(25 → 28 · 판정기 50 → 53) · 선택 키 0 · N4 0. 자체시험 따로 적은 목록 · K-C22k 수 같은 커밋에서.
+  ['K35-S3-13', 'S3', 'owner-item-bom', 'chromium'], // 대표 상품 목록 · BOM 목록 그대로
+  ['K35-S3-13', 'S3', 'staff-item-view', 'chromium'], // 「상품마스터」 조회만 켠 직원 → 상품 목록 403 0 · BOM 화면은 권한 글
+  ['K35-S3-13', 'S3', 'staff-item-update', 'chromium'], // 「상품마스터」 수정만 켠 직원 → 상품 상세 대신 목록 · 저장 요청 0
 ];
 // ⬛ [낡은 줄 · K 연결 1~3차] const EXPECT_G = EXPECT_G_ROWS.map(([id, g, p, browser]) => rowKey({ scope: 'K', id, g, path: p, browser }));
 // ⬛ [낡은 줄 · 쿨타임 화면 실측 3] const EXPECT_G = [...EXPECT_G_ROWS, ...EXPECT_CT_ROWS].map(([id, g, p, browser]) => rowKey({ scope: 'K', id, g, path: p, browser }));

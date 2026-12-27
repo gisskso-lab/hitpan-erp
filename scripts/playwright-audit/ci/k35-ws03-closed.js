@@ -33,6 +33,9 @@
 //      — 첫 화면 카드는 역할 명단이 아니라 권한(「회계」 · 「수금」 조회)으로 그린다. 그래서 G12(sales-home)의 뜻이 바뀐다:
 //      「역할을 sales_user 로 바꿈 → 카드 보임」 ⇒ 「역할은 User 그대로 두고 권한 두 줄을 켬 → 카드 보임 · 403 0」. 판정 칸은 한 칸도 안 뺐다.
 //      달력(G-8)은 새 키를 만들지 않고 first-home · owner-home · sales-home 판정에 CAL_JUDGE 를 **더한다**(JUDGE 손 0 · 자체시험 K-C28a 그대로).
+//   ⑬ 20261227 상품마스터 · BOM 권한 줄(DC-753 · G-15) — 시험 3 더함(기대 키 25 → 28 · 판정기 50 → 53): K35-S3-13 owner-item-bom ·
+//      staff-item-view · staff-item-update. 직원 = 준비 직원(prep) 그대로 · 권한 한 줄만 넣고 끝에 지운다 · 상품 하나는 prep 이 대표로 만든다.
+//      판정은 순수 함수 MENU_JUDGE(자체시험 K-C33a)로만. 새 계정 0.
 'use strict';
 
 const crypto = require('crypto');
@@ -109,6 +112,15 @@ const STAFF_ROLE = 'User';
 const CARD_MENUS = ['ACCOUNTING', 'COLLECTION']; // finance/dashboard = 「회계」 조회 · partners/aging = 「수금」 조회
 const CAL_DENIED = '권한 없음'; // UnifiedCalendar 머리 줄 · DailyBriefingModal 카드(못 보는 축)
 const BRIEF_NO_VIEW = '오늘 볼 수 있는 일정이 없습니다'; // DailyBriefingModal — 못 보는 축이 있고 나머지가 0건일 때
+// 20261227 (⑬ · G-15) — 제품 글자는 따로 적어 잠금(AccountLinkApi.NoBomViewText · NoItemViewText · Bom.razor 빈 표 글 · Items.razor 단추)
+const ITEM_NAME = '시험 권한상품';
+const ITEM_PRICE = 600;
+const ITEMS_PATH = '/items';
+const BOM_PATH = '/bom';
+const NO_BOM_VIEW = 'BOM을 볼 권한이 없습니다';
+const NO_ITEM_VIEW = '상품 정보를 볼 권한이 없습니다';
+const BOM_EMPTY = '등록된 BOM이 없습니다';
+const BOM_BTN = 'BOM 보기';
 const HOLD_MS = 20000; // 장면 G 줄 둘 — 알림 열어 둠 · 문서 요청 늦춤(안전망 15초보다 길게)
 // 새 기기 꼴 — 지문 재료(device-fingerprint.js _envSeed = 화면 크기 · 언어 · 시간대 · UA 숫자 뺀 글자)가 앞 장면들과 다른 창(측정 M D1 그대로 · 새 기기=참 실측)
 const D1_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36 HitPanCiNewDevice/1';
@@ -411,8 +423,15 @@ const KEY = {
   termsGateOpen: key('K35-S3-12', 'S3', 'terms-gate-open'),
   termsLogout: key('K35-S3-12', 'S3', 'terms-logout'),
   termsSaveFail: key('K35-S3-12', 'S3', 'terms-save-fail'),
+  // 20261227 (⑬ · G-15) — judge.js EXPECT_S3_ROWS 와 같은 줄
+  ownerItemBom: key('K35-S3-13', 'S3', 'owner-item-bom'),
+  staffItemView: key('K35-S3-13', 'S3', 'staff-item-view'),
+  staffItemUpdate: key('K35-S3-13', 'S3', 'staff-item-update'),
 };
 const WHAT = {
+  ownerItemBom: '대표 · /items → 상품 줄 · [BOM 보기] 보임 · 재고 알림 부름 1 이상 · 403 0 / /bom → 표 보임 · 권한 글 0 · 403 0',
+  staffItemView: '「상품마스터」 조회만 켠 직원 · /items → 상품 줄 보임 · [BOM 보기] 0 · 재고 알림 부름 0 · 403 알림 0 / /bom → 권한 글 보임 · 「등록된 BOM이 없습니다」 0 · 목록 부름 0 · 403 0',
+  staffItemUpdate: '「상품마스터」 수정만 켠 직원 · /items/{id} → 권한 글 · 목록으로 돌아감 · 저장 요청 0 · 상품 값 그대로 · 403 0',
   termsGate: '약관 미동의 직원 · 로그인된 채 첫 화면 주소 · 업무 주소 · /login 다시 열기 · 메신저 창 · 새로고침 → 다섯 길 다 약관 화면 · 본 화면 틀이 한 번도 안 그려짐 · 403 0 · 흰 띠 0',
   termsGateOpen: '약관 미동의 직원 · 약관 상태가 「확인 못 함」 / 답이 안 옴(시험 장치 가로챔 · 앱 손 0) → 둘 다 본 화면 틀이 열림 → 서버가 업무 요청을 미동의로 거절 → 약관 화면으로 한 번만 감(문서 이동 / → /terms 두 건)',
   termsLogout: '약관 화면에서 [로그아웃] → 서버 로그아웃 200 · 로그인 입력 화면 → 같은 직원 다시 로그인 → 다시 약관 화면',
@@ -629,6 +648,7 @@ async function prep(st) {
       const j = res.json || {};
       throw new K.KitStepError(`새 직원 만들기 status=${res.status} code=${L.sanitize(String(j.code || j.message || ''), 80)}`);
     }
+    await prepItem(st, p); // 20261227 (⑬ · G-15)
   } finally {
     await apiClose(st, p);
   }
@@ -643,6 +663,21 @@ async function prep(st) {
     if (ag.status < 200 || ag.status >= 300) throw new K.KitStepError(`새 직원 약관 동의 status=${ag.status}`);
   } finally {
     await apiClose(st, f);
+  }
+}
+
+// 20261227 (⑬ · G-15) — 상품 하나(대표 · 화면과 같은 POST api/items). 실패해도 다른 장면은 그대로 돌고 이 묶음 세 키만 장치 거짓.
+async function prepItem(st, p) {
+  try {
+    const res = await K.apiCall('POST', '/api/items', {
+      sess: p,
+      body: { itemName: ITEM_NAME, itemType: 'product', unit: 'EA', salePrice: ITEM_PRICE, purchasePrice: 0, standardPrice: 0, taxType: 'taxable', isActive: true },
+    });
+    if (res.status !== 201 && res.status !== 200) throw new K.KitStepError(`상품 만들기 status=${res.status}`);
+    st.itemId = idOk(res.json && (res.json.id ?? res.json.Id), '상품 번호');
+  } catch (e) {
+    st.itemWhy = e instanceof K.KitStepError ? L.sanitize(e.message, 120) : `예외 ${L.errorName(e)}`;
+    console.log(`K 닫힌문 시험 상품 준비 실패 — ${st.itemWhy}`);
   }
 }
 
@@ -1067,6 +1102,16 @@ const JUDGE = Object.freeze({
 const CAL_JUDGE = Object.freeze({
   staff0: (o) => o.calDenied === 2 && o.briefCash === 0 && (o.briefDenied >= 2 || o.briefNoView === true),
   open: (o) => o.calDenied === 0 && o.briefDenied === 0 && o.briefNoView === false,
+});
+
+// 20261227 (⑬ · G-15) — 상품 · BOM 화면 판정(순수 · 자체시험 K-C33a). 못 봄(null)은 늘 거짓.
+const menuClean = (v) => !!v && no403(v) && v.band === false;
+const MENU_JUDGE = Object.freeze({
+  owner: (o) => menuClean(o.items) && o.items.rows >= 1 && o.items.bomBtn >= 1 && o.items.alertReq >= 1
+    && menuClean(o.bom) && o.bom.denied === 0 && o.bom.table === true && o.bom.listReq >= 1,
+  staffView: (o) => menuClean(o.items) && o.items.rows >= 1 && o.items.bomBtn === 0 && o.items.alertReq === 0
+    && menuClean(o.bom) && o.bom.denied === 1 && o.bom.empty === 0 && o.bom.listReq === 0,
+  staffUpdate: (o) => menuClean(o) && o.path === ITEMS_PATH && o.notice >= 1 && o.saveReq === 0 && o.price === ITEM_PRICE,
 });
 
 // 문서 이동 기록(끝이 「대기」 인 것은 5초까지 기다림 — requestfinished 뒤 응답 읽기가 비동기)
@@ -2295,6 +2340,7 @@ async function sceneOwner(st) {
     if (kb && hJson) await kb.page.unroute(IS_DASH, hJson).catch((e) => console.log(`K 닫힌문 JSON 아닌 본문 가로챔 풀기 실패 ${L.errorName(e)}`));
     if (kb && hCtl) await kb.page.unroute(IS_APPROVAL_PENDING, hCtl).catch((e) => console.log(`K 닫힌문 결재 대기 403 가로챔 풀기 실패 ${L.errorName(e)}`));
     await sceneCompanyPlan(st, kb); // DF-E-001-⑥ — 같은 대표 세션(새 로그인 0) · 세션은 아래에서 닫는다
+    await sceneOwnerMenus(st, kb); // 20261227 (⑬ · G-15) — 같은 대표 세션
     if (kb) await closeKb(st, kb);
   }
 }
@@ -2356,6 +2402,129 @@ async function sceneCompanyPlan(st, kb) {
     dev(st, 'companyPlan503', step2, e);
   } finally {
     if (kb && h503) await kb.page.unroute(IS_SEATS, h503).catch((e) => console.log(`K 닫힌문 계정 한도 503 가로챔 풀기 실패 ${L.errorName(e)}`));
+  }
+}
+
+// ── 20261227 (⑬ · G-15) 상품 · BOM 화면 — 권한 줄대로 부르고 그리나 ──
+async function menuOpen(kb, p, ready) {
+  gtReset(kb);
+  const reqs = [];
+  const on = (req) => { if (reqs.length < 400) reqs.push(`${req.method()} ${pathOnly(req.url())}`); };
+  kb.page.on('request', on);
+  try {
+    await kb.page.goto(`${K.BASE}${p}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    await ready(kb.page);
+    await K.sleep(3000); // 표가 그려진 뒤 이어 부르는 요청(알림) 몫
+    const shown = await K.withTimeout(kb.page.evaluate(({ item, denied, empty, btn }) => {
+      const vis = (e) => e.getClientRects().length > 0;
+      const body = String(document.body.innerText || '');
+      return {
+        rows: Array.from(document.querySelectorAll('tbody tr')).filter((e) => vis(e) && String(e.innerText || '').includes(item)).length,
+        bomBtn: Array.from(document.querySelectorAll('button')).filter((e) => vis(e) && String(e.innerText || '').includes(btn)).length,
+        table: Array.from(document.querySelectorAll('table')).some(vis),
+        denied: body.includes(denied) ? 1 : 0,
+        empty: body.includes(empty) ? 1 : 0,
+      };
+    }, { item: ITEM_NAME, denied: NO_BOM_VIEW, empty: BOM_EMPTY, btn: BOM_BTN }), K.EVAL_MS, '상품 · BOM 화면 보기');
+    const sn = snackTally(await seenSnacks(kb.page));
+    return {
+      ...shown, band: await errBand(kb.page), f403n: kb.gt.f403n, h403: kb.gt.h403, forbidSeen: sn.forbidSeen, seenErr: sn.seenErr,
+      alertReq: reqs.filter((r) => r === 'GET /api/bom/alerts').length, listReq: reqs.filter((r) => r === 'GET /api/bom').length,
+    };
+  } finally {
+    kb.page.off('request', on);
+  }
+}
+const itemsReady = (page) => page.getByText(ITEM_NAME, { exact: true }).first().waitFor({ state: 'visible', timeout: 60000 });
+const bomReady = (page) => page.getByText(NO_BOM_VIEW, { exact: false }).or(page.locator('.hitpan-card table')).first().waitFor({ state: 'visible', timeout: 60000 });
+const itemPrice = (st) => dbCount(`SELECT sale_price FROM items WHERE tenant_id = '${idOk(st.tid, '회사 번호')}' AND item_id = '${idOk(st.itemId, '상품 번호')}';`);
+
+// 대표 — 앞 대표 장면의 창을 그대로 쓴다(새 로그인 0 · 닫기는 부른 쪽)
+async function sceneOwnerMenus(st, kb) {
+  const step = { now: '준비 확인' };
+  try {
+    if (!st.itemId) throw new K.KitStepError(`시험 상품 없음 — ${st.itemWhy}`);
+    if (!kb || !kb.tok.access) throw new K.KitStepError('로그인 세션 없음 — 대표 장면이 앞에서 섰다');
+    step.now = '상품 목록';
+    const items = await menuOpen(kb, ITEMS_PATH, itemsReady);
+    step.now = 'BOM 목록';
+    const bom = await menuOpen(kb, BOM_PATH, bomReady);
+    const o = { items, bom };
+    const pass = MENU_JUDGE.owner(o);
+    rec(st, 'ownerItemBom', { pass, got: pass ? o : { ...o, dx: diag(kb) } });
+  } catch (e) {
+    dev(st, 'ownerItemBom', step, e);
+  }
+}
+
+// 직원 — 권한 한 줄(「상품마스터」)을 조회만 → 수정만으로 바꿔 가며 본다. 끝에 지운다(뒤 장면은 권한 0 직원 그대로).
+async function sceneStaffMenus(st) {
+  const step = { now: '준비 확인' };
+  let kb = null;
+  let where = null;
+  try {
+    if (!st.prepOk) throw new K.KitStepError(`준비 실패 — ${st.prepWhy}`);
+    if (!st.itemId) throw new K.KitStepError(`시험 상품 없음 — ${st.itemWhy}`);
+    where = `tenant_id = '${idOk(st.tid, '회사 번호')}' AND user_id = '${idOk(st.freshUid, '새 직원 번호')}' AND menu_code = 'ITEM'`;
+    step.now = '상품마스터 조회만 켬(시험 DB 권한 한 줄)';
+    if (dbCount(`SELECT COUNT(*) FROM user_permissions WHERE ${where};`) !== 0) throw new K.KitStepError('못 만듦 — 상품마스터 권한 행이 이미 있음');
+    const put = dbCount(`INSERT INTO user_permissions (perm_id, tenant_id, user_id, menu_code, can_view) VALUES (UUID(), '${st.tid}', '${st.freshUid}', 'ITEM', 1); SELECT ROW_COUNT();`);
+    if (put !== 1) throw new K.KitStepError(`못 만듦 — 권한 넣은 행 ${put}`);
+    step.now = '브라우저 열기 · 화면 로그인';
+    kb = await openCtx(st, 'S3MENU');
+    await loginScreen(kb, ID.fresh, st.freshPw);
+    if (kb.login.seen === 0 || kb.login.terms !== false) throw new K.KitStepError(`로그인 상태 이상(로그인 응답 ${kb.login.seen}회 · status=${kb.login.status})`);
+    await DC.closeBriefing(kb.page, kb.br, 3000);
+    step.now = '상품 목록';
+    const items = await menuOpen(kb, ITEMS_PATH, itemsReady);
+    step.now = 'BOM 목록';
+    const bom = await menuOpen(kb, BOM_PATH, bomReady);
+    const o = { items, bom };
+    const pass = MENU_JUDGE.staffView(o);
+    rec(st, 'staffItemView', { pass, got: pass ? o : { ...o, dx: diag(kb) } });
+  } catch (e) {
+    dev(st, 'staffItemView', step, e);
+  }
+  const step2 = { now: '앞 장면 확인' };
+  try {
+    if (!kb || !kb.tok.access) throw new K.KitStepError(`로그인 세션 없음 — 앞 장면이 섰다(${step.now})`);
+    step2.now = '상품마스터 수정만 켬';
+    const n = dbCount(`UPDATE user_permissions SET can_view = 0, can_update = 1 WHERE ${where}; SELECT ROW_COUNT();`);
+    if (n !== 1) throw new K.KitStepError(`못 만듦 — 권한 바꾼 행 ${n}`);
+    step2.now = '상품 상세 열기';
+    gtReset(kb);
+    let saveReq = 0;
+    const on = (req) => { if (req.method() === 'PUT' && pathOnly(req.url()).startsWith('/api/items/')) saveReq += 1; };
+    kb.page.on('request', on);
+    try {
+      await kb.page.goto(`${K.BASE}${ITEMS_PATH}/${st.itemId}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+      const back = await kb.page.waitForURL((u) => u.pathname === ITEMS_PATH, { timeout: 30000 }).then(() => true, () => false);
+      if (!back) { // 상세가 열렸으면 사람이 하듯 이름을 넣고 저장까지 눌러 본다(저장 요청 · 값으로 잡음)
+        await kb.page.getByLabel('상품명').first().fill(ITEM_NAME, { timeout: 5000 }).catch((e) => console.log(`K 닫힌문 상품명 칸 없음 ${L.errorName(e)}`));
+        await kb.page.getByRole('button', { name: '저장', exact: true }).first().click({ timeout: 5000 }).catch((e) => console.log(`K 닫힌문 저장 단추 못 누름 ${L.errorName(e)}`));
+      }
+      await K.sleep(3000);
+    } finally {
+      kb.page.off('request', on);
+    }
+    const sn = snackTally(await seenSnacks(kb.page));
+    const o = {
+      path: pathOnly(kb.page.url()), notice: sn.seenSnacks.filter((t) => t.includes(NO_ITEM_VIEW)).length, saveReq, price: itemPrice(st),
+      band: await errBand(kb.page), f403n: kb.gt.f403n, h403: kb.gt.h403, forbidSeen: sn.forbidSeen, seenErr: sn.seenErr,
+    };
+    const pass = MENU_JUDGE.staffUpdate(o);
+    rec(st, 'staffItemUpdate', { pass, got: pass ? o : { ...o, dx: diag(kb) } });
+  } catch (e) {
+    dev(st, 'staffItemUpdate', step2, e);
+  } finally {
+    if (kb) await closeKb(st, kb);
+    if (where) {
+      try {
+        console.log(`K 닫힌문 장면 staff-item 권한 행 지움 ${dbCount(`DELETE FROM user_permissions WHERE ${where}; SELECT ROW_COUNT();`)}`);
+      } catch (e) {
+        console.log(`K 닫힌문 상품마스터 권한 행 지우기 실패 ${e instanceof K.KitStepError ? L.sanitize(e.message, 120) : L.errorName(e)}`);
+      }
+    }
   }
 }
 
@@ -2597,6 +2766,7 @@ const st0 = {
   r: null, br: null, kbs: [], apiSess: [], logoutFail: 0, cleaned: false,
   tid: null, parentUid: null, freshUid: null, freshPw: null, prepOk: false, prepWhy: null,
   termsPw: null, termsOk: false, termsWhy: null, // 🔴 갈래 T — 약관 미동의 직원
+  itemId: null, itemWhy: '준비가 앞에서 섰다', // 20261227 (⑬ · G-15) — 시험 상품
   brB: null, brBNote: '-', // 🔴 HQA 보류 고침 · 길 B — 복원 캐시 켠 브라우저
 };
 
@@ -2654,7 +2824,8 @@ async function main() {
     K.fillDevice(st.r, [KEY.home, KEY.update, KEY.welcome, KEY.phone, KEY.gate,
       KEY.termsFirst, KEY.termsSlow, KEY.relogin, KEY.loginDirect, KEY.dialog, KEY.owner, KEY.owner503, KEY.sales,
       // ⬛ [낡은 줄 · HQA 보류 고침 전]   KEY.ownerJson], `단언 전 실패 — ${pre}`); // 🔴 갈래 B2 — 새 키 owner-json
-      KEY.ownerJson, KEY.termsSlowProg, KEY.stopAfterLogin, KEY.backRestore, KEY.companyPlan, KEY.companyPlan503, KEY.termsGate, KEY.termsGateOpen, KEY.termsLogout, KEY.termsSaveFail], `단언 전 실패 — ${pre}`); // 🔴 갈래 B2 — 새 키 owner-json · 🔴 HQA 보류 고침 — 새 키 셋
+      KEY.ownerJson, KEY.termsSlowProg, KEY.stopAfterLogin, KEY.backRestore, KEY.companyPlan, KEY.companyPlan503, KEY.termsGate, KEY.termsGateOpen, KEY.termsLogout, KEY.termsSaveFail,
+      KEY.ownerItemBom, KEY.staffItemView, KEY.staffItemUpdate], `단언 전 실패 — ${pre}`); // 🔴 갈래 B2 — 새 키 owner-json · 🔴 HQA 보류 고침 — 새 키 셋
   } else {
     await sceneHome(st);
     await sceneUpdate(st);
@@ -2666,6 +2837,7 @@ async function main() {
     await sceneOwner(st);
     await sceneSales(st);
     await sceneApprovalView(st); // 🔴 B2 고침 1 ⑦ — 기록만(키 아님) · 맨 끝(권한 행 넣고 지움)
+    await sceneStaffMenus(st); // 20261227 (⑬ · G-15) — prep 직원 · 권한 한 줄 넣고 지움
     // 🔴 HQA 보류 고침 · 길 B(⑪) — prep 직원(relogin-home 과 같은 직원)을 쓰는 마지막 장면 · 치우기 전 · 새 계정 0(계정 자리 5 한도 · §8-12)
     await sceneBackRestore(st);
     // 🔴 §8-12 (가) 만든 몸이 치운다 — 여기서부터 prep 직원을 쓰는 장면 0(장면 끝마다 화면 세션 로그아웃 · API 세션도 닫힘).
@@ -2743,4 +2915,6 @@ module.exports.closeKb = closeKb;
 module.exports.CAL_JUDGE = CAL_JUDGE;
 // DF-E-323-⑷ (12-25) — 틀 감시 스크립트를 자체시험(K-C32a)이 실제로 돌린다(덧붙임만)
 module.exports.SHELL_INIT = SHELL_INIT;
-module.exports.PATHS = Object.freeze({ HOME_PATH, UPDATE_PATH, WELCOME_PATH, TERMS_PATH, BIZ_PATH, CHAT_PATH, LOGIN_PATH }); // 자체시험 K-C32b
+// ⬛ [낡은 줄 · 20261227] module.exports.PATHS = Object.freeze({ HOME_PATH, UPDATE_PATH, WELCOME_PATH, TERMS_PATH, BIZ_PATH, CHAT_PATH, LOGIN_PATH }); // 자체시험 K-C32b
+module.exports.PATHS = Object.freeze({ HOME_PATH, UPDATE_PATH, WELCOME_PATH, TERMS_PATH, BIZ_PATH, CHAT_PATH, LOGIN_PATH, ITEMS_PATH, BOM_PATH }); // 자체시험 K-C32b
+module.exports.MENU_JUDGE = MENU_JUDGE; // 20261227 (⑬ · 자체시험 K-C33a)

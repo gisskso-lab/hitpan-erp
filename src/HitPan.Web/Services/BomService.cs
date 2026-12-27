@@ -202,6 +202,9 @@ public sealed class BomService(HttpClient http)
             {
                 var body = await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
                 Console.Error.WriteLine($"[WARN] 자동발주 실패 — {(int)res.StatusCode}: {body}");
+                // 20261227 (DC-753 · 설계 §4-2) — 권한 거절은 공급처 문제가 아니다. 화면이 가를 수 있게 표시한다.
+                if (res.StatusCode == System.Net.HttpStatusCode.Forbidden)
+                    return new OrderAlertResultModel { Denied = true };
                 return null;
             }
 
@@ -257,7 +260,8 @@ public sealed class BomService(HttpClient http)
             if (!res.IsSuccessStatusCode)
             {
                 var body = await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-                return (false, string.IsNullOrWhiteSpace(body) ? $"HTTP {(int)res.StatusCode}" : body);
+                // ⬛ [낡은 줄 · 20261227] return (false, string.IsNullOrWhiteSpace(body) ? $"HTTP {(int)res.StatusCode}" : body);
+                return (false, ApiErrorText.Extract(body, (int)res.StatusCode));
             }
             return (true, null);
         }
@@ -284,7 +288,8 @@ public sealed class BomService(HttpClient http)
             if (!res.IsSuccessStatusCode)
             {
                 var body = await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-                return (false, string.IsNullOrWhiteSpace(body) ? $"HTTP {(int)res.StatusCode}" : body);
+                // ⬛ [낡은 줄 · 20261227] return (false, string.IsNullOrWhiteSpace(body) ? $"HTTP {(int)res.StatusCode}" : body);
+                return (false, ApiErrorText.Extract(body, (int)res.StatusCode));
             }
             return (true, null);
         }
