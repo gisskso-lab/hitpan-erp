@@ -497,7 +497,7 @@
 | GET `/api/items/{itemId}/specs` | `Get` :30 | Authorize(TenantOnly) | `ItemSpecAutocomplete.razor` · `ItemSpecManager.razor` | 044 (컨트롤러) |
 | POST `/api/items/{itemId}/specs` | `Create` :42 | Authorize(TenantOnly) + RequirePermission(ITEM, create) | `ItemSpecAutocomplete.razor` · `ItemSpecManager.razor` | 044 (컨트롤러) |
 | PUT `/api/items/{itemId}/specs/{specId}` | `Update` :62 | Authorize(TenantOnly) + RequirePermission(ITEM, update) | `ItemSpecManager.razor` | 044 (컨트롤러) |
-| DELETE `/api/items/{itemId}/specs/{specId}` | `Deactivate` :82 | Authorize(TenantOnly) + RequirePermission(ITEM, delete) | `ItemSpecManager.razor` | 044 (컨트롤러) |
+| DELETE `/api/items/{itemId}/specs/{specId}` | `Deactivate` :86 | Authorize(TenantOnly) + RequirePermission(ITEM, delete) | `ItemSpecManager.razor` | 044 (컨트롤러) |
 
 ### LaborContractController — `LaborContractController.cs`
 

@@ -64,6 +64,10 @@ public class ItemSpecController : ControllerBase
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
         if (string.IsNullOrEmpty(tenantId)) return Forbid();
 
+        // 끄기는 「삭제」 입구로만 받는다.
+        if (!request.IsActive)
+            return BadRequest(new { error = "규격을 끄려면 삭제를 눌러 주세요." });
+
         try
         {
             var spec = await _service.UpdateAsync(tenantId, itemId, specId, request, ct);

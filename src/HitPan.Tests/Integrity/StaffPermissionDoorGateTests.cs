@@ -10,6 +10,7 @@ using HitPan.API.Controllers;
 using HitPan.API.Middleware;
 using HitPan.Application.Common;
 using HitPan.Application.DTOs.Employee;
+using HitPan.Application.DTOs.Item;
 using HitPan.Application.DTOs.Partner;
 using HitPan.Application.Interfaces;
 using HitPan.Infrastructure.Security;
@@ -547,6 +548,45 @@ public sealed class StaffPermissionDoorGateTests
 
     /// <summary>업데이트 전 화면의 모델 꼴(잔액이 빈 값을 못 받음).</summary>
     private sealed record OldScreenRow { public string PartnerId { get; init; } = ""; public decimal Balance { get; init; } }
+
+    // ══ 규격 수정 입구(DB 없이) — 본문은 화면이 보내는 글(JSON) 그대로 넣는다. 가짜 서비스는 어떤 값이 와도 성공을 돌려준다 ══
+
+    [Theory(DisplayName = "G-13 앞단 🔴 규격 수정 입구는 끄기를 받지 않는다 · 화면이 보내는 네 칸과 사용 칸을 뺀 글은 그대로 된다")]
+    [InlineData("① 끄기", "{\"specValue\":\"10kg\",\"displayOrder\":1,\"isDefault\":true,\"isActive\":false}", false)]
+    [InlineData("② 화면 네 칸", "{\"specValue\":\"10kg\",\"displayOrder\":1,\"isDefault\":true,\"isActive\":true}", true)]
+    [InlineData("③ 사용 칸 없음", "{\"specValue\":\"10kg\",\"displayOrder\":1,\"isDefault\":true}", true)]
+    public async Task 규격_수정_입구(string what, string body, bool accepted)
+    {
+        var svc = new Mock<IItemSpecService>();
+        svc.Setup(s => s.UpdateAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<UpdateItemSpecRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ItemSpecDto());
+        svc.Setup(s => s.DeactivateAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+        var sut = new ItemSpecController(svc.Object, NullLogger<ItemSpecController>.Instance) { ControllerContext = Ctx("owner") };
+        var request = JsonSerializer.Deserialize<UpdateItemSpecRequest>(body, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+
+        var result = await sut.Update("i-1", "s-1", request, CancellationToken.None);
+
+        var status = Assert.IsAssignableFrom<ObjectResult>(result).StatusCode;
+        Assert.True(status == (accepted ? 200 : 400), $"{what} — 답 {status}");
+        svc.Verify(s => s.UpdateAsync(Tenant, "i-1", "s-1", request, It.IsAny<CancellationToken>()), accepted ? Times.Once() : Times.Never());
+        Assert.Equal(accepted ? 1 : 0, svc.Invocations.Count); // 끄기를 포함해 다른 부름이 없다
+    }
+
+    /// <remarks>「기본으로」 단추가 없는 판에서는 부르는 곳이 0이어야 하고, 단추가 있으면 하나여야 한다.</remarks>
+    [Fact(DisplayName = "G-13 앞단 🔴 화면의 규격 수정은 「기본으로」 단추 하나뿐이고 늘 켜진 값을 보낸다")] // ④
+    public void 규격_수정을_부르는_화면()
+    {
+        var src = File.ReadAllText(Path.Combine(RepoRoot(), "src", "HitPan.Web", "Components", "Common", "ItemSpecManager.razor"));
+        var calls = Regex.Matches(src, @"\bPut\w*Async\s*\((?<body>.*?)\);", RegexOptions.Singleline);
+
+        Assert.Equal(src.Contains(">기본으로<", StringComparison.Ordinal) ? 1 : 0, calls.Count);
+        Assert.All(calls, c =>
+        {
+            Assert.Contains("/specs/{spec.SpecId}", c.Groups["body"].Value, StringComparison.Ordinal);
+            Assert.Matches(@"\bisActive\s*=\s*true\b", c.Groups["body"].Value);
+        });
+    }
 
     internal static string RepoRoot()
     {
