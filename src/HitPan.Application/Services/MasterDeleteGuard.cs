@@ -129,15 +129,20 @@ public static class MasterDeleteGuard
     }
 
     /// <summary>재고 · BOM · 진행 중인 전표가 남은 상품이면 던진다.</summary>
+    /// <param name="showBomNames">거짓이면 BOM 은 건수만 적는다. 막는지는 이 값과 상관없다.</param>
     public static async Task EnsureItemDeletableAsync(
-        IDbConnection db, IDbTransaction tx, string tenantId, string itemId, string itemName, CancellationToken ct = default)
+        IDbConnection db, IDbTransaction tx, string tenantId, string itemId, string itemName, bool showBomNames, CancellationToken ct = default)
     {
         var found = await ReadAsync(db, tx, ItemRemainsSql, new { TenantId = tenantId, ItemId = itemId }, ct).ConfigureAwait(false);
 
         var remains = new List<string>();
         if (found.TryGetValue("stock", out var stock))
             remains.Add(stock.Cnt == 1 ? $"재고 {Number(stock.Qty)}개" : $"창고 {stock.Cnt}곳의 재고(합계 {Number(stock.Qty)}개)");
-        if (found.TryGetValue("bom", out var bom)) remains.Add(CountText("BOM", bom));
+        if (found.TryGetValue("bom", out var bom))
+        {
+            if (!showBomNames) bom.Sample = null;
+            remains.Add(CountText("BOM", bom));
+        }
         remains.AddRange(DocumentTexts(found));
 
         // 재고 하나뿐이고 「…개」로 끝날 때만 「가」, 나머지는 「건」 · 「)」 앞말에 맞춰 「이」.

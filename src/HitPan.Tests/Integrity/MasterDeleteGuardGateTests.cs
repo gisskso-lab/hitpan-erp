@@ -1,3 +1,6 @@
+using System.Data;
+using System.Data.Common;
+using System.Diagnostics.CodeAnalysis;
 using System.Net;
 using System.Text;
 using Dapper;
@@ -91,8 +94,9 @@ public sealed class MasterDeleteGuardGateTests : IClassFixture<LegacyBalanceMatc
     private static PartnerService Partners(MySqlConnection db)
         => new(Mock.Of<ICurrentTenant>(), Mock.Of<IPartnerBalanceRepository>(), db, Mock.Of<IGeocodingService>());
 
-    private static ItemService Items(MySqlConnection db, IAuditService? audit = null)
-        => new(db, audit ?? Mock.Of<IAuditService>(), Mock.Of<IServiceProvider>());
+    /// <summary>사람을 안 적으면 대표가 지운다.</summary>
+    private static ItemService Items(MySqlConnection db, IAuditService? audit = null, string? staff = null)
+        => new(db, audit ?? Mock.Of<IAuditService>(), MasterDeleteGuardGateBomNameTests.Services(db, staff));
 
     private static async Task<string> NewPartnerAsync(MySqlConnection db, string tenant, string name = "시험업체")
     {
@@ -182,9 +186,9 @@ public sealed class MasterDeleteGuardGateTests : IClassFixture<LegacyBalanceMatc
         return ex.Message;
     }
 
-    private async Task<string> ItemBlockedAsync(MySqlConnection db, string id)
+    private async Task<string> ItemBlockedAsync(MySqlConnection db, string id, string? staff = null)
     {
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Items(db).DeleteAsync(id, _t));
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Items(db, staff: staff).DeleteAsync(id, _t));
         Assert.Equal("0|1", await db.ExecuteScalarAsync<string>(
             "SELECT CONCAT(is_deleted, '|', is_active) FROM items WHERE item_id = @Id AND deleted_at IS NULL", new { Id = id }));
         return ex.Message;
@@ -310,6 +314,26 @@ public sealed class MasterDeleteGuardGateTests : IClassFixture<LegacyBalanceMatc
         await BomAsync(db, _t, made, y);
         Assert.Equal("'A2-자재Y'은(는) 지울 수 없습니다. 재고 70개, BOM 1건(A2-반제품P)이 남아 있습니다.", await ItemBlockedAsync(db, y));
         Assert.Equal("'A2-반제품P'은(는) 지울 수 없습니다. BOM 1건(A2-반제품P)이 남아 있습니다.", await ItemBlockedAsync(db, made));
+    }
+
+    [Fact(DisplayName = "2 BOM 완제품 이름은 BOM 조회가 켜진 사람에게만 보인다 · 막는 것은 같다")]
+    public async Task 상품_BOM_이름과_조회권한()
+    {
+        if (Skip(nameof(상품_BOM_이름과_조회권한))) return;
+        await using var db = await OpenAsync();
+        var y = await NewItemAsync(db, _t, "A2-자재Y");
+        await BomAsync(db, _t, await NewItemAsync(db, _t, "A2-반제품P"), y);
+        await BomAsync(db, _t, await NewItemAsync(db, _t, "A2-반제품Q"), y);
+        foreach (var (user, view) in new[] { ("직원-켬", 1), ("직원-끔", 0) })
+            await db.ExecuteAsync("INSERT INTO user_permissions (perm_id, tenant_id, user_id, menu_code, can_view) VALUES (UUID(), @T, @U, 'BOM', @V)",
+                new { T = _t, U = user, V = view });
+
+        const string named = "'A2-자재Y'은(는) 지울 수 없습니다. BOM 2건(A2-반제품P 등)이 남아 있습니다.";
+        const string counted = "'A2-자재Y'은(는) 지울 수 없습니다. BOM 2건이 남아 있습니다.";
+        Assert.Equal(named, await ItemBlockedAsync(db, y));
+        Assert.Equal(named, await ItemBlockedAsync(db, y, "직원-켬"));
+        Assert.Equal(counted, await ItemBlockedAsync(db, y, "직원-끔"));
+        Assert.Equal(counted, await ItemBlockedAsync(db, y, "직원-줄없음"));
     }
 
     [Fact(DisplayName = "2 창고 +5 · −5 는 합계가 0 이어도 막는다")]
@@ -486,6 +510,158 @@ public sealed class MasterDeleteGuardGateTests : IClassFixture<LegacyBalanceMatc
         await first;
         await second;
         Assert.True(await PartnerDeletedAsync(holder, p));
+    }
+}
+
+/// <summary>
+/// 안내 글의 BOM 완제품 이름을 누구에게 보이나 — 실제 <see cref="ItemService"/> · <see cref="PermissionService"/> 를 메모리 연결로 부른다(DB 0).
+/// </summary>
+public sealed class MasterDeleteGuardGateBomNameTests
+{
+    private const string Named = "'A2-자재Y'은(는) 지울 수 없습니다. BOM 1건(A2-반제품P)이 남아 있습니다.";
+    private const string Counted = "'A2-자재Y'은(는) 지울 수 없습니다. BOM 1건이 남아 있습니다.";
+
+    /// <param name="staff">직원 번호. 없으면 대표.</param>
+    internal static IServiceProvider Services(IDbConnection db, string? staff)
+    {
+        var who = Mock.Of<ICurrentTenant>(w => w.UserId == (staff ?? "대표-1") && w.AccountType == (staff == null ? "tenant_admin" : "tenant_user"));
+        var services = new Mock<IServiceProvider>();
+        services.Setup(s => s.GetService(typeof(ICurrentTenant))).Returns(who);
+        services.Setup(s => s.GetService(typeof(IPermissionService))).Returns(new PermissionService(db, who));
+        return services.Object;
+    }
+
+    [Theory]
+    [InlineData("대표", Named)]
+    [InlineData("조회 켠 직원", Named)]
+    [InlineData("조회 끈 직원", Counted)]
+    [InlineData("권한 줄이 없는 직원", Counted)]
+    [InlineData("권한을 못 읽음", Counted)]
+    [InlineData("누구인지 모름", Counted)]
+    public async Task 이름은_조회가_켜진_사람에게만_막는_것은_모두(string who, string expected)
+    {
+        using var db = new MemoryDb(boms: 1)
+        {
+            CanView = who switch { "조회 켠 직원" => 1, "조회 끈 직원" => 0, _ => null },
+            PermissionBroken = who == "권한을 못 읽음",
+        };
+        var services = who == "누구인지 모름" ? Mock.Of<IServiceProvider>() : Services(db, who == "대표" ? null : "직원-1");
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => new ItemService(db, Mock.Of<IAuditService>(), services).DeleteAsync("ITEM-Y", "회사-1"));
+
+        Assert.Equal(expected, ex.Message);
+        Assert.Equal(0, db.Deleted);
+    }
+
+    /// <summary>대조군 — 남은 것이 없으면 조회 권한이 없어도 · 못 읽어도 지워진다.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task 남은_것이_없으면_조회_권한과_상관없이_지워진다(bool broken)
+    {
+        using var db = new MemoryDb(boms: 0) { PermissionBroken = broken };
+        await new ItemService(db, Mock.Of<IAuditService>(), Services(db, "직원-1")).DeleteAsync("ITEM-Y", "회사-1");
+        Assert.Equal(1, db.Deleted);
+    }
+
+    /// <summary>삭제가 쓰는 질의만 안다. 실제 연결 도구처럼, 열린 트랜잭션을 안 실은 명령은 거절한다.</summary>
+    private sealed class MemoryDb(int boms) : DbConnection
+    {
+        private ConnectionState _state = ConnectionState.Closed;
+        private DbTransaction? _open;
+
+        public int? CanView { get; init; }
+        public bool PermissionBroken { get; init; }
+        public int Deleted { get; private set; }
+
+        private void CheckTransaction(DbTransaction? used)
+        {
+            if (!ReferenceEquals(used, _open)) throw new NotSupportedException("열린 트랜잭션과 명령의 트랜잭션이 다르다");
+        }
+
+        private DataTableReader Read(string sql, DbTransaction? used)
+        {
+            CheckTransaction(used);
+            var t = new DataTable();
+            if (sql.Contains("FROM user_permissions", StringComparison.Ordinal))
+            {
+                if (PermissionBroken) throw new DataException("권한표를 못 읽음");
+                Assert.Contains("can_view", sql, StringComparison.Ordinal);
+                t.Columns.Add("v", typeof(int));
+                if (CanView is { } v) t.Rows.Add(v);
+            }
+            else if (sql.Contains("FROM items WHERE", StringComparison.Ordinal))
+            {
+                t.Columns.Add("Name", typeof(string));
+                t.Columns.Add("IsDeleted", typeof(bool));
+                t.Rows.Add("A2-자재Y", false);
+            }
+            else if (sql.Contains("FROM bom_headers", StringComparison.Ordinal))
+            {
+                t.Columns.Add("Kind", typeof(string));
+                t.Columns.Add("Cnt", typeof(long));
+                t.Columns.Add("Qty", typeof(decimal));
+                t.Columns.Add("Sample", typeof(string));
+                t.Rows.Add("bom", (long)boms, 0m, boms > 0 ? "A2-반제품P" : DBNull.Value);
+            }
+            else throw new NotSupportedException(sql);
+            return t.CreateDataReader();
+        }
+
+        private int Write(string sql, DbTransaction? used)
+        {
+            CheckTransaction(used);
+            if (!sql.Contains("UPDATE items SET", StringComparison.Ordinal)) throw new NotSupportedException(sql);
+            return ++Deleted;
+        }
+
+        [AllowNull] public override string ConnectionString { get; set; } = "";
+        public override string Database => "memory";
+        public override string DataSource => "memory";
+        public override string ServerVersion => "0";
+        public override ConnectionState State => _state;
+        public override void ChangeDatabase(string databaseName) => throw new NotSupportedException();
+        public override void Open() => _state = ConnectionState.Open;
+        public override void Close() => _state = ConnectionState.Closed;
+        protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel) => _open = new Tx(this, isolationLevel);
+        protected override DbCommand CreateDbCommand() => new Command(this);
+
+        private sealed class Tx(MemoryDb db, IsolationLevel level) : DbTransaction
+        {
+            public override IsolationLevel IsolationLevel => level;
+            protected override DbConnection DbConnection => db;
+            public override void Commit() => db._open = null;
+            public override void Rollback() => db._open = null;
+            protected override void Dispose(bool disposing) => db._open = null;
+        }
+
+        private sealed class Command(MemoryDb db) : DbCommand
+        {
+            // 매개변수 담는 그릇만 빌린다(연결 · 실행 0)
+            private readonly MySqlCommand _bag = new();
+
+            [AllowNull] public override string CommandText { get; set; } = "";
+            public override int CommandTimeout { get; set; }
+            public override CommandType CommandType { get; set; } = CommandType.Text;
+            public override bool DesignTimeVisible { get; set; }
+            public override UpdateRowSource UpdatedRowSource { get; set; }
+            protected override DbConnection? DbConnection { get; set; } = db;
+            protected override DbParameterCollection DbParameterCollection => _bag.Parameters;
+            protected override DbTransaction? DbTransaction { get; set; }
+            public override void Cancel() { }
+            public override void Prepare() { }
+            protected override DbParameter CreateDbParameter() => new MySqlParameter();
+            protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior) => db.Read(CommandText, DbTransaction);
+            public override int ExecuteNonQuery() => db.Write(CommandText, DbTransaction);
+            public override object? ExecuteScalar() => throw new NotSupportedException(CommandText);
+
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing) _bag.Dispose();
+                base.Dispose(disposing);
+            }
+        }
     }
 }
 

@@ -114,7 +114,7 @@ else
                   @ref="_historyTable"
                   Dense="true" Hover="true"
                   Loading="@_loading" LoadingProgressColor="Color.Primary"
-                  RowsPerPage="50">
+                  @bind-RowsPerPage="_historyPageSize">
             <HeaderContent>
                 <MudTh>수금일</MudTh>
                 <MudTh>거래처</MudTh>
@@ -389,6 +389,8 @@ else
     // 20261227 DF-E-228-⑶ · 세부는 비공개 — 마지막으로 받은 쪽 · 엑셀 만드는 중.
     private TableData<CollectionModel> _historyData = new() { Items = new List<CollectionModel>(), TotalItems = 0 };
     private bool _exporting;
+    // 고른 쪽 크기 — 고정값이면 화면이 다시 그려질 때 처음 값으로 돌아간다.
+    private int _historyPageSize = 50;
     private decimal _totalOutstanding;
     private int _overdueCount;
 
