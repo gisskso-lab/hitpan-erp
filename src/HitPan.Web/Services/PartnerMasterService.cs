@@ -140,7 +140,9 @@ public sealed class PartnerMasterService(HttpClient http)
         return null;
     }
 
-    public async Task<bool> DeleteAsync(string id, CancellationToken ct = default)
+    // ⬛ [낡은 줄 · 20261227] public async Task<bool> DeleteAsync(string id, CancellationToken ct = default) — 서버가 준 까닭을 버렸다.
+    /// <summary>지운다. 막히면 서버가 준 까닭(무엇이 남았는지)을 함께 돌려준다(DF-E-032-—).</summary>
+    public async Task<(bool ok, string? errorMessage)> DeleteAsync(string id, CancellationToken ct = default)
     {
         try
         {
@@ -149,13 +151,14 @@ public sealed class PartnerMasterService(HttpClient http)
             {
                 var body = await res.Content.ReadAsStringAsync(ct);
                 Console.WriteLine($"[PartnerMasterService.DeleteAsync] {(int)res.StatusCode}: {body}");
+                return (false, ApiErrorText.Extract(body, (int)res.StatusCode));
             }
-            return res.IsSuccessStatusCode;
+            return (true, null);
         }
         catch (Exception ex)
         {
             Console.WriteLine($"[PartnerMasterService.DeleteAsync] Error: {ex.Message}");
-            return false;
+            return (false, null);
         }
     }
 

@@ -1426,6 +1426,8 @@ jobs:
           GATES="$GATES|FsT25CsMaskTimeRetentionGate"
           # DF-E-323-⑷ (12-25) — 약관 문과 서버 차단이 같은 답인지 · 동의 저장 실패 (TermsConsentGateDbTests 18건 + DB 없는 TermsConsentGateTests)
           GATES="$GATES|TermsConsentGate"
+          # DF-E-032-— · DF-E-042-— (12-27) — 남은 돈 · 재고 · BOM · 진행 중인 전표가 있는 업체 · 상품 삭제 막기(출하 DDL 격리 DB · 동시 시험 포함)
+          GATES="$GATES|MasterDeleteGuardGate"
           # §59 고침 1 ④′ 테스트 환경 준비 — 리눅스 닷넷 공용 앱 데이터 뿌리 = /usr/share(루트 소유) · FormYMigrationNoCoordsGateDbTests 가 제품 그림 뿌리에 실제 PNG 를 쓴다
           if [ -w /usr/share ]; then echo "▶ [환경] /usr/share 쓰기 가능($(id -un))"; else echo "▶ [환경] /usr/share 쓰기 불가($(id -un)) → 그림 폴더만 준비"; fi
           sudo mkdir -p /usr/share/HitPan/form-backgrounds

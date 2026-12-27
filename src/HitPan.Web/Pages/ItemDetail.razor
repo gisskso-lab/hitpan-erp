@@ -195,11 +195,12 @@ else
         }
 
         _saving = true;
-        var ok = await ItemsApi.DeleteAsync(Id!);
+        var result = await ItemsApi.DeleteAsync(Id!);
         _saving = false;
-        if (!ok)
+        if (!result.ok)
         {
-            Snackbar.Add("삭제에 실패했습니다.", Severity.Error);
+            // ⬛ [낡은 줄 · 20261227] Snackbar.Add("삭제에 실패했습니다.", Severity.Error); — 서버가 준 까닭을 버렸다.
+            Snackbar.Add(result.errorMessage ?? "삭제에 실패했습니다.", Severity.Error);
             return;
         }
 

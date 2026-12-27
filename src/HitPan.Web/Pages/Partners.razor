@@ -297,15 +297,16 @@
             yesText: "삭제", cancelText: "취소");
         if (confirm != true) return;
 
-        var ok = await PartnersApi.DeleteAsync(row.PartnerId);
-        if (ok)
+        var result = await PartnersApi.DeleteAsync(row.PartnerId);
+        if (result.ok)
         {
             Snackbar.Add("삭제되었습니다.", Severity.Success);
             await ReloadAsync();
         }
         else
         {
-            Snackbar.Add("삭제에 실패했습니다.", Severity.Error);
+            // ⬛ [낡은 줄 · 20261227] Snackbar.Add("삭제에 실패했습니다.", Severity.Error); — 서버가 준 까닭을 버렸다.
+            Snackbar.Add(result.errorMessage ?? "삭제에 실패했습니다.", Severity.Error);
         }
     }
 }

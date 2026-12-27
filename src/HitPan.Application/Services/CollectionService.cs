@@ -429,40 +429,85 @@ public class CollectionService : ICollectionService
     // - 잔액 = (total + vat) - SUM(이미 처리된 금액), > 0 인 것만 노출
     // ═══════════════════════════════════════════
 
+    /// <summary>
+    /// 전표별 받을 돈 — 수금 화면(<see cref="GetReceivablesAsync"/>)과 업체 삭제 검사(<see cref="PartnerOutstanding"/>)가 같이 쓴다
+    /// (DF-E-032-— · 2026-12-27). 끝이 WHERE 조건이라 부르는 쪽이 <c>AND …</c> · <c>ORDER BY</c> 를 이어 붙인다. 파라미터 <c>@TenantId</c>.
+    /// </summary>
+    internal const string ReceivableDocSql = @"
+        SELECT
+          sd.partner_id          AS PartnerId,
+          sd.delivery_id         AS DeliveryId,
+          sd.delivery_no         AS DeliveryNo,
+          sd.delivery_date       AS DeliveryDate,
+          (sd.total_amount + sd.vat_amount) AS TotalWithVat,
+          IFNULL(c.collected, 0) AS Collected,
+          (sd.total_amount + sd.vat_amount) - IFNULL(c.collected, 0) AS Outstanding,
+          CASE
+            WHEN DATEDIFF(CURDATE(), sd.delivery_date) <= 30 THEN '0_30'
+            WHEN DATEDIFF(CURDATE(), sd.delivery_date) <= 60 THEN '31_60'
+            WHEN DATEDIFF(CURDATE(), sd.delivery_date) <= 90 THEN '61_90'
+            ELSE '90_plus'
+          END AS AgingBucket
+        FROM sales_deliveries sd
+        LEFT JOIN (
+          SELECT ref_doc_id, SUM(amount) AS collected
+          FROM collections
+          WHERE is_active = 1 AND ref_doc_type = 'sales_delivery' AND tenant_id = @TenantId
+          GROUP BY ref_doc_id
+        ) c ON c.ref_doc_id = sd.delivery_id
+        WHERE sd.tenant_id = @TenantId
+          AND sd.status = 'confirmed'
+          AND sd.is_deleted = 0
+          AND (sd.total_amount + sd.vat_amount) - IFNULL(c.collected, 0) > 0
+          -- 🔴 20260915작1 갈래 E: 이월잔액 행이 있는 회사는 이관 명세서를 명세서별로 보이지 않는다 — 아래 「이전 프로그램 이월」 요약 1줄이 대신한다.
+          AND NOT (COALESCE(sd.source_type, '') = 'migration' AND " + MdbLegacyPartnerBalance.HasLegacyBalanceSql + ")";
+
+    /// <summary>전표별 줄 돈 — 지급 화면(<see cref="GetPayablesAsync"/>)과 업체 삭제 검사가 같이 쓴다. 쓰는 법은 <see cref="ReceivableDocSql"/> 과 같다.</summary>
+    internal const string PayableDocSql = @"
+        SELECT
+          pr.partner_id          AS PartnerId,
+          pr.receipt_id          AS ReceiptId,
+          pr.receipt_no          AS ReceiptNo,
+          pr.receipt_date        AS ReceiptDate,
+          (pr.total_amount + pr.vat_amount) AS TotalWithVat,
+          IFNULL(pay.paid, 0)    AS Paid,
+          (pr.total_amount + pr.vat_amount) - IFNULL(ret.returned, 0) - IFNULL(pay.paid, 0) AS Outstanding,
+          CASE
+            WHEN DATEDIFF(CURDATE(), pr.receipt_date) <= 30 THEN '0_30'
+            WHEN DATEDIFF(CURDATE(), pr.receipt_date) <= 60 THEN '31_60'
+            WHEN DATEDIFF(CURDATE(), pr.receipt_date) <= 90 THEN '61_90'
+            ELSE '90_plus'
+          END AS AgingBucket
+        FROM purchase_receipts pr
+        LEFT JOIN (
+          SELECT ref_order_id, SUM(amount) AS paid
+          FROM payments
+          WHERE is_active = 1 AND payment_type = 'purchase' AND tenant_id = @TenantId
+          GROUP BY ref_order_id
+        ) pay ON pay.ref_order_id = pr.receipt_id
+        -- 🔴 20260825작17 — 반품한 만큼은 줄 돈이 아니다.
+        --   종전엔 지급(payments)만 뺐다. 반품해도 미지급이 그대로 남아
+        --   돌려준 물건 값을 아직 줘야 하는 상태로 보였다(6/23 에 지급 축에서 겪은 것과 같은 병).
+        LEFT JOIN (
+          SELECT rt.receipt_id, SUM(rti.supply_amount + rti.vat_amount) AS returned
+          FROM purchase_returns rt
+          LEFT JOIN purchase_return_items rti ON rti.return_id = rt.return_id AND rti.tenant_id = rt.tenant_id
+          WHERE rt.tenant_id = @TenantId AND rt.is_deleted = 0 AND rt.status = 'confirmed'
+          GROUP BY rt.receipt_id
+        ) ret ON ret.receipt_id = pr.receipt_id
+        WHERE pr.tenant_id = @TenantId
+          AND pr.status = 'confirmed'
+          AND (pr.total_amount + pr.vat_amount) - IFNULL(ret.returned, 0) - IFNULL(pay.paid, 0) > 0
+          -- 🔴 20260915작1 갈래 E: 이월잔액 행이 있는 회사는 이관 매입을 명세서별로 보이지 않는다 — 「이전 프로그램 이월」 요약 1줄이 대신한다.
+          AND NOT (COALESCE(pr.source_type, '') = 'migration' AND " + MdbLegacyPartnerBalance.HasLegacyBalanceSql + ")";
+
     public async Task<ReceivablesResponseDto> GetReceivablesAsync(string tenantId, CancellationToken ct = default)
     {
         await EnsureOpenAsync(ct);
 
         // 전표별 미수 잔액 (status=confirmed AND outstanding > 0)
-        var docSql = @"
-            SELECT
-              sd.partner_id          AS PartnerId,
-              sd.delivery_id         AS DeliveryId,
-              sd.delivery_no         AS DeliveryNo,
-              sd.delivery_date       AS DeliveryDate,
-              (sd.total_amount + sd.vat_amount) AS TotalWithVat,
-              IFNULL(c.collected, 0) AS Collected,
-              (sd.total_amount + sd.vat_amount) - IFNULL(c.collected, 0) AS Outstanding,
-              CASE
-                WHEN DATEDIFF(CURDATE(), sd.delivery_date) <= 30 THEN '0_30'
-                WHEN DATEDIFF(CURDATE(), sd.delivery_date) <= 60 THEN '31_60'
-                WHEN DATEDIFF(CURDATE(), sd.delivery_date) <= 90 THEN '61_90'
-                ELSE '90_plus'
-              END AS AgingBucket
-            FROM sales_deliveries sd
-            LEFT JOIN (
-              SELECT ref_doc_id, SUM(amount) AS collected
-              FROM collections
-              WHERE is_active = 1 AND ref_doc_type = 'sales_delivery' AND tenant_id = @TenantId
-              GROUP BY ref_doc_id
-            ) c ON c.ref_doc_id = sd.delivery_id
-            WHERE sd.tenant_id = @TenantId
-              AND sd.status = 'confirmed'
-              AND sd.is_deleted = 0
-              AND (sd.total_amount + sd.vat_amount) - IFNULL(c.collected, 0) > 0
-              -- 🔴 20260915작1 갈래 E: 이월잔액 행이 있는 회사는 이관 명세서를 명세서별로 보이지 않는다 — 아래 「이전 프로그램 이월」 요약 1줄이 대신한다.
-              AND NOT (COALESCE(sd.source_type, '') = 'migration' AND " + MdbLegacyPartnerBalance.HasLegacyBalanceSql + @")
-            ORDER BY sd.delivery_date ASC";
+        // ⬛ [옮긴 줄 · 20261227] var docSql = @"SELECT … ORDER BY sd.delivery_date ASC"; — 조회문을 글자 그대로 위 ReceivableDocSql 로 옮겼다.
+        const string docSql = ReceivableDocSql + " ORDER BY sd.delivery_date ASC";
 
         var docs = (await _db.QueryAsync<ReceivableDocumentDto>(new CommandDefinition(
             docSql, new { TenantId = tenantId }, cancellationToken: ct))).ToList();
@@ -517,44 +562,8 @@ public class CollectionService : ICollectionService
     {
         await EnsureOpenAsync(ct);
 
-        var docSql = @"
-            SELECT
-              pr.partner_id          AS PartnerId,
-              pr.receipt_id          AS ReceiptId,
-              pr.receipt_no          AS ReceiptNo,
-              pr.receipt_date        AS ReceiptDate,
-              (pr.total_amount + pr.vat_amount) AS TotalWithVat,
-              IFNULL(pay.paid, 0)    AS Paid,
-              (pr.total_amount + pr.vat_amount) - IFNULL(ret.returned, 0) - IFNULL(pay.paid, 0) AS Outstanding,
-              CASE
-                WHEN DATEDIFF(CURDATE(), pr.receipt_date) <= 30 THEN '0_30'
-                WHEN DATEDIFF(CURDATE(), pr.receipt_date) <= 60 THEN '31_60'
-                WHEN DATEDIFF(CURDATE(), pr.receipt_date) <= 90 THEN '61_90'
-                ELSE '90_plus'
-              END AS AgingBucket
-            FROM purchase_receipts pr
-            LEFT JOIN (
-              SELECT ref_order_id, SUM(amount) AS paid
-              FROM payments
-              WHERE is_active = 1 AND payment_type = 'purchase' AND tenant_id = @TenantId
-              GROUP BY ref_order_id
-            ) pay ON pay.ref_order_id = pr.receipt_id
-            -- 🔴 20260825작17 — 반품한 만큼은 줄 돈이 아니다.
-            --   종전엔 지급(payments)만 뺐다. 반품해도 미지급이 그대로 남아
-            --   돌려준 물건 값을 아직 줘야 하는 상태로 보였다(6/23 에 지급 축에서 겪은 것과 같은 병).
-            LEFT JOIN (
-              SELECT rt.receipt_id, SUM(rti.supply_amount + rti.vat_amount) AS returned
-              FROM purchase_returns rt
-              LEFT JOIN purchase_return_items rti ON rti.return_id = rt.return_id AND rti.tenant_id = rt.tenant_id
-              WHERE rt.tenant_id = @TenantId AND rt.is_deleted = 0 AND rt.status = 'confirmed'
-              GROUP BY rt.receipt_id
-            ) ret ON ret.receipt_id = pr.receipt_id
-            WHERE pr.tenant_id = @TenantId
-              AND pr.status = 'confirmed'
-              AND (pr.total_amount + pr.vat_amount) - IFNULL(ret.returned, 0) - IFNULL(pay.paid, 0) > 0
-              -- 🔴 20260915작1 갈래 E: 이월잔액 행이 있는 회사는 이관 매입을 명세서별로 보이지 않는다 — 「이전 프로그램 이월」 요약 1줄이 대신한다.
-              AND NOT (COALESCE(pr.source_type, '') = 'migration' AND " + MdbLegacyPartnerBalance.HasLegacyBalanceSql + @")
-            ORDER BY pr.receipt_date ASC";
+        // ⬛ [옮긴 줄 · 20261227] var docSql = @"SELECT … ORDER BY pr.receipt_date ASC"; — 조회문을 글자 그대로 위 PayableDocSql 로 옮겼다.
+        const string docSql = PayableDocSql + " ORDER BY pr.receipt_date ASC";
 
         var docs = (await _db.QueryAsync<PayableDocumentDto>(new CommandDefinition(
             docSql, new { TenantId = tenantId }, cancellationToken: ct))).ToList();

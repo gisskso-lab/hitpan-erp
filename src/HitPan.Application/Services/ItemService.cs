@@ -349,21 +349,42 @@ public sealed class ItemService : IItemService
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
 
-        await _db.ExecuteAsync(new CommandDefinition(
-            """
-            UPDATE items SET
-                is_deleted = 1,
-                is_active = 0,
-                deleted_at = NOW(6),
-                updated_at = NOW(6)
-            WHERE item_id = @ItemId
-              AND tenant_id = @TenantId
-            """,
-            new { ItemId = itemId, TenantId = tenantId },
-            cancellationToken: ct)).ConfigureAwait(false);
+        // DF-E-042-— (20261227 · DC-174 K58) — 재고 · BOM · 진행 중인 전표가 남으면 지우지 않는다. 검사와 지움은 한 트랜잭션.
+        // READ COMMITTED: 잠금을 기다리는 사이 들어온 전표를 다음 문장이 보게 한다.
+        using (var tx = _db.BeginTransaction(IsolationLevel.ReadCommitted))
+        {
+            var target = await _db.QueryFirstOrDefaultAsync<DeleteTarget>(new CommandDefinition(
+                "SELECT item_name AS Name, COALESCE(is_deleted, 0) AS IsDeleted FROM items WHERE item_id = @ItemId AND tenant_id = @TenantId FOR UPDATE",
+                new { ItemId = itemId, TenantId = tenantId },
+                transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+            if (target is null || target.IsDeleted) return; // 없거나 다른 사람이 먼저 지웠다 — 바꿀 것이 없다.
+
+            await MasterDeleteGuard.EnsureItemDeletableAsync(_db, tx, tenantId, itemId, target.Name, ct).ConfigureAwait(false);
+
+            await _db.ExecuteAsync(new CommandDefinition(
+                """
+                UPDATE items SET
+                    is_deleted = 1,
+                    is_active = 0,
+                    deleted_at = NOW(6),
+                    updated_at = NOW(6)
+                WHERE item_id = @ItemId
+                  AND tenant_id = @TenantId
+                """,
+                new { ItemId = itemId, TenantId = tenantId },
+                transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+
+            tx.Commit();
+        }
 
         // 감사로그 — 상품 소프트 삭제
         await _audit.LogAsync("delete", "item", itemId, ct: ct);
+    }
+
+    private sealed class DeleteTarget
+    {
+        public string Name { get; set; } = string.Empty;
+        public bool IsDeleted { get; set; }
     }
 
     public async Task<List<ItemSpecialPriceDto>> GetSpecialPricesAsync(string itemId, string tenantId, CancellationToken ct = default)
