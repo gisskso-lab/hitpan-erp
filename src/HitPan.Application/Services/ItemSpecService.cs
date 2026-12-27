@@ -391,7 +391,7 @@ public class ItemSpecService : IItemSpecService
             var locked = await db.ExecuteScalarAsync<string?>(new CommandDefinition(
                 @"SELECT item_id FROM items
                   WHERE tenant_id = @TenantId AND item_id = @ItemId AND (is_deleted = 0 OR is_deleted IS NULL)
-                  FOR UPDATE",
+                  ",
                 new { TenantId = tenantId, ItemId = itemId }, tx, cancellationToken: ct)).ConfigureAwait(false);
             if (locked is null)
                 throw new InvalidOperationException(ItemNotFoundMessage);
