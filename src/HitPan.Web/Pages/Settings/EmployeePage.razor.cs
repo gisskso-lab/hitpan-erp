@@ -638,7 +638,8 @@ public partial class EmployeePage : ComponentBase
         var menuSeed = new (string Code, string Name)[]
         {
             ("DASHBOARD", "대시보드"),
-            ("ITEM_MASTER", "상품마스터"),
+            // ⬛ [옛 코드 · 20261227 고침] ("ITEM_MASTER", "상품마스터"), — 서버 MenuList 의 코드와 같게(DC-753)
+            ("ITEM", "상품마스터"),
             ("PARTNER_MASTER", "업체마스터"),
             ("QUOTATION", "견적서"),
             ("SALES_ORDER", "수주서"),

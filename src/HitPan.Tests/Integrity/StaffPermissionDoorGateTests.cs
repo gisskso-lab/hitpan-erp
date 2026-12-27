@@ -10,6 +10,7 @@ using HitPan.API.Controllers;
 using HitPan.API.Middleware;
 using HitPan.Application.Common;
 using HitPan.Application.DTOs.Employee;
+using HitPan.Application.DTOs.Item;
 using HitPan.Application.DTOs.Partner;
 using HitPan.Application.Interfaces;
 using HitPan.Infrastructure.Security;
@@ -86,7 +87,7 @@ internal sealed record ApiDoor(string Key, string Verb, string ClassDoor, string
 /// 🔴 20261225 DC-753 · DF-E-009-④ · 009-⑤ · 253-⑴ · 260-⑴ · 241-⑶ · 291-⑵ — 직원 권한 문 게이트(설계 §8 G-1 ~ G-3 · DB 불필요).
 /// </summary>
 /// <remarks>
-/// <para><b>G-1</b> 이번에 고친 컨트롤러 11개(업체는 연체 조회 하나만)의 함수마다 「클래스 문 + 함수 문 + 표식」이 손으로 적은 기대표와
+/// <para><b>G-1</b> 이번에 고친 컨트롤러 11개(업체는 연체 조회 하나만)와 상품 · 규격 · BOM 컨트롤러 셋(20261227)의 함수마다 「클래스 문 + 함수 문 + 표식」이 손으로 적은 기대표와
 /// 정확히 같다. 표에 없는 새 함수도 빨강. 클래스 문을 내렸으므로 <b>표식을 빠뜨린 함수는 전 직원에게 열린다</b> — 그것을 막는 자리다.</para>
 /// <para><b>G-2 · G-3</b> 같은 함수를 TestHost 위에서 실제 요청으로 부른다. 라우팅 · 정책 · <see cref="TenantMiddleware"/> ·
 /// <see cref="PermissionFilter"/> · <see cref="UsersLevelFilter"/> 는 실물이고, 권한 표(<see cref="IPermissionService"/>)만 가짜다.
@@ -172,13 +173,42 @@ public sealed class StaffPermissionDoorGateTests
         new("LeaveRequestController.Create", "POST", "/api/leave-requests", "Login", "", "", "OOOO"),
         new("LeaveRequestController.Approve", "POST", "/api/leave-requests/x1/approve", "Login", "TenantAdminOnly", "", "OXXX"),
         new("LeaveRequestController.Reject", "POST", "/api/leave-requests/x1/reject", "Login", "TenantAdminOnly", "", "OXXX"),
+        // 20261227 DC-753 · DF-E-048-⑵ · DF-E-044-— — BOM 14 · 상품 9 · 규격 4. {id:guid} 자리는 GUID 꼴이어야 문까지 간다.
+        new("BomController.GetList", "GET", "/api/bom", "TenantOnly", "", "BOM:view", "OOXX"),
+        new("BomController.Get", "GET", "/api/bom/11111111-1111-1111-1111-111111111111", "TenantOnly", "", "BOM:view", "OOXX"),
+        new("BomController.GetByItem", "GET", "/api/bom/by-item/x1", "TenantOnly", "", "BOM:view", "OOXX"),
+        new("BomController.GetAssembleAutoOrderCandidates", "GET", "/api/bom/11111111-1111-1111-1111-111111111111/auto-order-candidates", "TenantOnly", "", "BOM:view", "OOXX"),
+        new("BomController.CheckAssemble", "POST", "/api/bom/11111111-1111-1111-1111-111111111111/check-assemble", "TenantOnly", "", "BOM:view", "OOXX"),
+        new("BomController.GetAlerts", "GET", "/api/bom/alerts", "TenantOnly", "", "BOM:view", "OOXX"),
+        new("BomController.Create", "POST", "/api/bom", "TenantOnly", "", "BOM:create", "OOXX"),
+        new("BomController.RegisterBomAsItem", "POST", "/api/bom/11111111-1111-1111-1111-111111111111/register-item", "TenantOnly", "", "BOM:create", "OOXX"),
+        new("BomController.Assemble", "POST", "/api/bom/assemble", "TenantOnly", "", "BOM:create", "OOXX"),
+        new("BomController.Disassemble", "POST", "/api/bom/disassemble", "TenantOnly", "", "BOM:create", "OOXX"),
+        new("BomController.Order", "POST", "/api/bom/alerts/x1/order", "TenantOnly", "", "BOM:create", "OOXX"),
+        new("BomController.Update", "PUT", "/api/bom/11111111-1111-1111-1111-111111111111", "TenantOnly", "", "BOM:update", "OOXX"),
+        new("BomController.Dismiss", "POST", "/api/bom/alerts/x1/dismiss", "TenantOnly", "", "BOM:update", "OOXX"),
+        new("BomController.Delete", "DELETE", "/api/bom/11111111-1111-1111-1111-111111111111", "TenantOnly", "", "BOM:delete", "OOXX"),
+        new("ItemController.Get", "GET", "/api/items/x1", "TenantOnly", "TenantOnly", "ITEM:view", "OOXX"),
+        new("ItemController.GetSpecialPrices", "GET", "/api/items/x1/special-prices", "TenantOnly", "TenantOnly", "ITEM:view", "OOXX"),
+        new("ItemController.Create", "POST", "/api/items", "TenantOnly", "", "ITEM:create", "OOXX"),
+        new("ItemController.Update", "PUT", "/api/items/x1", "TenantOnly", "", "ITEM:update", "OOXX"),
+        new("ItemController.UpsertSpecialPrice", "PUT", "/api/items/x1/special-prices", "TenantOnly", "", "ITEM:update", "OOXX"),
+        new("ItemController.Delete", "DELETE", "/api/items/x1", "TenantOnly", "", "ITEM:delete", "OOXX"),
+        new("ItemController.DeleteSpecialPrice", "DELETE", "/api/items/x1/special-prices/p1", "TenantOnly", "", "ITEM:delete", "OOXX"),
+        new("ItemSpecController.Create", "POST", "/api/items/x1/specs", "TenantOnly", "", "ITEM:create", "OOXX"),
+        new("ItemSpecController.Update", "PUT", "/api/items/x1/specs/s1", "TenantOnly", "", "ITEM:update", "OOXX"),
+        new("ItemSpecController.Deactivate", "DELETE", "/api/items/x1/specs/s1", "TenantOnly", "", "ITEM:delete", "OOXX"),
+        new("ItemController.GetList", "GET", "/api/items", "TenantOnly", "TenantOnly", "", "OOOO"),
+        new("ItemController.GetGroups", "GET", "/api/items/groups", "TenantOnly", "TenantOnly", "", "OOOO"),
+        new("ItemSpecController.Get", "GET", "/api/items/x1/specs", "TenantOnly", "", "", "OOOO"),
     };
 
     private static readonly string[] FixedControllers =
     {
         nameof(CollectionController), nameof(FinanceController), nameof(BillsCardsBankController), nameof(WarehouseController),
         nameof(DepartmentController), nameof(PositionController), nameof(EmployeeController), nameof(MonthlyClosingController),
-        nameof(CertificateController), nameof(LeaveRequestController)
+        nameof(CertificateController), nameof(LeaveRequestController),
+        nameof(BomController), nameof(ItemController), nameof(ItemSpecController) // 20261227
     };
 
     [Fact(DisplayName = "G-1 🔴 이번에 고친 컨트롤러의 함수마다 클래스 문 · 함수 문 · 권한 표식이 기대표와 정확히 같다(표에 없는 새 함수도 빨강)")]
@@ -190,7 +220,8 @@ public sealed class StaffPermissionDoorGateTests
             .Select(d => $"{d.Key} {d.Verb} [{d.ClassDoor}] [{d.MethodDoor}] [{d.Marks}]").ToList();
         var expected = Table.Select(r => $"{r.Key} {r.Verb} [{r.ClassDoor}] [{r.MethodDoor}] [{r.Marks}]").ToList();
 
-        Assert.Equal(71, Table.Length);
+        // ⬛ [낡은 수 · 20261227] Assert.Equal(71, Table.Length);
+        Assert.Equal(98, Table.Length);
         var missing = expected.Except(actual, StringComparer.Ordinal).ToList();
         var extra = actual.Except(expected, StringComparer.Ordinal).ToList();
         Assert.True(missing.Count == 0 && extra.Count == 0 && actual.Count == expected.Count,
@@ -206,6 +237,25 @@ public sealed class StaffPermissionDoorGateTests
     private const int DoorPassedStatus = 299;
 
     private static readonly string[] Who = { "owner", "full", "some", "none" };
+
+    /// <summary>권한 한 칸만 켠 직원(G-13) — 이름이 곧 켠 칸이다. <c>only:메뉴:동작</c>.</summary>
+    private const string OnlyPrefix = "only:";
+
+    /// <summary>
+    /// 🔴 손으로 적은 G-13 기대표(20261227 설계 §2 · §3) — 한 칸을 켜면 열려야 하는 함수 전부. 여기 없는 것은 그 칸으로 열리면 안 된다.
+    /// 문 전수표(<see cref="Table"/>)에서 뽑지 않는다.
+    /// </summary>
+    private static readonly Dictionary<string, string[]> OneSlot = new(StringComparer.Ordinal)
+    {
+        ["BOM:view"] = new[] { "BomController.GetList", "BomController.Get", "BomController.GetByItem", "BomController.GetAssembleAutoOrderCandidates", "BomController.CheckAssemble", "BomController.GetAlerts" },
+        ["BOM:create"] = new[] { "BomController.Create", "BomController.RegisterBomAsItem", "BomController.Assemble", "BomController.Disassemble", "BomController.Order" },
+        ["BOM:update"] = new[] { "BomController.Update", "BomController.Dismiss" },
+        ["BOM:delete"] = new[] { "BomController.Delete" },
+        ["ITEM:view"] = new[] { "ItemController.Get", "ItemController.GetSpecialPrices" },
+        ["ITEM:create"] = new[] { "ItemController.Create", "ItemSpecController.Create" },
+        ["ITEM:update"] = new[] { "ItemController.Update", "ItemController.UpsertSpecialPrice", "ItemSpecController.Update" },
+        ["ITEM:delete"] = new[] { "ItemController.Delete", "ItemController.DeleteSpecialPrice", "ItemSpecController.Deactivate" },
+    };
 
     /// <summary>문(정책 · 권한 표식)을 다 지난 요청을 컨트롤러 본문 앞에서 끝낸다. 자원 거르개는 권한 거르개 다음에 돈다.</summary>
     private sealed class DoorPassed : IAsyncResourceFilter
@@ -249,6 +299,7 @@ public sealed class StaffPermissionDoorGateTests
             {
                 "owner" or "full" => true,
                 "some" => menu == "COLLECTION" && (action is "view" or "create"),
+                _ when user.StartsWith(OnlyPrefix, StringComparison.Ordinal) => user == $"{OnlyPrefix}{menu}:{action}",
                 _ => false
             });
         // 전체허용 직원의 「직원 계정 관리」 단계 = 0 — 그 판정 자체는 PermissionService 몫(G-4). 여기서는 0 이면 문이 막는지만 본다.
@@ -332,6 +383,29 @@ public sealed class StaffPermissionDoorGateTests
     [Fact(DisplayName = "G-2 🔴 실제 요청 — 고친 함수 전부를 네 사람 × 역할 User · Manager · sales_user 로 부르면 권한 표대로만 열린다(어느 화면에서 만든 직원이든 같다)")]
     public Task G2_권한만_보는_문() =>
         AssertDoorsAsync(Table.Select(r => (r.Verb, r.Url, r.Who)), "User", "Manager", "sales_user");
+
+    [Fact(DisplayName = "G-13 🔴 실제 요청 — 권한 한 칸만 켠 직원(여덟 칸) · 켠 칸의 함수만 열린다(세부는 비공개)")]
+    public async Task G13_한_칸만_켠_직원()
+    {
+        var doors = Table.Where(r => r.Marks.StartsWith("BOM:", StringComparison.Ordinal) || r.Marks.StartsWith("ITEM:", StringComparison.Ordinal)).ToList();
+        Assert.Equal(24, doors.Count);
+        Assert.Equal(24, OneSlot.Values.Sum(v => v.Length));
+
+        using var host = await StartHostAsync();
+        using var client = host.GetTestClient();
+        var wrong = new List<string>();
+        foreach (var (slot, keys) in OneSlot)
+        {
+            foreach (var d in doors)
+            {
+                var want = keys.Contains(d.Key, StringComparer.Ordinal) ? DoorPassedStatus : 403;
+                var got = await CallAsync(client, d.Verb, d.Url, OnlyPrefix + slot, "User");
+                if (got != want) wrong.Add($"{slot} · {d.Key} → {got} (기대 {want})");
+            }
+        }
+
+        Assert.True(wrong.Count == 0, $"틀린 문 {wrong.Count}:\n" + string.Join("\n", wrong));
+    }
 
     [Fact(DisplayName = "G-2 🔴 실제 요청 — 직원 계정 관리 8곳 · 권한 설정 · 계정 만들기는 단계 0 직원에게 막힌다")]
     public Task G2_계정_권한_관리() => AssertDoorsAsync(new[]
@@ -474,6 +548,45 @@ public sealed class StaffPermissionDoorGateTests
 
     /// <summary>업데이트 전 화면의 모델 꼴(잔액이 빈 값을 못 받음).</summary>
     private sealed record OldScreenRow { public string PartnerId { get; init; } = ""; public decimal Balance { get; init; } }
+
+    // ══ 규격 수정 입구(DB 없이) — 본문은 화면이 보내는 글(JSON) 그대로 넣는다. 가짜 서비스는 어떤 값이 와도 성공을 돌려준다 ══
+
+    [Theory(DisplayName = "G-13 앞단 🔴 규격 수정 입구는 끄기를 받지 않는다 · 화면이 보내는 네 칸과 사용 칸을 뺀 글은 그대로 된다")]
+    [InlineData("① 끄기", "{\"specValue\":\"10kg\",\"displayOrder\":1,\"isDefault\":true,\"isActive\":false}", false)]
+    [InlineData("② 화면 네 칸", "{\"specValue\":\"10kg\",\"displayOrder\":1,\"isDefault\":true,\"isActive\":true}", true)]
+    [InlineData("③ 사용 칸 없음", "{\"specValue\":\"10kg\",\"displayOrder\":1,\"isDefault\":true}", true)]
+    public async Task 규격_수정_입구(string what, string body, bool accepted)
+    {
+        var svc = new Mock<IItemSpecService>();
+        svc.Setup(s => s.UpdateAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<UpdateItemSpecRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ItemSpecDto());
+        svc.Setup(s => s.DeactivateAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+        var sut = new ItemSpecController(svc.Object, NullLogger<ItemSpecController>.Instance) { ControllerContext = Ctx("owner") };
+        var request = JsonSerializer.Deserialize<UpdateItemSpecRequest>(body, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+
+        var result = await sut.Update("i-1", "s-1", request, CancellationToken.None);
+
+        var status = Assert.IsAssignableFrom<ObjectResult>(result).StatusCode;
+        Assert.True(status == (accepted ? 200 : 400), $"{what} — 답 {status}");
+        svc.Verify(s => s.UpdateAsync(Tenant, "i-1", "s-1", request, It.IsAny<CancellationToken>()), accepted ? Times.Once() : Times.Never());
+        Assert.Equal(accepted ? 1 : 0, svc.Invocations.Count); // 끄기를 포함해 다른 부름이 없다
+    }
+
+    /// <remarks>「기본으로」 단추가 없는 판에서는 부르는 곳이 0이어야 하고, 단추가 있으면 하나여야 한다.</remarks>
+    [Fact(DisplayName = "G-13 앞단 🔴 화면의 규격 수정은 「기본으로」 단추 하나뿐이고 늘 켜진 값을 보낸다")] // ④
+    public void 규격_수정을_부르는_화면()
+    {
+        var src = File.ReadAllText(Path.Combine(RepoRoot(), "src", "HitPan.Web", "Components", "Common", "ItemSpecManager.razor"));
+        var calls = Regex.Matches(src, @"\bPut\w*Async\s*\((?<body>.*?)\);", RegexOptions.Singleline);
+
+        Assert.Equal(src.Contains(">기본으로<", StringComparison.Ordinal) ? 1 : 0, calls.Count);
+        Assert.All(calls, c =>
+        {
+            Assert.Contains("/specs/{spec.SpecId}", c.Groups["body"].Value, StringComparison.Ordinal);
+            Assert.Matches(@"\bisActive\s*=\s*true\b", c.Groups["body"].Value);
+        });
+    }
 
     internal static string RepoRoot()
     {

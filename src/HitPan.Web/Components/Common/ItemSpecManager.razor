@@ -27,14 +27,21 @@ else
                     <MudTh Style="width:60px;">정렬</MudTh>
                     <MudTh>규격값</MudTh>
                     <MudTh Style="width:80px;">기본</MudTh>
-                    <MudTh Style="width:120px;"></MudTh>
+                    @* [종전] <MudTh Style="width:120px;"></MudTh> *@
+                    <MudTh Style="width:180px;"></MudTh>
                 </HeaderContent>
                 <RowTemplate>
                     <MudTd>@context.DisplayOrder</MudTd>
                     <MudTd>@context.SpecValue</MudTd>
                     <MudTd>@(context.IsDefault ? "★" : "")</MudTd>
                     <MudTd>
-                        <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error"
+                        @* 20261227 (DF-E-044-⑵) 이미 있는 수정 입구로 기본을 바꾼다. 옛 자료에 기본이 둘이면 ★ 줄에도 보여 하나로 고를 수 있게 한다. *@
+                        @if (!context.IsDefault || _specs.Count(s => s.IsDefault) > 1)
+                        {
+                            <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary" Disabled="_busy"
+                                       OnClick="@(() => MakeDefaultAsync(context))">기본으로</MudButton>
+                        }
+                        <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" Disabled="_busy"
                                        OnClick="@(() => DeactivateAsync(context))" />
                     </MudTd>
                 </RowTemplate>
@@ -68,6 +75,13 @@ else
 
 @code {
     [Parameter] public string? ItemId { get; set; }
+
+    // 20261227 (DF-E-044-⑵) — 상품 화면의 「기본 규격」 칸이 옛 값을 들고 있다가 [저장]으로 되돌리지 않게 부모에게 알린다.
+    /// <summary>기본 규격이 바뀌었다 — 새 기본 값.</summary>
+    [Parameter] public EventCallback<string> DefaultSpecChanged { get; set; }
+
+    /// <summary>규격을 껐다 — 끈 값.</summary>
+    [Parameter] public EventCallback<string> SpecTurnedOff { get; set; }
 
     private List<ItemSpecDto> _specs = new();
     private bool _loading;
@@ -122,6 +136,10 @@ else
             if (resp.IsSuccessStatusCode)
             {
                 Snackbar.Add("규격 추가 완료", Severity.Success);
+                if (_newDefault)
+                {
+                    await DefaultSpecChanged.InvokeAsync(_newSpec.Trim());
+                }
                 _newSpec = string.Empty;
                 _newDefault = false;
                 await LoadAsync();
@@ -129,7 +147,8 @@ else
             else
             {
                 var body = await resp.Content.ReadAsStringAsync();
-                Snackbar.Add($"규격 추가 실패 ({(int)resp.StatusCode}): {body}", Severity.Error);
+                // Snackbar.Add($"규격 추가 실패 ({(int)resp.StatusCode}): {body}", Severity.Error);   ← [종전] 응답 글자가 그대로 보였다
+                Snackbar.Add(ApiErrorText.Extract(body, (int)resp.StatusCode), Severity.Error);
             }
         }
         catch (Exception ex)
@@ -142,24 +161,68 @@ else
         }
     }
 
+    private async Task MakeDefaultAsync(ItemSpecDto spec)
+    {
+        _busy = true;
+        try
+        {
+            using var resp = await Http.PutAsJsonAsync($"api/items/{ItemId}/specs/{spec.SpecId}", new
+            {
+                specValue = spec.SpecValue,
+                displayOrder = spec.DisplayOrder,
+                isDefault = true,
+                isActive = true
+            });
+
+            if (resp.IsSuccessStatusCode)
+            {
+                Snackbar.Add($"기본 규격을 '{spec.SpecValue}'(으)로 바꿨습니다.", Severity.Success);
+                await DefaultSpecChanged.InvokeAsync(spec.SpecValue);
+                await LoadAsync();
+            }
+            else
+            {
+                var body = await resp.Content.ReadAsStringAsync();
+                Snackbar.Add(ApiErrorText.Extract(body, (int)resp.StatusCode), Severity.Error);
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[ItemSpecManager] 기본 규격 바꾸기 실패: {ex.GetType().Name}: {ex.Message}");
+            Snackbar.Add(ApiErrorText.SaveConnectionText, Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
     private async Task DeactivateAsync(ItemSpecDto spec)
     {
+        _busy = true;
         try
         {
             var resp = await Http.DeleteAsync($"api/items/{ItemId}/specs/{spec.SpecId}");
             if (resp.IsSuccessStatusCode)
             {
                 Snackbar.Add("규격 비활성화 완료", Severity.Success);
+                await SpecTurnedOff.InvokeAsync(spec.SpecValue);
                 await LoadAsync();
             }
             else
             {
-                Snackbar.Add($"비활성화 실패 ({(int)resp.StatusCode})", Severity.Error);
+                // Snackbar.Add($"비활성화 실패 ({(int)resp.StatusCode})", Severity.Error);   ← [종전] 까닭이 안 보였다
+                var body = await resp.Content.ReadAsStringAsync();
+                Snackbar.Add(ApiErrorText.Extract(body, (int)resp.StatusCode), Severity.Error);
             }
         }
         catch (Exception ex)
         {
             Snackbar.Add($"비활성화 실패: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
         }
     }
 

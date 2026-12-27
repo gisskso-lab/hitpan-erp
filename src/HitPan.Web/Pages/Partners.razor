@@ -220,11 +220,18 @@
         _loading = true;
         try
         {
-            var all = await PartnersApi.GetListPagedAsync(
-                page: 1,
-                pageSize: int.MaxValue,
-                string.IsNullOrWhiteSpace(_search) ? null : _search,
-                string.IsNullOrWhiteSpace(_type) ? null : _type);
+            // ⬛ [낡은 줄 · 20261227] var all = await PartnersApi.GetListPagedAsync(page: 1, pageSize: int.MaxValue, …);
+            // DF-E-243-⑵ · 세부는 비공개 — 전체를 다 받았을 때만 파일을 만든다. 받는 동안 화면에서 조건을 바꿔도 처음 조건으로 끝까지 받는다.
+            var search = string.IsNullOrWhiteSpace(_search) ? null : _search;
+            var type = string.IsNullOrWhiteSpace(_type) ? null : _type;
+            var all = await PagedFetchAll.GetAsync(
+                (page, size) => PartnersApi.LoadListPagedAsync(page, size, search, type),
+                p => p.PartnerId);
+            if (!all.Ok)
+            {
+                Snackbar.Add(all.Error!, Severity.Warning);
+                return;
+            }
 
             var headers = new[] { "코드", "업체명", "유형", "등급", "여신한도", "잔액", "미수금", "연체일수", "사용" };
 
@@ -246,7 +253,7 @@
                 };
             }).ToList();
 
-            await GridExport.ExportExcelAsync("업체 마스터", headers, rows, BuildExportSubtitle(all.TotalCount));
+            await GridExport.ExportExcelAsync("업체 마스터", headers, rows, BuildExportSubtitle(all.Items.Count, search, type));
         }
         catch (Exception ex)
         {
@@ -261,11 +268,13 @@
     }
 
     /// <summary>무엇을 뽑은 자료인지 파일만 봐도 알게 한다(조회 조건을 부제로).</summary>
-    private string BuildExportSubtitle(int total)
+    private string BuildExportSubtitle(int total) => BuildExportSubtitle(total, _search, _type);
+
+    private static string BuildExportSubtitle(int total, string? search, string? type)
     {
         var parts = new List<string>();
-        if (!string.IsNullOrWhiteSpace(_search)) parts.Add($"검색: {_search}");
-        if (!string.IsNullOrWhiteSpace(_type)) parts.Add($"유형: {_type}");
+        if (!string.IsNullOrWhiteSpace(search)) parts.Add($"검색: {search}");
+        if (!string.IsNullOrWhiteSpace(type)) parts.Add($"유형: {type}");
         parts.Add($"총 {total:N0}건");
         return string.Join(" · ", parts);
     }
@@ -297,15 +306,16 @@
             yesText: "삭제", cancelText: "취소");
         if (confirm != true) return;
 
-        var ok = await PartnersApi.DeleteAsync(row.PartnerId);
-        if (ok)
+        var result = await PartnersApi.DeleteAsync(row.PartnerId);
+        if (result.ok)
         {
             Snackbar.Add("삭제되었습니다.", Severity.Success);
             await ReloadAsync();
         }
         else
         {
-            Snackbar.Add("삭제에 실패했습니다.", Severity.Error);
+            // ⬛ [낡은 줄 · 20261227] Snackbar.Add("삭제에 실패했습니다.", Severity.Error); — 서버가 준 까닭을 버렸다.
+            Snackbar.Add(result.errorMessage ?? "삭제에 실패했습니다.", Severity.Error);
         }
     }
 }

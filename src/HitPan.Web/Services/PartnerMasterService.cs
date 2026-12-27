@@ -49,6 +49,14 @@ public sealed class PartnerMasterService(HttpClient http)
         string? search = null,
         string? type = null,
         CancellationToken ct = default)
+        => (await LoadListPagedAsync(page, pageSize, search, type, ct)).Data;
+
+    /// <summary>업체 목록 한 쪽 + 받았는지(20261227 · DF-E-243-⑵ · 세부는 비공개). 못 받으면 Ok 가 거짓이고 자료는 비어 있다.</summary>
+    public async Task<LoadResultModel<PagedResponse<PartnerListRow>>> LoadListPagedAsync(
+        int page, int pageSize,
+        string? search = null,
+        string? type = null,
+        CancellationToken ct = default)
     {
         try
         {
@@ -64,12 +72,14 @@ public sealed class PartnerMasterService(HttpClient http)
 
             var path = "api/partners/paged?" + string.Join("&", qs);
             var res = await http.GetFromJsonAsync<PagedResponse<PartnerListRow>>(path, JsonOptions, ct);
-            return res ?? new PagedResponse<PartnerListRow>();
+            // ⬛ [낡은 줄 · 20261227] return res ?? new PagedResponse<PartnerListRow>();
+            return new(res is not null, res ?? new PagedResponse<PartnerListRow>());
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"[PartnerMasterService.GetListPagedAsync] Error: {ex.Message}");
-            return new PagedResponse<PartnerListRow>();
+            Console.WriteLine($"[PartnerMasterService.LoadListPagedAsync] Error: {ex.Message}");
+            // ⬛ [낡은 줄 · 20261227] return new PagedResponse<PartnerListRow>();
+            return new(false, new PagedResponse<PartnerListRow>());
         }
     }
 
@@ -140,7 +150,9 @@ public sealed class PartnerMasterService(HttpClient http)
         return null;
     }
 
-    public async Task<bool> DeleteAsync(string id, CancellationToken ct = default)
+    // ⬛ [낡은 줄 · 20261227] public async Task<bool> DeleteAsync(string id, CancellationToken ct = default) — 서버가 준 까닭을 버렸다.
+    /// <summary>지운다. 막히면 서버가 준 까닭(무엇이 남았는지)을 함께 돌려준다(DF-E-032-—).</summary>
+    public async Task<(bool ok, string? errorMessage)> DeleteAsync(string id, CancellationToken ct = default)
     {
         try
         {
@@ -149,13 +161,14 @@ public sealed class PartnerMasterService(HttpClient http)
             {
                 var body = await res.Content.ReadAsStringAsync(ct);
                 Console.WriteLine($"[PartnerMasterService.DeleteAsync] {(int)res.StatusCode}: {body}");
+                return (false, ApiErrorText.Extract(body, (int)res.StatusCode));
             }
-            return res.IsSuccessStatusCode;
+            return (true, null);
         }
         catch (Exception ex)
         {
             Console.WriteLine($"[PartnerMasterService.DeleteAsync] Error: {ex.Message}");
-            return false;
+            return (false, null);
         }
     }
 

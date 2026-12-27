@@ -349,21 +349,63 @@ public sealed class ItemService : IItemService
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
 
-        await _db.ExecuteAsync(new CommandDefinition(
-            """
-            UPDATE items SET
-                is_deleted = 1,
-                is_active = 0,
-                deleted_at = NOW(6),
-                updated_at = NOW(6)
-            WHERE item_id = @ItemId
-              AND tenant_id = @TenantId
-            """,
-            new { ItemId = itemId, TenantId = tenantId },
-            cancellationToken: ct)).ConfigureAwait(false);
+        // 안내 글에 BOM 완제품 이름을 적을지. 권한 서비스가 같은 연결을 쓰므로 트랜잭션을 열기 전에 읽는다.
+        var showBomNames = await CanSeeBomAsync(tenantId, ct).ConfigureAwait(false);
+
+        // DF-E-042-— (20261227 · DC-174 K58) — 재고 · BOM · 진행 중인 전표가 남으면 지우지 않는다. 검사와 지움은 한 트랜잭션.
+        // READ COMMITTED: 잠금을 기다리는 사이 들어온 전표를 다음 문장이 보게 한다.
+        using (var tx = _db.BeginTransaction(IsolationLevel.ReadCommitted))
+        {
+            var target = await _db.QueryFirstOrDefaultAsync<DeleteTarget>(new CommandDefinition(
+                "SELECT item_name AS Name, COALESCE(is_deleted, 0) AS IsDeleted FROM items WHERE item_id = @ItemId AND tenant_id = @TenantId FOR UPDATE",
+                new { ItemId = itemId, TenantId = tenantId },
+                transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+            if (target is null || target.IsDeleted) return; // 없거나 다른 사람이 먼저 지웠다 — 바꿀 것이 없다.
+
+            await MasterDeleteGuard.EnsureItemDeletableAsync(_db, tx, tenantId, itemId, target.Name, showBomNames, ct).ConfigureAwait(false);
+
+            await _db.ExecuteAsync(new CommandDefinition(
+                """
+                UPDATE items SET
+                    is_deleted = 1,
+                    is_active = 0,
+                    deleted_at = NOW(6),
+                    updated_at = NOW(6)
+                WHERE item_id = @ItemId
+                  AND tenant_id = @TenantId
+                """,
+                new { ItemId = itemId, TenantId = tenantId },
+                transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+
+            tx.Commit();
+        }
 
         // 감사로그 — 상품 소프트 삭제
         await _audit.LogAsync("delete", "item", itemId, ct: ct);
+    }
+
+    /// <summary>「BOM 자재명세서」 조회 권한 — 대표는 늘 참. 모르거나 못 읽으면 거짓(이름을 뺀다).</summary>
+    private async Task<bool> CanSeeBomAsync(string tenantId, CancellationToken ct)
+    {
+        try
+        {
+            var userId = _services.GetService<ICurrentTenant>()?.UserId;
+            var permission = _services.GetService<IPermissionService>();
+            if (permission is null || string.IsNullOrEmpty(userId)) return false;
+            return await permission.HasPermissionAsync(userId, tenantId, "BOM", "view", ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            var logger = _services.GetService<ILogger<ItemService>>() ?? (ILogger)NullLogger.Instance;
+            logger.LogWarning(ex, "[ItemService.DeleteAsync] BOM 조회 권한을 못 읽음 — 안내 글에서 BOM 이름을 뺀다 tenant={TenantId}", tenantId);
+            return false;
+        }
+    }
+
+    private sealed class DeleteTarget
+    {
+        public string Name { get; set; } = string.Empty;
+        public bool IsDeleted { get; set; }
     }
 
     public async Task<List<ItemSpecialPriceDto>> GetSpecialPricesAsync(string itemId, string tenantId, CancellationToken ct = default)

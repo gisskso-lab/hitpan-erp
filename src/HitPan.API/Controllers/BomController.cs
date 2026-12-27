@@ -1,3 +1,4 @@
+using HitPan.API.Authorization;
 using HitPan.Application.DTOs.Bom;
 using HitPan.Application.Interfaces;
 using HitPan.Contracts.Idempotency;
@@ -8,7 +9,9 @@ namespace HitPan.API.Controllers;
 
 [ApiController]
 [Route("api/bom")]
-[Authorize]
+// 20261227 DC-753 · DF-E-048-⑵ · DF-E-044-—
+// ⬛ 이전 문은 깃 이력
+[Authorize(Policy = "TenantOnly")]
 public class BomController : ControllerBase
 {
     private readonly IBomService _svc;
@@ -16,6 +19,7 @@ public class BomController : ControllerBase
     public BomController(IBomService svc) => _svc = svc;
 
     [HttpGet]
+    [RequirePermission("BOM", "view")]
     public async Task<IActionResult> GetList(CancellationToken ct)
     {
         var tid = HttpContext.Items["TenantId"]?.ToString();
@@ -24,6 +28,7 @@ public class BomController : ControllerBase
     }
 
     [HttpGet("by-item/{itemId}")]
+    [RequirePermission("BOM", "view")]
     public async Task<IActionResult> GetByItem(string itemId, CancellationToken ct)
     {
         var tid = HttpContext.Items["TenantId"]?.ToString();
@@ -38,6 +43,7 @@ public class BomController : ControllerBase
     /// 사장님 지시 (2026-04-26): 부족 다이얼로그 → OK 시 발주서 생성.
     /// </summary>
     [HttpGet("{id:guid}/auto-order-candidates")]
+    [RequirePermission("BOM", "view")]
     public async Task<IActionResult> GetAssembleAutoOrderCandidates(
         string id,
         [FromQuery] decimal produceQty,
@@ -52,6 +58,7 @@ public class BomController : ControllerBase
     }
 
     [HttpGet("{id:guid}")]
+    [RequirePermission("BOM", "view")]
     public async Task<IActionResult> Get(string id, CancellationToken ct)
     {
         var tid = HttpContext.Items["TenantId"]?.ToString();
@@ -62,6 +69,7 @@ public class BomController : ControllerBase
     }
 
     [HttpPost]
+    [RequirePermission("BOM", "create")]
     public async Task<IActionResult> Create([FromBody] CreateBomDto dto, CancellationToken ct)
     {
         var tid = HttpContext.Items["TenantId"]?.ToString();
@@ -78,6 +86,7 @@ public class BomController : ControllerBase
     }
 
     [HttpPut("{id:guid}")]
+    [RequirePermission("BOM", "update")]
     public async Task<IActionResult> Update(string id, [FromBody] CreateBomDto dto, CancellationToken ct)
     {
         var tid = HttpContext.Items["TenantId"]?.ToString();
@@ -94,7 +103,8 @@ public class BomController : ControllerBase
     }
 
     [HttpDelete("{id:guid}")]
-    [Authorize(Policy = "TenantAdminOnly")]
+    // ⬛ 이전 문(20261227): [Authorize(Policy = "TenantAdminOnly")]
+    [RequirePermission("BOM", "delete")]
     public async Task<IActionResult> Delete(string id, CancellationToken ct)
     {
         var tid = HttpContext.Items["TenantId"]?.ToString();
@@ -104,6 +114,7 @@ public class BomController : ControllerBase
     }
 
     [HttpPost("{id:guid}/register-item")]
+    [RequirePermission("BOM", "create")]
     public async Task<IActionResult> RegisterBomAsItem(string id, [FromBody] RegisterBomItemRequest req, CancellationToken ct)
     {
         var tid = HttpContext.Items["TenantId"]?.ToString();
@@ -125,6 +136,7 @@ public class BomController : ControllerBase
     }
 
     [HttpPost("{id:guid}/check-assemble")]
+    [RequirePermission("BOM", "view")]
     public async Task<IActionResult> CheckAssemble(string id, [FromBody] decimal produceQty, CancellationToken ct)
     {
         var tid = HttpContext.Items["TenantId"]?.ToString();
@@ -137,6 +149,7 @@ public class BomController : ControllerBase
     //   같은 Idempotency-Key+같은 본문 = 캐시 재응답(재고 무변경). 다른 키 = 정상 반복생산 통과(헌법 #20 보존).
     [HttpPost("assemble")]
     [IdempotencyKey]
+    [RequirePermission("BOM", "create")]
     public async Task<IActionResult> Assemble([FromBody] BomAssembleDto dto, CancellationToken ct)
     {
         var tid = HttpContext.Items["TenantId"]?.ToString();
@@ -156,6 +169,7 @@ public class BomController : ControllerBase
     // 멱등 보호 (작6, 2026-06-26): 생산과 동일 — 중복 해체 차단, 정상 반복해체 보존.
     [HttpPost("disassemble")]
     [IdempotencyKey]
+    [RequirePermission("BOM", "create")]
     public async Task<IActionResult> Disassemble([FromBody] BomAssembleDto dto, CancellationToken ct)
     {
         var tid = HttpContext.Items["TenantId"]?.ToString();
@@ -173,6 +187,7 @@ public class BomController : ControllerBase
     }
 
     [HttpGet("alerts")]
+    [RequirePermission("BOM", "view")]
     public async Task<IActionResult> GetAlerts(CancellationToken ct)
     {
         var tid = HttpContext.Items["TenantId"]?.ToString();
@@ -181,6 +196,7 @@ public class BomController : ControllerBase
     }
 
     [HttpPost("alerts/{alertId}/dismiss")]
+    [RequirePermission("BOM", "update")]
     public async Task<IActionResult> Dismiss(string alertId, CancellationToken ct)
     {
         var tid = HttpContext.Items["TenantId"]?.ToString();
@@ -197,6 +213,7 @@ public class BomController : ControllerBase
     /// 다른 안내를 띄워야 하기 때문이다(사장님 8/25 지시).
     /// </remarks>
     [HttpPost("alerts/{alertId}/order")]
+    [RequirePermission("BOM", "create")]
     public async Task<IActionResult> Order(string alertId, [FromQuery] bool autoReceive, CancellationToken ct)
     {
         var tid = HttpContext.Items["TenantId"]?.ToString();

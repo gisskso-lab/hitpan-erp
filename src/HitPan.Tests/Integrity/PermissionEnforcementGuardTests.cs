@@ -95,6 +95,29 @@ public class PermissionEnforcementGuardTests
             + "\n안 먹는 체크박스를 보여주면 관리자가 권한을 줬다고 믿는다.");
     }
 
+    /// <summary>🔴 G-14 (20261227 DC-753) — 서버가 보는 상품 · BOM 두 줄을 대표가 권한설정에서 켤 수 있고, 사원관리 권한표도 같은 코드를 쓴다.</summary>
+    [Fact(DisplayName = "G-14 🔴 권한설정에 「상품마스터」 · 「BOM 자재명세서」 줄이 보이고 사원관리 권한표가 같은 코드를 쓴다")]
+    public void 상품과_BOM_줄을_켤_수_있다()
+    {
+        static string Code(string src) => string.Join('\n', src.Replace("\r\n", "\n").Split('\n')
+            .Where(l => !l.TrimStart().StartsWith("//", StringComparison.Ordinal)));
+
+        var page = Code(PermissionPageSrc());
+        var start = page.IndexOf("EnforcedMenus = new(", StringComparison.Ordinal);
+        Assert.True(start > 0, "EnforcedMenus 선언이 있어야 한다");
+        var shown = Regex.Matches(page[start..page.IndexOf("};", start, StringComparison.Ordinal)], @"""([A-Z_]+)""")
+            .Select(m => m.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
+        Assert.Contains("BOM", shown);
+        Assert.Contains("ITEM", shown);
+        // 보여 줄 이름도 있어야 줄이 그려진다(VisibleMenus = ErpMenus 중 EnforcedMenus)
+        Assert.Contains("(\"BOM\", \"BOM 자재명세서\")", page);
+        Assert.Contains("(\"ITEM\", \"상품마스터\")", page);
+
+        var employee = Code(ReadSource("src", "HitPan.Web", "Pages", "Settings", "EmployeePage.razor.cs"));
+        Assert.Contains("(\"ITEM\", \"상품마스터\")", employee);
+        Assert.DoesNotContain("ITEM_MASTER", employee);
+    }
+
     // ══ 20261005작5 §8-8 V5-20 — 주소별 단계표 ══
     //   위 게이트는 「코드당 한 곳이라도 있으면」 판정이라, for-employee 의 [RequireUsersLevel(2)] 를 빼도
     //   같은 단계 주소(linkable·suspend·resume)가 가려 초록이었다(작업리뷰서 2차 2-3 실측).

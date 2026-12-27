@@ -3,6 +3,7 @@
 > 세움 PM 브라운킴 · 2026-12-01 · 상태 🟡 2판(코드에서 기계로 뽑음 · 🟢 [4] 검증이 잡은 닫힌 입구 14 를 갈라 냄 — 살아 있는 입구 443 · 나머지는 독립 검증 전)
 > 잰 자리 = 바닥 main `eb05fe48` 의 `src/HitPan.API/Controllers`. 동작 미측정.
 > 🟢 고침 2026-12-25(DC-753) — 직원 권한 문 12컨트롤러의 「막는 것」 · 줄 번호와 §2 표식 수(수금 · 회계 · 인사) · §3 숫자를 다시 셌다(코드에서 기계로). 나머지 줄은 `eb05fe48` 그대로. 닫은 번호 = `DF-E-009-④` · `DF-E-009-⑤` · `DF-E-253-⑴` · `DF-E-260-⑴` · `DF-E-241-⑶` · `DF-E-291-⑵`(이번 범위만) · `DF-E-030-⑵`(업체 잔액 칸).
+> 🟢 고침 2026-12-27(DC-753 · A-2) — 상품 · 규격 · BOM 세 컨트롤러의 「막는 것」 · 줄 번호와 §2 두 줄(상품마스터 · BOM 자재명세서 = 보임), §3 숫자를 코드에서 다시 셌다. 닫은 번호 = `DF-E-048-⑵` · `DF-E-044-—`(고침 · 직원 실측 전 · 세부는 비공개).
 > 🔴 **읽는 법** — 「막는 것」 = 클래스 표식 + 메서드 표식. 표식이 없다고 열린 것이 아니다: 입구 안에서 서버가 다시 판정하는 것(급여의 「본인 것만」 등)은 여기 안 보인다 — 기능정의서의 「업무 규칙」 칸을 본다. 「부르는 화면」 = 화면 · 워치독 · 설치기 소스에서 같은 주소 글자를 찾은 것. **「못 찾음」은 「없다」가 아니다**(조각을 이어 만든 주소는 안 잡힌다).
 > 시스템 사이 인터페이스(랜딩 · 백오피스 · 설치기 · 워치독)는 [`../02_기능정의/통합_기능정의서.md`](../02_기능정의/통합_기능정의서.md), 백오피스 입구 127은 [`../02_기능정의/백오피스_기능정의서.md`](../02_기능정의/백오피스_기능정의서.md) C-6.
 
@@ -25,9 +26,9 @@
 | `PURCHASE_ORDER` | 발주서 | 없음 | 감춤(대표 결재 2026-08-14 — DC-230) |
 | `SALES_ORDER` | 수주서 | 없음 | 감춤(대표 결재 2026-08-14 — DC-230) |
 | `PURCHASE` | 매입명세서 | 없음 | 감춤(대표 결재 2026-08-14 — DC-230) |
-| `ITEM` | 상품마스터 | 없음 | 감춤(대표 결재 2026-08-14 — DC-230) |
+| `ITEM` | 상품마스터 | 표식 10 | 보임 |
 | `PARTNER` | 업체마스터 | 없음 | 감춤(대표 결재 2026-08-14 — DC-230) |
-| `BOM` | BOM 자재명세서 | 없음 | 감춤(대표 결재 2026-08-14 — DC-230) |
+| `BOM` | BOM 자재명세서 | 표식 14 | 보임 |
 | `STOCK` | 재고현황 | 없음 | 감춤(대표 결재 2026-08-14 — DC-230) |
 | `LEDGER` | 원장 | 없음 | 감춤(대표 결재 2026-08-14 — DC-230) |
 | `COLLECTION` | 수금 | 표식 6 | 보임 |
@@ -51,10 +52,10 @@
 
 | 막는 것 | 입구 |
 |---|---|
-| 대표 · 관리자 | 126 |
-| 로그인만 | 74 |
-| 회사 사람 누구나 | 66 |
-| 권한 표식(메뉴 코드) | 82 |
+| 대표 · 관리자 | 120 |
+| 로그인만 | 57 |
+| 회사 사람 누구나 | 65 |
+| 권한 표식(메뉴 코드) | 106 |
 | 판매 역할 | 40 |
 | 구매 역할 | 19 |
 | 익명 | 18 |
@@ -202,20 +203,20 @@
 
 | 방식 · 주소 | 메서드 | 막는 것 | 부르는 화면 · 프로그램 | 기능 |
 |---|---|---|---|---|
-| GET `/api/bom` | `GetList` :19 | Authorize | `BomService.cs` | 047~052 (컨트롤러) |
-| GET `/api/bom/by-item/{itemId}` | `GetByItem` :27 | Authorize | `BomService.cs` | 047~052 (컨트롤러) |
-| GET `/api/bom/{id:guid}/auto-order-candidates` | `GetAssembleAutoOrderCandidates` :41 | Authorize | `BomService.cs` | 047~052 (컨트롤러) |
-| GET `/api/bom/{id:guid}` | `Get` :55 | Authorize | `BomService.cs` | 049 · 050 |
-| POST `/api/bom` | `Create` :65 | Authorize | `BomService.cs` | 048 |
-| PUT `/api/bom/{id:guid}` | `Update` :81 | Authorize | `BomService.cs` | 048 |
-| DELETE `/api/bom/{id:guid}` | `Delete` :98 | Authorize + Authorize(TenantAdminOnly) | `BomService.cs` | 048 |
-| POST `/api/bom/{id:guid}/register-item` | `RegisterBomAsItem` :107 | Authorize | `BomService.cs` | 049 |
-| POST `/api/bom/{id:guid}/check-assemble` | `CheckAssemble` :128 | Authorize | `BomService.cs` | 050 |
-| POST `/api/bom/assemble` | `Assemble` :140 | Authorize | `BomService.cs` | 050 |
-| POST `/api/bom/disassemble` | `Disassemble` :159 | Authorize | `BomService.cs` | 051 |
-| GET `/api/bom/alerts` | `GetAlerts` :176 | Authorize | `BomService.cs` | 052 · 242 |
-| POST `/api/bom/alerts/{alertId}/dismiss` | `Dismiss` :184 | Authorize | `BomService.cs` | 052 |
-| POST `/api/bom/alerts/{alertId}/order` | `Order` :200 | Authorize | `BomService.cs` | 052 |
+| GET `/api/bom` | `GetList` :23 | Authorize(TenantOnly) + RequirePermission(BOM, view) | `BomService.cs` | 047~052 (컨트롤러) |
+| GET `/api/bom/by-item/{itemId}` | `GetByItem` :32 | Authorize(TenantOnly) + RequirePermission(BOM, view) | `BomService.cs` | 047~052 (컨트롤러) |
+| GET `/api/bom/{id:guid}/auto-order-candidates` | `GetAssembleAutoOrderCandidates` :47 | Authorize(TenantOnly) + RequirePermission(BOM, view) | `BomService.cs` | 047~052 (컨트롤러) |
+| GET `/api/bom/{id:guid}` | `Get` :62 | Authorize(TenantOnly) + RequirePermission(BOM, view) | `BomService.cs` | 049 · 050 |
+| POST `/api/bom` | `Create` :73 | Authorize(TenantOnly) + RequirePermission(BOM, create) | `BomService.cs` | 048 |
+| PUT `/api/bom/{id:guid}` | `Update` :90 | Authorize(TenantOnly) + RequirePermission(BOM, update) | `BomService.cs` | 048 |
+| DELETE `/api/bom/{id:guid}` | `Delete` :108 | Authorize(TenantOnly) + RequirePermission(BOM, delete) | `BomService.cs` | 048 |
+| POST `/api/bom/{id:guid}/register-item` | `RegisterBomAsItem` :118 | Authorize(TenantOnly) + RequirePermission(BOM, create) | `BomService.cs` | 049 |
+| POST `/api/bom/{id:guid}/check-assemble` | `CheckAssemble` :140 | Authorize(TenantOnly) + RequirePermission(BOM, view) | `BomService.cs` | 050 |
+| POST `/api/bom/assemble` | `Assemble` :153 | Authorize(TenantOnly) + RequirePermission(BOM, create) | `BomService.cs` | 050 |
+| POST `/api/bom/disassemble` | `Disassemble` :173 | Authorize(TenantOnly) + RequirePermission(BOM, create) | `BomService.cs` | 051 |
+| GET `/api/bom/alerts` | `GetAlerts` :191 | Authorize(TenantOnly) + RequirePermission(BOM, view) | `BomService.cs` | 052 · 242 |
+| POST `/api/bom/alerts/{alertId}/dismiss` | `Dismiss` :200 | Authorize(TenantOnly) + RequirePermission(BOM, update) | `BomService.cs` | 052 |
+| POST `/api/bom/alerts/{alertId}/order` | `Order` :217 | Authorize(TenantOnly) + RequirePermission(BOM, create) | `BomService.cs` | 052 |
 
 ### CertificateController — `CertificateController.cs`
 
@@ -479,24 +480,24 @@
 
 | 방식 · 주소 | 메서드 | 막는 것 | 부르는 화면 · 프로그램 | 기능 |
 |---|---|---|---|---|
-| GET `/api/items` | `GetList` :22 | Authorize + Authorize(TenantOnly) | `ItemMasterService.cs` | 040 |
-| GET `/api/items/groups` | `GetGroups` :41 | Authorize + Authorize(TenantOnly) | 못 찾음 | 043 |
-| GET `/api/items/{id}/special-prices` | `GetSpecialPrices` :55 | Authorize + Authorize(TenantOnly) | `ItemMasterService.cs` | 045 |
-| PUT `/api/items/{id}/special-prices` | `UpsertSpecialPrice` :69 | Authorize + Authorize(TenantAdminOnly) | `ItemMasterService.cs` | 045 |
-| DELETE `/api/items/{id}/special-prices/{priceId}` | `DeleteSpecialPrice` :83 | Authorize + Authorize(TenantAdminOnly) | `ItemMasterService.cs` | 045 |
-| GET `/api/items/{id}` | `Get` :98 | Authorize + Authorize(TenantOnly) | `ItemMasterService.cs` | 040 |
-| POST `/api/items` | `Create` :117 | Authorize + Authorize(TenantAdminOnly) | `ItemMasterService.cs` | 041 |
-| PUT `/api/items/{id}` | `Update` :138 | Authorize + Authorize(TenantAdminOnly) | `ItemMasterService.cs` | 041 |
-| DELETE `/api/items/{id}` | `Delete` :159 | Authorize + Authorize(TenantAdminOnly) | `ItemMasterService.cs` | 042 |
+| GET `/api/items` | `GetList` :26 | Authorize(TenantOnly) | `ItemMasterService.cs` | 040 |
+| GET `/api/items/groups` | `GetGroups` :45 | Authorize(TenantOnly) | 못 찾음 | 043 |
+| GET `/api/items/{id}/special-prices` | `GetSpecialPrices` :60 | Authorize(TenantOnly) + RequirePermission(ITEM, view) | `ItemMasterService.cs` | 045 |
+| PUT `/api/items/{id}/special-prices` | `UpsertSpecialPrice` :75 | Authorize(TenantOnly) + RequirePermission(ITEM, update) | `ItemMasterService.cs` | 045 |
+| DELETE `/api/items/{id}/special-prices/{priceId}` | `DeleteSpecialPrice` :90 | Authorize(TenantOnly) + RequirePermission(ITEM, delete) | `ItemMasterService.cs` | 045 |
+| GET `/api/items/{id}` | `Get` :106 | Authorize(TenantOnly) + RequirePermission(ITEM, view) | `ItemMasterService.cs` | 040 |
+| POST `/api/items` | `Create` :126 | Authorize(TenantOnly) + RequirePermission(ITEM, create) | `ItemMasterService.cs` | 041 |
+| PUT `/api/items/{id}` | `Update` :148 | Authorize(TenantOnly) + RequirePermission(ITEM, update) | `ItemMasterService.cs` | 041 |
+| DELETE `/api/items/{id}` | `Delete` :170 | Authorize(TenantOnly) + RequirePermission(ITEM, delete) | `ItemMasterService.cs` | 042 |
 
 ### ItemSpecController — `ItemSpecController.cs`
 
 | 방식 · 주소 | 메서드 | 막는 것 | 부르는 화면 · 프로그램 | 기능 |
 |---|---|---|---|---|
-| GET `/api/items/{itemId}/specs` | `Get` :26 | Authorize | `ItemSpecAutocomplete.razor` · `ItemSpecManager.razor` | 044 (컨트롤러) |
-| POST `/api/items/{itemId}/specs` | `Create` :37 | Authorize | `ItemSpecAutocomplete.razor` · `ItemSpecManager.razor` | 044 (컨트롤러) |
-| PUT `/api/items/{itemId}/specs/{specId}` | `Update` :56 | Authorize | `ItemSpecManager.razor` | 044 (컨트롤러) |
-| DELETE `/api/items/{itemId}/specs/{specId}` | `Deactivate` :75 | Authorize | `ItemSpecManager.razor` | 044 (컨트롤러) |
+| GET `/api/items/{itemId}/specs` | `Get` :30 | Authorize(TenantOnly) | `ItemSpecAutocomplete.razor` · `ItemSpecManager.razor` | 044 (컨트롤러) |
+| POST `/api/items/{itemId}/specs` | `Create` :42 | Authorize(TenantOnly) + RequirePermission(ITEM, create) | `ItemSpecAutocomplete.razor` · `ItemSpecManager.razor` | 044 (컨트롤러) |
+| PUT `/api/items/{itemId}/specs/{specId}` | `Update` :62 | Authorize(TenantOnly) + RequirePermission(ITEM, update) | `ItemSpecManager.razor` | 044 (컨트롤러) |
+| DELETE `/api/items/{itemId}/specs/{specId}` | `Deactivate` :86 | Authorize(TenantOnly) + RequirePermission(ITEM, delete) | `ItemSpecManager.razor` | 044 (컨트롤러) |
 
 ### LaborContractController — `LaborContractController.cs`
 
