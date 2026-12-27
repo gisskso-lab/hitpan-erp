@@ -111,6 +111,9 @@ public sealed class PartnerService : IPartnerService
             throw new InvalidOperationException("할인율은 0~100% 범위여야 합니다.");
         }
 
+        // 20261227 (DF-E-035-—) — 지운 단가(is_active = 0)를 다시 넣으면 다시 켠다. 종전에는 값만 바뀌고 꺼진 채 남아 목록에 안 보였다.
+        //   켜질 때만 기간을 비운다(새로 넣을 때와 같게). 켜져 있던 줄의 기간은 그대로 둔다.
+        //   is_active = 1 은 맨 뒤여야 한다. 앞에 두면 기간 두 칸이 이미 켜진 값을 본다.
         const string sql = """
                            INSERT INTO partner_special_prices
                              (id, tenant_id, partner_id, item_id,
@@ -134,7 +137,10 @@ public sealed class PartnerService : IPartnerService
                              unit             = @Unit,
                              last_supply_date = @LastSupplyDate,
                              updated_by       = @UserId,
-                             updated_at       = NOW(6)
+                             updated_at       = NOW(6),
+                             start_date       = IF(is_active = 0, NULL, start_date),
+                             end_date         = IF(is_active = 0, NULL, end_date),
+                             is_active        = 1
                            """;
 
         await _db.ExecuteAsync(new CommandDefinition(

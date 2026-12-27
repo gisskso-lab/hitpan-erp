@@ -46,7 +46,8 @@ else
 
         @* 작지① 잔여: 상품 규격 1:N CRUD (사장님 작업지시 2026-05-31) *@
         <MudItem xs="12">
-            <ItemSpecManager ItemId="@Id" />
+            @* [종전] <ItemSpecManager ItemId="@Id" /> *@
+            <ItemSpecManager ItemId="@Id" DefaultSpecChanged="OnDefaultSpecChanged" SpecTurnedOff="OnSpecTurnedOff" />
         </MudItem>
 
         <MudItem xs="12" md="6">
@@ -153,6 +154,18 @@ else
         }
 
         _loading = false;
+    }
+
+    // 20261227 (DF-E-044-⑵) — 규격 목록에서 바꾼 것을 「기본 규격」 칸에도 채운다. 안 채우면 [저장]이 옛 값으로 되돌린다.
+    private void OnDefaultSpecChanged(string specValue) => _model.Spec = specValue;
+
+    // 서버와 같다 — 끈 값과 같을 때만 비우고, 손으로 적은 다른 값은 그대로 둔다.
+    private void OnSpecTurnedOff(string specValue)
+    {
+        if (string.Equals(_model.Spec?.Trim(), specValue.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            _model.Spec = null;
+        }
     }
 
     private async Task SaveAsync()
