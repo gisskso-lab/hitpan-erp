@@ -514,6 +514,12 @@ public class BomService : IBomService
     public async Task AssembleAsync(BomAssembleDto dto, string tenantId, string userId, CancellationToken ct = default)
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
+
+        // 🔴 20261227 A-2 묶음 1 (DF-E-050-④ · DF-E-051-⑵) — 이 회차의 업무 날짜를 **한 번만** 정한다.
+        //    종전엔 재고 원장 = CURDATE()(DB 서버 시간대), 분개 = DateTime.UtcNow(UTC) 라 두 장부의 날짜가 갈렸다.
+        //    한국 오전 0~9시에는 분개가 전날로 적혔다. 이미 적힌 줄은 고치지 않는다(헌법 #3).
+        var workDate = BusinessDate.Today;
+
         var check = await CheckAssembleAsync(dto.BomId, dto.ProduceQty, tenantId, ct).ConfigureAwait(false);
         var bom = await GetAsync(dto.BomId, tenantId, ct).ConfigureAwait(false) ?? throw new InvalidOperationException("BOM을 찾을 수 없습니다.");
 
@@ -702,30 +708,34 @@ public class BomService : IBomService
                 var qtySum = matGrp.Sum(m => m.UsedQty);
                 var costSum = matGrp.Sum(m => m.UsedQty * m.UnitCost);
                 var avgCost = qtySum != 0m ? costSum / qtySum : matGrp.First().UnitCost;
+                // 옛 값: ledger_date = CURDATE(), ym = DATE_FORMAT(CURDATE(),'%Y-%m') → workDate 하나로(20261227 A-2 묶음 1)
                 await _db.ExecuteAsync(new CommandDefinition(
                     """
                     INSERT INTO stock_ledger (tenant_id, item_id, warehouse_id, ledger_date, ym,
                       move_type, source_type, source_id, doc_no, qty_in, qty_out, unit_cost, supply_amount)
-                    VALUES (@TenantId, @ItemId, @WarehouseId, CURDATE(), DATE_FORMAT(CURDATE(),'%Y-%m'),
+                    VALUES (@TenantId, @ItemId, @WarehouseId, @LedgerDate, DATE_FORMAT(@LedgerDate,'%Y-%m'),
                       'out', 'bom_production', @BomId, @DocNo, 0, @Qty, @Cost, @Supply)
                     """,
                     new { TenantId = tenantId, ItemId = matGrp.Key,
                           // 🔴 실제로 뺀 창고를 그대로 남긴다(작20) — 원장과 재고가 다른 창고를
                           //    가리키면 재고 정합성 검사가 거짓 경보를 낸다(9/3 작18 에서 겪은 자리).
                           WarehouseId = materialWarehouses.TryGetValue(matGrp.Key, out var mw) ? mw : defaultWarehouseId,
-                          BomId = productionRunId, DocNo = ledgerDocNo, Qty = qtySum, Cost = avgCost, Supply = costSum },
+                          BomId = productionRunId, DocNo = ledgerDocNo, Qty = qtySum, Cost = avgCost, Supply = costSum,
+                          LedgerDate = workDate },
                     transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
             }
             // 완성품 입고
+            // 옛 값: ledger_date = CURDATE() → workDate (자재 출고 줄 · 분개와 같은 값)
             await _db.ExecuteAsync(new CommandDefinition(
                 """
                 INSERT INTO stock_ledger (tenant_id, item_id, warehouse_id, ledger_date, ym,
                   move_type, source_type, source_id, doc_no, qty_in, qty_out, unit_cost, supply_amount)
-                VALUES (@TenantId, @ItemId, @WarehouseId, CURDATE(), DATE_FORMAT(CURDATE(),'%Y-%m'),
+                VALUES (@TenantId, @ItemId, @WarehouseId, @LedgerDate, DATE_FORMAT(@LedgerDate,'%Y-%m'),
                   'in', 'bom_production', @BomId, @DocNo, @Qty, 0, @Cost, @Qty * @Cost)
                 """,
                 new { TenantId = tenantId, ItemId = bom.ProductItemId, WarehouseId = productWarehouseId,
-                      BomId = productionRunId, DocNo = ledgerDocNo, Qty = dto.ProduceQty, Cost = unitProductionCost },
+                      BomId = productionRunId, DocNo = ledgerDocNo, Qty = dto.ProduceQty, Cost = unitProductionCost,
+                      LedgerDate = workDate },
                 transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
 
             // 회계 기표 — BOM 생산 원가 반영 (INSERT ONLY)
@@ -745,7 +755,8 @@ public class BomService : IBomService
                     tenantId,
                     productionRunId,
                     $"{bom.BomName}(BOM:{dto.BomId})",
-                    DateTime.UtcNow,
+                    // DateTime.UtcNow,   ← 옛 값. 한국 오전 0~9시에 분개 번호 · 날짜 · 월이 전날이 됐다(DF-E-050-④)
+                    workDate,
                     totalMaterialCost,
                     userId,
                     ct);
@@ -788,6 +799,11 @@ public class BomService : IBomService
     public async Task DisassembleAsync(BomAssembleDto dto, string tenantId, string userId, CancellationToken ct = default)
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
+        // 🔴 20261227 A-2 묶음 1 (DF-E-050-④ · DF-E-051-⑵) — 이 회차의 업무 날짜를 **한 번만** 정한다(조립과 같은 규칙).
+        //    종전엔 재고 원장 = CURDATE()(DB 서버 시간대), 분개 = DateTime.UtcNow(UTC) 라 두 장부의 날짜가 갈렸다.
+        //    한국 오전 0~9시에는 분개가 전날로 적혔다. 이미 적힌 줄은 고치지 않는다(헌법 #3).
+        var workDate = BusinessDate.Today;
+
         var bom = await GetAsync(dto.BomId, tenantId, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException("BOM을 찾을 수 없습니다.");
 
@@ -836,11 +852,16 @@ public class BomService : IBomService
             var ledgerDocNo = bom.BomName.Length > 20 ? bom.BomName[..20] : bom.BomName;
 
             // 완제품의 현재 매입단가 = unit cost (Reverse 시 자재 단가 복원에 사용)
+            // 🔴 20261227 A-2 묶음 1 (DF-E-051-⑵) — items 표에는 avg_cost 칸이 없다(그 칸은 item_stock 에 있다).
+            //    그래서 해체가 늘 "Unknown column 'avg_cost'" 로 실패했다. 자재 쪽 글과 같게 맞춘다.
+            // "SELECT COALESCE(purchase_price, cost_price, avg_cost, 0) FROM items WHERE item_id=@Pid",   ← 옛 글
             var unitProductionCost = await _db.QueryFirstOrDefaultAsync<decimal>(new CommandDefinition(
-                "SELECT COALESCE(purchase_price, cost_price, avg_cost, 0) FROM items WHERE item_id=@Pid",
+                "SELECT COALESCE(purchase_price, cost_price, 0) FROM items WHERE item_id=@Pid",
                 new { Pid = bom.ProductItemId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
 
             // 1) 완제품 재고 차감 (OUT)
+            // 🔴 20261227 A-2 묶음 1 — 조정 기록에 창고 조건을 더했다(조립 · 자재 쪽에는 이미 있던 조건).
+            //    없으면 완제품이 창고 둘에 있을 때 기록이 두 줄 생기고 한 줄은 다른 창고의 수량을 적는다.
             await _db.ExecuteAsync(new CommandDefinition(
                 """
                 INSERT INTO stock_adjust_logs (
@@ -851,7 +872,7 @@ public class BomService : IBomService
                   COALESCE(current_qty, 0), COALESCE(current_qty, 0) - @Qty, @Qty * -1,
                   COALESCE(avg_cost, 0), COALESCE(avg_cost, 0), @Reason, @UserId, NOW(6)
                 FROM item_stock
-                WHERE tenant_id=@TenantId AND item_id=@ItemId
+                WHERE tenant_id=@TenantId AND item_id=@ItemId AND warehouse_id=@WarehouseId
                 """,
                 new
                 {
@@ -874,15 +895,17 @@ public class BomService : IBomService
                     $"완제품 재고 부족: 품목 {bom.ProductItemId}, 필요 수량 {dto.ProduceQty}. BOM 해체를 중단합니다.");
 
             // 완제품 OUT 원장 (Reverse IN)
+            // 옛 값: ledger_date = CURDATE() → workDate (자재 복귀 줄 · 역분개와 같은 값)
             await _db.ExecuteAsync(new CommandDefinition(
                 """
                 INSERT INTO stock_ledger (tenant_id, item_id, warehouse_id, ledger_date, ym,
                   move_type, source_type, source_id, doc_no, qty_in, qty_out, unit_cost, supply_amount, memo)
-                VALUES (@TenantId, @ItemId, @WarehouseId, CURDATE(), DATE_FORMAT(CURDATE(),'%Y-%m'),
+                VALUES (@TenantId, @ItemId, @WarehouseId, @LedgerDate, DATE_FORMAT(@LedgerDate,'%Y-%m'),
                   'out', 'bom_disassemble', @BomId, @DocNo, 0, @Qty, @Cost, @Qty * @Cost, 'BOM 해체 (Reverse IN)')
                 """,
                 new { TenantId = tenantId, ItemId = bom.ProductItemId, WarehouseId = productWarehouseId,
-                      BomId = disassembleRunId, DocNo = ledgerDocNo, Qty = dto.ProduceQty, Cost = unitProductionCost },
+                      BomId = disassembleRunId, DocNo = ledgerDocNo, Qty = dto.ProduceQty, Cost = unitProductionCost,
+                      LedgerDate = workDate },
                 transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
 
             // 2) 각 자재 재고 복귀 (IN)
@@ -947,15 +970,17 @@ public class BomService : IBomService
                     transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
 
                 // 자재 IN 원장 (Reverse OUT)
+                // 옛 값: ledger_date = CURDATE() → workDate
                 await _db.ExecuteAsync(new CommandDefinition(
                     """
                     INSERT INTO stock_ledger (tenant_id, item_id, warehouse_id, ledger_date, ym,
                       move_type, source_type, source_id, doc_no, qty_in, qty_out, unit_cost, supply_amount, memo)
-                    VALUES (@TenantId, @ItemId, @WarehouseId, CURDATE(), DATE_FORMAT(CURDATE(),'%Y-%m'),
+                    VALUES (@TenantId, @ItemId, @WarehouseId, @LedgerDate, DATE_FORMAT(@LedgerDate,'%Y-%m'),
                       'in', 'bom_disassemble', @BomId, @DocNo, @Qty, 0, @Cost, @Qty * @Cost, 'BOM 해체 자재복귀 (Reverse OUT)')
                     """,
                     new { TenantId = tenantId, ItemId = item.MaterialItemId, WarehouseId = matWarehouseId,
-                          BomId = disassembleRunId, DocNo = ledgerDocNo, Qty = requiredQty, Cost = matUnitCost },
+                          BomId = disassembleRunId, DocNo = ledgerDocNo, Qty = requiredQty, Cost = matUnitCost,
+                          LedgerDate = workDate },
                     transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
             }
 
@@ -972,7 +997,8 @@ public class BomService : IBomService
                     tenantId,
                     disassembleRunId,
                     $"{bom.BomName}(BOM:{dto.BomId})",
-                    DateTime.UtcNow,
+                    // DateTime.UtcNow,   ← 옛 값. 한국 오전 0~9시에 분개 번호 · 날짜 · 월이 전날이 됐다(DF-E-050-④)
+                    workDate,
                     unitProductionCost * dto.ProduceQty,
                     userId,
                     ct);
