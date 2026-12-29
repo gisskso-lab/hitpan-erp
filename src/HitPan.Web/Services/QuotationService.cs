@@ -106,7 +106,7 @@ public sealed class QuotationService(HttpClient http, ILogger<QuotationService> 
                     TaxType = LineTaxType.OfVoucher(body.Status, x.VatAmount),
                     Note = x.Memo ?? string.Empty
                 };
-                line.RecalculateAmount();
+                line.WithSaved(x.Amount, x.VatAmount).RecalculateAmount();
                 return line;
             }).ToList();
 

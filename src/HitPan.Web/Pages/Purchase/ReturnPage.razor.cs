@@ -49,8 +49,11 @@ public partial class ReturnPage : ComponentBase
     private bool CanConfirmReturn => IsSalesReturnLines ? _salesReturnRole : _purchase.Actions.Update;
     private bool CanCancelReturn => IsSalesReturnLines ? _salesReturnRole : _purchase.Actions.Delete;
 
+    [Inject] private SettingsService SettingsSvc { get; set; } = default!;
+
     protected override async Task OnInitializedAsync()
     {
+        await SettingsSvc.LoadVatRoundingAsync();   // 화면의 세금 셈을 회사 설정에 맞춘다(20261230 D9 2번)
         _purchase = (await new AccountLinkApi(Http, LinkLog).GetMenuAccessAsync(AuthState, "PURCHASE"))[0];
         var user = (await AuthState.GetAuthenticationStateAsync()).User;
         _salesReturnRole = user.IsInRole("tenant_admin") || user.IsInRole("purchase_manager");
@@ -374,6 +377,8 @@ public partial class ReturnPage : ComponentBase
             if (TabService.ActiveTabId is { } tabId) TabService.SetTabDirty(tabId, false);
             RecalculateSummary();
             RefreshWorkflow();
+            // 마지막 반품은 서버가 남은 공급가와 세금으로 맞춘다. 저장된 값을 다시 읽어 보인다(20261230 D9 2번).
+            if (!_isNew && !string.IsNullOrWhiteSpace(_draft.Id)) await LoadReturnAsync(_draft.Id, isSalesReturn, announce: false);
         }
         catch (Exception ex)
         {
@@ -730,7 +735,7 @@ public partial class ReturnPage : ComponentBase
                     TaxType = LineTaxType.OfSource(it.SupplyAmount, it.VatAmount),   // 돌려줄 세금은 원 거래 · 저장된 반품을 따른다
                     Warehouse = it.WarehouseId ?? string.Empty,
                     IsPlaceholder = false
-                });
+                }.WithSaved(it.SupplyAmount, it.VatAmount));
                 no++;
             }
             lines.Add(new DeliveryLineModel { No = no, RowNo = no, IsPlaceholder = true });
@@ -777,7 +782,7 @@ public partial class ReturnPage : ComponentBase
     }
 
     /// <summary>서버에서 반품 단건을 읽어 편집 화면에 주입한다. 14차 P0 봉합(B안): 매출/매입 분기.</summary>
-    private async Task LoadReturnAsync(string returnId, bool isSalesReturn = false)
+    private async Task LoadReturnAsync(string returnId, bool isSalesReturn = false, bool announce = true)
     {
         // 20261229 결함 39 — 판매반품은 전용 읽기로 사유 · 원 거래명세서 · 줄 이음 · 파손까지 담는다.
         var sales = isSalesReturn ? await DeliveryService.GetSalesReturnDetailForSalesAsync(returnId) : null;
@@ -810,7 +815,7 @@ public partial class ReturnPage : ComponentBase
                 TaxType = LineTaxType.OfReturn(detail.Status, it.SupplyAmount, it.VatAmount, hasSource: !string.IsNullOrEmpty(isSalesReturn ? sales?.DeliveryId : detail.ReceiptId)),   // 돌려줄 세금은 원 거래 · 저장된 반품을 따른다
                 Warehouse = it.WarehouseId ?? string.Empty,
                 IsPlaceholder = false
-            });
+            }.WithSaved(it.SupplyAmount, it.VatAmount));
         }
 
         if (sales is not null)
@@ -862,7 +867,7 @@ public partial class ReturnPage : ComponentBase
             TabService.UpdateSubTitle(tabId, _draft.SalesCompany);
         }
 
-        Snackbar.Add($"[{detail.ReturnNo}] 불러왔습니다.", Severity.Info);
+        if (announce) Snackbar.Add($"[{detail.ReturnNo}] 불러왔습니다.", Severity.Info);
         await InvokeAsync(StateHasChanged);
     }
 

@@ -32,11 +32,23 @@ public sealed class DeliveryLineModel
     }
 
     public decimal UnitPrice { get; set; }
-    public decimal Amount => LineTax.SupplyOf(Quantity, UnitPrice);
+    private SavedLineAmount? _saved;
+
+    /// <summary>서버에 저장된 공급가와 세금을 담는다. 품목 · 수량 · 단가를 고치면 다시 셈한다.</summary>
+    public DeliveryLineModel WithSaved(decimal supply, decimal vat)
+    {
+        _saved = new SavedLineAmount(ItemId, Quantity, UnitPrice, 0m, supply, vat);
+        return this;
+    }
+
+    private SavedLineAmount? SavedNow => _saved is { } s && s.Fits(ItemId, Quantity, UnitPrice) ? s : null;
+
+    public decimal Amount => SavedNow?.Supply ?? LineTax.SupplyOf(Quantity, UnitPrice);
     /// <summary>품목의 세금 구분. 비어 있으면 과세로 셈한다(20261229 결함 49). 채우는 곳은 품목 고르기와 <c>LineTaxType</c>.</summary>
     public string? TaxType { get; set; }
 
-    public decimal VatAmount => LineTax.VatOf(Amount, TaxType, HitPan.Web.Services.VatRounding.Current);
+    public decimal VatAmount => SavedNow?.VatFor(TaxType, HitPan.Web.Services.VatRounding.Current)
+                                ?? LineTax.VatOf(Amount, TaxType, HitPan.Web.Services.VatRounding.Current);
     public decimal Total => Amount + VatAmount;
     public string Note { get; set; } = string.Empty;
 
@@ -85,7 +97,7 @@ public sealed class DeliveryLineModel
 
     /// <summary>서버가 준 거래명세서 줄을 화면 줄로 옮긴다. 줄 번호와 창고도 담는다(20261229 결함 33).</summary>
     /// <param name="status">전표 상태. 확정된 전표는 저장된 세금대로 보인다(결함 49).</param>
-    public static DeliveryLineModel FromDetail(DeliveryItemDto x, int no, string? status = null) => new()
+    public static DeliveryLineModel FromDetail(DeliveryItemDto x, int no, string? status = null) => new DeliveryLineModel
     {
         ItemId = x.ItemId,
         DeliveryItemId = x.DeliveryItemId,
@@ -100,7 +112,7 @@ public sealed class DeliveryLineModel
         Note = x.Memo ?? "",
         Warehouse = x.WarehouseId ?? "",
         LineAssignee = ""
-    };
+    }.WithSaved(x.Amount, x.VatAmount);
 
     /// <summary>「고쳐 저장」에 실을 줄. 줄 번호와 창고를 되돌려 보내야 수주 이음과 창고가 지켜진다(20261229 결함 33).</summary>
     public DeliveryItemDto ToUpdateItem() => new()

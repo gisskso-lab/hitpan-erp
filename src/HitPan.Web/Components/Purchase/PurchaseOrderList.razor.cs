@@ -284,12 +284,6 @@ public partial class PurchaseOrderList : ComponentBase
         _selectedTotal = _selectedRows.Sum(x => x.TotalAmount);
         _selectedVat = _selectedRows.Sum(x => x.VatAmount);
 
-        // 부가세가 모두 0이면 합계에서 10% 역산한다.
-        if (_selectedTotal > 0m && _selectedVat == 0m)
-        {
-            _selectedVat = Math.Round(_selectedTotal / 11m, 0);
-        }
-
         _selectedSupply = _selectedTotal - _selectedVat;
     }
 
