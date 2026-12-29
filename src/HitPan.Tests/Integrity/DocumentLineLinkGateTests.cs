@@ -110,4 +110,15 @@ public sealed class DocumentLineLinkGateTests
         Assert.Contains($"{lineId} = x.DeliveryItemId", code);
         Assert.Contains("line.DeliveryItemId = null", code);   // 복사본
     }
+
+    [Fact(DisplayName = "결함 37 매입반품 화면 — 불러온 매입 번호를 보내고, 새 전표 · 복사 · 업체 바꿈이면 비움")]
+    public void ReturnPage_SendsSourceReceipt()
+    {
+        var code = SourceText.StripComments(File.ReadAllText(RepoFile("src", "HitPan.Web", "Pages", "Purchase", "ReturnPage.razor.cs")));
+        Assert.Contains("receiptId = _returnType == \"sales_return\" ? null : _sourceReceiptId,", code);
+        Assert.Contains("_sourceReceiptId = receiptId;", code);
+        Assert.Matches(@"void ClearLoadedReturn\(\)\s*\{[^}]*_sourceReceiptId = null;", code);
+        Assert.Matches(@"_draft\.PartnerId, matched\.PartnerId[^;]*\) _sourceReceiptId = null;", code);
+        Assert.DoesNotContain("실패: {resp.StatusCode}", code);
+    }
 }

@@ -120,6 +120,8 @@ public partial class ReturnPage : ComponentBase
         var matched = _partnerCache.FirstOrDefault(p => p.PartnerName == value);
         if (matched is not null)
         {
+            // 20261229 결함 37 — 업체를 바꾸면 불러온 매입의 반품이 아니다.
+            if (!string.Equals(_draft.PartnerId, matched.PartnerId, StringComparison.OrdinalIgnoreCase)) _sourceReceiptId = null;
             _draft.PartnerId = matched.PartnerId;
         }
 
@@ -220,6 +222,8 @@ public partial class ReturnPage : ComponentBase
         //   화면 입력값을 그대로 전송한다(워크플로우는 정상이었고 사유 주석만 유실되던 결함).
         var payload = new
         {
+            // 20261229 결함 37 — 어느 매입의 반품인지 보낸다. 서버가 산 수량 · 남은 반품 수량을 이것으로 본다.
+            receiptId = _returnType == "sales_return" ? null : _sourceReceiptId,
             partnerId = partner.PartnerId,
             returnDate = _draft.SalesDate,
             memo = _draft.Memo,
@@ -244,7 +248,8 @@ public partial class ReturnPage : ComponentBase
                 var resp = await Http.PostAsJsonAsync(basePath, payload);
                 if (!resp.IsSuccessStatusCode)
                 {
-                    Snackbar.Add($"{docLabel} 저장 실패: {resp.StatusCode}", Severity.Error);
+                    var body = await resp.Content.ReadAsStringAsync();
+                    Snackbar.Add($"{docLabel} 저장 불가 — {ApiErrorText.Extract(body, (int)resp.StatusCode)}", Severity.Error);
                     return;
                 }
                 var created = await resp.Content.ReadFromJsonAsync<ReturnCreatedResponse>();
@@ -265,7 +270,8 @@ public partial class ReturnPage : ComponentBase
                 var resp = await Http.PutAsJsonAsync($"{basePath}/{_draft.Id}", payload);
                 if (!resp.IsSuccessStatusCode)
                 {
-                    Snackbar.Add($"{docLabel} 수정 실패: {resp.StatusCode}", Severity.Error);
+                    var body = await resp.Content.ReadAsStringAsync();
+                    Snackbar.Add($"{docLabel} 수정 불가 — {ApiErrorText.Extract(body, (int)resp.StatusCode)}", Severity.Error);
                     return;
                 }
                 Snackbar.Add($"{docLabel}을 수정했습니다.", Severity.Success);
@@ -420,6 +426,9 @@ public partial class ReturnPage : ComponentBase
     /// <summary>위 전표가 판매반품인가 — 읽어 온 목록 종(또는 저장한 경로)에서 정한다. 선택칸을 바꿔도 안 바뀐다.</summary>
     private bool _loadedReturnIsSales;
 
+    /// <summary>[매입에서 불러오기]로 고른 매입 번호(20261229 결함 37). 새 전표 · 복사 · 업체 바꿈이면 비운다.</summary>
+    private string? _sourceReceiptId;
+
     /// <summary>붙잡은 전표가 지금 화면의 전표인가(서수 비교).</summary>
     private bool IsLoadedReturnOnScreen =>
         !string.IsNullOrWhiteSpace(_loadedReturnId)
@@ -441,6 +450,7 @@ public partial class ReturnPage : ComponentBase
     {
         _loadedReturnId = null;
         _loadedReturnIsSales = false;
+        _sourceReceiptId = null;
     }
 
     private async Task PrintAsync()
@@ -590,6 +600,7 @@ public partial class ReturnPage : ComponentBase
             _draft.Lines = lines;
             _draft.PartnerId = detail.PartnerId;
             _draft.SalesCompany = detail.PartnerName;
+            _sourceReceiptId = receiptId;
 
             // 🔴 작8 사고 이식 — 저장부가 거래처를 _partnerCache 에서 "이름으로" 찾는다.
             //   그 캐시는 사람이 자동완성에 타이핑해야 처음 적재되므로, 불러오기로 들어오면
