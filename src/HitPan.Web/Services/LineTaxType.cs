@@ -31,8 +31,18 @@ public static class LineTaxType
     public static string? OfVoucher(string? status, decimal savedVat)
         => string.IsNullOrEmpty(status) || string.Equals(status, "draft", StringComparison.OrdinalIgnoreCase) ? null : FromSaved(savedVat);
 
-    /// <summary>저장된 세금에서 거꾸로 정한 구분. 반품은 원 거래의 세금을 따르므로 늘 이것을 쓴다.</summary>
-    public static string FromSaved(decimal savedVat) => savedVat == 0m ? "exempt" : "taxable";
+    /// <summary>
+    /// 불러온 반품 줄의 세금 구분. 원 거래가 있으면 그때의 세금을 따른다. 원 거래 없이 임시저장한 반품은 다른 임시저장처럼 품목을 따른다
+    /// (저장 · 확정할 때 서버도 그렇게 고친다).
+    /// </summary>
+    public static string? OfReturn(string? status, decimal supply, decimal savedVat, bool hasSource)
+        => hasSource ? OfSource(supply, savedVat) : supply == 0m ? null : OfVoucher(status, savedVat);
+
+    /// <summary>원 거래에서 가져온 줄의 세금 구분. 공급가가 0원이면 세금도 늘 0이라 면세인지 알 수 없으므로 비워 둔다.</summary>
+    public static string? OfSource(decimal supply, decimal savedVat) => supply == 0m ? null : FromSaved(savedVat);
+
+    /// <summary>저장된 세금에서 거꾸로 정한 구분. 공급가가 0원이 아닌 줄에만 뜻이 있다.</summary>
+    private static string FromSaved(decimal savedVat) => savedVat == 0m ? "exempt" : "taxable";
 
     private static string? Find(IEnumerable<ItemListModel>? items, string itemId)
         => items?.FirstOrDefault(i => string.Equals(i.ItemId, itemId, StringComparison.OrdinalIgnoreCase))?.TaxType;

@@ -149,10 +149,24 @@ public sealed class LineTaxCallersGateTests
         Assert.Equal("taxable", LineTaxType.OfVoucher("confirmed", 2_000m));
         Assert.Equal("exempt", LineTaxType.OfVoucher("confirmed", 0m));
 
+        // 반품 — 원 거래가 있으면 그때의 세금, 없는 임시저장과 0원 줄은 품목을 따른다.
+        Assert.Equal("taxable", LineTaxType.OfReturn("draft", 100m, 10m, hasSource: true));
+        Assert.Equal("exempt", LineTaxType.OfReturn("draft", 100m, 0m, hasSource: true));
+        Assert.Null(LineTaxType.OfReturn("draft", 0m, 0m, hasSource: true));
+        Assert.Equal("exempt", LineTaxType.OfReturn("confirmed", 100m, 0m, hasSource: false));
+        var returns = new List<LineModel>
+        {
+            new() { ItemId = "T", Quantity = 1m, UnitPrice = 0m, TaxType = LineTaxType.OfReturn("draft", 0m, 0m, hasSource: false) },       // 과세 품목을 0원으로 임시저장
+            new() { ItemId = "E", Quantity = 1m, UnitPrice = 100m, TaxType = LineTaxType.OfReturn("draft", 100m, 10m, hasSource: false) },  // 면세 품목에 10%가 붙은 옛 임시저장
+        };
+        LineTaxType.Fill(returns, Items);
+        returns[0].UnitPrice = 100m;   // 다시 열어 단가를 넣음
+        Assert.Equal(new[] { 10m, 0m }, returns.Select(l => l.VatAmount));
+
         var lines = new List<LineModel>
         {
             new() { ItemId = "E", Quantity = 1m, UnitPrice = 100m },                                              // 임시저장 → 면세
-            new() { ItemId = "E", Quantity = 1m, UnitPrice = 100m, TaxType = LineTaxType.FromSaved(10m) },       // 10%로 판 옛 줄 → 그대로
+            new() { ItemId = "E", Quantity = 1m, UnitPrice = 100m, TaxType = LineTaxType.OfSource(100m, 10m) },       // 10%로 판 옛 줄 → 그대로
             new() { ItemId = "T", Quantity = 1m, UnitPrice = 100m },
             new() { ItemId = "없음", Quantity = 1m, UnitPrice = 100m },
             new() { IsPlaceholder = true },

@@ -680,6 +680,15 @@ public class FinanceService : IFinanceService
             if (spentOn is not { } date)
                 throw new InvalidOperationException("승인된 경비만 장부에 반영할 수 있습니다.");
 
+            // 이미 승인된 경비라 반려할 수 없다. 승인할 때의 「반려하고 …」 글이 나가지 않게 여기서 먼저 알린다(20261229 결함 50).
+            var paid = await _db.QueryFirstAsync<(decimal Amount, decimal Vat)>(new CommandDefinition(
+                source == ExpenseSource.Finance
+                    ? "SELECT amount, vat_amount FROM expenses WHERE tenant_id = @TenantId AND expense_id = @Id"
+                    : "SELECT amount, 0.00 FROM hr_expense_requests WHERE tenant_id = @TenantId AND request_id = @Id",
+                new { TenantId = tenantId, Id = expenseId }, transaction: tx, cancellationToken: ct));
+            if (ExpenseJournalPoster.InvalidAmountReason(paid.Amount, paid.Vat) is { } invalid)
+                throw new InvalidOperationException($"{invalid} 이 경비는 장부에 반영할 수 없습니다. 바른 금액으로 새 경비를 올려 주세요.");
+
             await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tx, tenantId, date, ct);
             if (!await ExpenseJournalPoster.PostExpenseAsync(_db, tx, tenantId, source, expenseId, actorEmployeeId, ct))
                 throw new InvalidOperationException("이미 장부에 있는 경비입니다.");
