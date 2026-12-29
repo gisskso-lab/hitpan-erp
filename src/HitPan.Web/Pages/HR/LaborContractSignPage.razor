@@ -191,6 +191,13 @@
                 </MudStack>
             </MudPaper>
         }
+        else if (!_canSign)
+        {
+            @* 20261229 결함 1 — 권한 확인 *@
+            <MudAlert Severity="Severity.Info" Class="mb-3" Dense="true">
+                서명은 계약서를 받은 본인이나 대표님만 할 수 있습니다.
+            </MudAlert>
+        }
         else
         {
             @* ── 본인 확인 방법 선택 ── *@
@@ -426,6 +433,7 @@
 
     private bool _signing;
     private bool _isTenantAdmin;
+    private bool _canSign;
 
     protected override async Task OnInitializedAsync()
     {
@@ -433,6 +441,8 @@
         var state = await AuthState.GetAuthenticationStateAsync();
         _isTenantAdmin = HitPan.Web.Helpers.AccountTypeHelper.IsTenantAdmin(state.User);
         _contract = await ContractSvc.GetAsync(Id);
+        _canSign = HitPan.Web.Helpers.StaffViewRule.CanSignLaborContract(_isTenantAdmin,
+            state.User.FindFirst("employee_id")?.Value, _contract?.EmployeeId, _contract?.Status);
         if (_contract?.Status == "signed")
         {
             _signed = true;

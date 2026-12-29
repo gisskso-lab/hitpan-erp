@@ -100,6 +100,54 @@ public sealed partial class StaffPermissionDoorGateTests
             attach == 200 ? Times.Once() : Times.Never());
     }
 
+    [Fact(DisplayName = "결함 1 🔴 서명 단추 — 서버가 받아 주는 사람과 때에만 보인다")]
+    public async Task 서명_단추와_서버_판정()
+    {
+        var permission = PermissionTable().Object;
+        var shown = 0;
+        foreach (var user in new[] { "owner", "full", "none" })
+        foreach (var claim in new[] { null, "", "e-1", "E-1" })
+        foreach (var contractOwner in new[] { "", "e-1", "e-2" })
+        foreach (var status in new[] { "draft", "sent", "signed", "voided" })
+        {
+            var labor = new Mock<ILaborContractService>();
+            labor.Setup(s => s.GetAsync("c-1", Tenant, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new LaborContractDto { ContractId = "c-1", EmployeeId = contractOwner, Status = status });
+            var request = new ESignRequestDto { DocumentType = "labor_contract", DocumentId = "c-1", Provider = "handwritten" };
+            var server = StatusOf(await ESign(new Mock<IESignatureService>(), labor, permission, user, claim).Sign(request, default)) == 200;
+
+            var screen = HitPan.Web.Helpers.StaffViewRule.CanSignLaborContract(user == "owner", claim, contractOwner, status);
+            Assert.True(screen == server, $"{user} · 나={claim ?? "없음"} · 계약서={contractOwner}/{status} → 화면 {screen} · 서버 {server}");
+            if (screen) shown++;
+        }
+        Assert.Equal(48 + 4, shown);   // 대표 48(4 × 3 × 4) · 본인의 발송된 계약서 4(두 직원 × 번호 표기 둘)
+
+        // 화면이 그 판정을 쓰는가 — 단추 묶음은 「서명 못 함」 갈래 뒤에만 있다
+        var page = WebSource("Pages", "HR", "LaborContractSignPage.razor");
+        var blocked = page.IndexOf("else if (!_canSign)", StringComparison.Ordinal);
+        Assert.True(blocked > 0 && blocked < page.IndexOf("StartEasyAuth(\"", StringComparison.Ordinal));
+        Assert.Matches(@"_canSign = HitPan\.Web\.Helpers\.StaffViewRule\.CanSignLaborContract\(_isTenantAdmin,\s*state\.User\.FindFirst\(""employee_id""\)\?\.Value, _contract\?\.EmployeeId, _contract\?\.Status\);", page);
+    }
+
+    [Fact(DisplayName = "결함 2 🔴 하루 보기 연차 칸 — 대표가 아니면 무엇까지 보이는지 알린다")]
+    public void 하루_보기_연차_글()
+    {
+        Assert.Null(HitPan.Web.Helpers.StaffViewRule.LeaveNote(isOwner: true));
+        Assert.Equal("연차 없음", HitPan.Web.Helpers.StaffViewRule.LeaveEmptyText(isOwner: true));
+        Assert.Contains("내 연차만 보입니다", HitPan.Web.Helpers.StaffViewRule.LeaveNote(isOwner: false));
+        Assert.NotEqual("연차 없음", HitPan.Web.Helpers.StaffViewRule.LeaveEmptyText(isOwner: false));
+
+        var modal = WebSource("Components", "Common", "UnifiedDayDetailModal.razor");
+        Assert.Contains("StaffViewRule.LeaveEmptyText(_isOwner)", modal);
+        Assert.Contains("StaffViewRule.LeaveNote(_isOwner) is { } leaveNote", modal);
+        Assert.Contains("@leaveNote</div>", modal);
+        Assert.Contains("_isOwner = HitPan.Web.Helpers.AccountTypeHelper.IsTenantAdmin(auth.User);", modal);
+        Assert.DoesNotContain(">연차 없음<", modal);
+    }
+
+    private static string WebSource(params string[] parts) =>
+        File.ReadAllText(Path.Combine(new[] { RepoRoot(), "src", "HitPan.Web" }.Concat(parts).ToArray()));
+
     [Theory(DisplayName = "결함 1 🔴 권한 확인(이력)")]
     [InlineData("owner", false, 200)]
     [InlineData("full", false, 200)]

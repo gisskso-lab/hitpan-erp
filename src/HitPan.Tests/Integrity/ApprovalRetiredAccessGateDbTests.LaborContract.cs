@@ -74,6 +74,11 @@ public sealed partial class ApprovalRetiredAccessGateDbTests
         Assert.Equal(Sorted(gapSent, gapVoided), await Ids(gap, ContractPath, "contractId", BrokenPermission()));
         Assert.Equal(Sorted(eulSent, eulSigned), await Ids(owner, ContractPath + "?employeeId=" + eul.EmployeeId, "contractId"));
 
+        // ── 메신저에 붙일 수 있는 계약서(본인 것 · 목록과 같은 조건)
+        const string attachable = "/api/chat/documents?refType=contract";
+        Assert.Equal(Sorted(gapSent, gapVoided), await Ids(gap, attachable, "refId"));
+        Assert.Equal(Sorted(eulSent, eulSigned), await Ids(eul, attachable, "refId"));
+
         // ── 한 건
         foreach (var (who, id, want) in new[]
                  {

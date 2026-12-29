@@ -67,6 +67,8 @@
     <Compile Include="..\HitPan.Web\Services\AccountLinkApi.cs" Link="Linked\AccountLinkApi.cs" />
     <!-- 20261227 (DC-753 · 설계 §4-2) — AccountLinkApi 의 「조회」 판정이 대표 판정(순수 C#)을 함께 쓴다. -->
     <Compile Include="..\HitPan.Web\Helpers\AccountTypeHelper.cs" Link="Linked\AccountTypeHelper.cs" />
+    <!-- 20261229 결함 1 · 2 — 직원 화면 표시 규칙(순수 C#)을 실제로 불러 서버 판정과 맞댄다 -->
+    <Compile Include="..\HitPan.Web\Helpers\StaffViewRule.cs" Link="Linked\StaffViewRule.cs" />
     <Compile Include="..\HitPan.Web\Models\UserModels.cs" Link="Linked\UserModels.cs" />
     <Compile Include="..\HitPan.Web\Models\BillingModels.cs" Link="Linked\BillingModels.cs" />
     <!-- DF-E-323-⑷ (12-25) — 약관 문 판정(순수 C#)을 실제로 불러 잰다(TermsConsentGateTests · TermsConsentGateDbTests). -->
