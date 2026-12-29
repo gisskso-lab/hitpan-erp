@@ -538,6 +538,76 @@ public sealed class BomDisassembleGateTests : IClassFixture<LegacyBalanceMatchDb
         Assert.Equal((0m, 0m), (await AccountAsync(db, "50100"), await AccountAsync(db, FinishedGoods)));
     }
 
+    [Fact(DisplayName = "결함 47 · 51 상품으로 등록한 BOM 완제품 — 매입 · 반품 · 생산 · 해체 · 실사가 모두 제품 계정, 상품매입 0")]
+    public async Task HomeAccount_SameInFivePlaces()
+    {
+        if (Skip(nameof(HomeAccount_SameInFivePlaces))) return;
+        await using var db = await OpenAsync();
+        await SeedAsync(db);
+        await SeedJournalAccountsAsync(db);
+        await SeedStockAsync(db, X, WhA, 100m);
+        await SeedStockAsync(db, Y, WhMain, 100m);
+        var (receipt, back) = (Guid.NewGuid().ToString(), Guid.NewGuid().ToString());
+        await db.ExecuteAsync("""
+            SET FOREIGN_KEY_CHECKS=0;
+            INSERT INTO purchase_receipt_items (receipt_item_id, receipt_id, tenant_id, item_id, qty, unit_price, supply_amount, vat_amount)
+            VALUES (UUID(), @R, @T, @P, 10, 1900, 19000, 0);
+            INSERT INTO purchase_return_items (return_item_id, return_id, tenant_id, item_id, qty, unit_price, supply_amount, vat_amount)
+            VALUES (UUID(), @B, @T, @P, 2, 1900, 3800, 0);
+            SET FOREIGN_KEY_CHECKS=1;
+            """, new { R = receipt, B = back, T, P });
+        await using (var tx = await db.BeginTransactionAsync())
+        {
+            await AutoJournalHelper.RecordPurchaseConfirmAsync(db, tx, T, receipt, "R", DateTime.Today, "P", 19_000m, 0m, null, default);
+            await AutoJournalHelper.RecordPurchaseReturnAsync(db, tx, T, back, "B", DateTime.Today, "P", 3_800m, 0m, null, default);
+            await tx.CommitAsync();
+        }
+        var bom = NewService(db);
+        await bom.AssembleAsync(Qty(3m), T, Uid);
+        await bom.DisassembleAsync(Qty(1m), T, Uid);
+        await CountProductAsync(db, 1m);   // 2개 → 1개
+
+        Assert.Equal(
+            new[] { ("bom_disassemble", -1_900m), ("bom_production", 5_700m), ("purchase", 19_000m), ("purchase_return", -3_800m), ("stock_adjustment", -1_900m) },
+            await ProductLinesAsync(db));
+        Assert.Equal(0, await CountAsync(db, "journal_lines", "account_code='50100'"));
+    }
+
+    [Fact(DisplayName = "결함 47 · 51 BOM 을 끈 뒤 실사해도 제품 계정")]
+    public async Task HomeAccount_BomTurnedOff_StaysProduct()
+    {
+        if (Skip(nameof(HomeAccount_BomTurnedOff_StaysProduct))) return;
+        await using var db = await OpenAsync();
+        await SeedAsync(db);
+        await SeedJournalAccountsAsync(db);
+        await SeedStockAsync(db, P, WhMain, 5m);
+        await db.ExecuteAsync("UPDATE bom_headers SET is_active=0 WHERE tenant_id=@T", new { T });
+
+        await CountProductAsync(db, 4m);
+
+        Assert.Equal(new[] { ("stock_adjustment", -1_900m) }, await ProductLinesAsync(db));
+        Assert.Equal(0, await CountAsync(db, "journal_lines", "account_code='50100'"));
+    }
+
+    private async Task SeedJournalAccountsAsync(MySqlConnection db)
+    {
+        foreach (var (code, name) in new[] { ("50100", "상품매입"), ("23200", "외상매입금"), ("95900", "재고자산감모손실") })
+            await SeedAccountAsync(db, code, name);
+    }
+
+    /// <summary>완제품을 세어 실사로 적는다. 단가는 평균 단가가 0 이라 매입단가 1,900.</summary>
+    private Task CountProductAsync(MySqlConnection db, decimal counted) =>
+        new StockService(Mock.Of<IUnitOfWork>(), Mock.Of<ICurrentTenant>(), db, Mock.Of<IAuditService>())
+            .AdjustStockAsync(T, Uid, new HitPan.Application.DTOs.Stock.StockAdjustRequest { ItemId = P, WarehouseId = WhMain, ActualQty = counted });
+
+    /// <summary>제품 계정에 적힌 줄 — 어느 분개인지와 차변 − 대변.</summary>
+    private async Task<(string, decimal)[]> ProductLinesAsync(MySqlConnection db) =>
+        (await db.QueryAsync<(string, decimal)>("""
+            SELECT e.source_type, l.debit_amount - l.credit_amount
+              FROM journal_entries e JOIN journal_lines l ON l.entry_id = e.entry_id
+             WHERE e.tenant_id=@T AND l.account_code='15000' ORDER BY e.source_type
+            """, new { T })).ToArray();
+
     [Fact(DisplayName = "결함 47 해체-13 두 연결이 옛 재공품이 남은 BOM 을 동시에 해체 — 재공품을 두 번 빼지 않는다")]
     public async Task Disassemble_Concurrent_TakesOldWorkInProcessOnce()
     {
