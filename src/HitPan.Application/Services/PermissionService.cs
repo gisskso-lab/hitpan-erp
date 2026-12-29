@@ -33,6 +33,8 @@ public class PermissionService : IPermissionService
         ("PAYMENT", "지급"),
         ("ACCOUNTING", "회계"),
         ("APPROVAL", "결재"),
+        // 20261229 결함 20 — 남의 결재 차례를 대신 넘기는 권한. 기본 꺼짐, 대표가 켠다(DC-207 「부모계정이 주는 권한까지」).
+        ("APPROVAL_OVERRIDE", "직권 결재"),
         ("HR", "인사"),
         // 작(2026-08-21) 작10 A — 남의 근태를 대신 넣는 권한. 사장님: "남의 근퇴 넣는건 권한설정에 넣자."
         // 🔴 HR 5축(view/create/update/delete/export)에 얹지 않는다.

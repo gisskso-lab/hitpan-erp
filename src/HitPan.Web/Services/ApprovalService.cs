@@ -156,12 +156,13 @@ public sealed class ApprovalService(HttpClient http, ILogger<ApprovalService> lo
     /// 여기서 <c>Ok=false</c> 로 만들면 <b>승인됐는데 "처리 실패" 라고 뜬다</b>.
     /// </para>
     /// </remarks>
-    public async Task<ProcessApprovalResultModel> ProcessDetailedAsync(string approvalId, string action, string? comment = null, CancellationToken ct = default)
+    public async Task<ProcessApprovalResultModel> ProcessDetailedAsync(string approvalId, string action, string? comment = null, CancellationToken ct = default,
+        bool byOverride = false, int? expectedSeq = null)
     {
         try
         {
-            using var r = await http.PostAsJsonAsync($"api/approval/documents/{Uri.EscapeDataString(approvalId)}/process",
-                new { action, comment }, ct);
+            using var r = await http.PostAsJsonAsync($"api/approval/documents/{Uri.EscapeDataString(approvalId)}/{(byOverride ? "override" : "process")}",
+                new { action, comment, expectedSeq }, ct);
 
             if (!r.IsSuccessStatusCode)
                 return new ProcessApprovalResultModel { Ok = false, Error = ApiErrorText.Extract(await r.Content.ReadAsStringAsync(ct), (int)r.StatusCode) };

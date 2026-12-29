@@ -83,6 +83,14 @@ public class ApprovalDocumentDto
     public DateTime? CompletedAt { get; set; }
     public string? Memo { get; set; }
     public string? CurrentApproverName { get; set; }
+
+    // 20261229 결함 20 — 결재관리 목록의 「대기」만 채운다.
+    /// <summary>지금 보는 사람의 차례인가(위임 포함).</summary>
+    public bool IsMyTurn { get; set; }
+    /// <summary>남의 차례를 직권으로 처리할 수 있는가.</summary>
+    public bool CanOverride { get; set; }
+    /// <summary>직권 승인이 결재를 끝까지 끝내는가(대표). 아니면 지금 자리만 넘긴다.</summary>
+    public bool OverrideFinishes { get; set; }
 }
 
 /// <summary>결재 요청 생성</summary>
@@ -101,6 +109,16 @@ public class ProcessApprovalRequest
 {
     public string Action { get; set; } = string.Empty;  // approved, rejected
     public string? Comment { get; set; }
+
+    /// <summary>
+    /// 남의 차례를 직권으로 처리하려는 것인가(20261229 결함 20). 직권 주소로 들어온 요청만 서버가 켠다.
+    /// 일반 [승인]을 두 번 눌러 다음 사람 자리까지 넘어가는 일을 막는다.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool Override { get; set; }
+
+    /// <summary>화면이 보고 있던 차례. 그 사이 차례가 바뀌었으면 처리하지 않는다. 안 보내면 확인하지 않는다.</summary>
+    public int? ExpectedSeq { get; set; }
 }
 
 // ── 결재 이력 ──

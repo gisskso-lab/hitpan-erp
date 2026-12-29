@@ -228,7 +228,20 @@ public class ApprovalController : ControllerBase
     [Authorize(Policy = "TenantOnly")]
     [HttpPost("documents/{approvalId}/process")]
     [RequirePermission("APPROVAL", "update")]
-    public async Task<IActionResult> Process(string approvalId, [FromBody] ProcessApprovalRequest request, CancellationToken ct)
+    public Task<IActionResult> Process(string approvalId, [FromBody] ProcessApprovalRequest request, CancellationToken ct)
+        => ProcessCoreAsync(approvalId, request, ct);
+
+    /// <summary>남의 차례를 직권으로 처리(20261229 결함 20). 대표인지, 권한을 받았는지는 서비스가 다시 확인한다.</summary>
+    [Authorize(Policy = "TenantOnly")]
+    [HttpPost("documents/{approvalId}/override")]
+    [RequirePermission("APPROVAL_OVERRIDE", "update")]
+    public Task<IActionResult> ProcessOverride(string approvalId, [FromBody] ProcessApprovalRequest request, CancellationToken ct)
+    {
+        request.Override = true;
+        return ProcessCoreAsync(approvalId, request, ct);
+    }
+
+    private async Task<IActionResult> ProcessCoreAsync(string approvalId, ProcessApprovalRequest request, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
         // 봉합 (2026-06-21, A-P0-1): 결재 권한 체크(approver_id=employee_id)·이력 기록 모두 employee_id 체계.

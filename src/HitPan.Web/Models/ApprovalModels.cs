@@ -77,6 +77,11 @@ public class ApprovalDocumentModel
     public DateTime? CompletedAt { get; set; }
     public string? Memo { get; set; }
     public string? CurrentApproverName { get; set; }
+
+    // 20261229 결함 20 — 「대기」 목록에서만 온다.
+    public bool IsMyTurn { get; set; }
+    public bool CanOverride { get; set; }
+    public bool OverrideFinishes { get; set; }
 }
 
 public class ApprovalHistoryModel

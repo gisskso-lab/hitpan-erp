@@ -725,7 +725,7 @@ public class ApprovalService : IApprovalService
         return detail;
     }
 
-    /// <summary>신청자, 이 종류 결재선의 결재자와 기간 안 위임자, 이 문서를 결재한 사람, 대표만 본다.</summary>
+    /// <summary>신청자, 이 종류 결재선의 결재자와 기간 안 위임자, 이 문서를 결재한 사람, 대표, 직권 결재 권한자(대기 문서만)가 본다.</summary>
     private async Task<bool> CanViewAsync(string approvalId, string tenantId, string viewerEmployeeId, CancellationToken ct)
     {
         var related = await _db.ExecuteScalarAsync<int>(new CommandDefinition(
@@ -741,7 +741,13 @@ public class ApprovalService : IApprovalService
                                            AND CURDATE() BETWEEN al.delegate_start AND al.delegate_end))))
             """,
             new { TenantId = tenantId, ApprovalId = approvalId, EmployeeId = viewerEmployeeId }, cancellationToken: ct));
-        return related > 0 || await IsOwnerEmployeeAsync(tenantId, viewerEmployeeId, ct);
+        if (related > 0 || await IsOwnerEmployeeAsync(tenantId, viewerEmployeeId, ct)) return true;
+
+        // 직권 결재 권한이 있으면 대기 중인 문서만 읽는다. 처리한 뒤에는 이력이 있어 위에서 통과한다.
+        return await HasOverridePermissionAsync(tenantId, viewerEmployeeId, ct)
+            && await _db.ExecuteScalarAsync<int>(new CommandDefinition(
+                "SELECT COUNT(*) FROM approval_documents WHERE tenant_id = @TenantId AND approval_id = @ApprovalId AND status = 'pending'",
+                new { TenantId = tenantId, ApprovalId = approvalId }, cancellationToken: ct)) > 0;
     }
 
     /// <summary>
@@ -806,6 +812,8 @@ public class ApprovalService : IApprovalService
             throw new InvalidOperationException("결재 문서를 찾을 수 없습니다.");
         if (doc.Status != "pending")
             throw new InvalidOperationException("이미 처리된 결재입니다.");
+        if (request.ExpectedSeq is { } seen && seen != doc.CurrentSeq)
+            throw new InvalidOperationException("그 사이 결재 차례가 바뀌었습니다. 목록을 다시 열어 확인해 주세요.");
 
         // 결재 권한 확인 (현재 순서의 결재자 또는 위임자인지)
         // 봉합 (2026-06-23, 19차 P2 위임날짜 시간원 불일치): 종전엔 위임 유효기간을 C# DateTime.Today
@@ -828,7 +836,16 @@ public class ApprovalService : IApprovalService
         var isDelegated = false;
         string? originalApproverId = null;
 
-        if (line.ApproverId == employeeId)
+        // 20261229 결함 20 — 직권. 대표는 지금 차례부터 끝까지, 권한을 받은 사람은 지금 자리만 넘긴다(DC-207).
+        var isOwner = request.Override && await IsOwnerEmployeeAsync(tenantId, employeeId, ct);
+        List<OverrideSeat>? overrideSeats = null;
+
+        if (isOwner)
+        {
+            overrideSeats = await ReadSeatsAsync(tenantId, doc.DocType, employeeId, doc.CurrentSeq,
+                request.Action == "approved" ? doc.TotalLines : doc.CurrentSeq, ct);
+        }
+        else if (line.ApproverId == employeeId)
         {
             // 정상 결재자
         }
@@ -837,6 +854,12 @@ public class ApprovalService : IApprovalService
             // 위임결재자 (위임 유효기간을 SQL CURDATE() 로 판정 — 목록 조회와 동일 시간원)
             isDelegated = true;
             originalApproverId = line.ApproverId;
+        }
+        else if (request.Override && await HasOverridePermissionAsync(tenantId, employeeId, ct))
+        {
+            if (doc.CurrentSeq >= doc.TotalLines)
+                throw new InvalidOperationException("마지막 결재는 대표만 할 수 있습니다.");
+            overrideSeats = await ReadSeatsAsync(tenantId, doc.DocType, employeeId, doc.CurrentSeq, doc.CurrentSeq, ct);
         }
         else
         {
@@ -847,7 +870,10 @@ public class ApprovalService : IApprovalService
         using var tx = _db.BeginTransaction();
         try
         {
-            // 결재 이력 INSERT (INSERT ONLY 원칙)
+            // 결재 이력 INSERT (INSERT ONLY 원칙). 직권이면 넘긴 자리마다 한 줄씩 원래 결재자를 함께 남긴다.
+            var seats = overrideSeats
+                ?? [new OverrideSeat(doc.CurrentSeq, originalApproverId, isDelegated, null)];
+            foreach (var seat in seats)
             await _db.ExecuteAsync(new CommandDefinition(
                 """
                 INSERT INTO approval_history
@@ -861,13 +887,13 @@ public class ApprovalService : IApprovalService
                 {
                     TenantId = tenantId,
                     ApprovalId = approvalId,
-                    SeqNo = doc.CurrentSeq,
+                    seat.SeqNo,
                     ApproverId = employeeId,
                     ApproverName = employeeName,
-                    IsDelegated = isDelegated ? 1 : 0,
-                    OriginalApproverId = originalApproverId,
+                    IsDelegated = seat.IsDelegated ? 1 : 0,
+                    seat.OriginalApproverId,
                     Action = request.Action,
-                    Comment = request.Comment
+                    Comment = seat.Note is null ? request.Comment : JoinComment(seat.Note, request.Comment)
                 }, transaction: tx, cancellationToken: ct));
 
             // 상태 업데이트
@@ -883,7 +909,15 @@ public class ApprovalService : IApprovalService
             }
             else if (request.Action == "approved")
             {
-                if (doc.CurrentSeq >= doc.TotalLines)
+                if (isOwner)
+                {
+                    // 직권으로 끝까지. 차례도 마지막으로 올려, 아래 업무 반영이 보통의 마지막 승인과 같은 길을 지난다.
+                    affected = await _db.ExecuteAsync(new CommandDefinition(
+                        "UPDATE approval_documents SET status = 'approved', current_seq = total_lines, completed_at = NOW(6), updated_at = NOW(6) WHERE approval_id = @ApprovalId AND tenant_id = @TenantId AND status = 'pending' AND current_seq = @SeqNo",
+                        new { ApprovalId = approvalId, TenantId = tenantId, SeqNo = doc.CurrentSeq }, transaction: tx, cancellationToken: ct));
+                    doc.CurrentSeq = doc.TotalLines;
+                }
+                else if (doc.CurrentSeq >= doc.TotalLines)
                 {
                     affected = await _db.ExecuteAsync(new CommandDefinition(
                         "UPDATE approval_documents SET status = 'approved', completed_at = NOW(6), updated_at = NOW(6) WHERE approval_id = @ApprovalId AND tenant_id = @TenantId AND status = 'pending' AND current_seq = @SeqNo",
@@ -1152,7 +1186,7 @@ public class ApprovalService : IApprovalService
                 {
                     sourceAffected = await _db.ExecuteAsync(new CommandDefinition(
                         "UPDATE resignation_letters SET status='rejected', reject_reason=@Reason, updated_by=@Who, updated_at=NOW(6) WHERE tenant_id=@TenantId AND resignation_id=@RefId AND status='pending'",
-                        new { Reason = request.Comment, Who = employeeId, TenantId = tenantId, RefId = doc.RefId },
+                        new { Reason = TruncateRejectReason(request.Comment), Who = employeeId, TenantId = tenantId, RefId = doc.RefId },
                         transaction: tx, cancellationToken: ct));
                 }
                 else if (request.Action == "approved" && doc.CurrentSeq >= doc.TotalLines)
@@ -1171,7 +1205,7 @@ public class ApprovalService : IApprovalService
             tx.Commit();
 
             // 감사로그 — 결재 승인/반려
-            var afterJson = $"{{\"action\":\"{request.Action}\",\"seq\":{doc.CurrentSeq},\"approver\":\"{employeeName}\"}}";
+            var afterJson = $"{{\"action\":\"{request.Action}\",\"seq\":{doc.CurrentSeq},\"approver\":\"{employeeName}\",\"override\":{(overrideSeats is null ? "false" : "true")}}}";
             await _audit.LogAsync("state_change", "approval", approvalId,
                 afterJson: afterJson, reason: request.Comment, ct: ct);
 
@@ -1222,6 +1256,73 @@ public class ApprovalService : IApprovalService
     // ═══════════════════════════════════════════
     // 헬퍼
     // ═══════════════════════════════════════════
+
+    /// <summary>직권으로 넘기는 자리 하나. <c>Note</c> 가 null 이면 누른 사람 자신의 자리다.</summary>
+    private sealed record OverrideSeat(int SeqNo, string? OriginalApproverId, bool IsDelegated, string? Note);
+
+    /// <summary>
+    /// 직권으로 넘길 자리들을 읽는다. 원래 결재자가 퇴사 · 휴직 · 휴가 중이면 「부장공석 — 직권결재(퇴사)」처럼 적고, 아니면 「직권결재」만 적는다.
+    /// </summary>
+    /// <remarks>공석이 아닌데 공석이라 적으면 거짓 기록이 된다(DC-274). 퇴사한 결재자의 줄은 꺼져 있으므로 꺼진 줄까지 본다.</remarks>
+    private async Task<List<OverrideSeat>> ReadSeatsAsync(
+        string tenantId, string docType, string actorEmployeeId, int fromSeq, int toSeq, CancellationToken ct)
+    {
+        var rows = (await _db.QueryAsync<SeatRow>(new CommandDefinition(
+            """
+            SELECT al.seq_no AS SeqNo, al.approver_id AS ApproverId,
+                   COALESCE(NULLIF(al.role_label, ''), NULLIF(e.position, ''), al.approver_name) AS RoleName,
+                   CASE WHEN e.is_resigned = 1 OR e.is_active = 0 THEN '퇴사'
+                        WHEN e.work_status = 'absence' THEN '휴직'
+                        WHEN e.work_status = 'leave' OR EXISTS (
+                             SELECT 1 FROM leave_requests lr
+                              WHERE lr.tenant_id = al.tenant_id AND lr.employee_id = al.approver_id
+                                AND lr.status = 'approved' AND CURDATE() BETWEEN lr.start_date AND lr.end_date) THEN '휴가'
+                   END AS AwayReason
+              FROM approval_doc_lines al
+              LEFT JOIN employees e ON e.tenant_id = al.tenant_id AND e.employee_id = al.approver_id
+             WHERE al.tenant_id = @TenantId AND al.doc_type = @DocType AND al.seq_no BETWEEN @From AND @To
+             ORDER BY al.seq_no, al.is_active DESC, al.updated_at DESC
+            """,
+            new { TenantId = tenantId, DocType = docType, From = fromSeq, To = toSeq }, cancellationToken: ct))).ToList();
+
+        var seats = new List<OverrideSeat>();
+        for (var seq = fromSeq; seq <= toSeq; seq++)
+        {
+            var row = rows.FirstOrDefault(r => r.SeqNo == seq);
+            seats.Add(row?.ApproverId == actorEmployeeId
+                ? new OverrideSeat(seq, null, false, null)
+                : new OverrideSeat(seq, row?.ApproverId, true,
+                    row?.AwayReason is { } why ? $"{row.RoleName}공석 — 직권결재({why})" : "직권결재"));
+        }
+        return seats;
+    }
+
+    private sealed class SeatRow
+    {
+        public int SeqNo { get; set; }
+        public string ApproverId { get; set; } = string.Empty;
+        public string? RoleName { get; set; }
+        public string? AwayReason { get; set; }
+    }
+
+    private static string JoinComment(string note, string? comment)
+    {
+        var text = string.IsNullOrWhiteSpace(comment) ? note : $"{note} — {comment.Trim()}";
+        return text.Length <= 500 ? text : text[..500];
+    }
+
+    /// <summary>대표가 준 「직권 결재」 권한이 있는가(20261229 결함 20 · 권한 확인).</summary>
+    private async Task<bool> HasOverridePermissionAsync(string tenantId, string employeeId, CancellationToken ct)
+        => await _db.ExecuteScalarAsync<int>(new CommandDefinition(
+            """
+            SELECT COUNT(*)
+              FROM employees e
+              INNER JOIN users u ON u.user_id = e.user_id AND u.tenant_id = e.tenant_id AND u.is_deleted = 0 AND u.is_active = 1
+              INNER JOIN user_permissions p ON p.tenant_id = e.tenant_id AND p.user_id = e.user_id
+             WHERE e.tenant_id = @TenantId AND e.employee_id = @EmployeeId
+               AND p.menu_code = 'APPROVAL_OVERRIDE' AND p.can_update = 1
+            """,
+            new { TenantId = tenantId, EmployeeId = employeeId }, cancellationToken: ct)) > 0;
 
     /// <summary>경비를 지출한 달이 마감됐으면 예외. 승인 거래 안에서 부른다(20261229 결함 17).</summary>
     private async Task EnsureExpenseMonthOpenAsync(IDbTransaction tx, string tenantId, string expenseId, CancellationToken ct)
@@ -1320,15 +1421,17 @@ public class ApprovalService : IApprovalService
     {
         await EnsureOpenAsync(ct);
 
-        // 🔴 대표 판정은 all 갈래에서만 쓴다. 여기서 한 번만 물어본다.
-        var isOwner = scope == "all" && await IsOwnerEmployeeAsync(tenantId, employeeId, ct);
+        // 🔴 대표 판정은 all · pending 갈래에서만 쓴다. 여기서 한 번만 물어본다.
+        var isOwner = scope is "all" or "pending" && await IsOwnerEmployeeAsync(tenantId, employeeId, ct);
+        // 20261229 결함 20 — 대표와 직권 권한자의 「대기」에는 회사의 대기 문서가 모두 보인다. 옆 메뉴 숫자(GetPendingAsync)는 내 차례만 센다.
+        var canOverride = scope == "pending" && (isOwner || await HasOverridePermissionAsync(tenantId, employeeId, ct));
 
         // ── 필터1(scope) → WHERE 조건 ──
         // 🔴 completed 는 status='approved' 를 본다. 종전 GetCompletedAsync 는 이걸 안 봐서
         //    반려건과 아직 도는 중인 건까지 "완료" 에 섞였다(실측 확인). 그 결함의 봉합이다.
         var scopeSql = scope switch
         {
-            "pending" => PendingCondition,
+            "pending" => canOverride ? "ad.status = 'pending'" : PendingCondition,
             "completed" => CompletedCondition,
             // 🔴 requester_id 를 OR 로 넣는다. 1차에서 반려되면 내 이력이 없다 —
             //    신청자에게 안 보이면 "왜 안 오는지 모른다" 가 그대로 남는다.
@@ -1359,7 +1462,11 @@ public class ApprovalService : IApprovalService
                    ad.ref_no AS RefNo, ad.title AS Title, ad.amount AS Amount,
                    ad.status AS Status, ad.current_seq AS CurrentSeq, ad.total_lines AS TotalLines,
                    ad.requester_id AS RequesterId, ad.requester_name AS RequesterName,
-                   ad.requested_at AS RequestedAt, ad.completed_at AS CompletedAt, ad.memo AS Memo
+                   ad.requested_at AS RequestedAt, ad.completed_at AS CompletedAt, ad.memo AS Memo,
+                   (SELECT l.approver_name FROM approval_doc_lines l
+                     WHERE l.tenant_id = ad.tenant_id AND l.doc_type = ad.doc_type AND l.seq_no = ad.current_seq
+                     ORDER BY l.is_active DESC, l.updated_at DESC LIMIT 1) AS CurrentApproverName,
+                   (ad.status = 'pending' AND {MyTurnExists}) AS IsMyTurn
             FROM approval_documents ad
             WHERE ad.tenant_id = @TenantId
               AND ad.doc_type NOT IN ({erpExclusion})
@@ -1372,7 +1479,13 @@ public class ApprovalService : IApprovalService
             sql,
             new { TenantId = tenantId, EmployeeId = employeeId, DocType = docType }, cancellationToken: ct));
 
-        return MapLabels(rows);
+        var list = MapLabels(rows);
+        foreach (var d in list.Where(d => canOverride && !d.IsMyTurn))
+        {
+            d.OverrideFinishes = isOwner;
+            d.CanOverride = isOwner || d.CurrentSeq < d.TotalLines;   // 마지막 결재는 대표만
+        }
+        return list;
     }
 
     /// <summary>지금 <b>내 차례</b>인가 — 위임 포함. <c>GetPendingAsync</c> 와 같은 판정.</summary>
