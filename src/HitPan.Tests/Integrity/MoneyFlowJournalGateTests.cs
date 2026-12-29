@@ -460,6 +460,26 @@ public sealed class MoneyFlowJournalGateTests
               `year_month` char(6) NOT NULL, status varchar(20) NOT NULL DEFAULT 'open'
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
             """);
+        // 결함 61 — 수금 · 지급이 월 집계에도 적는다. 임시 표가 없으면 실제 표에 쓰게 된다.
+        Exec(db, """
+            CREATE TEMPORARY TABLE monthly_summary (
+              summary_id varchar(36) NOT NULL PRIMARY KEY, tenant_id varchar(36) NOT NULL,
+              `year_month` char(6) NOT NULL,
+              total_sales decimal(15,2) NOT NULL DEFAULT 0, total_purchase decimal(15,2) NOT NULL DEFAULT 0,
+              total_receipt decimal(15,2) NOT NULL DEFAULT 0, total_payment decimal(15,2) NOT NULL DEFAULT 0,
+              last_updated_at datetime(6) NOT NULL DEFAULT current_timestamp(6),
+              UNIQUE KEY uk_tenant_month (tenant_id, `year_month`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+            """);
+        Exec(db, """
+            CREATE TEMPORARY TABLE monthly_summary_sources (
+              id bigint unsigned NOT NULL AUTO_INCREMENT PRIMARY KEY, tenant_id varchar(36) NOT NULL,
+              `year_month` char(6) NOT NULL, source_type varchar(32) NOT NULL, source_id varchar(64) NOT NULL,
+              field_name varchar(32) NOT NULL, amount_delta decimal(15,2) NOT NULL,
+              applied_at datetime(6) NOT NULL DEFAULT current_timestamp(6),
+              UNIQUE KEY uk_source (tenant_id, source_type, source_id, field_name)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+            """);
 
         // 계정과목 — DB-111 이 심는 것과 같은 코드
         Exec(db, $"""
