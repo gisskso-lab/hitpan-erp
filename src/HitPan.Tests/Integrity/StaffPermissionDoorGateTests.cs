@@ -120,6 +120,9 @@ public sealed partial class StaffPermissionDoorGateTests
         new("FinanceController.CreateExpense", "POST", "/api/finance/expenses", "TenantOnly", "", "ACCOUNTING:create", "OOXX"),
         new("FinanceController.ProcessExpense", "POST", "/api/finance/expenses/x1/process", "TenantOnly", "", "ACCOUNTING:update", "OOXX"),
         new("FinanceController.CheckIntegrity", "GET", "/api/finance/integrity-check", "TenantOnly", "", "ACCOUNTING:view", "OOXX"),
+        // 20261229 결함 17 — 결재와 업무가 안 이어진 옛 자료 보기 · 장부에 반영
+        new("FinanceController.GetApprovalGaps", "GET", "/api/finance/approval-gaps", "TenantOnly", "", "ACCOUNTING:view", "OOXX"),
+        new("FinanceController.PostExpenseJournal", "POST", "/api/finance/expenses/x1/post-journal", "TenantOnly", "", "ACCOUNTING:update", "OOXX"),
         new("FinanceController.GetProfit", "GET", "/api/finance/profit", "TenantOnly", "", "ACCOUNTING:view", "OOXX"),
         new("FinanceController.GetDashboard", "GET", "/api/finance/dashboard", "TenantOnly", "", "ACCOUNTING:view", "OOXX"),
         new("FinanceController.GetTrialBalance", "GET", "/api/finance/trial-balance", "TenantOnly", "", "ACCOUNTING:view", "OOXX"),
