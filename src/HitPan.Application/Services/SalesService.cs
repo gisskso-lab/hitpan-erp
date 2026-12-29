@@ -667,6 +667,7 @@ public class SalesService : ISalesService
 
             // 5) partner_balance 매출 가산 — 트랜잭션 내부에서 처리 (RED-1 보강)
             //    이벤트 외부 발행 실패 시에도 partner_balance 정합성 보장.
+            //    20261230 결함 56 — 저장값을 바꾸는 곳은 여기 한 곳이고 금액은 공급가 + 부가세다. 종전에는 커밋 뒤 알림이 한 번 더 더했다.
             await conn.ExecuteAsync(new CommandDefinition(
                 """
                 INSERT INTO partner_balance
@@ -680,7 +681,7 @@ public class SalesService : ISalesService
                   last_updated_at = NOW(6)
                 """,
                 new { TenantId = delivery.TenantId, PartnerId = delivery.PartnerId,
-                      Amount = delivery.TotalAmount },
+                      Amount = delivery.TotalAmount + delivery.VatAmount },
                 transaction: dbTx, cancellationToken: ct));
 
             // 6) 전체 커밋 — EF + Dapper 쓰기가 원자적으로 확정
@@ -1361,6 +1362,7 @@ public class SalesService : ISalesService
             //   ⚠️ 매입에는 이 코드가 없다 — 복붙할 원본이 없어 신규 설계다.
             //      (매입채무 ≠ 외상매출금 이므로 매입 코드를 그대로 가져오면 안 된다)
             // 🔴 20260915작1 3판 R2 (설계 §20 #11 · P5) — 재집계를 증분 규칙과 같게:
+            //   (20261230 결함 56 부터 공급가는 모두 공급가 + 부가세다.)
             //   증분 = 확정 시 +공급가(`:677-692` · 이관은 partner_balance 무기록 `MdbMigrationService`) · 반품 확정 −공급가(ref 무관) · 수금 +금액(ref 무관 `CollectionService`).
             //   종전 재집계는 ① 이관 명세서까지 total_sales 에 넣고(이관 이중) ② 수금을 sales_delivery 로만 좁혀 이월 수금(legacy_balance)을 지웠다(이월 수금 소실).
             //   → total_sales = 확정·invoiced 명세서(이관 제외 · 항상) − 확정 반품(DESCRIBE: sales_returns 에 source_type 없음 · 이관은 반품을 안 만든다)
@@ -1368,12 +1370,12 @@ public class SalesService : ISalesService
             await _db.ExecuteAsync(new CommandDefinition(
                 """
                 UPDATE partner_balance pb
-                SET total_sales = COALESCE((SELECT SUM(total_amount) FROM sales_deliveries
+                SET total_sales = COALESCE((SELECT SUM(total_amount + vat_amount) FROM sales_deliveries
                                             WHERE tenant_id=@Tid AND partner_id=@Pid AND status IN ('confirmed','invoiced')
-                                              AND COALESCE(source_type,'') <> 'migration'
+                                              AND COALESCE(source_type,'') <> 'migration' AND is_deleted = 0
                                               AND delivery_id <> @Did), 0)
-                                - COALESCE((SELECT SUM(total_amount) FROM sales_returns
-                                            WHERE tenant_id=@Tid AND partner_id=@Pid AND status='confirmed'), 0),
+                                - COALESCE((SELECT SUM(total_amount + vat_amount) FROM sales_returns
+                                            WHERE tenant_id=@Tid AND partner_id=@Pid AND status='confirmed' AND is_deleted = 0), 0),
                     total_receipt = COALESCE((SELECT SUM(amount) FROM collections
                                               WHERE tenant_id=@Tid AND partner_id=@Pid AND is_active=1
                                                 AND COALESCE(source_type,'') <> 'migration'), 0),
@@ -3176,7 +3178,7 @@ public class SalesService : ISalesService
                   total_sales     = total_sales - @Amount,
                   last_updated_at = NOW(6)
                 """,
-                new { TenantId = tenantId, PartnerId = partnerId, Amount = totalAmount },
+                new { TenantId = tenantId, PartnerId = partnerId, Amount = totalAmount + vatAmount },
                 transaction: dbTx, cancellationToken: ct));
 
             // 5) 회계 역분개 — 매출반품 전용 키(sales_return). 2026-08-28 작12: 종전 sales_delivery_cancel 차용 해소
@@ -3355,7 +3357,7 @@ public class SalesService : ISalesService
                   total_sales     = total_sales + @Amount,
                   last_updated_at = NOW(6)
                 """,
-                new { TenantId = tenantId, PartnerId = partnerId, Amount = totalAmount },
+                new { TenantId = tenantId, PartnerId = partnerId, Amount = totalAmount + vatAmount },
                 transaction: dbTx, cancellationToken: ct));
 
             // 5) 회계 매출복원 기표 — 확정 역분개의 역(정상 매출분개 방향), 전용 source_type

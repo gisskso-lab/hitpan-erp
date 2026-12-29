@@ -877,6 +877,17 @@ public class FinanceService : IFinanceService
             Detail = jeOrphanAcct > 0 ? $"{jeOrphanAcct}건 미등록 계정" : null
         });
 
+        // ③-1 20261230 결함 56 (DC-723 회4) — 업체 잔액 저장값이 전표에서 다시 셈한 값과 다른 업체. 화면의 잔액은 전표에서 바로 읽으므로 틀리지 않는다.
+        var staleBalance = await _db.QueryFirstOrDefaultAsync<int>(new CommandDefinition(
+            PartnerMoneyFormula.StoredBalanceMismatchSql, new { TenantId = tenantId }, cancellationToken: ct));
+        items.Add(new IntegrityItem
+        {
+            Category = "회계",
+            CheckName = "업체 잔액이 전표와 다름",
+            Status = staleBalance == 0 ? "OK" : "WARN",
+            Detail = staleBalance > 0 ? $"업체 {staleBalance}곳" : null
+        });
+
         // ④ 확정인데 기표 안 된 전표 — 재고는 움직였는데 장부에 없는 상태.
         //   🔴 이게 "숫자가 안 맞는" 대표 원인이다. 재고와 회계가 갈린다.
         var unpostedConfirmed = await _db.QueryFirstOrDefaultAsync<int>(new CommandDefinition(
