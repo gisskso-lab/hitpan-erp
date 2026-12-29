@@ -107,8 +107,9 @@ public sealed class LeaveRequestController : ControllerBase
             return Forbid();
         }
 
-        // P1-3 봉합: 실제 승인자 = JWT 의 UserId. 누가 승인했는지 추적 가능하게 기록한다.
-        var approverId = HttpContext.Items["UserId"]?.ToString() ?? string.Empty;
+        // P1-3 봉합: 실제 승인자를 로그인 정보에서 얻어 기록한다.
+        //   20261229 결함 21 — 결재관리와 같은 사원 번호로 적는다. 사원에 안 이어진 계정이면 계정 번호를 적는다.
+        var approverId = ActorId();
         request.RequestId = id;
         request.Approved = true;
         // LV-01 봉합(2026-06-20): 처리 대상이 없으면(미존재/이미 처리) 무음 Ok 대신 409로 정직하게 알린다.
@@ -130,8 +131,8 @@ public sealed class LeaveRequestController : ControllerBase
             return Forbid();
         }
 
-        // P1-3 봉합: 실제 반려자 = JWT 의 UserId.
-        var approverId = HttpContext.Items["UserId"]?.ToString() ?? string.Empty;
+        // P1-3 봉합: 실제 반려자. 승인과 같은 번호를 적는다.
+        var approverId = ActorId();
         request.RequestId = id;
         request.Approved = false;
         // LV-01 봉합(2026-06-20): 처리 대상이 없으면 409로 정직하게 알린다.
@@ -141,5 +142,12 @@ public sealed class LeaveRequestController : ControllerBase
             return Conflict(new { error = "이미 처리되었거나 존재하지 않는 연차 신청입니다." });
         }
         return Ok();
+    }
+
+    /// <summary>처리한 사람의 사원 번호. 사원에 안 이어진 계정이면 계정 번호.</summary>
+    private string ActorId()
+    {
+        var employeeId = HttpContext.Items["EmployeeId"]?.ToString();
+        return string.IsNullOrEmpty(employeeId) ? HttpContext.Items["UserId"]?.ToString() ?? string.Empty : employeeId;
     }
 }
