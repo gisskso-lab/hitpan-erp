@@ -275,6 +275,8 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         await w.Purchase.ConfirmPurchaseReturnAsync(await w.CreateReturnAsync(bought, (item, 10m, w.Main)), w.T, "u");
         await w.Money.CreatePaymentAsync(w.Pay(900m, bought), w.T, "u");
         await w.MigratedDeliveryAsync(item, 40m);   // 저장값은 이관분을 안 담는다
+        await w.CreateSalesReturnAsync(sold, (item, line, 5m, false));   // 확정 안 한 반품은 안 센다
+        await w.CreateReturnAsync(bought, (item, 5m, w.Main));
         var right = (108_900m, 10_000m, 9_900m, 900m);
         Assert.Equal(right, await w.StoredAsync());
 
