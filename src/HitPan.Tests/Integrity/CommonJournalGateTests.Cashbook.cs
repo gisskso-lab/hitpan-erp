@@ -242,6 +242,25 @@ public sealed partial class CommonJournalGateTests
         Assert.Equal(1, await EntryCountAsync(db, t));
     }
 
+    [Fact(DisplayName = "결함 52 같은 계정코드를 다시 · 동시에 등록하면 하나만 들어가고 나머지는 「이미 있는 계정코드」 — 다른 회사는 됨")]
+    public async Task Account_Duplicate_Refused()
+    {
+        await using var db = await OpenAsync(nameof(Account_Duplicate_Refused));
+        if (db is null) return;
+        var t = await NewTenantAsync(db);
+        static CreateAccountRequest Req(string code) => new() { AccountCode = code, AccountName = "시험 계정", AccountType = "expense" };
+
+        await Finance(db).CreateAccountAsync(t, Req("99901"));
+        Assert.Equal("이미 있는 계정코드입니다.", (await Assert.ThrowsAsync<InvalidOperationException>(() => Finance(db).CreateAccountAsync(t, Req("99901")))).Message);
+        await Finance(db).CreateAccountAsync(await NewTenantAsync(db), Req("99901"));
+
+        await using var other = new MySqlConnection(_fx.DbConnString());
+        await other.OpenAsync();
+        var errors = await Task.WhenAll(new[] { db, other }.Select(c => Record.ExceptionAsync(() => Finance(c).CreateAccountAsync(t, Req("99902")))));
+        Assert.Equal("이미 있는 계정코드입니다.", Assert.Single(errors, e => e is not null)!.Message);
+        Assert.Equal(2, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM accounts WHERE tenant_id=@t AND account_code LIKE '999%'", new { t }));
+    }
+
     [Fact(DisplayName = "결함 54 기간을 좁혀도 잔액은 앞 돈까지 셈한 값이다")]
     public async Task Cashbook_Balance_IncludesEarlierMoney()
     {

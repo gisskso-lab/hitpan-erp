@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Reflection;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -13,6 +14,7 @@ using HitPan.Application.Services;
 using HitPan.Web.Models;
 using HitPan.Web.Services;
 using Moq;
+using MySqlConnector;
 using Xunit;
 
 namespace HitPan.Tests.Integrity;
@@ -186,6 +188,21 @@ public sealed class CashbookScreenGateTests
         Assert.Equal((false, reason), await svc.UpdateDetailedAsync("10100", new UpdateAccountModel()));
         Assert.Equal((false, reason), await svc.DeleteDetailedAsync("10100"));
         Assert.Equal((true, null), await new AccountService(Http(HttpStatusCode.OK, "{}")).DeleteDetailedAsync("1"));
+    }
+
+    [Fact(DisplayName = "결함 52 이미 있는 계정코드 — DB 가 겹친다고 답하면 까닭을 알리고, 다른 DB 오류는 그대로 낸다")]
+    public async Task CreateAccount_Duplicate_ShowsReason()
+    {
+        static MySqlException Error(MySqlErrorCode code) => (MySqlException)typeof(MySqlException)
+            .GetConstructor(BindingFlags.Instance | BindingFlags.NonPublic, null, new[] { typeof(MySqlErrorCode), typeof(string) }, null)!
+            .Invoke(new object[] { code, "x" });
+        static Task<string> Create(Func<string, int> write) => Service(new ScriptedConnection((_, _) => null, write))
+            .CreateAccountAsync("t", new CreateAccountRequest { AccountCode = "81100", AccountName = "식대" });
+
+        Assert.Equal("이미 있는 계정코드입니다.", (await Assert.ThrowsAsync<InvalidOperationException>(
+            () => Create(_ => throw Error(MySqlErrorCode.DuplicateKeyEntry)))).Message);
+        await Assert.ThrowsAsync<MySqlException>(() => Create(_ => throw Error(MySqlErrorCode.LockWaitTimeout)));
+        Assert.Equal("81100", await Create(_ => 1));
     }
 
     // ── 화면 글자 ────────────────────────────────────────────────────

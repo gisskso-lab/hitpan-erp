@@ -3,6 +3,7 @@ using System.Data.Common;
 using Dapper;
 using HitPan.Application.DTOs.Approval;
 using HitPan.Application.Interfaces;
+using MySqlConnector;
 
 namespace HitPan.Application.Services;
 
@@ -1456,13 +1457,21 @@ public class FinanceService : IFinanceService
     public async Task<string> CreateAccountAsync(string tenantId, CreateAccountRequest req, CancellationToken ct = default)
     {
         await EnsureOpenAsync(ct);
-        await _db.ExecuteAsync(new CommandDefinition(
-            """
-            INSERT INTO accounts (account_code, tenant_id, account_name, account_type, parent_code, is_active, sort_order)
-            VALUES (@AccountCode, @TenantId, @AccountName, @AccountType, @ParentCode, 1, @SortOrder)
-            """,
-            new { req.AccountCode, TenantId = tenantId, req.AccountName, req.AccountType, req.ParentCode, req.SortOrder },
-            cancellationToken: ct));
+        try
+        {
+            await _db.ExecuteAsync(new CommandDefinition(
+                """
+                INSERT INTO accounts (account_code, tenant_id, account_name, account_type, parent_code, is_active, sort_order)
+                VALUES (@AccountCode, @TenantId, @AccountName, @AccountType, @ParentCode, 1, @SortOrder)
+                """,
+                new { req.AccountCode, TenantId = tenantId, req.AccountName, req.AccountType, req.ParentCode, req.SortOrder },
+                cancellationToken: ct));
+        }
+        // 20261230 결함 52 — 유일한 칸이 회사 · 계정코드 하나뿐이라 겹침은 늘 계정코드다. 먼저 찾아보지 않고 DB 의 답을 읽어, 동시에 두 번 눌러도 같은 글이 나온다.
+        catch (MySqlException ex) when (ex.ErrorCode == MySqlErrorCode.DuplicateKeyEntry)
+        {
+            throw new InvalidOperationException("이미 있는 계정코드입니다.", ex);
+        }
         return req.AccountCode;
     }
 
