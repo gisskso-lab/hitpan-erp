@@ -17,11 +17,13 @@ namespace HitPan.Tests.Integrity;
 /// </summary>
 public sealed class CancelDeadlockMessageGateTests
 {
-    [Theory(DisplayName = "결함 32 취소 · 확정분 삭제가 교착을 만나면 「잠시 뒤 다시 눌러 주세요」")]
+    [Theory(DisplayName = "결함 32 취소 · 확정분 삭제 · 확정이 교착을 만나면 「잠시 뒤 다시 눌러 주세요」")]
     [InlineData("delivery")]
     [InlineData("delivery_delete")]
     [InlineData("sales_return")]
     [InlineData("purchase_return")]
+    [InlineData("delivery_confirm")]
+    [InlineData("receipt_confirm")]
     public async Task Deadlock_ReturnsPlainMessage(string kind)
     {
         var deadlock = Deadlock();
@@ -31,6 +33,10 @@ public sealed class CancelDeadlockMessageGateTests
         sales.Setup(x => x.CancelSalesReturnAsync("D", "T", null, It.IsAny<CancellationToken>())).ThrowsAsync(deadlock);
         var purchase = new Mock<IPurchaseService>();
         purchase.Setup(x => x.CancelPurchaseReturnAsync("D", "T", null, It.IsAny<CancellationToken>())).ThrowsAsync(deadlock);
+        // 확정은 원장을 EF 로 적어 같은 오류가 한 겹 싸여 온다.
+        var wrapped = new Microsoft.EntityFrameworkCore.DbUpdateException("save", deadlock);
+        sales.Setup(x => x.ConfirmDeliveryAsync("D", It.IsAny<HitPan.Application.DTOs.Sales.ConfirmDeliveryRequest>(), It.IsAny<CancellationToken>())).ThrowsAsync(wrapped);
+        purchase.Setup(x => x.ConfirmReceiptAsync("D", It.IsAny<HitPan.Application.DTOs.Purchase.ConfirmReceiptRequest>(), It.IsAny<CancellationToken>())).ThrowsAsync(wrapped);
         var context = new ControllerContext { HttpContext = new DefaultHttpContext() };
         context.HttpContext.Items["TenantId"] = "T";
         var salesApi = new SalesController(sales.Object) { ControllerContext = context };
@@ -41,6 +47,8 @@ public sealed class CancelDeadlockMessageGateTests
             "delivery" => await salesApi.CancelConfirmedDelivery("D", default),
             "delivery_delete" => await salesApi.DeleteDelivery("D", default),
             "sales_return" => await salesApi.CancelSalesReturn("D", default),
+            "delivery_confirm" => await salesApi.ConfirmDelivery("D", new(), default),
+            "receipt_confirm" => await purchaseApi.ConfirmReceipt("D", new(), default),
             _ => await purchaseApi.CancelReturn("D", default),
         };
 

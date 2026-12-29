@@ -159,8 +159,15 @@ public class SalesController : ControllerBase
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
         if (string.IsNullOrEmpty(tenantId)) return Forbid();
 
-        await _salesService.ConfirmDeliveryAsync(id, request, ct);
-        return Ok(new { id, status = "confirmed" });
+        try
+        {
+            await _salesService.ConfirmDeliveryAsync(id, request, ct);
+            return Ok(new { id, status = "confirmed" });
+        }
+        catch (Exception ex) when (BusyDocument.IsDeadlock(ex))
+        {
+            return BadRequest(new { message = BusyDocument.Message });
+        }
     }
 
     /// <summary>거래명세서 일괄 확정 — 프론트 SalesListDialog "계산서 발행" 버튼의 백엔드 엔드포인트.</summary>
@@ -184,7 +191,7 @@ public class SalesController : ControllerBase
             }
             catch (Exception ex)
             {
-                failed.Add(new BulkConfirmFailureItem { Id = id, Reason = ex.Message });
+                failed.Add(new BulkConfirmFailureItem { Id = id, Reason = BusyDocument.IsDeadlock(ex) ? BusyDocument.Message : ex.Message });
             }
         }
 
