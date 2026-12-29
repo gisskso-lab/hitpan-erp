@@ -11,6 +11,7 @@
 @inject ESignService ESignSvc
 @inject ISnackbar Snackbar
 @inject IDialogService DialogService
+@inject AuthenticationStateProvider AuthState
 
 <PageTitle>근로계약서 서명 — 히트판 ERP</PageTitle>
 
@@ -19,6 +20,12 @@
     @if (_loading)
     {
         <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+    else if (_contract is null && ContractSvc.LastGetDenied)
+    {
+        <EmptyState Icon="@Icons.Material.Outlined.Lock"
+                    Title="볼 권한이 없습니다"
+                    Subtitle="본인의 계약서만 볼 수 있습니다." />
     }
     else if (_contract is null)
     {
@@ -245,11 +252,15 @@
                                OnClick="@(() => _showHandwritten = true)">
                         직접 서명(태블릿)
                     </MudButton>
-                    <MudButton Variant="Variant.Outlined" Size="Size.Small"
-                               StartIcon="@Icons.Material.Filled.AdminPanelSettings"
-                               OnClick="@(() => _showAdminVerified = true)">
-                        관리자 대리확인
-                    </MudButton>
+                    @* 20261229 결함 1 — 권한 확인 *@
+                    @if (_isTenantAdmin)
+                    {
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small"
+                                   StartIcon="@Icons.Material.Filled.AdminPanelSettings"
+                                   OnClick="@(() => _showAdminVerified = true)">
+                            관리자 대리확인
+                        </MudButton>
+                    }
                 </MudStack>
 
                 @* 서면 스캔 업로드 섹션 *@
@@ -414,10 +425,13 @@
     private string? _signedTxId;
 
     private bool _signing;
+    private bool _isTenantAdmin;
 
     protected override async Task OnInitializedAsync()
     {
         _loading = true;
+        var state = await AuthState.GetAuthenticationStateAsync();
+        _isTenantAdmin = HitPan.Web.Helpers.AccountTypeHelper.IsTenantAdmin(state.User);
         _contract = await ContractSvc.GetAsync(Id);
         if (_contract?.Status == "signed")
         {

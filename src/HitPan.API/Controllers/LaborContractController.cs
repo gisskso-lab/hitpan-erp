@@ -1,3 +1,4 @@
+using HitPan.API.Security;
 using HitPan.Application.DTOs.ESign;
 using HitPan.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
@@ -16,12 +17,27 @@ namespace HitPan.API.Controllers;
 [Authorize(Policy = "TenantOnly")]
 public sealed class LaborContractController : ControllerBase
 {
-    private readonly ILaborContractService _labor;
+    private const string Menu = "RESIGNATION";   // 「입사/퇴사」
 
-    public LaborContractController(ILaborContractService labor)
+    private readonly ILaborContractService _labor;
+    private readonly IPermissionService _permission;
+    private readonly ILogger<LaborContractController> _logger;
+
+    // ⬛ 이전 생성자: public LaborContractController(ILaborContractService labor)
+    public LaborContractController(ILaborContractService labor, IPermissionService permission,
+        ILogger<LaborContractController> logger)
     {
         _labor = labor;
+        _permission = permission;
+        _logger = logger;
     }
+
+    // 20261229 DC-773 결함 1 — 권한 확인
+    private Task<StaffScope> ScopeAsync(CancellationToken ct) =>
+        StaffScope.ResolveAsync(HttpContext, _permission, Menu, _logger, ct);
+
+    private ObjectResult Denied(string message) =>
+        StatusCode(StatusCodes.Status403Forbidden, new { message });
 
     /// <summary>근로계약서 목록 조회 (?employeeId=&status=).</summary>
     [HttpGet]
@@ -33,7 +49,9 @@ public sealed class LaborContractController : ControllerBase
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
         if (string.IsNullOrEmpty(tenantId)) return Forbid();
 
-        var list = await _labor.GetListAsync(tenantId, employeeId, status, ct).ConfigureAwait(false);
+        var scope = await ScopeAsync(ct).ConfigureAwait(false);
+        var list = await _labor.GetListAsync(tenantId, scope.SeesAll ? employeeId : null, status,
+            scope.SeesAll, scope.EmployeeId, ct).ConfigureAwait(false);
         return Ok(list);
     }
 
@@ -46,8 +64,17 @@ public sealed class LaborContractController : ControllerBase
 
         var dto = await _labor.GetAsync(id, tenantId, ct).ConfigureAwait(false);
         if (dto is null) return NotFound();
+
+        // 20261229 결함 1 — 권한 확인
+        var scope = await ScopeAsync(ct).ConfigureAwait(false);
+        if (!scope.SeesAll && (!IsMine(dto, scope) || dto.Status == "draft"))
+            return Denied("볼 권한이 없습니다.");
+
         return Ok(dto);
     }
+
+    private static bool IsMine(LaborContractDto dto, StaffScope scope) =>
+        scope.EmployeeId is not null && string.Equals(dto.EmployeeId, scope.EmployeeId, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>근로계약서 생성 (TenantAdmin 전용).</summary>
     [HttpPost]
@@ -96,9 +123,18 @@ public sealed class LaborContractController : ControllerBase
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
         if (string.IsNullOrEmpty(tenantId)) return Forbid();
 
+        // 20261229 결함 1 — 권한 확인
+        var scope = await ScopeAsync(ct).ConfigureAwait(false);
+        if (!scope.IsOwner)
+        {
+            var dto = await _labor.GetAsync(id, tenantId, ct).ConfigureAwait(false);
+            if (dto is null) return NotFound();
+            if (!IsMine(dto, scope)) return Denied("본인 계약서에만 서명할 수 있습니다.");
+        }
+
         try
         {
-            await _labor.AttachSignatureAsync(id, req.EsignId, tenantId, ct).ConfigureAwait(false);
+            await _labor.AttachSignatureAsync(id, req.EsignId, tenantId, scope.IsOwner, scope.EmployeeId, ct).ConfigureAwait(false);
             return Ok();
         }
         catch (InvalidOperationException ex)

@@ -26,8 +26,10 @@ public sealed class LaborContractService : ILaborContractService
 
     public async Task<List<LaborContractDto>> GetListAsync(
         string tenantId,
-        string? employeeId = null,
-        string? status = null,
+        string? employeeId,
+        string? status,
+        bool seesAll,
+        string? viewerEmployeeId,
         CancellationToken ct = default)
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
@@ -58,12 +60,13 @@ public sealed class LaborContractService : ILaborContractService
             WHERE tenant_id = @TenantId
               AND (@EmployeeId IS NULL OR employee_id = @EmployeeId)
               AND (@Status IS NULL OR status = @Status)
+              AND (@SeesAll = 1 OR (employee_id = @Viewer AND status IN ('sent','signed','voided')))
             ORDER BY created_at DESC
             """;
 
         var rows = await _db.QueryAsync<LaborContractDto>(new CommandDefinition(
             sql,
-            new { TenantId = tenantId, EmployeeId = employeeId, Status = status },
+            new { TenantId = tenantId, EmployeeId = employeeId, Status = status, SeesAll = seesAll ? 1 : 0, Viewer = viewerEmployeeId },
             cancellationToken: ct)).ConfigureAwait(false);
 
         return rows.ToList();
@@ -196,7 +199,8 @@ public sealed class LaborContractService : ILaborContractService
             ct: ct).ConfigureAwait(false);
     }
 
-    public async Task AttachSignatureAsync(string contractId, string esignId, string tenantId, CancellationToken ct = default)
+    public async Task AttachSignatureAsync(string contractId, string esignId, string tenantId,
+        bool isOwner, string? viewerEmployeeId, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(esignId))
             throw new InvalidOperationException("서명 기록 ID(esign_id)는 필수입니다.");
@@ -204,16 +208,18 @@ public sealed class LaborContractService : ILaborContractService
         await EnsureOpenAsync(ct).ConfigureAwait(false);
 
         // 서명 기록이 동일 테넌트에 실제 존재하는지 확인 (격리 검증)
+        // 20261229 결함 1 — 권한 확인
         var exists = await _db.ExecuteScalarAsync<int>(new CommandDefinition(
             """
             SELECT COUNT(*) FROM esign_records
             WHERE esign_id = @EsignId AND tenant_id = @TenantId AND is_void = 0
+              AND document_type = 'labor_contract' AND document_id = @ContractId
             """,
-            new { EsignId = esignId, TenantId = tenantId },
+            new { EsignId = esignId, TenantId = tenantId, ContractId = contractId },
             cancellationToken: ct)).ConfigureAwait(false);
 
         if (exists == 0)
-            throw new InvalidOperationException("유효한 서명 기록을 찾을 수 없습니다.");
+            throw new InvalidOperationException("이 계약서에 한 서명이 아니거나 무효가 된 서명입니다.");
 
         const string sql = """
             UPDATE labor_contracts
@@ -223,11 +229,12 @@ public sealed class LaborContractService : ILaborContractService
             WHERE contract_id = @ContractId
               AND tenant_id = @TenantId
               AND status IN ('draft','sent')
+              AND (@IsOwner = 1 OR (employee_id = @Viewer AND status = 'sent'))
             """;
 
         var affected = await _db.ExecuteAsync(new CommandDefinition(
             sql,
-            new { ContractId = contractId, TenantId = tenantId, EsignId = esignId },
+            new { ContractId = contractId, TenantId = tenantId, EsignId = esignId, IsOwner = isOwner ? 1 : 0, Viewer = viewerEmployeeId },
             cancellationToken: ct)).ConfigureAwait(false);
 
         if (affected == 0)
