@@ -30,7 +30,7 @@
     </MudItem>
     <MudItem xs="12" sm="3">
         <MudPaper Class="pa-3 text-center" Elevation="0" Style="border:0.5px solid var(--mud-palette-lines-default);border-radius:12px">
-            <MudText Typo="Typo.caption" Style="color:#6B7280">총 재고금액</MudText>
+            <MudText Typo="Typo.caption" Style="color:#6B7280">총 재고금액(판매단가)</MudText>
             <MudText Typo="Typo.h5" Style="font-weight:700">@_kpi.TotalAmount.ToString("N0")</MudText>
         </MudPaper>
     </MudItem>
@@ -52,7 +52,7 @@
             <MudTh>위치</MudTh>
             <MudTh Style="text-align:right">품목수</MudTh>
             <MudTh Style="text-align:right">재고수량</MudTh>
-            <MudTh Style="text-align:right">재고금액</MudTh>
+            <MudTh Style="text-align:right">재고금액(판매단가)</MudTh>
         </HeaderContent>
         <RowTemplate>
             <MudTd>@context.WhCode</MudTd>
@@ -100,8 +100,9 @@
             //     ⇒ 유형이 비었으면 자사로 센다(창고관리 기본 생성이 자사다).
             _kpi = new KpiData
             {
-                OwnCount = _rows.Count(r => IsOwnWarehouse(r.WhType)),
-                ConsignCount = _rows.Count(r => string.Equals(r.WhType, "consign", StringComparison.OrdinalIgnoreCase)),
+                OwnCount = _rows.Count(r => !r.IsDeleted && IsOwnWarehouse(r.WhType)),
+                // 결함 90: 저장되는 값은 3PL · 한글이라 영문만 견주면 늘 0 이었다. 지운 창고는 창고 수에 안 넣는다.
+                ConsignCount = _rows.Count(r => !r.IsDeleted && NormalizeType(r.WhType) == "consign"),
                 TotalItems = _rows.Sum(r => r.ItemCount),
                 TotalAmount = _rows.Sum(r => r.TotalValue)
             };
@@ -202,5 +203,6 @@
         public int ItemCount { get; set; }
         public decimal TotalQty { get; set; }
         public decimal TotalValue { get; set; }
+        public bool IsDeleted { get; set; }
     }
 }
