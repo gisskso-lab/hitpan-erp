@@ -4101,7 +4101,7 @@ public sealed class PdfRenderService : IPdfRenderService
             var qty = (decimal)(i % 5 + 1);
             var unit = 10000m + (i % 7) * 1500m;
             var supply = qty * unit;
-            var vat = LineTax.VatOf(supply, taxType: null);   // 예시 품목은 과세로 본다
+            var vat = LineTax.VatOf(supply, taxType: null, LineTax.Round);   // 예시 품목은 과세로 본다
             lines.Add(new DocumentLine
             {
                 ItemName = $"예시품목 {i}",

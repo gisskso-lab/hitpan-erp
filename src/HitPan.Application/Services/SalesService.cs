@@ -1809,8 +1809,8 @@ public class SalesService : ISalesService
                 Qty = x.OrderedQty - x.DeliveredQty,
                 UnitPrice = x.UnitPrice,
                 SupplyAmount = (x.OrderedQty - x.DeliveredQty) * x.UnitPrice,
-                // 결함 49 — 과세로 셈해 넘기면 CreateDeliveryAsync 가 면세 · 영세 품목을 0으로 바로잡는다.
-                VatAmount = LineTax.VatOf((x.OrderedQty - x.DeliveredQty) * x.UnitPrice, null)
+                // 결함 49 — 과세로 셈해 넘기면 CreateDeliveryAsync 가 면세 · 영세 품목을 0으로, 1원 미만을 회사의 끝전 설정대로 바로잡는다.
+                VatAmount = LineTax.VatOf((x.OrderedQty - x.DeliveredQty) * x.UnitPrice, null, LineTax.Round)
             }).ToList();
 
         if (deliveryItems.Count == 0)
@@ -2340,7 +2340,7 @@ public class SalesService : ISalesService
             var qtys = lines.Select(x => x.SuggestedOrderQty > 0 ? x.SuggestedOrderQty : Math.Max(x.SafetyQty - x.CurrentQty, 1m)).ToArray();
             var supplies = lines.Select((x, i) => qtys[i] * x.UnitPrice).ToArray();
             var vats = await LineTaxNormalizer.NormalizeVatAsync(_db, null, tenantId,
-                lines.Select((x, i) => new LineTaxInput(x.ItemId, supplies[i], LineTax.VatOf(supplies[i], null))).ToList(), ct);
+                lines.Select((x, i) => new LineTaxInput(x.ItemId, supplies[i], LineTax.VatOf(supplies[i], null, LineTax.Round))).ToList(), ct);
             var supply = supplies.Sum();
             var vat = vats.Sum();
 

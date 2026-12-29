@@ -36,7 +36,7 @@ public sealed class DeliveryLineModel
     /// <summary>품목의 세금 구분. 비어 있으면 과세로 셈한다(20261229 결함 49). 채우는 곳은 품목 고르기와 <c>LineTaxType</c>.</summary>
     public string? TaxType { get; set; }
 
-    public decimal VatAmount => LineTax.VatOf(Amount, TaxType);
+    public decimal VatAmount => LineTax.VatOf(Amount, TaxType, HitPan.Web.Services.VatRounding.Current);
     public decimal Total => Amount + VatAmount;
     public string Note { get; set; } = string.Empty;
 

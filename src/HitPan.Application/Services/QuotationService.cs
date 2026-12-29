@@ -155,6 +155,8 @@ public class QuotationService : IQuotationService
         await ItemTenantGuard.EnsureItemsBelongToTenantAsync(
             _db, tenantId, request.Items.Select(x => x.ItemId), null, ct);
 
+        await NormalizeVatAsync(tenantId, request.Items, ct);
+
         var quoteDate = request.QuoteDate == default ? BusinessDate.Today : request.QuoteDate.Date;
         var quoteId = Guid.NewGuid().ToString();
         var quoteNo = await GenerateQuoteNoAsync(tenantId, quoteDate, ct);
@@ -211,6 +213,8 @@ public class QuotationService : IQuotationService
         // 🔴 W-G1-51 후1 E2 — 머리 UPDATE · 줄 DELETE 전에 본다(거절되면 기존 견적 그대로).
         await ItemTenantGuard.EnsureItemsBelongToTenantAsync(
             _db, tenantId, request.Items.Select(x => x.ItemId), null, ct);
+
+        await NormalizeVatAsync(tenantId, request.Items, ct);
 
         var quoteDate = request.QuoteDate == default ? BusinessDate.Today : request.QuoteDate.Date;
         var totalAmount = request.Items.Sum(x => x.Amount);
@@ -390,6 +394,14 @@ public class QuotationService : IQuotationService
             cancellationToken: ct));
 
         return orderNo;
+    }
+
+    /// <summary>견적 줄의 세금을 다른 전표와 같은 규칙으로 바로잡는다(20261230 D9 2번). 수주로 전환할 때는 이 값을 그대로 옮긴다.</summary>
+    private async Task NormalizeVatAsync(string tenantId, List<QuotationItemDto> items, CancellationToken ct)
+    {
+        var vats = await LineTaxNormalizer.NormalizeVatAsync(
+            _db, null, tenantId, items.Select(x => new LineTaxInput(x.ItemId, x.Amount, x.VatAmount)).ToList(), ct);
+        for (var i = 0; i < items.Count; i++) items[i].VatAmount = vats[i];
     }
 
     /// <summary>

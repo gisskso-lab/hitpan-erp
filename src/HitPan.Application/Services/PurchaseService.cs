@@ -1036,8 +1036,8 @@ public class PurchaseService : IPurchaseService
                 Qty = x.OrderedQty - x.ReceivedQty,
                 UnitPrice = x.UnitPrice,
                 SupplyAmount = (x.OrderedQty - x.ReceivedQty) * x.UnitPrice,
-                // 결함 49 — 과세로 셈해 넘기면 CreateReceiptAsync 가 면세 · 영세 품목을 0으로 바로잡는다.
-                VatAmount = LineTax.VatOf((x.OrderedQty - x.ReceivedQty) * x.UnitPrice, null)
+                // 결함 49 — 과세로 셈해 넘기면 CreateReceiptAsync 가 면세 · 영세 품목을 0으로, 1원 미만을 회사의 끝전 설정대로 바로잡는다.
+                VatAmount = LineTax.VatOf((x.OrderedQty - x.ReceivedQty) * x.UnitPrice, null, LineTax.Round)
             }).ToList();
 
         if (receiptItems.Count == 0)

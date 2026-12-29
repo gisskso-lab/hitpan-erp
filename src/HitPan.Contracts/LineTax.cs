@@ -1,18 +1,43 @@
 namespace HitPan.Contracts;
 
 /// <summary>
-/// 전표 한 줄의 부가세 셈. 화면과 서버가 이 하나를 같이 쓴다(20261229 결함 49).
+/// 전표 한 줄의 공급가와 부가세 셈. 화면과 서버가 이 하나를 같이 쓴다(20261229 결함 49).
 /// </summary>
-/// <remarks>세율 10%는 여기 한 곳에만 적는다. 다른 곳에 <c>0.1m</c> 을 적으면 면세 · 영세 품목에 세금이 붙는다.</remarks>
+/// <remarks>
+/// 세율 10%는 여기 한 곳에만 적는다. 다른 곳에 <c>0.1m</c> 을 적으면 면세 · 영세 품목에 세금이 붙는다.
+/// 20261230 D9 2번 — 1원 미만은 남기지 않는다. 세금은 회사가 고른 끝전 설정(<c>tenant_settings.vat_round_type</c>)대로, 공급가는 늘 반올림.
+/// 설정은 부르는 쪽이 넘긴다. 이 파일은 서버도 함께 쓰므로 회사 설정을 여기 담아 두면 회사끼리 섞인다.
+/// </remarks>
 public static class LineTax
 {
+    /// <summary>끝전 설정 「반올림」. 설정이 없거나 모르는 값이면 이것으로 셈한다.</summary>
+    public const string Round = "round";
+
+    /// <summary>끝전 설정 「버림」.</summary>
+    public const string Truncate = "truncate";
+
     private const decimal VatRate = 0.1m;
 
     /// <summary>부가세가 붙는 품목인가. 면세 · 영세가 아니면 과세이고, 빈 값도 과세로 본다.</summary>
     public static bool IsTaxable(string? taxType)
         => (taxType ?? string.Empty).Trim().ToLowerInvariant() is not ("exempt" or "zero" or "zero_rate" or "tax_free");
 
-    /// <summary>공급가의 부가세. 소수 둘째 자리까지, 5는 올림(지금 전표 화면과 같은 반올림).</summary>
-    public static decimal VatOf(decimal supply, string? taxType)
-        => IsTaxable(taxType) ? decimal.Round(supply * VatRate, 2, MidpointRounding.AwayFromZero) : 0m;
+    /// <summary>원 단위로 만든다. 크기로 셈한 뒤 부호를 붙이므로, 같은 금액의 판매와 반품은 늘 0원으로 지워진다.</summary>
+    /// <param name="mode">끝전 설정. <c>truncate</c> · <c>floor</c> 는 버림, <c>ceil</c> 은 올림, 그 밖은 반올림(5는 올림).</param>
+    public static decimal ToWon(decimal amount, string? mode)
+    {
+        var size = Math.Abs(amount);
+        var won = (mode ?? string.Empty).Trim().ToLowerInvariant() switch
+        {
+            Truncate or "floor" => decimal.Floor(size),
+            "ceil" => decimal.Ceiling(size),
+            _ => decimal.Round(size, 0, MidpointRounding.AwayFromZero)
+        };
+        return amount < 0m && won != 0m ? -won : won;
+    }
+
+    /// <summary>공급가의 부가세. 원 단위.</summary>
+    /// <param name="mode">이 회사의 끝전 설정.</param>
+    public static decimal VatOf(decimal supply, string? taxType, string? mode)
+        => IsTaxable(taxType) ? ToWon(supply * VatRate, mode) : 0m;
 }

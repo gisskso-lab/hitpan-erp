@@ -85,7 +85,7 @@ public sealed class QuotationLineModel
         }
 
         Amount = decimal.Round(Qty * UnitPrice * discountRatio, 2, MidpointRounding.AwayFromZero);
-        VatAmount = HitPan.Contracts.LineTax.VatOf(Amount, TaxType);
+        VatAmount = HitPan.Contracts.LineTax.VatOf(Amount, TaxType, HitPan.Web.Services.VatRounding.Current);
     }
 }
 
