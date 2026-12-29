@@ -66,6 +66,16 @@ public sealed class StaffPermissionViewGateTests
             "🔴 전체허용이 다른 메뉴까지 껐다.");
     }
 
+    [Fact(DisplayName = "결함 11 (지킴) 급여 담당 — 「급여」 다섯 칸을 켜서 저장하고 다시 읽으면 다섯 칸 그대로")]
+    public async Task 급여_다섯칸_저장은_그대로()
+    {
+        var svc = Service(new MemoryDb());
+        await svc.SaveAsync(new SavePermissionsDto { UserId = Staff, Permissions = { AllOn("PAYROLL") } }, Tenant);
+        var shown = await svc.GetAsync(Staff, Tenant);
+        Assert.True(shown!.Permissions.Single(p => p.MenuCode == "PAYROLL")
+            is { CanView: true, CanCreate: true, CanUpdate: true, CanDelete: true, CanExport: true });
+    }
+
     // ══ G-4 ⓑ — 이미 저장된 다섯 칸(업데이트 전에 전체허용 받은 직원 · 백업에서 되살아난 줄) ══
 
     [Theory(DisplayName = "G-4 ⓑ 🔴 이미 전체허용으로 저장된 직원 — 다시 저장하지 않아도 단계 0 · 권한 화면에는 「없음」으로 내려 감")]

@@ -918,7 +918,8 @@ public class FormPaperSizeAndBackgroundUploadGateTests
         Assert.Contains("HttpContext.Items[\"TenantId\"]", src, StringComparison.Ordinal);
 
         // 🔴 쓰기 문은 양식 고치는 역할과 같은 문이어야 한다.
-        Assert.Contains("[Authorize(Roles = \"system_admin,tenant_admin\")]", src, StringComparison.Ordinal);
+        // ⬛ [낡은 줄 · 20261229 결함 10] Roles = "system_admin,tenant_admin" → 대표 계정 정책
+        Assert.Contains("[HttpPost(\"background\")]\n    [Authorize(Policy = \"TenantAdminOnly\")]", src.Replace("\r\n", "\n"), StringComparison.Ordinal);
     }
 
     [Fact(DisplayName = "축⒢ 🔴 편집기가 올린 뒤 **미리보기를 다시 그린다** — 이것이 「즉시 반영」이다")]

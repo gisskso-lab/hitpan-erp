@@ -10,6 +10,7 @@ namespace HitPan.API.Controllers;
 [ApiController]
 [Route("api/settings/form-templates")]
 [Authorize]
+// 20261229 결함 10 — 쓰기 여덟 곳은 대표 계정 정책 하나로 묶는다. 읽기 둘은 로그인만.
 public class FormTemplateController : ControllerBase
 {
     private readonly IFormTemplateService _service;
@@ -43,7 +44,7 @@ public class FormTemplateController : ControllerBase
     }
 
     [HttpPost]
-    [Authorize(Roles = "system_admin,tenant_admin")]
+    [Authorize(Policy = "TenantAdminOnly")]
     public async Task<IActionResult> Create([FromBody] CreateFormTemplateRequest request, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -62,7 +63,7 @@ public class FormTemplateController : ControllerBase
     }
 
     [HttpPut("{templateId}")]
-    [Authorize(Roles = "system_admin,tenant_admin")]
+    [Authorize(Policy = "TenantAdminOnly")]
     public async Task<IActionResult> Update(string templateId, [FromBody] UpdateFormTemplateRequest request, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -90,7 +91,7 @@ public class FormTemplateController : ControllerBase
     /// 🔴 저장 문과 같은 역할로 묶는다(양식을 고치는 사람만).
     /// </remarks>
     [HttpPost("{templateId}/y-template")]
-    [Authorize(Roles = "system_admin,tenant_admin")]
+    [Authorize(Policy = "TenantAdminOnly")]
     public async Task<IActionResult> CreateYTemplate(string templateId, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -109,7 +110,7 @@ public class FormTemplateController : ControllerBase
     }
 
     [HttpDelete("{templateId}")]
-    [Authorize(Roles = "system_admin,tenant_admin")]
+    [Authorize(Policy = "TenantAdminOnly")]
     public async Task<IActionResult> Deactivate(string templateId, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -120,7 +121,7 @@ public class FormTemplateController : ControllerBase
     }
 
     [HttpPost("seed-defaults")]
-    [Authorize(Roles = "system_admin,tenant_admin")]
+    [Authorize(Policy = "TenantAdminOnly")]
     public async Task<IActionResult> SeedDefaults(CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -152,7 +153,7 @@ public class FormTemplateController : ControllerBase
     /// </para>
     /// </remarks>
     [HttpPost("preview-pdf")]
-    [Authorize(Roles = "system_admin,tenant_admin")]
+    [Authorize(Policy = "TenantAdminOnly")]
     public async Task<IActionResult> PreviewPdf([FromBody] FormTemplatePreviewRequest req,
         [FromServices] IPdfRenderService pdf, CancellationToken ct = default)
     {
@@ -202,7 +203,7 @@ public class FormTemplateController : ControllerBase
     /// 🔴 <c>tenant_id</c> 는 <b>JWT 클레임에서만</b>(#2) · 양식을 고치는 역할과 같은 문.
     /// </remarks>
     [HttpPost("background")]
-    [Authorize(Roles = "system_admin,tenant_admin")]
+    [Authorize(Policy = "TenantAdminOnly")]
     [RequestSizeLimit(FormBackgroundPaths.MaxBytes + 1024 * 1024)]
     public async Task<IActionResult> UploadBackground(IFormFile? file,
         [FromServices] IFormBackgroundStore store, CancellationToken ct = default)
@@ -234,7 +235,7 @@ public class FormTemplateController : ControllerBase
     /// 🔴 양식 행의 칸을 비우는 것은 <b>고객이 저장할 때</b>다 — 여기서는 파일만 지운다.
     /// </remarks>
     [HttpDelete("background")]
-    [Authorize(Roles = "system_admin,tenant_admin")]
+    [Authorize(Policy = "TenantAdminOnly")]
     public IActionResult DeleteBackground([FromBody] DeleteFormBackgroundRequest req,
         [FromServices] IFormBackgroundStore store)
     {

@@ -33,6 +33,9 @@ public partial class EmployeePage
     /// <summary>이 화면을 볼 수 있나. <c>null</c> = 못 읽음(다시 시도).</summary>
     private bool? _canOpen;
 
+    /// <summary>「사원 목록」 탭을 그리고 사원 자료를 부를까 — 대표 또는 「인사」 조회.</summary>
+    private bool _canSeeStaff;
+
     /// <summary>「연차 부여」 탭을 그릴까 — 대표 또는 그 권한의 조회.</summary>
     private bool _canGrantLeave;
 
@@ -42,7 +45,8 @@ public partial class EmployeePage
             (await AuthState.GetAuthenticationStateAsync().ConfigureAwait(false)).User);
         var me = _isOwner ? null : await new AccountLinkApi(Http, LinkLog).GetMyLevelAsync().ConfigureAwait(false);
         _canOpen = HitPan.Web.Helpers.StaffViewRule.CanOpenEmployeePage(_isOwner, me);
-        _canGrantLeave = _isOwner || UsersLevelModel.CanViewOrUnknown(me, "ANNUAL_LEAVE_GRANT") == true;
+        _canSeeStaff = HitPan.Web.Helpers.StaffViewRule.ShowStaffList(_isOwner, me);
+        _canGrantLeave = HitPan.Web.Helpers.StaffViewRule.ShowLeaveGrant(_isOwner, me);
         _accessReady = true;
     }
 
