@@ -4,6 +4,7 @@ using HitPan.Application.Common;
 using HitPan.Application.DTOs.Purchase;
 using HitPan.Application.Events;
 using HitPan.Application.Interfaces;
+using HitPan.Contracts;
 using HitPan.Domain.Entities;
 using HitPan.Domain.Enums;
 
@@ -35,6 +36,11 @@ public class PurchaseService : IPurchaseService
         // 🔴 W-G1-51 후1 E8 — 번호 따기 · 첫 쓰기 전에 품목이 이 회사 것인지 본다(회사 값 = JWT).
         await ItemTenantGuard.EnsureItemsBelongToTenantAsync(
             _db, _currentTenant.TenantId, request.Items.Select(x => x.ItemId), null, ct);
+
+        // 20261229 결함 49 — 화면이 보낸 세금을 품목의 세금 구분에 맞춘다. 전표 합은 아래에서 이 줄들로 셈한다.
+        var lineVats = await LineTaxNormalizer.NormalizeVatAsync(
+            _db, null, _currentTenant.TenantId!, request.Items.Select(x => new LineTaxInput(x.ItemId, x.SupplyAmount, x.VatAmount)).ToList(), ct);
+        for (var i = 0; i < request.Items.Count; i++) request.Items[i].VatAmount = lineVats[i];
 
         var poRepo = _unitOfWork.Repository<PurchaseOrder>();
         var poItemRepo = _unitOfWork.Repository<PurchaseOrderItem>();
@@ -103,6 +109,11 @@ public class PurchaseService : IPurchaseService
         // 🔴 W-G1-51 후1 E9 — 번호 따기 · 첫 쓰기 전에 본다(회사 값 = JWT). 발주 → 매입 전환도 이 입구를 지난다.
         await ItemTenantGuard.EnsureItemsBelongToTenantAsync(
             _db, _currentTenant.TenantId, request.Items.Select(x => x.ItemId), null, ct);
+
+        // 20261229 결함 49 — 화면이 보낸 세금을 품목의 세금 구분에 맞춘다. 전표 합은 아래에서 이 줄들로 셈한다.
+        var lineVats = await LineTaxNormalizer.NormalizeVatAsync(
+            _db, null, _currentTenant.TenantId!, request.Items.Select(x => new LineTaxInput(x.ItemId, x.SupplyAmount, x.VatAmount)).ToList(), ct);
+        for (var i = 0; i < request.Items.Count; i++) request.Items[i].VatAmount = lineVats[i];
 
         var receiptRepo = _unitOfWork.Repository<PurchaseReceipt>();
         var receiptItemRepo = _unitOfWork.Repository<PurchaseReceiptItem>();
@@ -480,6 +491,9 @@ public class PurchaseService : IPurchaseService
 
         //    머리와 줄은 차지한 뒤에 다시 읽는다. 그 사이 고쳐 저장됐으면 새 값이 온다.
         var receipt = (await receiptRepo.FindAsync(x => x.Id == receiptId)).First();
+
+        // 20261229 결함 49 — 고치기 전에 저장된 초안의 세금을 0원 검사와 분개 앞에서 바로잡는다.
+        receipt.VatAmount = await DraftLineTax.FixAsync(conn, dbTx, receipt.TenantId, DraftLineTax.Receipt, receiptId, ct) ?? receipt.VatAmount;
 
         // 합계 0원 매입은 확정 금지 — journal_lines 의 CHECK 제약
         // (debit>0 AND credit=0) OR (debit=0 AND credit>0) 위반 및 워크플로우 오염 방지(§20).
@@ -1020,7 +1034,8 @@ public class PurchaseService : IPurchaseService
                 Qty = x.OrderedQty - x.ReceivedQty,
                 UnitPrice = x.UnitPrice,
                 SupplyAmount = (x.OrderedQty - x.ReceivedQty) * x.UnitPrice,
-                VatAmount = Math.Round((x.OrderedQty - x.ReceivedQty) * x.UnitPrice * 0.1m, 0)
+                // 결함 49 — 과세로 셈해 넘기면 CreateReceiptAsync 가 면세 · 영세 품목을 0으로 바로잡는다.
+                VatAmount = LineTax.VatOf((x.OrderedQty - x.ReceivedQty) * x.UnitPrice, null)
             }).ToList();
 
         if (receiptItems.Count == 0)
@@ -1610,25 +1625,34 @@ public class PurchaseService : IPurchaseService
     private async Task NormalizeReturnVatAsync(
         string tenantId, string? receiptId, List<CreatePurchaseReturnItemRequest> items, CancellationToken ct)
     {
+        var inputs = await ReturnTaxInputsAsync(_db, null, tenantId, receiptId,
+            items.Select(x => ((string?)x.ItemId, x.SupplyAmount, x.VatAmount)).ToList(), ct);
+        var vats = await LineTaxNormalizer.NormalizeVatAsync(_db, null, tenantId, inputs, ct);
+        for (var i = 0; i < items.Count; i++) items[i].VatAmount = vats[i];
+    }
+
+    /// <summary>매입반품 줄마다 원 매입의 같은 품목 공급가 · 세금을 붙인다. 저장 · 고쳐 저장과 확정이 같이 쓴다.</summary>
+    private static async Task<List<LineTaxInput>> ReturnTaxInputsAsync(
+        IDbConnection conn, IDbTransaction? tx, string tenantId, string? receiptId,
+        IReadOnlyList<(string? ItemId, decimal Supply, decimal Vat)> items, CancellationToken ct)
+    {
         var originals = new Dictionary<string, (decimal Supply, decimal Vat)>(StringComparer.OrdinalIgnoreCase);
         if (!string.IsNullOrWhiteSpace(receiptId))
         {
-            var rows = await _db.QueryAsync<(string ItemId, decimal Supply, decimal Vat)>(new CommandDefinition(
+            var rows = await conn.QueryAsync<(string ItemId, decimal Supply, decimal Vat)>(new CommandDefinition(
                 """
                 SELECT item_id AS ItemId, SUM(supply_amount) AS Supply, SUM(vat_amount) AS Vat
                   FROM purchase_receipt_items
                  WHERE receipt_id=@Rid AND tenant_id=@Tid AND item_id IS NOT NULL
                  GROUP BY item_id
                 """,
-                new { Rid = receiptId, Tid = tenantId }, cancellationToken: ct));
+                new { Rid = receiptId, Tid = tenantId }, transaction: tx, cancellationToken: ct));
             foreach (var row in rows) originals[row.ItemId] = (row.Supply, row.Vat);
         }
 
-        var vats = await LineTaxNormalizer.NormalizeVatAsync(_db, null, tenantId,
-            items.Select(x => originals.TryGetValue(x.ItemId, out var original)
-                ? new LineTaxInput(x.ItemId, x.SupplyAmount, x.VatAmount, original.Supply, original.Vat)
-                : new LineTaxInput(x.ItemId, x.SupplyAmount, x.VatAmount)).ToList(), ct);
-        for (var i = 0; i < items.Count; i++) items[i].VatAmount = vats[i];
+        return items.Select(x => originals.TryGetValue(x.ItemId ?? string.Empty, out var original)
+            ? new LineTaxInput(x.ItemId, x.Supply, x.Vat, original.Supply, original.Vat)
+            : new LineTaxInput(x.ItemId, x.Supply, x.Vat)).ToList();
     }
 
     // 결재 트리거는 ApprovalTriggerHelper.TryCreateApprovalAsync로 통합됨
@@ -1678,10 +1702,16 @@ public class PurchaseService : IPurchaseService
             var partnerId = (string)header.partner_id;
             returnNo = (string)header.return_no;
             totalAmount = (decimal)header.total_amount;
-            vatAmount = (decimal)header.vat_amount;
 
             // 월마감 체크
             await ApprovalTriggerHelper.EnsureNotClosedAsync(conn, dbTx, tenantId, rd, ct);
+
+            // 20261229 결함 49 — 고치기 전에 저장된 초안의 세금을 분개 앞에서 바로잡는다. 원 매입이 있으면 그 비율이다.
+            var sourceReceiptId = (string?)header.receipt_id;
+            vatAmount = await DraftLineTax.FixAsync(conn, dbTx, tenantId, DraftLineTax.PurchaseReturn, returnId, ct,
+                    lines => ReturnTaxInputsAsync(conn, dbTx, tenantId, sourceReceiptId,
+                        lines.Select(x => (x.ItemId, x.Supply, x.Vat)).ToList(), ct))
+                ?? (decimal)header.vat_amount;
 
             // 결함 37 — 산 수량보다 많이 반품하지 않는다. 저장 때도 보지만 확정에서 한 번 더 본다.
             await EnsureWithinReceiptQtyAsync(conn, dbTx, tenantId, (string?)header.receipt_id,
