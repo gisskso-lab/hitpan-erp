@@ -555,11 +555,23 @@ public class FinanceService : IFinanceService
             new { T = tenantId }, cancellationToken: ct));
         items.Add(new IntegrityItem { Category = "재고", CheckName = "음수 재고", Status = negStock == 0 ? "OK" : "FAIL", Detail = negStock > 0 ? $"{negStock}건 음수" : null });
 
-        // 2. item_stock 레코드 누락
+        // 2. 수불 기록은 남았는데 재고 줄이 없는 상품 · 창고 (결함 95)
+        //   등록만 하고 들고 난 적이 없는 상품은 재고 줄이 없는 것이 정상이라 세지 않는다.
+        //   3번은 재고 줄에서 출발하므로 이 경우를 못 본다 — 여기서 메운다.
         var noStock = await _db.QueryFirstOrDefaultAsync<int>(new CommandDefinition(
-            "SELECT COUNT(*) FROM items i LEFT JOIN item_stock s ON s.item_id=i.item_id WHERE i.tenant_id=@T AND i.is_deleted=0 AND s.stock_id IS NULL",
+            """
+            SELECT COUNT(*) FROM (
+              SELECT l.item_id, l.warehouse_id
+              FROM stock_ledger l
+              LEFT JOIN item_stock s ON s.tenant_id = l.tenant_id AND s.item_id = l.item_id
+                                    AND s.warehouse_id = l.warehouse_id
+              WHERE l.tenant_id = @T AND s.stock_id IS NULL
+              GROUP BY l.item_id, l.warehouse_id
+              HAVING ABS(SUM(l.qty_in) - SUM(l.qty_out)) > 0.01
+            ) t
+            """,
             new { T = tenantId }, cancellationToken: ct));
-        items.Add(new IntegrityItem { Category = "재고", CheckName = "item_stock 누락", Status = noStock == 0 ? "OK" : "FAIL", Detail = noStock > 0 ? $"{noStock}건 누락" : null });
+        items.Add(new IntegrityItem { Category = "재고", CheckName = "재고 줄이 빠진 상품", Status = noStock == 0 ? "OK" : "FAIL", Detail = noStock > 0 ? $"{noStock}건 누락" : null });
 
         // 3. item_stock vs stock_ledger 불일치 (직접 쿼리 — collation 안전)
         //
@@ -590,7 +602,7 @@ public class FinanceService : IFinanceService
             ) t
             """,
             new { T = tenantId }, cancellationToken: ct));
-        items.Add(new IntegrityItem { Category = "재고", CheckName = "stock vs ledger 정합성", Status = mismatch == 0 ? "OK" : "WARN", Detail = mismatch > 0 ? $"{mismatch}건 불일치" : null });
+        items.Add(new IntegrityItem { Category = "재고", CheckName = "재고와 수불 기록 비교", Status = mismatch == 0 ? "OK" : "WARN", Detail = mismatch > 0 ? $"{mismatch}건 불일치" : null });
 
         // 4. 초과 입고
         var overRecv = await _db.QueryFirstOrDefaultAsync<int>(new CommandDefinition(

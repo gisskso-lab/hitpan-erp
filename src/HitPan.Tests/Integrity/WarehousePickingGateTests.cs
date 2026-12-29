@@ -339,10 +339,10 @@ public sealed class WarehousePickingGateTests
         SeedStockInBothWarehouses(db, 3m, 2m);
 
         var report = await new FinanceService(db, null!, null!).CheckIntegrityAsync(Tid);
-        var stock = report.Items.FirstOrDefault(i => i.CheckName == "stock vs ledger 정합성");
+        var stock = report.Items.FirstOrDefault(i => i.CheckName == "재고와 수불 기록 비교");
         var neg = report.Items.FirstOrDefault(i => i.CheckName == "음수 재고");
 
-        Assert.True(stock is not null, "검사 항목 'stock vs ledger 정합성' 이 사라졌다");
+        Assert.True(stock is not null, "검사 항목 '재고와 수불 기록 비교' 이 사라졌다");
         Assert.True(neg is not null, "검사 항목 '음수 재고' 가 사라졌다");
         Assert.Equal("OK", stock!.Status);
         Assert.Equal("OK", neg!.Status);

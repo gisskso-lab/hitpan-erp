@@ -2532,7 +2532,8 @@ public class ReportService : IReportService
     public async Task<List<StockLedgerRow>> GetStockLedgerAsync(
         string viewType, string tenantId,
         DateTime? from, DateTime? to,
-        string? partner, CancellationToken ct, string? item = null)
+        string? partner, CancellationToken ct, string? item = null,
+        string? itemId = null, string? partnerId = null)
     {
         // 수불부: 상품별 또는 업체별로 입출고·잔량을 집계한다.
         var sql = viewType switch
@@ -2550,6 +2551,7 @@ public class ReportService : IReportService
                 WHERE sl.tenant_id = @TenantId
                   AND (@From IS NULL OR sl.ledger_date >= @From)
                   AND (@To   IS NULL OR sl.ledger_date <= @To)
+                  AND (@PartnerId IS NULL OR sl.partner_id = @PartnerId)
                   AND (@Partner IS NULL OR p.partner_name LIKE CONCAT('%', @Partner, '%'))
                 GROUP BY sl.partner_id, p.partner_name
                 ORDER BY p.partner_name
@@ -2557,8 +2559,8 @@ public class ReportService : IReportService
             _ => """
                 SELECT
                     i.item_name AS Label,
-                    SUM(sl.qty_in)  AS QtyIn,
-                    SUM(sl.qty_out) AS QtyOut,
+                    SUM(CASE WHEN sl.source_type = 'transfer' THEN 0 ELSE sl.qty_in  END) AS QtyIn,
+                    SUM(CASE WHEN sl.source_type = 'transfer' THEN 0 ELSE sl.qty_out END) AS QtyOut,
                     SUM(sl.qty_in) - SUM(sl.qty_out) AS Balance,
                     SUM(CASE WHEN sl.qty_in  > 0 THEN COALESCE(sl.supply_amount, 0) ELSE 0 END) AS AmountIn,
                     SUM(CASE WHEN sl.qty_out > 0 THEN COALESCE(sl.supply_amount, 0) ELSE 0 END) AS AmountOut
@@ -2567,6 +2569,7 @@ public class ReportService : IReportService
                 WHERE sl.tenant_id = @TenantId
                   AND (@From IS NULL OR sl.ledger_date >= @From)
                   AND (@To   IS NULL OR sl.ledger_date <= @To)
+                  AND (@ItemId IS NULL OR sl.item_id = @ItemId)
                   AND (@Item IS NULL OR i.item_name LIKE CONCAT('%', @Item, '%'))
                 GROUP BY sl.item_id, i.item_name
                 ORDER BY i.item_name
@@ -2576,14 +2579,18 @@ public class ReportService : IReportService
         // 봉합 (2026-06-23, 19차 상품별 수불부 필터 값유실): 종전엔 item 뷰에서도 @Partner(품목명)를
         //   partner_name 으로 매칭해 "상품 골라 조회하면 항상 0건"이었다(동작 안 함). item 뷰는 @Item(item_name),
         //   partner 뷰는 @Partner(partner_name)로 시간원을 분리한다.
+        // 결함 93: 화면이 고른 것은 번호(같음)로 거른다. 이름(LIKE)은 고르지 않았을 때만 쓴다.
+        //   상품별 들어옴 · 나감에서 창고 사이 이송은 뺀다(잔량은 전부 더하므로 그대로).
         var rows = await _db.QueryAsync<StockLedgerRow>(
             new CommandDefinition(sql, new
             {
                 TenantId = tenantId,
                 From = from?.Date,
                 To = to?.Date,
-                Partner = partner,
-                Item = item
+                Partner = string.IsNullOrWhiteSpace(partnerId) ? partner : null,
+                Item = string.IsNullOrWhiteSpace(itemId) ? item : null,
+                ItemId = string.IsNullOrWhiteSpace(itemId) ? null : itemId,
+                PartnerId = string.IsNullOrWhiteSpace(partnerId) ? null : partnerId
             }, cancellationToken: ct));
 
         return rows.ToList();
@@ -2593,6 +2600,7 @@ public class ReportService : IReportService
     public async Task<List<ReportRow>> GetStockStatusAsync(
         string viewType, string tenantId, string? keyword, CancellationToken ct)
     {
+        // ⬛ [낡음 · 결함 88 · 20261229] 재고현황 화면은 이제 StockStatusQuery 를 부른다. 이 함수를 부르는 곳은 없다.
         // 사장님 결재 2026-04-29: 재고현황 7종 풀스택.
         // 기존 컬럼 오타 수정 (safety_stock → safe_stock).
         // current/warehouse/safety/optimal/dead-stock/loss-rate/monthly-io 7종.

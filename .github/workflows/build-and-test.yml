@@ -1439,6 +1439,14 @@ jobs:
           GATES="$GATES|CommonJournalGateTests|AutoPostAccountSeedGateTests|LineTaxGateTests"
           # 결함 43 — 재고 이송 원장 날짜 · 달 = 한국 날짜 (TEMPORARY 표만)
           GATES="$GATES|StockTransferBusinessDateGate"
+          # 결함 93 (12-29) — 수불부가 고른 상품 · 업체를 번호로 찾는지(출하 DDL 격리 DB)
+          GATES="$GATES|StockLedgerPickGate"
+          # 결함 88 (12-29) — 재고현황 7종의 값과 칸(출하 DDL 격리 DB + DB 없는 화면 규칙)
+          GATES="$GATES|StockStatusGate"
+          # 결함 90 (12-29) — 창고분리와 재고현황의 합이 같은지(출하 DDL 격리 DB)
+          GATES="$GATES|WarehouseSplitSumGate"
+          # 결함 92 (12-29) — 중지한 상품의 남은 재고가 재고현황에 나오는지(출하 DDL 격리 DB)
+          GATES="$GATES|StoppedItemStockGate"
           # §59 고침 1 ④′ 테스트 환경 준비 — 리눅스 닷넷 공용 앱 데이터 뿌리 = /usr/share(루트 소유) · FormYMigrationNoCoordsGateDbTests 가 제품 그림 뿌리에 실제 PNG 를 쓴다
           if [ -w /usr/share ]; then echo "▶ [환경] /usr/share 쓰기 가능($(id -un))"; else echo "▶ [환경] /usr/share 쓰기 불가($(id -un)) → 그림 폴더만 준비"; fi
           sudo mkdir -p /usr/share/HitPan/form-backgrounds

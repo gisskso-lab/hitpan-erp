@@ -111,7 +111,9 @@
         var qs = new List<string> { "view=partner" };
         if (_from.HasValue) qs.Add($"from={_from:yyyy-MM-dd}");
         if (_to.HasValue) qs.Add($"to={_to:yyyy-MM-dd}");
-        if (!string.IsNullOrWhiteSpace(_partner)) qs.Add($"partner={Uri.EscapeDataString(_partner)}");
+        // 결함 93: 고른 업체는 번호로 찾는다. 이름은 고르지 않았을 때만.
+        if (_selectedPartner is not null) qs.Add($"partnerId={Uri.EscapeDataString(_selectedPartner.PartnerId)}");
+        else if (!string.IsNullOrWhiteSpace(_partner)) qs.Add($"partner={Uri.EscapeDataString(_partner)}");
         var path = "api/reports/stock-ledger?" + string.Join("&", qs);
         try
         {

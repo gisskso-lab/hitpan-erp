@@ -479,17 +479,32 @@ public class StockService : IStockService
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
 
-        const string sql = """
-            SELECT w.warehouse_id AS WarehouseId, w.wh_code AS WhCode, w.wh_name AS WhName,
+        // 결함 90: 재고현황과 같은 식 · 같은 상품 범위 · 같은 금액(판매단가)으로 센다.
+        //   지운 창고도 재고가 남아 있으면 보인다 — 물건은 거기 있으므로 숨기면 합계가 실제와 다르다.
+        const string sql = $"""
+            SELECT k.warehouse_id AS WarehouseId, COALESCE(w.wh_code, '') AS WhCode,
+                   {StockQty.WarehouseLabel} AS WhName,
                    COALESCE(w.wh_type, 'normal') AS WhType, COALESCE(w.location, '') AS Location,
-                   COUNT(DISTINCT s.item_id) AS ItemCount,
-                   COALESCE(SUM(s.current_qty), 0) AS TotalQty,
-                   COALESCE(SUM(s.current_qty * s.avg_cost), 0) AS TotalValue
-            FROM warehouses w
-            LEFT JOIN item_stock s ON s.warehouse_id = w.warehouse_id AND s.tenant_id = w.tenant_id
-            WHERE w.tenant_id = @TenantId AND w.is_active = 1
-            GROUP BY w.warehouse_id, w.wh_code, w.wh_name, w.wh_type, w.location
-            ORDER BY w.wh_type, w.wh_code
+                   CASE WHEN w.is_active = 0 THEN 1 ELSE 0 END AS IsDeleted,
+                   COUNT(DISTINCT CASE WHEN v.qty <> 0 THEN v.item_id END) AS ItemCount,
+                   COALESCE(SUM(v.qty), 0) AS TotalQty,
+                   COALESCE(SUM(v.qty * v.sale_price), 0) AS TotalValue
+            FROM (
+                SELECT warehouse_id FROM warehouses WHERE tenant_id = @TenantId AND is_active = 1
+                UNION
+                SELECT warehouse_id FROM item_stock WHERE tenant_id = @TenantId AND current_qty <> 0
+            ) k
+            LEFT JOIN warehouses w ON w.warehouse_id = k.warehouse_id AND w.tenant_id = @TenantId
+            LEFT JOIN (
+                SELECT s.warehouse_id, s.item_id, s.qty, COALESCE(i.sale_price, 0) AS sale_price
+                FROM ({StockQty.NowByItemWarehouse}) s
+                JOIN items i ON i.tenant_id = s.tenant_id AND i.item_id = s.item_id
+                LEFT JOIN ({StockQty.NowByItem}) q ON q.tenant_id = i.tenant_id AND q.item_id = i.item_id
+                WHERE {StockQty.Visible}
+            ) v ON v.warehouse_id = k.warehouse_id
+            GROUP BY k.warehouse_id, w.warehouse_id, w.wh_code, w.wh_name, w.wh_type, w.location, w.is_active
+            HAVING w.is_active = 1 OR ItemCount > 0
+            ORDER BY IsDeleted, w.wh_type, w.wh_code
             """;
         var rows = await _dbConnection.QueryAsync<WarehouseSplitDto>(
             new CommandDefinition(sql, new { TenantId = tenantId }, cancellationToken: ct)).ConfigureAwait(false);

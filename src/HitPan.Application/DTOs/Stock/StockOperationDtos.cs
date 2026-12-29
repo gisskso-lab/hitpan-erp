@@ -70,5 +70,6 @@ public class WarehouseSplitDto
     public string Location { get; set; } = string.Empty;
     public int ItemCount { get; set; }       // 보관 품목 수
     public decimal TotalQty { get; set; }    // 총 재고 수량
-    public decimal TotalValue { get; set; }  // 총 재고 금액
+    public decimal TotalValue { get; set; }  // 총 재고 금액 (판매단가 기준 — 결함 90)
+    public bool IsDeleted { get; set; }      // 지웠지만 재고가 남은 창고
 }
