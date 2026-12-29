@@ -539,7 +539,7 @@ public sealed class WarehousePickingGateTests
         Exec(db, "CREATE TEMPORARY TABLE sales_returns (return_id varchar(36) NOT NULL PRIMARY KEY, tenant_id varchar(36) NOT NULL, partner_id varchar(36) NULL, total_amount decimal(15,2) NOT NULL DEFAULT 0, vat_amount decimal(15,2) NOT NULL DEFAULT 0, status varchar(20) NOT NULL DEFAULT 'draft', is_deleted tinyint(1) NOT NULL DEFAULT 0) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
         Exec(db, "CREATE TEMPORARY TABLE purchase_orders (po_id varchar(36) NOT NULL PRIMARY KEY, tenant_id varchar(36) NOT NULL, status varchar(20) NOT NULL DEFAULT 'draft') ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
         Exec(db, "CREATE TEMPORARY TABLE purchase_receipt_items (receipt_item_id varchar(36) NOT NULL PRIMARY KEY, receipt_id varchar(36) NOT NULL, tenant_id varchar(36) NOT NULL, item_id varchar(36) NOT NULL, qty decimal(15,3) NOT NULL DEFAULT 0) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
-        Exec(db, "CREATE TEMPORARY TABLE purchase_return_items (return_item_id varchar(36) NOT NULL PRIMARY KEY, return_id varchar(36) NOT NULL, tenant_id varchar(36) NOT NULL, item_id varchar(36) NOT NULL, qty decimal(15,3) NOT NULL DEFAULT 0) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
+        Exec(db, "CREATE TEMPORARY TABLE purchase_return_items (return_item_id varchar(36) NOT NULL PRIMARY KEY, return_id varchar(36) NOT NULL, tenant_id varchar(36) NOT NULL, item_id varchar(36) NOT NULL, qty decimal(15,3) NOT NULL DEFAULT 0, supply_amount decimal(15,2) NOT NULL DEFAULT 0, vat_amount decimal(15,2) NOT NULL DEFAULT 0) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
 
         return db;
     }

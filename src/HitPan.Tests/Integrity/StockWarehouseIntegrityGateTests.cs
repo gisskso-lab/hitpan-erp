@@ -423,7 +423,8 @@ public sealed class StockWarehouseIntegrityGateTests
               return_id varchar(36) NOT NULL,
               tenant_id varchar(36) NOT NULL,
               item_id varchar(36) NOT NULL,
-              qty decimal(15,3) NOT NULL DEFAULT 0
+              qty decimal(15,3) NOT NULL DEFAULT 0,
+              supply_amount decimal(15,2) NOT NULL DEFAULT 0, vat_amount decimal(15,2) NOT NULL DEFAULT 0
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
             """);
 

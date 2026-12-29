@@ -162,48 +162,6 @@ public static class LegacyBalanceMatching
                    AND COALESCE(pr_lb.source_type, '') = 'migration'))
         """;
 
-    /// <summary>「명세서 쪽」 판매반품 조건(<paramref name="alias"/> = sales_returns 별칭). 매입반품과 대칭(20261230 결함 55).</summary>
-    public static string SalesReturnDocSideWhere(string alias) => $"""
-        ({alias}.is_deleted = 0 AND {alias}.status = 'confirmed'
-          AND NOT ({MdbLegacyPartnerBalance.HasLegacyBalanceSql} AND EXISTS (
-                SELECT 1 FROM sales_deliveries sd_lb
-                  JOIN partner_legacy_balances plb_lb ON plb_lb.tenant_id = sd_lb.tenant_id AND plb_lb.partner_id = sd_lb.partner_id
-                 WHERE sd_lb.tenant_id = {alias}.tenant_id AND sd_lb.delivery_id = {alias}.delivery_id
-                   AND COALESCE(sd_lb.source_type, '') = 'migration')))
-        """;
-
-    /// <summary>
-    /// 20261230 결함 55 — 업체 합에서 빼는 수금(<paramref name="alias"/> = collections 별칭). 활성 수금 전부에서 이관 수금과 M 에 든 것만 뺀다.
-    /// <see cref="CollectionDocSideWhere"/> 와 다른 점은 전표를 안 고른 수금도 센다는 것이다.
-    /// 이월잔액이 없는 회사는 첫 조건에서 끝나 줄마다 찾아보지 않는다. 빈 칸(NULL)이 조건을 통째로 흐리지 않게 COALESCE 로 감싼다.
-    /// </summary>
-    public static string CollectionPartnerSideWhere(string alias) => $"""
-        ({alias}.is_active = 1 AND NOT ({MdbLegacyPartnerBalance.HasLegacyBalanceSql} AND (
-              COALESCE({alias}.source_type, '') = 'migration'
-           OR (COALESCE({alias}.ref_doc_type, '') = 'legacy_balance' AND COALESCE({alias}.ref_doc_id, '') = {alias}.partner_id AND EXISTS (
-                SELECT 1 FROM partner_legacy_balances plb_lb
-                 WHERE plb_lb.tenant_id = {alias}.tenant_id AND plb_lb.partner_id = {alias}.partner_id))
-           OR (COALESCE({alias}.ref_doc_type, '') = 'sales_delivery' AND EXISTS (
-                SELECT 1 FROM sales_deliveries sd_lb
-                  JOIN partner_legacy_balances plb_lb ON plb_lb.tenant_id = sd_lb.tenant_id AND plb_lb.partner_id = sd_lb.partner_id
-                 WHERE sd_lb.tenant_id = {alias}.tenant_id AND sd_lb.delivery_id = {alias}.ref_doc_id
-                   AND COALESCE(sd_lb.source_type, '') = 'migration')))))
-        """;
-
-    /// <summary>업체 합에서 빼는 지급(<paramref name="alias"/> = payments 별칭). <see cref="CollectionPartnerSideWhere"/> 와 대칭.</summary>
-    public static string PaymentPartnerSideWhere(string alias) => $"""
-        ({alias}.is_active = 1 AND NOT ({MdbLegacyPartnerBalance.HasLegacyBalanceSql} AND (
-              COALESCE({alias}.source_type, '') = 'migration'
-           OR ({alias}.payment_type = 'legacy_balance' AND COALESCE({alias}.ref_order_id, '') = {alias}.partner_id AND EXISTS (
-                SELECT 1 FROM partner_legacy_balances plb_lb
-                 WHERE plb_lb.tenant_id = {alias}.tenant_id AND plb_lb.partner_id = {alias}.partner_id))
-           OR ({alias}.payment_type = 'purchase' AND EXISTS (
-                SELECT 1 FROM purchase_receipts pr_lb
-                  JOIN partner_legacy_balances plb_lb ON plb_lb.tenant_id = pr_lb.tenant_id AND plb_lb.partner_id = pr_lb.partner_id
-                 WHERE pr_lb.tenant_id = {alias}.tenant_id AND pr_lb.receipt_id = {alias}.ref_order_id
-                   AND COALESCE(pr_lb.source_type, '') = 'migration')))))
-        """;
-
     /// <summary>거래처 하나의 이월잔액 매칭 상태.</summary>
     public sealed record Remaining(string PartnerId, DateTime BaseDate, decimal LegacyAmount, decimal MatchedAmount, decimal RemainingAmount);
 

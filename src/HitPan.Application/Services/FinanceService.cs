@@ -888,6 +888,17 @@ public class FinanceService : IFinanceService
             Detail = staleBalance > 0 ? $"업체 {staleBalance}곳" : null
         });
 
+        // ③-2 20261230 결함 55 (판정 9) — 반품의 머리 금액이 줄 합과 다름. 장부는 머리를, 받을 돈 · 줄 돈 화면은 줄을 읽어 둘이 갈린다.
+        var returnHeads = await _db.QueryFirstOrDefaultAsync<int>(new CommandDefinition(
+            PartnerMoneyFormula.ReturnHeadMismatchSql, new { TenantId = tenantId }, cancellationToken: ct));
+        items.Add(new IntegrityItem
+        {
+            Category = "회계",
+            CheckName = "반품 금액이 줄 합과 다름",
+            Status = returnHeads == 0 ? "OK" : "WARN",
+            Detail = returnHeads > 0 ? $"반품 {returnHeads}건" : null
+        });
+
         // ④ 확정인데 기표 안 된 전표 — 재고는 움직였는데 장부에 없는 상태.
         //   🔴 이게 "숫자가 안 맞는" 대표 원인이다. 재고와 회계가 갈린다.
         var unpostedConfirmed = await _db.QueryFirstOrDefaultAsync<int>(new CommandDefinition(
@@ -1044,18 +1055,16 @@ public class FinanceService : IFinanceService
 
     /// <summary>
     /// 🔴 20260915작1 개정 3판 갈래 R2 (설계 §20 #1·#10) — 미수 스칼라 식(파라미터 <c>@TenantId</c>).
-    /// 20261230 결함 55 — 업체별 합(<see cref="PartnerMoneyFormula.ReceivableByPartnerSql"/>)을 다 더한 값이다. 확정 판매반품과 전표를 안 고른 수금도 빠진다.
+    /// 20261230 결함 55 — 업체별 합(<see cref="PartnerMoneyFormula.ReceivableByPartnerSql"/>)을 다 더한 값과 같다. 확정 판매반품과 전표를 안 고른 수금도 빠진다.
     /// 대시보드 KPI 와 대사표 ⑥(<see cref="MdbReconPosting.ReadBalanceErpAsync"/>)가 <b>이 문자열 하나</b>를 쓴다(복사 식 금지).
     /// </summary>
-    public static readonly string ReceivableBalanceSql =
-        $"COALESCE((SELECT SUM(t_k.amount) FROM ({PartnerMoneyFormula.ReceivableByPartnerSql()}) t_k), 0)";
+    public static readonly string ReceivableBalanceSql = PartnerMoneyFormula.ReceivableTotalSql;
 
     /// <summary>
     /// 🔴 20260915작1 개정 3판 갈래 R2 (설계 §20 #2·#10) — 미지급 스칼라 식(파라미터 <c>@TenantId</c>).
-    /// 업체별 합(<see cref="PartnerMoneyFormula.PayableByPartnerSql"/>)을 다 더한 값이다(20261230 결함 55).
+    /// 업체별 합(<see cref="PartnerMoneyFormula.PayableByPartnerSql"/>)을 다 더한 값과 같다(20261230 결함 55).
     /// </summary>
-    public static readonly string PayableBalanceSql =
-        $"COALESCE((SELECT SUM(t_k.amount) FROM ({PartnerMoneyFormula.PayableByPartnerSql()}) t_k), 0)";
+    public static readonly string PayableBalanceSql = PartnerMoneyFormula.PayableTotalSql;
 
     // ── 대시보드 캐시 (30초 TTL) — DB 부하 90% 감소 ──
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DashboardSummaryDto Data, DateTime ExpiresAt)> _dashCache = new();
