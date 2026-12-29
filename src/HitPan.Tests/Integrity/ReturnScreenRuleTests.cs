@@ -225,7 +225,7 @@ public sealed class ReturnScreenRuleTests
         Assert.Contains("deliveryId = _returnType == \"sales_return\" ? _sourceDeliveryId : null", save);
         Assert.Contains("deliveryItemId = l.DeliveryItemId", save);
         Assert.Contains("returnReason = ReasonToSave", save);
-        var load = Method(code, "private async Task LoadReturnAsync(string returnId, bool isSalesReturn = false)");
+        var load = Method(code, "private async Task LoadReturnAsync(string returnId, bool isSalesReturn = false, bool announce = true)");
         Assert.Contains("GetSalesReturnDetailForSalesAsync(returnId)", load);
         Assert.Contains("_returnReasonMemo = detail.ReturnReasonMemo", load);
         Assert.Contains("_sourceDeliveryId = null", Method(code, "private void ClearLoadedReturn()"));

@@ -38,6 +38,7 @@ public class PurchaseService : IPurchaseService
             _db, _currentTenant.TenantId, request.Items.Select(x => x.ItemId), null, ct);
 
         // 20261229 결함 49 — 화면이 보낸 세금을 품목의 세금 구분에 맞춘다. 전표 합은 아래에서 이 줄들로 셈한다.
+        foreach (var x in request.Items) x.SupplyAmount = LineTax.WonSupply(x.SupplyAmount);   // 20261230 D9 2번 — 공급가도 줄마다 원 단위
         var lineVats = await LineTaxNormalizer.NormalizeVatAsync(
             _db, null, _currentTenant.TenantId!, request.Items.Select(x => new LineTaxInput(x.ItemId, x.SupplyAmount, x.VatAmount)).ToList(), ct);
         for (var i = 0; i < request.Items.Count; i++) request.Items[i].VatAmount = lineVats[i];
@@ -111,6 +112,7 @@ public class PurchaseService : IPurchaseService
             _db, _currentTenant.TenantId, request.Items.Select(x => x.ItemId), null, ct);
 
         // 20261229 결함 49 — 화면이 보낸 세금을 품목의 세금 구분에 맞춘다. 전표 합은 아래에서 이 줄들로 셈한다.
+        foreach (var x in request.Items) x.SupplyAmount = LineTax.WonSupply(x.SupplyAmount);   // 20261230 D9 2번 — 공급가도 줄마다 원 단위
         var lineVats = await LineTaxNormalizer.NormalizeVatAsync(
             _db, null, _currentTenant.TenantId!, request.Items.Select(x => new LineTaxInput(x.ItemId, x.SupplyAmount, x.VatAmount)).ToList(), ct);
         for (var i = 0; i < request.Items.Count; i++) request.Items[i].VatAmount = lineVats[i];
@@ -221,6 +223,7 @@ public class PurchaseService : IPurchaseService
 
         await ItemTenantGuard.EnsureItemsBelongToTenantAsync(_db, tenantId, request.Items.Select(x => x.ItemId), null, ct);
 
+        foreach (var x in request.Items) x.SupplyAmount = LineTax.WonSupply(x.SupplyAmount);   // 20261230 D9 2번 — 공급가도 줄마다 원 단위
         var vats = await LineTaxNormalizer.NormalizeVatAsync(
             _db, null, tenantId, request.Items.Select(x => new LineTaxInput(x.ItemId, x.SupplyAmount, x.VatAmount)).ToList(), ct);
 
@@ -312,6 +315,7 @@ public class PurchaseService : IPurchaseService
         await FillEmptyWarehousesAsync(tenantId, request.Items, ct);
 
         // 결함 49 — 화면이 보낸 세금을 품목의 세금 구분에 맞춘다.
+        foreach (var x in request.Items) x.SupplyAmount = LineTax.WonSupply(x.SupplyAmount);   // 20261230 D9 2번 — 공급가도 줄마다 원 단위
         var vats = await LineTaxNormalizer.NormalizeVatAsync(
             _db, null, tenantId, request.Items.Select(x => new LineTaxInput(x.ItemId, x.SupplyAmount, x.VatAmount)).ToList(), ct);
 
@@ -1035,9 +1039,9 @@ public class PurchaseService : IPurchaseService
                 WarehouseId = x.WarehouseId ?? string.Empty,
                 Qty = x.OrderedQty - x.ReceivedQty,
                 UnitPrice = x.UnitPrice,
-                SupplyAmount = (x.OrderedQty - x.ReceivedQty) * x.UnitPrice,
-                // 결함 49 — 과세로 셈해 넘기면 CreateReceiptAsync 가 면세 · 영세 품목을 0으로 바로잡는다.
-                VatAmount = LineTax.VatOf((x.OrderedQty - x.ReceivedQty) * x.UnitPrice, null)
+                SupplyAmount = LineTax.SupplyOf(x.OrderedQty - x.ReceivedQty, x.UnitPrice),
+                // 결함 49 — 과세로 셈해 넘기면 CreateReceiptAsync 가 면세 · 영세 품목을 0으로, 1원 미만을 회사의 끝전 설정대로 바로잡는다.
+                VatAmount = LineTax.VatOf(LineTax.SupplyOf(x.OrderedQty - x.ReceivedQty, x.UnitPrice), null, LineTax.Round)
             }).ToList();
 
         if (receiptItems.Count == 0)
@@ -1402,19 +1406,8 @@ public class PurchaseService : IPurchaseService
 
         var returnDate = request.ReturnDate == default ? BusinessDate.Today : request.ReturnDate.Date;   // 20260825작18 W4
         await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tenantId, returnDate, ct);   // 결함 60
-        await NormalizeReturnVatAsync(tenantId, request.ReceiptId, request.Items, ct);     // 결함 49
-        // 🔴 20260827작9 W2 — COUNT+1 → MAX+1 (위 전환 경로와 같은 이유).
-        var prefix = $"매반-{returnDate:yyyyMMdd}-";
-        var returnNo = await DocumentNumberHelper.NextNumberAsync(
-            _db, tenantId, "purchase_returns", "return_no", prefix, ct);
         var returnId = Guid.NewGuid().ToString();
-
-        decimal totalAmount = 0, totalVat = 0;
-        foreach (var it in request.Items)
-        {
-            totalAmount += it.SupplyAmount;
-            totalVat += it.VatAmount;
-        }
+        string returnNo;
 
         // 봉합 (2026-06-22, 11차전 반품사유 거짓봉합 교차검증): 종전 INSERT 가 memo 만 저장하고
         //   return_reason·return_reason_memo 컬럼을 빠뜨려, 프론트가 사유를 보내도 DB 에 영구 유실됐다
@@ -1426,8 +1419,23 @@ public class PurchaseService : IPurchaseService
         using var tx = _db.BeginTransaction();
         try
         {
+            // 20261230 D9 2번 — 원 매입을 먼저 잠그고, 다른 반품이 가져간 금액을 보며 셈한다. 번호도 잠근 뒤에 딴다.
+            await LockReturnReceiptAsync(_db, tx, tenantId, request.ReceiptId, ct);
+            await NormalizeReturnAmountsAsync(tx, tenantId, request.ReceiptId, request.Items, selfReturnId: null, ct);   // 결함 49
+            decimal totalAmount = 0, totalVat = 0;
+            foreach (var it in request.Items)
+            {
+                totalAmount += it.SupplyAmount;
+                totalVat += it.VatAmount;
+            }
+
             await EnsureWithinReceiptQtyAsync(_db, tx, tenantId, request.ReceiptId,
                 request.Items.Select(x => (x.ItemId, x.Qty)), selfReturnId: null, ct);
+
+            // 🔴 20260827작9 W2 — COUNT+1 → MAX+1 (위 전환 경로와 같은 이유).
+            var prefix = $"매반-{returnDate:yyyyMMdd}-";
+            returnNo = await DocumentNumberHelper.NextNumberAsync(
+                _db, tenantId, "purchase_returns", "return_no", prefix, ct, tx);
 
             await _db.ExecuteAsync(new CommandDefinition(
                 @"INSERT INTO purchase_returns (return_id, tenant_id, return_no, receipt_id, partner_id,
@@ -1515,19 +1523,26 @@ public class PurchaseService : IPurchaseService
         await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tenantId, returnDate, ct);                      // 새 날짜
         // 원 매입은 화면이 보낸 값이 아니라 전표에 적힌 것을 본다.
         var receiptId = (string?)current.receipt_id;
-        await NormalizeReturnVatAsync(tenantId, receiptId, request.Items, ct);   // 결함 49
-        decimal totalAmount = 0, totalVat = 0;
-        foreach (var it in request.Items)
-        {
-            totalAmount += it.SupplyAmount;
-            totalVat += it.VatAmount;
-        }
 
         // 봉합 (2026-06-22, 11차전 반품사유 거짓봉합 교차검증): INSERT 와 동일하게 UPDATE 도 사유 컬럼이
         //   빠져 있어 draft 반품 수정 시 사유가 유실됐다. return_reason·return_reason_memo 를 함께 갱신한다.
         using var tx = _db.BeginTransaction();
         try
         {
+            // 20261230 D9 2번 — 잠그는 차례는 확정과 같게 「반품 머리 → 원 매입」이다. 잠근 뒤에 셈하고 머리를 바꾼다.
+            var locked = await _db.ExecuteScalarAsync<string?>(new CommandDefinition(
+                "SELECT return_id FROM purchase_returns WHERE return_id=@Id AND tenant_id=@Tid AND status='draft' FOR UPDATE",
+                new { Id = returnId, Tid = tenantId }, transaction: tx, cancellationToken: ct));
+            if (locked is null) throw new InvalidOperationException(DraftTakenMessage);
+            await LockReturnReceiptAsync(_db, tx, tenantId, receiptId, ct);
+            await NormalizeReturnAmountsAsync(tx, tenantId, receiptId, request.Items, returnId, ct);   // 결함 49
+            decimal totalAmount = 0, totalVat = 0;
+            foreach (var it in request.Items)
+            {
+                totalAmount += it.SupplyAmount;
+                totalVat += it.VatAmount;
+            }
+
             var headers = await _db.ExecuteAsync(new CommandDefinition(
                 @"UPDATE purchase_returns
                   SET partner_id=@PartnerId, return_date=@ReturnDate,
@@ -1589,10 +1604,7 @@ public class PurchaseService : IPurchaseService
     {
         if (string.IsNullOrWhiteSpace(receiptId)) return;
 
-        // 원 매입 줄을 잠근다 — 두 사람이 같은 매입을 동시에 반품해도 한 사람씩 센다.
-        await conn.ExecuteScalarAsync<string?>(new CommandDefinition(
-            "SELECT receipt_id FROM purchase_receipts WHERE receipt_id=@Rid AND tenant_id=@Tid FOR UPDATE",
-            new { Rid = receiptId, Tid = tenantId }, transaction: tx, cancellationToken: ct));
+        await LockReturnReceiptAsync(conn, tx, tenantId, receiptId, ct);
 
         var wanted = lines.GroupBy(x => x.ItemId.Trim(), StringComparer.OrdinalIgnoreCase)
             .Select(g => (ItemId: g.Key, Qty: g.Sum(x => x.Qty))).ToList();
@@ -1623,40 +1635,58 @@ public class PurchaseService : IPurchaseService
         }
     }
 
+    /// <summary>반품의 원 매입을 잠근다 — 두 사람이 같은 매입을 동시에 반품해도 한 사람씩 센다. 원 매입이 없는 반품은 지나간다.</summary>
+    /// <remarks>
+    /// 거래에서 다른 읽기보다 먼저 부른다. 보통 읽기가 앞서면 그때 모습이 굳어, 잠금을 얻은 뒤에도 옛 값을 본다(20261230 D9 2번).
+    /// 반품 머리도 함께 잠그는 자리(고쳐 저장 · 확정)는 늘 「반품 머리 → 원 매입」 차례다.
+    /// </remarks>
+    private static async Task LockReturnReceiptAsync(
+        IDbConnection conn, IDbTransaction tx, string tenantId, string? receiptId, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(receiptId)) return;
+        await conn.ExecuteScalarAsync<string?>(new CommandDefinition(
+            "SELECT receipt_id FROM purchase_receipts WHERE receipt_id=@Rid AND tenant_id=@Tid FOR UPDATE",
+            new { Rid = receiptId, Tid = tenantId }, transaction: tx, cancellationToken: ct));
+    }
+
     /// <summary>
     /// 반품 줄의 세금을 바로잡는다(20261229 결함 49). 원 매입이 있으면 그때 낸 비율, 없으면 품목의 세금 구분을 따른다.
     /// </summary>
-    private async Task NormalizeReturnVatAsync(
-        string tenantId, string? receiptId, List<CreatePurchaseReturnItemRequest> items, CancellationToken ct)
+    /// <remarks>원 매입을 잠근 거래 안에서 부른다.</remarks>
+    private async Task NormalizeReturnAmountsAsync(
+        IDbTransaction tx, string tenantId, string? receiptId, List<CreatePurchaseReturnItemRequest> items, string? selfReturnId, CancellationToken ct)
     {
-        var inputs = await ReturnTaxInputsAsync(_db, null, tenantId, receiptId,
-            items.Select(x => ((string?)x.ItemId, x.SupplyAmount, x.VatAmount)).ToList(), ct);
-        var vats = await LineTaxNormalizer.NormalizeVatAsync(_db, null, tenantId, inputs, ct);
-        for (var i = 0; i < items.Count; i++) items[i].VatAmount = vats[i];
+        foreach (var x in items) x.SupplyAmount = LineTax.WonSupply(x.SupplyAmount);   // 20261230 D9 2번 — 공급가도 줄마다 원 단위
+        var inputs = await ReturnTaxInputsAsync(_db, tx, tenantId, receiptId, selfReturnId,
+            items.Select(x => new ReturnShare.Line { ItemId = x.ItemId, Qty = x.Qty, UnitPrice = x.UnitPrice, Supply = x.SupplyAmount, Vat = x.VatAmount }).ToList(), ct);
+        var vats = await LineTaxNormalizer.NormalizeVatAsync(_db, tx, tenantId, inputs, ct);
+        for (var i = 0; i < items.Count; i++) (items[i].SupplyAmount, items[i].VatAmount) = (inputs[i].Supply, vats[i]);
     }
 
-    /// <summary>매입반품 줄마다 원 매입의 같은 품목 공급가 · 세금을 붙인다. 저장 · 고쳐 저장과 확정이 같이 쓴다.</summary>
+    /// <summary>매입반품 줄마다 원 매입의 같은 품목 공급가 · 세금과 남은 몫을 붙인다. 저장 · 고쳐 저장과 확정이 같이 쓴다.</summary>
+    /// <remarks>매입반품 줄에는 원 매입 줄 번호가 없어 같은 품목을 한 덩어리로 본다.</remarks>
     private static async Task<List<LineTaxInput>> ReturnTaxInputsAsync(
-        IDbConnection conn, IDbTransaction? tx, string tenantId, string? receiptId,
-        IReadOnlyList<(string? ItemId, decimal Supply, decimal Vat)> items, CancellationToken ct)
+        IDbConnection conn, IDbTransaction? tx, string tenantId, string? receiptId, string? selfReturnId,
+        IReadOnlyList<ReturnShare.Line> items, CancellationToken ct)
     {
-        var originals = new Dictionary<string, (decimal Supply, decimal Vat)>(StringComparer.OrdinalIgnoreCase);
-        if (!string.IsNullOrWhiteSpace(receiptId))
-        {
-            var rows = await conn.QueryAsync<(string ItemId, decimal Supply, decimal Vat)>(new CommandDefinition(
-                """
-                SELECT item_id AS ItemId, SUM(supply_amount) AS Supply, SUM(vat_amount) AS Vat
-                  FROM purchase_receipt_items
-                 WHERE receipt_id=@Rid AND tenant_id=@Tid AND item_id IS NOT NULL
-                 GROUP BY item_id
-                """,
-                new { Rid = receiptId, Tid = tenantId }, transaction: tx, cancellationToken: ct));
-            foreach (var row in rows) originals[row.ItemId] = (row.Supply, row.Vat);
-        }
+        if (string.IsNullOrWhiteSpace(receiptId)) return ReturnShare.Build(Array.Empty<ReturnShare.Line>(), Array.Empty<ReturnShare.Line>(), items);
 
-        return items.Select(x => originals.TryGetValue(x.ItemId ?? string.Empty, out var original)
-            ? new LineTaxInput(x.ItemId, x.Supply, x.Vat, original.Supply, original.Vat)
-            : new LineTaxInput(x.ItemId, x.Supply, x.Vat)).ToList();
+        var arg = new { Rid = receiptId, Tid = tenantId, Self = selfReturnId ?? string.Empty };
+        var bought = (await conn.QueryAsync<ReturnShare.Line>(new CommandDefinition(
+            """
+            SELECT receipt_item_id AS LineId, item_id AS ItemId, qty AS Qty, unit_price AS UnitPrice, supply_amount AS Supply, vat_amount AS Vat
+              FROM purchase_receipt_items
+             WHERE receipt_id=@Rid AND tenant_id=@Tid AND item_id IS NOT NULL
+            """, arg, transaction: tx, cancellationToken: ct))).ToList();
+        var others = (await conn.QueryAsync<ReturnShare.Line>(new CommandDefinition(
+            """
+            SELECT rti.item_id AS ItemId, rti.qty AS Qty, rti.supply_amount AS Supply, rti.vat_amount AS Vat
+              FROM purchase_return_items rti
+              JOIN purchase_returns r ON r.return_id = rti.return_id AND r.tenant_id = rti.tenant_id
+             WHERE r.receipt_id=@Rid AND r.tenant_id=@Tid
+               AND r.is_deleted=0 AND r.status <> 'canceled' AND r.return_id <> @Self
+            """, arg, transaction: tx, cancellationToken: ct))).ToList();
+        return ReturnShare.Build(bought, others, items);
     }
 
     // 결재 트리거는 ApprovalTriggerHelper.TryCreateApprovalAsync로 통합됨
@@ -1697,6 +1727,9 @@ public class PurchaseService : IPurchaseService
                 new { Id = returnId, Tid = tenantId }, transaction: dbTx, cancellationToken: ct));
             if (claimed == 0) throw new InvalidOperationException("draft 상태만 확정할 수 있습니다.");
 
+            //    20261230 D9 2번 — 원 매입도 다른 읽기보다 먼저 잠근다. 반품의 원 매입은 저장한 뒤 바뀌지 않으므로 앞에서 읽은 것을 쓴다.
+            await LockReturnReceiptAsync(conn, dbTx, tenantId, (string?)header.receipt_id, ct);
+
             header = await conn.QueryFirstAsync<dynamic>(new CommandDefinition(
                 headerSql, new { Id = returnId, Tid = tenantId }, transaction: dbTx, cancellationToken: ct));
             var items = (await conn.QueryAsync<dynamic>(new CommandDefinition(
@@ -1713,8 +1746,8 @@ public class PurchaseService : IPurchaseService
             // 20261229 결함 49 — 고치기 전에 저장된 초안의 세금을 분개 앞에서 바로잡는다. 원 매입이 있으면 그 비율이다.
             var sourceReceiptId = (string?)header.receipt_id;
             vatAmount = await DraftLineTax.FixAsync(conn, dbTx, tenantId, DraftLineTax.PurchaseReturn, returnId, ct,
-                    lines => ReturnTaxInputsAsync(conn, dbTx, tenantId, sourceReceiptId,
-                        lines.Select(x => (x.ItemId, x.Supply, x.Vat)).ToList(), ct))
+                    lines => ReturnTaxInputsAsync(conn, dbTx, tenantId, sourceReceiptId, returnId,
+                        lines.Select(x => new ReturnShare.Line { ItemId = x.ItemId, Qty = x.Qty, Supply = x.Supply, Vat = x.Vat }).ToList(), ct))
                 ?? (decimal)header.vat_amount;
 
             // 결함 37 — 산 수량보다 많이 반품하지 않는다. 저장 때도 보지만 확정에서 한 번 더 본다.

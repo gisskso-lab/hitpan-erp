@@ -472,6 +472,13 @@ public sealed partial class StaffPermissionDoorGateTests
         ("POST", "/api/users/x1/reset-password", "OXXX"),
     }, "User", "sales_user");
 
+    [Fact(DisplayName = "실제 요청 — 부가세 끝전 설정은 직원 누구나 읽고 대표만 바꾼다")]
+    public Task 부가세_끝전_설정() => AssertDoorsAsync(new[]
+    {
+        ("GET", "/api/settings/vat-rounding", "OOOO"),
+        ("PUT", "/api/settings/vat-rounding", "OXXX"),
+    }, "User", "sales_user");
+
     [Fact(DisplayName = "G-3 🔴 실제 요청 — 역할 User 직원은 전체허용이어도 견적 등록이 403 그대로(역할 값 · 정책 명단을 넓히지 않았다)")]
     public Task G3_역할_문은_그대로() => AssertDoorsAsync(new[]
     {

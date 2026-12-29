@@ -45,11 +45,14 @@ public partial class SalesOrderPage : ComponentBase
     // 신규 문서 여부다.
     private bool _isNew = true;
 
+    [Inject] private SettingsService SettingsSvc { get; set; } = default!;
+
     /// <summary>
     /// 페이지 초기 진입 시 수주 초안을 만든다.
     /// </summary>
     protected override async Task OnInitializedAsync()
     {
+        await SettingsSvc.LoadVatRoundingAsync();   // 화면의 세금 셈을 회사 설정에 맞춘다(20261230 D9 2번)
         _itemCache = await ItemsApi.GetListAsync() ?? new();
         _draft = new DeliveryDraftModel
         {
@@ -321,7 +324,7 @@ public partial class SalesOrderPage : ComponentBase
                             Spec = x.Spec ?? "", Unit = string.IsNullOrEmpty(x.Unit) ? "EA" : x.Unit!,
                             Quantity = x.Qty, UnitPrice = x.UnitPrice, Note = x.Memo ?? "",
                             TaxType = LineTaxType.OfVoucher(detail.Status, x.VatAmount)
-                        }).ToList()
+                        }.WithSaved(x.Amount, x.VatAmount)).ToList()
                         : new List<DeliveryLineModel> { new() { No = 1, IsPlaceholder = true } }
                 };
             }
@@ -540,7 +543,7 @@ public partial class SalesOrderPage : ComponentBase
                 UnitPrice = it.UnitPrice,
                 TaxType = LineTaxType.OfVoucher(detail.Status, it.VatAmount),
                 IsPlaceholder = false
-            });
+            }.WithSaved(it.SupplyAmount, it.VatAmount));
         }
         lines.Add(new DeliveryLineModel { No = no, IsPlaceholder = true });
 

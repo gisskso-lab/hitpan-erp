@@ -73,19 +73,35 @@ public sealed class QuotationLineModel
     /// <summary>정렬 순서다.</summary>
     public int SortOrder { get; set; }
 
+    private SavedLineAmount? _saved;
+
+    /// <summary>서버에 저장된 공급가와 세금을 담는다. 품목 · 수량 · 단가 · 할인율을 고치면 다시 셈한다.</summary>
+    public QuotationLineModel WithSaved(decimal supply, decimal vat)
+    {
+        _saved = new SavedLineAmount(ItemId, Quantity, UnitPrice, DiscountRate, supply, vat);
+        return this;
+    }
+
     /// <summary>
     /// 수량/단가/할인율 기반 금액을 재계산한다.
     /// </summary>
     public void RecalculateAmount()
     {
+        if (_saved is { } saved && saved.Fits(ItemId, Quantity, UnitPrice, DiscountRate))
+        {
+            Amount = saved.Supply;
+            VatAmount = saved.VatFor(TaxType, HitPan.Web.Services.VatRounding.Current);
+            return;
+        }
+
         var discountRatio = 1m - (DiscountRate / 100m);
         if (discountRatio < 0m)
         {
             discountRatio = 0m;
         }
 
-        Amount = decimal.Round(Qty * UnitPrice * discountRatio, 2, MidpointRounding.AwayFromZero);
-        VatAmount = HitPan.Contracts.LineTax.VatOf(Amount, TaxType);
+        Amount = HitPan.Contracts.LineTax.WonSupply(Qty * UnitPrice * discountRatio);
+        VatAmount = HitPan.Contracts.LineTax.VatOf(Amount, TaxType, HitPan.Web.Services.VatRounding.Current);
     }
 }
 

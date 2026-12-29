@@ -59,8 +59,11 @@ public partial class SalesReturnPage : ComponentBase
     [SupplyParameterFromQuery(Name = "deliveryId")]
     public string? DeliveryIdParam { get; set; }
 
+    [Inject] private SettingsService SettingsSvc { get; set; } = default!;
+
     protected override async Task OnInitializedAsync()
     {
+        await SettingsSvc.LoadVatRoundingAsync();   // 화면의 세금 셈을 회사 설정에 맞춘다(20261230 D9 2번)
         _itemCache = await ItemsApi.GetListAsync() ?? new();
         _draft = new DeliveryDraftModel
         {
@@ -324,6 +327,13 @@ public partial class SalesReturnPage : ComponentBase
             if (TabService.ActiveTabId is { } tabId) TabService.SetTabDirty(tabId, false);
             RecalculateSummary();
             RefreshWorkflow();
+            // 마지막 반품은 서버가 남은 공급가와 세금으로 맞춘다. 저장된 값을 다시 읽어 보인다(20261230 D9 2번).
+            if (!_isNew && !string.IsNullOrWhiteSpace(_draft.Id))
+            {
+                var sourceNo = _linkedDeliveryNo;
+                await LoadReturnAsync(_draft.Id, isSalesReturn, announce: false);
+                _linkedDeliveryNo = sourceNo;   // 「어느 명세서에서 불러왔는지」 안내를 저장 뒤에도 남긴다
+            }
         }
         catch (Exception ex)
         {
@@ -645,7 +655,7 @@ public partial class SalesReturnPage : ComponentBase
                     // 파손 판정은 고객사가 한다. 우리가 미리 켜두지 않는다.
                     IsLoss = false,
                     IsPlaceholder = false
-                });
+                }.WithSaved(it.Amount, it.VatAmount));
                 no++;
             }
             lines.Add(new DeliveryLineModel { No = no, RowNo = no, IsPlaceholder = true });
@@ -712,7 +722,7 @@ public partial class SalesReturnPage : ComponentBase
 
     /// <summary>서버에서 매출반품 단건을 읽어 편집 화면에 주입한다 (20260825작6).</summary>
     /// <remarks>매출 전용 화면이라 분기가 없다 — 로스 표시를 살리려 전용 메서드를 쓴다.</remarks>
-    private async Task LoadReturnAsync(string returnId, bool isSalesReturn = true)
+    private async Task LoadReturnAsync(string returnId, bool isSalesReturn = true, bool announce = true)
     {
         var detail = await DeliveryService.GetSalesReturnDetailForSalesAsync(returnId);
         if (detail is null)
@@ -744,7 +754,7 @@ public partial class SalesReturnPage : ComponentBase
                 // 20260825작7: 원 판매 줄 연결을 되살린다 — 안 하면 다시 저장할 때 줄 링크가 끊긴다.
                 DeliveryItemId = it.DeliveryItemId,
                 IsPlaceholder = false
-            });
+            }.WithSaved(it.SupplyAmount, it.VatAmount));
         }
         lines.Add(new DeliveryLineModel { No = no, IsPlaceholder = true });
 
@@ -782,7 +792,7 @@ public partial class SalesReturnPage : ComponentBase
             TabService.UpdateSubTitle(tabId, _draft.SalesCompany);
         }
 
-        Snackbar.Add($"[{detail.ReturnNo}] 불러왔습니다.", Severity.Info);
+        if (announce) Snackbar.Add($"[{detail.ReturnNo}] 불러왔습니다.", Severity.Info);
         await InvokeAsync(StateHasChanged);
     }
 

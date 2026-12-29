@@ -255,6 +255,37 @@ public sealed class SettingsController : ControllerBase
     }
 
     // ═══════════════════════════════════════════════════════════════════
+    // 20261230 D9 2번 — 부가세 끝전(1원 미만) 설정 한 칸만 오가는 주소 둘.
+    //   루트 GET/PUT(위 [NonAction])은 닫힌 채 둔다. 저장은 이 한 칸만 바꾼다.
+    // ═══════════════════════════════════════════════════════════════════
+
+    /// <summary>부가세 끝전 설정을 읽는다. 전표 화면의 세금 셈이 쓰므로 로그인한 직원 누구나 읽는다.</summary>
+    [HttpGet("vat-rounding")]
+    public async Task<IActionResult> GetVatRounding(CancellationToken ct)
+    {
+        var tenantId = HttpContext.Items["TenantId"]?.ToString();
+        if (string.IsNullOrEmpty(tenantId)) return Forbid();
+
+        return Ok(await _settingsService.GetVatRoundingAsync(tenantId, ct).ConfigureAwait(false));
+    }
+
+    /// <summary>부가세 끝전 설정 한 칸만 저장한다. 「반올림」과 「버림」만 받는다.</summary>
+    [HttpPut("vat-rounding")]
+    [Authorize(Policy = "TenantAdminOnly")]
+    public async Task<IActionResult> SaveVatRounding([FromBody] VatRoundingDto dto, CancellationToken ct)
+    {
+        var tenantId = HttpContext.Items["TenantId"]?.ToString();
+        if (string.IsNullOrEmpty(tenantId)) return Forbid();
+
+        if (dto.VatRoundType is not (HitPan.Contracts.LineTax.Round or HitPan.Contracts.LineTax.Truncate))
+            return BadRequest(new { message = HitPan.Application.Services.SettingsService.VatRoundingChoiceMessage });
+
+        await _settingsService.SaveVatRoundingAsync(tenantId, dto.VatRoundType, ct).ConfigureAwait(false);
+        _logger.LogInformation("부가세 끝전 설정 저장: tenant={Tenant} 값={Mode}", tenantId, dto.VatRoundType);
+        return Ok();
+    }
+
+    // ═══════════════════════════════════════════════════════════════════
     // 회사 그림 보관소 — 로고 · 직인 · 출력 머리 (20261026작1 §B-2 · 결-H)
     //
     // 🔴 사장님 결재 2026-10-26: *"응 이 차수에서 만들어"*

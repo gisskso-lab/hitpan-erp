@@ -298,12 +298,6 @@ public partial class SalesOrderList : ComponentBase
         _selectedTotal = _selectedRows.Sum(x => x.TotalAmount);
         _selectedVat = _selectedRows.Sum(x => x.VatAmount);
 
-        // API가 부가세 합계를 0으로만 내려줄 때(또는 미제공에 가까울 때) 합계액 기준으로 부가세를 역산한다.
-        if (_selectedTotal > 0m && _selectedVat == 0m)
-        {
-            _selectedVat = Math.Round(_selectedTotal / 11m, 0);
-        }
-
         _selectedSupply = _selectedTotal - _selectedVat;
     }
 

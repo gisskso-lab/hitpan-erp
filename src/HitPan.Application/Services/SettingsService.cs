@@ -319,6 +319,23 @@ public sealed class SettingsService : ISettingsService
     /// (끝내기 ①② · 묻기 ③④)도 첫 문장에서 <c>tenant_settings</c> 를 먼저(공유 잠금) 잡은 뒤 <c>user_sessions</c> 를 잠그므로 순서가 같다 — 순환 없음.
     /// 이 저장이 먼저 이 행을 잡으면 엔진은 커밋을 기다렸다가 바뀐 값을 보고 물러난다(끈 뒤 오래된 바퀴가 묻기 · 끝내기를 못 함).
     /// </summary>
+    /// <summary>「반올림」 · 「버림」 밖의 값을 받았을 때 보이는 글.</summary>
+    public const string VatRoundingChoiceMessage = "「반올림」과 「버림」 중 하나를 골라 주세요.";
+
+    /// <inheritdoc/>
+    public async Task<VatRoundingDto> GetVatRoundingAsync(string tenantId, CancellationToken ct = default) =>
+        new() { VatRoundType = await VatRoundingSetting.ReadAsync(_db, null, tenantId, ct).ConfigureAwait(false) };
+
+    /// <inheritdoc/>
+    public Task SaveVatRoundingAsync(string tenantId, string mode, CancellationToken ct = default) =>
+        _db.ExecuteAsync(new CommandDefinition(
+            """
+            INSERT INTO tenant_settings (tenant_id, vat_round_type)
+            VALUES (@TenantId, @Mode)
+            ON DUPLICATE KEY UPDATE vat_round_type = @Mode
+            """,
+            new { TenantId = tenantId, Mode = mode }, cancellationToken: ct));
+
     private async Task SaveCooltimeAsync(string tenantId, CooltimeSave cooltime, CancellationToken ct)
     {
         using var tx = _db.BeginTransaction();

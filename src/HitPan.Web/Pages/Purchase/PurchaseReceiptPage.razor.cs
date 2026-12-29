@@ -87,8 +87,11 @@ public partial class PurchaseReceiptPage : ComponentBase
     // 20261229 결함 3 — 단추를 그릴 판정(막는 것은 서버).
     private MenuAccessModel _purchase = new();
 
+    [Inject] private SettingsService SettingsSvc { get; set; } = default!;
+
     protected override async Task OnInitializedAsync()
     {
+        await SettingsSvc.LoadVatRoundingAsync();   // 화면의 세금 셈을 회사 설정에 맞춘다(20261230 D9 2번)
         _purchase = (await new AccountLinkApi(Http, LinkLog).GetMenuAccessAsync(AuthState, "PURCHASE"))[0];
         if (!_purchase.CanOpen) return;
 
@@ -720,7 +723,7 @@ public partial class PurchaseReceiptPage : ComponentBase
                 TaxType = LineTaxType.OfVoucher(detail.Status, it.VatAmount),
                 Warehouse = it.WarehouseId ?? string.Empty,
                 IsPlaceholder = false
-            });
+            }.WithSaved(it.SupplyAmount, it.VatAmount));
         }
         // 편집 편의를 위해 placeholder 한 줄 추가.
         lines.Add(new DeliveryLineModel { No = no, IsPlaceholder = true });

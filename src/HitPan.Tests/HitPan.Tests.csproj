@@ -84,6 +84,8 @@
     <Compile Include="..\HitPan.Web\Services\ReturnEmailKeyRule.cs" Link="Linked\ReturnEmailKeyRule.cs" />
     <Compile Include="..\HitPan.Web\Services\ReturnLineRule.cs" Link="Linked\ReturnLineRule.cs" />
     <Compile Include="..\HitPan.Web\Services\LineTaxType.cs" Link="Linked\LineTaxType.cs" />
+    <Compile Include="..\HitPan.Web\Services\VatRounding.cs" Link="Linked\VatRounding.cs" />
+    <Compile Include="..\HitPan.Web\Models\SavedLineAmount.cs" Link="Linked\SavedLineAmount.cs" />
     <Compile Include="..\HitPan.Web\Services\ReturnConfirmGuard.cs" Link="Linked\ReturnConfirmGuard.cs" />
     <Compile Include="..\HitPan.Web\Services\AutoOrderPrompt.cs" Link="Linked\AutoOrderPrompt.cs" />
     <Compile Include="..\HitPan.Web\Services\CreditNoteText.cs" Link="Linked\CreditNoteText.cs" />

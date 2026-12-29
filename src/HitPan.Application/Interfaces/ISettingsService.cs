@@ -79,6 +79,12 @@ public interface ISettingsService
     /// </summary>
     Task SaveCooltimeOnlyAsync(UpdateCooltimeSettingsDto dto, string tenantId, CancellationToken ct = default);
 
+    /// <summary>부가세 끝전 설정 한 칸을 읽는다. 저장된 적이 없으면 「반올림」이다.</summary>
+    Task<VatRoundingDto> GetVatRoundingAsync(string tenantId, CancellationToken ct = default);
+
+    /// <summary>부가세 끝전 설정 한 칸만 저장한다. 다른 설정 칸은 그대로 둔다.</summary>
+    Task SaveVatRoundingAsync(string tenantId, string mode, CancellationToken ct = default);
+
     Task<UnitPriceValidationDto> ValidateUnitPriceAsync(
         string tenantId,
         decimal unitPrice,
