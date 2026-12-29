@@ -226,7 +226,8 @@ public sealed partial class StaffPermissionDoorGateTests
 
         // ⬛ [낡은 수 · 20261227] Assert.Equal(71, Table.Length);
         // ⬛ [낡은 수 · 20261229 결함 5 내 연차 +1] Assert.Equal(98, Table.Length);
-        Assert.Equal(99, Table.Length);
+        // ⬛ [낡은 수 · 20261229 결함 17 회계 입구 +2] Assert.Equal(99, Table.Length);
+        Assert.Equal(101, Table.Length);
         var missing = expected.Except(actual, StringComparer.Ordinal).ToList();
         var extra = actual.Except(expected, StringComparer.Ordinal).ToList();
         Assert.True(missing.Count == 0 && extra.Count == 0 && actual.Count == expected.Count,
