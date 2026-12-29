@@ -170,7 +170,8 @@ internal static class AutoJournalHelper
 
     /// <summary>
     /// 매입반품 확정 역분개.
-    /// 원분개(매입확정) 반전: 차변 외상매입금(total) / 대변 매입(supply) + 부가세대급금(vat)
+    /// 원분개(매입확정) 반전: 차변 외상매입금(total) / 대변 품목별 집 계정(supply) + 부가세대급금(vat)
+    /// 20261229 결함 46: 매입에서 온 반품은 그 매입이 실제로 적은 계정에서만 뺀다(옛 매입은 모두 상품매입에 있다).
     /// </summary>
     public static async Task RecordPurchaseReturnAsync(
         IDbConnection conn,
@@ -199,12 +200,11 @@ internal static class AutoJournalHelper
                 total, partnerId, $"매입채무취소 {documentNo}", ct);
         }
 
-        // 대변 매입 역산
-        if (supplyAmount != 0m)
-        {
-            await InsertLineAsync(conn, tx, entryId, tenantId, PurchaseCost, "credit",
-                supplyAmount, partnerId, $"매입반품 {documentNo}", ct);
-        }
+        // 대변 매입 역산 — 품목별 집 계정으로 나눠 적는다
+        var stockLines = await SplitSupplyByStockAccountAsync(conn, tx, tenantId, PurchaseReturnLinesSql, sourceId, supplyAmount, ct);
+        var postedAccounts = await PurchaseDebitAccountsOfReturnAsync(conn, tx, tenantId, sourceId, ct);
+        await InsertStockLinesAsync(conn, tx, entryId, tenantId, "credit",
+            MoveMissingToPurchaseCost(stockLines, postedAccounts), partnerId, $"매입반품 {documentNo}", ct);
 
         // 대변 부가세대급금 역산
         if (vatAmount != 0m)
@@ -212,6 +212,8 @@ internal static class AutoJournalHelper
             await InsertLineAsync(conn, tx, entryId, tenantId, VatReceivable, "credit",
                 vatAmount, partnerId, $"부가세대급금취소 {documentNo}", ct);
         }
+
+        await EnsureEntryBalanceAsync(conn, tx, tenantId, entryId, ct);
     }
 
     /// <summary>
@@ -236,7 +238,7 @@ internal static class AutoJournalHelper
 
     /// <summary>
     /// 매입(매입명세서) 확정 기표.
-    /// 차변: 매입 (supply) + 부가세대급금 (vat)
+    /// 차변: 품목별 집 계정 (supply) + 부가세대급금 (vat) — 자재는 원재료, 완제품은 제품, 그 밖은 상품매입(20261229 결함 46)
     /// 대변: 외상매입금 (supply + vat)
     /// </summary>
     public static async Task RecordPurchaseConfirmAsync(
@@ -265,12 +267,10 @@ internal static class AutoJournalHelper
         await InsertEntryAsync(conn, tx, entryId, tenantId, entryNo, entryDate,
             "purchase", sourceId, employeeId, $"매입 자동기표: {documentNo}", ct);
 
-        // 차변 매입
-        if (supplyAmount != 0m)
-        {
-            await InsertLineAsync(conn, tx, entryId, tenantId, PurchaseCost, "debit",
-                supplyAmount, partnerId, $"매입 {documentNo}", ct);
-        }
+        // 차변 매입 — 품목별 집 계정으로 나눠 적는다
+        await InsertStockLinesAsync(conn, tx, entryId, tenantId, "debit",
+            await SplitSupplyByStockAccountAsync(conn, tx, tenantId, PurchaseReceiptLinesSql, sourceId, supplyAmount, ct),
+            partnerId, $"매입 {documentNo}", ct);
 
         // 차변 부가세대급금
         if (vatAmount != 0m)
@@ -284,6 +284,87 @@ internal static class AutoJournalHelper
         {
             await InsertLineAsync(conn, tx, entryId, tenantId, AccountsPayable, "credit",
                 total, partnerId, $"매입채무 {documentNo}", ct);
+        }
+
+        await EnsureEntryBalanceAsync(conn, tx, tenantId, entryId, ct);
+    }
+
+    private const string PurchaseReceiptLinesSql =
+        "SELECT item_id AS ItemId, supply_amount AS Supply FROM purchase_receipt_items WHERE tenant_id = @TenantId AND receipt_id = @Id";
+
+    private const string PurchaseReturnLinesSql =
+        "SELECT item_id AS ItemId, supply_amount AS Supply FROM purchase_return_items WHERE tenant_id = @TenantId AND return_id = @Id";
+
+    /// <summary>전표 줄의 공급가를 품목의 집 계정별로 모은다(20261229 결함 46). 합은 늘 전표 공급가와 같다.</summary>
+    /// <remarks>
+    /// 품목 번호가 빈 줄은 상품매입이다. 줄의 합이 전표 공급가와 다르면(줄 없는 옛 전표 · 반올림) 그 차이를 상품매입에 붙인다.
+    /// </remarks>
+    private static async Task<SortedDictionary<string, decimal>> SplitSupplyByStockAccountAsync(
+        IDbConnection conn, IDbTransaction tx, string tenantId, string linesSql, string documentId, decimal supplyAmount, CancellationToken ct)
+    {
+        var lines = (await conn.QueryAsync<(string? ItemId, decimal Supply)>(new CommandDefinition(
+            linesSql, new { TenantId = tenantId, Id = documentId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false)).ToList();
+        var accountOf = await ResolveStockAccountsAsync(conn, tx, tenantId, lines.Select(l => l.ItemId ?? string.Empty), ct).ConfigureAwait(false);
+
+        var amounts = new SortedDictionary<string, decimal>(StringComparer.Ordinal);
+        foreach (var line in lines)
+        {
+            var account = accountOf.GetValueOrDefault(line.ItemId ?? string.Empty, PurchaseCost);
+            amounts[account] = amounts.GetValueOrDefault(account) + line.Supply;
+        }
+
+        var rest = supplyAmount - lines.Sum(l => l.Supply);
+        if (rest != 0m) amounts[PurchaseCost] = amounts.GetValueOrDefault(PurchaseCost) + rest;
+        return amounts;
+    }
+
+    /// <summary>
+    /// 반품이 온 매입의 분개가 차변에 적은 계정들. 매입 없이 적은 반품이면 null, 그 매입에 자동 분개가 없으면 빈 목록이다.
+    /// </summary>
+    private static async Task<IReadOnlySet<string>?> PurchaseDebitAccountsOfReturnAsync(
+        IDbConnection conn, IDbTransaction tx, string tenantId, string returnId, CancellationToken ct)
+    {
+        var receiptId = await conn.QueryFirstOrDefaultAsync<string?>(new CommandDefinition(
+            "SELECT receipt_id FROM purchase_returns WHERE tenant_id = @TenantId AND return_id = @Id",
+            new { TenantId = tenantId, Id = returnId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(receiptId)) return null;
+
+        return (await conn.QueryAsync<string>(new CommandDefinition(
+            """
+            SELECT DISTINCT l.account_code
+              FROM journal_entries e
+              JOIN journal_lines l ON l.entry_id = e.entry_id AND l.tenant_id = e.tenant_id
+             WHERE e.tenant_id = @TenantId AND e.source_type = 'purchase' AND e.source_id = @Id AND l.debit_amount > 0
+            """,
+            new { TenantId = tenantId, Id = receiptId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false))
+            .ToHashSet(StringComparer.Ordinal);
+    }
+
+    /// <summary>원 매입이 적지 않은 계정의 몫은 상품매입에서 뺀다. 옛 매입은 자재도 상품매입에 적혀 있다.</summary>
+    private static SortedDictionary<string, decimal> MoveMissingToPurchaseCost(
+        SortedDictionary<string, decimal> amounts, IReadOnlySet<string>? postedAccounts)
+    {
+        if (postedAccounts is null) return amounts;
+        var moved = new SortedDictionary<string, decimal>(StringComparer.Ordinal);
+        foreach (var (account, amount) in amounts)
+        {
+            var to = postedAccounts.Contains(account) ? account : PurchaseCost;
+            moved[to] = moved.GetValueOrDefault(to) + amount;
+        }
+        return moved;
+    }
+
+    /// <summary>계정별 금액을 한 줄씩 적는다. 표의 CHECK 때문에 0원은 건너뛰고, 음수(할인 줄 등)는 반대쪽에 양수로 적는다.</summary>
+    private static async Task InsertStockLinesAsync(
+        IDbConnection conn, IDbTransaction tx, string entryId, string tenantId, string side,
+        SortedDictionary<string, decimal> amounts, string? partnerId, string memo, CancellationToken ct)
+    {
+        var otherSide = side == "debit" ? "credit" : "debit";
+        foreach (var (account, amount) in amounts)
+        {
+            if (amount == 0m) continue;
+            await InsertLineAsync(conn, tx, entryId, tenantId, account, amount > 0m ? side : otherSide,
+                Math.Abs(amount), partnerId, memo, ct).ConfigureAwait(false);
         }
     }
 

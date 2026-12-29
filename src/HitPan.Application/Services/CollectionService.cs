@@ -240,15 +240,22 @@ public class CollectionService : ICollectionService
                 new { TenantId = tenantId, col.PartnerId, col.Amount }, transaction: tx, cancellationToken: ct));
 
             // 🔴 20260915작1 3판 R1 (R-A5①) — 수금 취소 역분개. 같은 트랜잭션 · 원 수금일.
-            await AutoJournalHelper.RecordCollectionCancelAsync(
+            var reversed = await AutoJournalHelper.RecordCollectionCancelAsync(
                 _db, tx, tenantId, collectionId, col.Date,
                 col.PartnerId, col.Amount, col.Method, null, ct);
+            // 20261229 결함 46 — 취소 분개가 이미 있으면 위에서 바꾼 잔액까지 되돌리려고 멈춘다.
+            if (reversed == ReverseResult.AlreadyReversed)
+                throw new InvalidOperationException("이미 취소한 수금입니다. 화면을 새로 고쳐 확인해 주세요.");
 
             tx.Commit();
+            var noOriginalJournal = reversed == ReverseResult.NoOriginal;
+            if (noOriginalJournal)
+                System.Diagnostics.Trace.TraceWarning($"[CollectionService] 수금 삭제 — 되돌릴 분개가 없습니다. id={collectionId}");
 
             // 감사로그 — 수금 소프트 삭제
             var beforeJson = $"{{\"partner_id\":\"{col.PartnerId}\",\"amount\":{col.Amount}}}";
-            await _audit.LogAsync("delete", "collection", collectionId, beforeJson: beforeJson, ct: ct);
+            await _audit.LogAsync("delete", "collection", collectionId, beforeJson: beforeJson,
+                afterJson: noOriginalJournal ? NoOriginalJournalJson : null, ct: ct);
         }
         catch (Exception)
         {
@@ -404,15 +411,22 @@ public class CollectionService : ICollectionService
                 new { TenantId = tenantId, pay.PartnerId, pay.Amount }, transaction: tx, cancellationToken: ct));
 
             // 🔴 20260915작1 3판 R1 (R-A5①) — 지급 취소 역분개. 같은 트랜잭션 · 원 지급일.
-            await AutoJournalHelper.RecordPaymentCancelAsync(
+            var reversed = await AutoJournalHelper.RecordPaymentCancelAsync(
                 _db, tx, tenantId, paymentId, pay.Date,
                 pay.PartnerId, pay.Amount, pay.Method, null, ct);
+            // 20261229 결함 46 — 취소 분개가 이미 있으면 위에서 바꾼 잔액까지 되돌리려고 멈춘다.
+            if (reversed == ReverseResult.AlreadyReversed)
+                throw new InvalidOperationException("이미 취소한 지급입니다. 화면을 새로 고쳐 확인해 주세요.");
 
             tx.Commit();
+            var noOriginalJournal = reversed == ReverseResult.NoOriginal;
+            if (noOriginalJournal)
+                System.Diagnostics.Trace.TraceWarning($"[CollectionService] 지급 삭제 — 되돌릴 분개가 없습니다. id={paymentId}");
 
             // 감사로그 — 지급 소프트 삭제
             var beforeJson = $"{{\"partner_id\":\"{pay.PartnerId}\",\"amount\":{pay.Amount}}}";
-            await _audit.LogAsync("delete", "payment", paymentId, beforeJson: beforeJson, ct: ct);
+            await _audit.LogAsync("delete", "payment", paymentId, beforeJson: beforeJson,
+                afterJson: noOriginalJournal ? NoOriginalJournalJson : null, ct: ct);
         }
         catch (Exception)
         {
@@ -741,6 +755,9 @@ public class CollectionService : ICollectionService
         if (amount <= 0m || decimal.Round(amount, 2) != amount)
             throw new InvalidOperationException(MsgAmountInvalid);
     }
+
+    /// <summary>되돌릴 분개가 없던 수금 · 지급을 지웠다는 흔적(20261229 결함 46). 판매 · 매입반품 취소가 남기는 것과 같은 말이다.</summary>
+    private const string NoOriginalJournalJson = "{\"journal\":\"no_original\"}";
 
     /// <summary>
     /// 삭제용 월마감 검사 — 호출자 트랜잭션 안에서 <c>monthly_closing</c> 행을 <c>LOCK IN SHARE MODE</c> 로 읽는다(병렬이슈46).
