@@ -802,9 +802,9 @@ public class ApprovalService : IApprovalService
 
         // 현재 문서 조회 (RefId 추가 — NEW-A1: doc_type='leave' 최종처리 시 원본 leave_requests 동기화용)
         // 작(2026-08-13) 단계2: Title 추가 — 다음 결재자 알림 본문에 "무엇에 대한 결재인가" 를 담는다.
-        var doc = await _db.QueryFirstOrDefaultAsync<(string Status, int CurrentSeq, int TotalLines, string DocType, string RefId, string Title)>(
+        var doc = await _db.QueryFirstOrDefaultAsync<(string Status, int CurrentSeq, int TotalLines, string DocType, string RefId, string Title, string RequesterId)>(
             new CommandDefinition(
-                "SELECT status AS Status, current_seq AS CurrentSeq, total_lines AS TotalLines, doc_type AS DocType, ref_id AS RefId, title AS Title FROM approval_documents WHERE approval_id = @ApprovalId AND tenant_id = @TenantId",
+                "SELECT status AS Status, current_seq AS CurrentSeq, total_lines AS TotalLines, doc_type AS DocType, ref_id AS RefId, title AS Title, requester_id AS RequesterId FROM approval_documents WHERE approval_id = @ApprovalId AND tenant_id = @TenantId",
                 new { ApprovalId = approvalId, TenantId = tenantId }, cancellationToken: ct));
 
         // 봉합 (2026-06-20, APPR-02): 문서 미존재(QueryFirstOrDefault → default 튜플, Status=null)를
@@ -860,6 +860,9 @@ public class ApprovalService : IApprovalService
         {
             if (right == OverrideRight.PayrollViewNeeded)
                 throw new InvalidOperationException("급여명세서는 「급여」 조회 권한이 있어야 대신 결재할 수 있습니다. 대표님께 요청해 주세요.");
+            // 직권은 남의 자리를 대신하는 일이다. 올린 사람이 자기 문서의 확인을 스스로 넘기지 못한다. 자기 차례의 보통 결재는 위에서 지나간다.
+            if (doc.RequesterId == employeeId)
+                throw new InvalidOperationException("본인이 올린 문서는 직권으로 처리할 수 없습니다. 결재 차례를 기다리거나 대표님께 요청해 주세요.");
             if (doc.CurrentSeq >= doc.TotalLines)
                 throw new InvalidOperationException("마지막 결재는 대표만 할 수 있습니다.");
             overrideSeats = await ReadSeatsAsync(tenantId, doc.DocType, employeeId, doc.CurrentSeq, doc.CurrentSeq, ct);
@@ -1526,7 +1529,7 @@ public class ApprovalService : IApprovalService
         foreach (var d in list.Where(d => canOverride && !d.IsMyTurn))
         {
             d.OverrideFinishes = isOwner;
-            d.CanOverride = isOwner || d.CurrentSeq < d.TotalLines;   // 마지막 결재는 대표만
+            d.CanOverride = isOwner || (d.CurrentSeq < d.TotalLines && d.RequesterId != employeeId);   // 마지막 결재는 대표만, 자기가 올린 것은 못 넘긴다
         }
         return list;
     }

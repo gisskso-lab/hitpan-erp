@@ -143,6 +143,49 @@ public sealed partial class ApprovalLinkDbTests
         Assert.Equal(reason, full);
     }
 
+    [Fact(DisplayName = "결함 20 자기가 올린 문서는 직권으로 승인도 반려도 못 하고 단추도 없음. 남의 문서와 대표의 처리는 그대로")]
+    public async Task Holder_OwnDocument_Refused()
+    {
+        await using var db = await OpenAsync(nameof(Holder_OwnDocument_Refused));
+        if (db is null) return;
+        var w = await NewWorldAsync(db, "expense");
+        await GrantOverrideAsync(db, w, w.Other);
+        var (id, mine) = await SubmitExpenseAsync(db, w with { Emp = w.Other }, 11_000m);
+        var (_, others) = await SubmitExpenseAsync(db, w, 5_000m);
+
+        foreach (var action in new[] { "approved", "rejected" })
+        {
+            var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => OverrideAsync(db, w, mine, w.Other, action, "x"));
+            Assert.Equal("본인이 올린 문서는 직권으로 처리할 수 없습니다. 결재 차례를 기다리거나 대표님께 요청해 주세요.", ex.Message);
+        }
+        Assert.Equal(0, await HistoryCountAsync(db, mine));
+        Assert.Equal("pending", await ApprovalStatusAsync(db, mine));
+        var list = await Approval(db).GetDocumentsAsync(w.T, w.Other, "pending", null);
+        Assert.False(list.Single(d => d.ApprovalId == mine).CanOverride);
+        Assert.True(list.Single(d => d.ApprovalId == others).CanOverride);
+
+        await OverrideAsync(db, w, others, w.Other, "approved");
+        Assert.Equal(1, await HistoryCountAsync(db, others));
+        Assert.True((await OverrideAsync(db, w, mine, w.Owner, "approved")).IsFinalApproved);   // 막힌 문서는 대표가 끝낸다
+        Assert.Equal("approved", await ExpenseStatusAsync(db, w, id));
+    }
+
+    [Fact(DisplayName = "결함 20 지킴 — 자기 차례면 자기가 올린 문서도 보통 승인이 되고, 대표는 본인 문서를 직권으로 끝낸다")]
+    public async Task OwnTurn_And_OwnerOwnDocument_Pass()
+    {
+        await using var db = await OpenAsync(nameof(OwnTurn_And_OwnerOwnDocument_Pass));
+        if (db is null) return;
+        var w = await NewWorldAsync(db, "expense");
+        await GrantOverrideAsync(db, w, w.Boss);
+        var (_, bossDoc) = await SubmitExpenseAsync(db, w with { Emp = w.Boss }, 11_000m);
+        await ProcessAsync(db, w, bossDoc, w.Boss, "approved");
+        Assert.Equal(1, await HistoryCountAsync(db, bossDoc));
+
+        var (_, ownerDoc) = await SubmitExpenseAsync(db, w with { Emp = w.Owner }, 5_000m);
+        Assert.True((await OverrideAsync(db, w, ownerDoc, w.Owner, "approved")).IsFinalApproved);
+        Assert.Equal("approved", await ApprovalStatusAsync(db, ownerDoc));
+    }
+
     // ── 도우미 ──────────────────────────────────────────────────────
 
     /// <summary>결재선을 대표 한 줄로 바꾼다.</summary>

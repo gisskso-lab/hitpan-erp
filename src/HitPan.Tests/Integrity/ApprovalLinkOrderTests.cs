@@ -169,6 +169,31 @@ public sealed class ApprovalLinkOrderTests
         }
     }
 
+    [Theory(DisplayName = "결함 20 자기가 올린 문서 — 직권은 거절, 자기 차례의 보통 승인과 대표의 직권은 됨")]
+    [InlineData("HOLDER", true, "approved", false)]
+    [InlineData("HOLDER", true, "rejected", false)]
+    [InlineData("BOSS", false, "approved", true)]
+    [InlineData("OWNER", true, "approved", true)]
+    public async Task OwnDocument_Override(string who, bool byOverride, string action, bool passes)
+    {
+        var db = new ScriptDb(Doc("overtime", seq: 1, requester: who));
+        var ex = await Record.ExceptionAsync(() => new ApprovalService(db, Mock.Of<IAuditService>())
+            .ProcessAsync("A", new ProcessApprovalRequest { Action = action, Override = byOverride }, "T", who, "x"));
+        if (passes) { Assert.Null(ex); return; }
+        Assert.Equal("본인이 올린 문서는 직권으로 처리할 수 없습니다. 결재 차례를 기다리거나 대표님께 요청해 주세요.", Assert.IsType<InvalidOperationException>(ex).Message);
+        Assert.Empty(db.Writes);
+    }
+
+    [Theory(DisplayName = "결함 20 직권 거절 글의 차례 — 급여 → 본인 문서 → 마지막 자리")]
+    [InlineData("payslip", "HOLDER", "급여명세서는")]
+    [InlineData("payslip", "PAYHOLDER", "본인이 올린 문서는")]
+    [InlineData("overtime", "HOLDER", "본인이 올린 문서는")]
+    public async Task Override_RefusalOrder(string docType, string who, string starts)
+    {
+        var db = new ScriptDb(Doc(docType, seq: 2, requester: who));   // 셋에 모두 걸리는 문서
+        Assert.StartsWith(starts, (await Assert.ThrowsAsync<InvalidOperationException>(() => Override(db, who))).Message);
+    }
+
     // ── 결함 21 ─────────────────────────────────────────────────────
 
     [Theory(DisplayName = "결함 21 초근 화면 처리 — 결재 문서를 먼저 닫고, 초근이 이미 처리됐으면 결재도 되돌림")]
@@ -237,11 +262,11 @@ public sealed class ApprovalLinkOrderTests
             .ProcessAsync("A", new ProcessApprovalRequest { Action = "approved", Override = true }, "T", who, "누른 사람");
 
     /// <summary>두 단계 결재 문서. 지금 차례의 결재자는 BOSS(퇴사), 마지막은 OWNER(대표). HOLDER 는 직권 권한자, PAYHOLDER 는 「급여」 조회까지 있는 직권 권한자.</summary>
-    private static Func<string, DataTable?> Doc(string docType, int seq) => sql =>
+    private static Func<string, DataTable?> Doc(string docType, int seq, string requester = "E") => sql =>
     {
         bool Has(string s) => sql.Contains(s, StringComparison.Ordinal);
         if (Has("total_lines AS TotalLines, doc_type"))
-            return Row(("Status", "pending"), ("CurrentSeq", seq), ("TotalLines", 2), ("DocType", docType), ("RefId", "R"), ("Title", "t"));
+            return Row(("Status", "pending"), ("CurrentSeq", seq), ("TotalLines", 2), ("DocType", docType), ("RefId", "R"), ("Title", "t"), ("RequesterId", requester));
         if (Has("AS AwayReason"))
         {
             var t = Row(("SeqNo", 1), ("ApproverId", "BOSS"), ("RoleName", "부장"), ("AwayReason", "퇴사"));
