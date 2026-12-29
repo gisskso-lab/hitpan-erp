@@ -57,7 +57,8 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         for (var i = 0; i < 3; i++) made.Add(await w.ReturnOneAsync(purchase, doc, item, line, 333m));
         Assert.Equal(new[] { 33m, 33m, 34m }, await w.ReturnVatsAsync(purchase, made));
 
-        foreach (var id in Enumerable.Reverse(made)) await w.ConfirmReturnAsync(purchase, id);
+        // 매입은 확정 안 한 반품이 하나만 있을 수 있어 이미 하나씩 확정했다. 판매는 저장한 차례를 뒤집어 확정한다.
+        if (!purchase) foreach (var id in Enumerable.Reverse(made)) await w.ConfirmReturnAsync(purchase, id);
         Assert.Equal(100m, (await w.ReturnVatsAsync(purchase, made)).Sum());
         foreach (var id in made)
         {
@@ -68,7 +69,7 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         if (purchase) await w.Purchase.CancelPurchaseReturnAsync(made[1], w.T, null);
         else await w.Sales.CancelSalesReturnAsync(made[1], w.T, null);
         made[1] = await w.ReturnOneAsync(purchase, doc, item, line, 333m);
-        await w.ConfirmReturnAsync(purchase, made[1]);
+        if (!purchase) await w.ConfirmReturnAsync(purchase, made[1]);
         Assert.Equal(100m, (await w.ReturnVatsAsync(purchase, made)).Sum());
     }
 
@@ -122,10 +123,11 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         await using var w = await World.OpenAsync(_fx, nameof(TwoReturnConfirms_Overlap_VatAddsUp));
         if (w is null) return;
         var (item, doc, line) = await w.TradedAsync(purchase, 3m, 333m, 999m, 100m);
-        var made = new List<string>();
-        for (var i = 0; i < 3; i++) made.Add(await w.ReturnOneAsync(purchase, doc, item, line, 333m));
-        await w.SetReturnVatAsync(purchase, made[2], 33m);   // 이 고침 전에 저장된 초안의 꼴
-        await w.ConfirmReturnAsync(purchase, made[0]);
+        var made = new List<string> { await w.ReturnOneAsync(purchase, doc, item, line, 333m) };
+        if (!purchase) await w.ConfirmReturnAsync(purchase, made[0]);
+        // 이 고침 전에 저장된 초안 둘의 꼴 — 둘 다 세금 33.
+        made.Add(await w.ReturnOneAsync(purchase, doc, item, line, 333m, confirm: false));
+        made.Add(await w.CopyReturnAsync(purchase, made[1]));
 
         // 창고 재고 줄을 쥐면 먼저 온 확정은 셈을 마치고 거기서 멈춘다. 뒤의 확정은 원 전표를 기다린다.
         var (first, second) = await w.OverlapAsync(w.HoldStock(item), await w.ConfirmReturnLaterAsync(purchase, made[1]), await w.ConfirmReturnLaterAsync(purchase, made[2]));
@@ -213,7 +215,8 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         Assert.Equal((1_235m, 1_235m), await w.TaxAsync("quotations", "quotation_items", "quote_id", quote));
 
         await w.Db.ExecuteAsync("UPDATE quotations SET status = 'accepted' WHERE quote_id = @Id", new { Id = quote });
-        var order = await w.Quotations.ConvertToSalesOrderAsync(w.T, quote);
+        await w.Quotations.ConvertToSalesOrderAsync(w.T, quote);
+        var order = (await w.Db.ExecuteScalarAsync<string>("SELECT order_id FROM sales_orders WHERE quotation_id = @Id", new { Id = quote }))!;
         Assert.Equal((1_235m, 1_235m), await w.TaxAsync("sales_orders", "sales_order_items", "order_id", order));
     }
 
@@ -292,9 +295,30 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
             return body;
         }
 
-        public async Task<string> ReturnOneAsync(bool purchase, string doc, string item, string line, decimal price) => purchase
-            ? (await Purchase.CreatePurchaseReturnAsync(PurchaseReturnOf(doc, item, 1m, price), T)).ReturnId
-            : (await Sales.CreateSalesReturnAsync(SalesReturnOf(doc, item, line, 1m, price), T)).ReturnId;
+        /// <summary>하나를 돌려주는 반품을 저장한다. 매입은 확정 안 한 반품이 있으면 다음 반품을 못 만들므로 바로 확정한다.</summary>
+        public async Task<string> ReturnOneAsync(bool purchase, string doc, string item, string line, decimal price, bool confirm = true)
+        {
+            if (!purchase) return (await Sales.CreateSalesReturnAsync(SalesReturnOf(doc, item, line, 1m, price), T)).ReturnId;
+            var id = (await Purchase.CreatePurchaseReturnAsync(PurchaseReturnOf(doc, item, 1m, price), T)).ReturnId;
+            if (confirm) await ConfirmReturnAsync(purchase, id);
+            return id;
+        }
+
+        /// <summary>임시저장한 반품을 번호만 바꿔 하나 더 만든다. 제품 함수로 저장하면 남은 세금으로 바로잡히므로 옛 자료를 흉내 낼 때 쓴다.</summary>
+        public async Task<string> CopyReturnAsync(bool purchase, string from)
+        {
+            var id = Guid.NewGuid().ToString();
+            var (head, lines, lineId) = purchase ? ("purchase_returns", "purchase_return_items", "return_item_id") : ("sales_returns", "sales_return_items", "return_item_id");
+            async Task CopyAsync(string table, string swap)
+            {
+                var names = (await Db.QueryAsync<string>("SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = @T AND extra NOT LIKE '%GENERATED%'", new { T = table })).ToList();
+                var values = names.Select(n => n == "return_id" ? "@Id" : n == swap ? "LEFT(UUID(), 18)" : $"`{n}`");
+                await Db.ExecuteAsync($"INSERT INTO {table} ({string.Join(", ", names.Select(n => $"`{n}`"))}) SELECT {string.Join(", ", values)} FROM {table} WHERE return_id = @From", new { Id = id, From = from });
+            }
+            await CopyAsync(head, "return_no");
+            await CopyAsync(lines, lineId);
+            return id;
+        }
 
         public Task ConfirmReturnAsync(bool purchase, string id)
             => purchase ? Purchase.ConfirmPurchaseReturnAsync(id, T, "u") : Sales.ConfirmSalesReturnAsync(id, T, "u");
