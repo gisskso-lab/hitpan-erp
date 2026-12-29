@@ -66,6 +66,26 @@ public sealed class StockAdjustJournalGateTests : IClassFixture<LegacyBalanceMat
         Assert.Equal(new[] { ("50100", 1_750m, 0m), ("95900", 0m, 1_750m) }, await LinesAsync(db, id));
     }
 
+    [Fact(DisplayName = "결함 51 사유 200자는 그대로 저장되고(분개 글은 앞말을 붙여 200자까지), 201자는 쉬운 글로 거절하고 아무것도 안 남긴다")]
+    public async Task Reason_UpTo200()
+    {
+        await using var db = await OpenAsync(nameof(Reason_UpTo200));
+        if (db is null) return;
+        var item = await SeedAsync(db, "product", qty: 14m, avgCost: 1_000m);
+        var text = new string('가', 200);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Service(db).AdjustStockAsync(T, Uid, Req(item, 13m, text + "나")));
+        Assert.Equal(StockAdjustTests.ReasonTooLong, ex.Message);
+        Assert.Equal((0, 0, 0), await CountsAsync(db));
+
+        await Service(db).AdjustStockAsync(T, Uid, Req(item, 13m, text));
+
+        Assert.Equal((text, text, ("재고 실사: " + text)[..200]), await db.QuerySingleAsync<(string, string, string)>("""
+            SELECT (SELECT reason FROM stock_adjust_logs WHERE tenant_id=@T), (SELECT memo FROM stock_ledger WHERE tenant_id=@T),
+                   (SELECT description FROM journal_entries WHERE tenant_id=@T)
+            """, new { T }));
+    }
+
     [Fact(DisplayName = "결함 51 센 수량이 장부와 같으면 기록 한 줄만 — 원장 · 분개 0")]
     public async Task Match_LeavesOneLogOnly()
     {
@@ -201,6 +221,31 @@ public sealed class StockAdjustJournalGateTests : IClassFixture<LegacyBalanceMat
 /// <summary>결함 51 — DB 없이 재는 것: 서비스가 적는 값과 차례, 화면 모델이 서버 답을 읽는지.</summary>
 public sealed class StockAdjustTests
 {
+    internal const string ReasonTooLong = "조정 사유는 200자까지 적을 수 있습니다. 줄여서 다시 시도해 주세요.";
+
+    [Theory(DisplayName = "결함 51 조정 사유 — 앞뒤 빈칸을 뺀 200자까지 받고, 넘으면 거래를 열기 전에 거절한다. 활동 기록에도 같은 글이 간다")]
+    [InlineData(200, true)]
+    [InlineData(201, false)]
+    public async Task Reason_Limit(int length, bool saved)
+    {
+        var db = new ScriptedConnection((sql, _) => sql.Contains("FROM item_stock") ? new ScriptedRows("Qty,Cost", new object?[] { 13m, 1_000m }) : null);
+        var audit = new Mock<IAuditService>();
+        var text = new string('가', length);
+        var adjust = () => new StockService(Mock.Of<IUnitOfWork>(), Mock.Of<ICurrentTenant>(), db, audit.Object)
+            .AdjustStockAsync("T", "U", new StockAdjustRequest { ItemId = "I", WarehouseId = "W", ActualQty = 13m, Reason = new string(' ', 400) + text + " " });
+
+        if (!saved)
+        {
+            Assert.Equal(ReasonTooLong, (await Assert.ThrowsAsync<InvalidOperationException>(adjust)).Message);
+            Assert.Empty(db.Writes);
+            Assert.Equal((0, 0), (db.Commits, db.Rollbacks));
+            return;
+        }
+        await adjust();
+        Assert.Equal(text, Assert.Single(db.WritesTo("INSERT INTO stock_adjust_logs"))["Reason"]);
+        audit.Verify(a => a.LogAsync("adjust", "stock", "I", null, It.IsAny<string>(), text, null, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [Theory(DisplayName = "결함 51 실사 한 번이 적는 것 — 14→13 은 기록 · 원장 · 재고 · 분개, 13→13 은 기록만")]
     [InlineData(14, 13)]
     [InlineData(13, 13)]

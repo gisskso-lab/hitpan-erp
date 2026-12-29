@@ -186,6 +186,9 @@ public class StockService : IStockService
     /// <summary>실사 한 번을 적는 이름. 기록 표의 <c>source_type</c> 과 분개의 <c>source_type</c> 이 같다. 원장은 전부터 쓰던 <c>adjustment</c> 그대로다.</summary>
     internal const string StockAdjustmentSource = "stock_adjustment";
 
+    /// <summary>조정 사유의 글자 수 — 기록 표와 원장의 칸이 200자다.</summary>
+    private const int AdjustReasonMaxLength = 200;
+
     /// <summary>재고 실사 조정 처리</summary>
     /// <remarks>
     /// 20261229 결함 51 — 실사 한 번 = 기록 표 한 줄(차이가 없어도). 차이가 있으면 원장 · 재고 · 분개를 같은 거래에서 적는다.
@@ -198,6 +201,8 @@ public class StockService : IStockService
         // 장부 날짜 · 달 · 적은 시각이 모두 한국 날짜다. 세계 표준시로 적으면 새벽 실사가 전날(월초면 전달)로 들어간다.
         var now = BusinessDate.Now;
         var reason = string.IsNullOrWhiteSpace(req.Reason) ? "재고 실사 조정" : req.Reason.Trim();
+        if (reason.Length > AdjustReasonMaxLength)
+            throw new InvalidOperationException($"조정 사유는 {AdjustReasonMaxLength}자까지 적을 수 있습니다. 줄여서 다시 시도해 주세요.");
         decimal currentQty;
         decimal diff;
         string adjustType;
@@ -336,7 +341,8 @@ public class StockService : IStockService
 
         // 감사로그 — 재고 실사 조정 (before_qty, actual_qty, diff 기록)
         var afterJson = $"{{\"item_id\":\"{req.ItemId}\",\"warehouse_id\":\"{req.WarehouseId}\",\"before_qty\":{currentQty},\"actual_qty\":{req.ActualQty},\"diff\":{diff},\"adjust_type\":\"{adjustType}\"}}";
-        await _audit.LogAsync("adjust", "stock", req.ItemId, afterJson: afterJson, reason: req.Reason, ct: ct);
+        await _audit.LogAsync("adjust", "stock", req.ItemId, afterJson: afterJson,
+            reason: string.IsNullOrWhiteSpace(req.Reason) ? null : reason, ct: ct);
 
         return new StockAdjustResultDto
         {
