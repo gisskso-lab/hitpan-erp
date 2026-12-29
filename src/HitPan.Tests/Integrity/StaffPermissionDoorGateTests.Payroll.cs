@@ -49,4 +49,60 @@ public sealed partial class StaffPermissionDoorGateTests
         Assert.Contains("PayrollSvc.GetSlipsAsync(", WebText("Pages", "Finance", "PayrollManagePage.razor"), StringComparison.Ordinal);
         Assert.Contains("&mine=true", WebText("Services", "PayrollService.cs"), StringComparison.Ordinal);
     }
+
+    // ══ 결함 11 · 20 — 전체허용 · 전체해제(CTO 판정 5 「가」) ══
+
+    private static HitPan.Web.Models.MenuPermissionModel MenuRow(string code, bool on = false) =>
+        new() { MenuCode = code, CanView = on, CanCreate = on, CanUpdate = on, CanDelete = on, CanExport = on };
+
+    private static bool[] Bits(HitPan.Web.Models.MenuPermissionModel p) => new[] { p.CanView, p.CanCreate, p.CanUpdate, p.CanDelete, p.CanExport };
+
+    [Theory(DisplayName = "결함 11 · 20 🔴 전체허용 — 「급여」 · 「직권 결재」는 꺼진 것도 켠 것도 그대로 · 「수금」은 켜짐 / 전체해제 — 셋 다 꺼짐")]
+    [InlineData("PAYROLL", false)]
+    [InlineData("PAYROLL", true)]
+    [InlineData("APPROVAL_OVERRIDE", false)]
+    [InlineData("APPROVAL_OVERRIDE", true)]
+    public void 전체허용은_따로_켜는_줄을_두고_간다(string code, bool before)
+    {
+        var rows = new[] { MenuRow("COLLECTION"), MenuRow(code, before), MenuRow("APPROVAL") };
+        HitPan.Web.Helpers.StaffViewRule.SetAllMenus(rows, true);
+        Assert.All(Bits(rows[0]).Concat(Bits(rows[2])), Assert.True);
+        Assert.All(Bits(rows[1]), b => Assert.Equal(before, b));
+
+        HitPan.Web.Helpers.StaffViewRule.SetAllMenus(rows, false);
+        Assert.All(rows.SelectMany(Bits), Assert.False);
+    }
+
+    [Fact(DisplayName = "결함 11 · 20 🔴 전체허용 — 조회만 켜 둔 「급여」도 칸마다 그대로")]
+    public void 전체허용은_일부만_켠_줄도_그대로()
+    {
+        var row = MenuRow("PAYROLL");
+        row.CanView = true;
+        HitPan.Web.Helpers.StaffViewRule.SetAllMenus(new[] { row }, true);
+        Assert.Equal(new[] { true, false, false, false, false }, Bits(row));
+    }
+
+    [Fact(DisplayName = "결함 11 · 20 🔴 두 권한 화면이 같은 전체허용 함수와 같은 안내 글을 씀 · 「직권 결재」 줄 글은 권한 설정과 사원관리에")]
+    public void 두_권한_화면이_같은_함수를_부른다()
+    {
+        const string call = "StaffViewRule.SetAllMenus(";
+        const string note = "@HitPan.Web.Helpers.StaffViewRule.SelectAllNote";
+        const string rowNote = "StaffViewRule.MenuRowNote(perm.MenuCode) is { } rowNote";
+        var code = WebText("Pages", "Settings", "PermissionPage.razor.cs");
+        var page = WebText("Pages", "Settings", "PermissionPage.razor");
+        var old = WebText("Pages", "UserPermissions.razor");
+        Assert.Contains(call, code, StringComparison.Ordinal);
+        Assert.Contains(call, old, StringComparison.Ordinal);
+        Assert.DoesNotContain("p.CanView = value;", code + old, StringComparison.Ordinal);   // 자기 손으로 켜는 고리가 남지 않음
+        Assert.Contains(note, page, StringComparison.Ordinal);
+        Assert.Contains(note, old, StringComparison.Ordinal);
+        Assert.Contains(rowNote, page, StringComparison.Ordinal);
+        Assert.Contains(rowNote, WebText("Pages", "Settings", "EmployeePage.razor"), StringComparison.Ordinal);
+
+        Assert.Equal("「급여」 · 「직권 결재」 · 「직원 계정 관리」는 전체허용으로 켜지지 않습니다. 맡길 직원에게만 그 줄에서 따로 켜 주세요.",
+            HitPan.Web.Helpers.StaffViewRule.SelectAllNote);
+        Assert.Equal("「수정」을 켜야 대신 결재할 수 있습니다(「결재」 조회도 함께). 급여명세서는 「급여」 조회까지 켜야 합니다.",
+            HitPan.Web.Helpers.StaffViewRule.MenuRowNote("APPROVAL_OVERRIDE"));
+        Assert.Null(HitPan.Web.Helpers.StaffViewRule.MenuRowNote("PAYROLL"));
+    }
 }

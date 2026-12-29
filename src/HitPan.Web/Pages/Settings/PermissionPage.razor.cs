@@ -185,14 +185,8 @@ public partial class PermissionPage : ComponentBase
         if (_selectedUser is null) return;
         // ⬛ [낡은 줄 · 20261225 직원 권한 갈래 B §3-1] foreach (var p in _selectedUser.Permissions)
         //   「직원 계정 관리」 세 줄은 표에 체크 칸이 없는데 함께 켜져, 전체허용만 눌러도 계정 관리가 3단계가 됐다(대표 결재 DC-753).
-        foreach (var p in _selectedUser.Permissions.Where(p => !IsUsersLevelCode(p.MenuCode)))
-        {
-            p.CanView = value;
-            p.CanCreate = value;
-            p.CanUpdate = value;
-            p.CanDelete = value;
-            p.CanExport = value;
-        }
+        // 20261229 결함 11 · 20 — 켜고 끄는 일은 두 권한 화면이 함께 쓰는 함수 하나로(「급여」 · 「직권 결재」는 전체허용이 건드리지 않는다).
+        HitPan.Web.Helpers.StaffViewRule.SetAllMenus(_selectedUser.Permissions.Where(p => !IsUsersLevelCode(p.MenuCode)), value);
         // 전체허용 · 전체해제 둘 다 「직원 계정 관리 = 없음」. 필요하면 대표님이 그 한 줄에서 따로 고른다.
         SetUsersLevel(_selectedUser, 0);
     }

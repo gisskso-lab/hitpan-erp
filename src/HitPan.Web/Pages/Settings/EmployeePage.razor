@@ -403,6 +403,10 @@ else
                                 <MudCheckBox T="bool" @bind-Value="perm.CanExport" Dense="true" Color="Color.Primary" />
                             </div>
                         </div>
+                        @if (HitPan.Web.Helpers.StaffViewRule.MenuRowNote(perm.MenuCode) is { } rowNote)
+                        {
+                            <MudText Typo="Typo.caption" Style="display:block;color:var(--mud-palette-text-secondary);padding:2px 0 6px">@rowNote</MudText>
+                        }
                     }
                     @* 작5 §8-5 U-2 — 「직원 계정 관리」 단계는 읽기 전용 한 줄. 바꾸는 곳은 권한설정 한 곳. *@
                     <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px;border-bottom:0.5px solid var(--mud-palette-lines-default);padding:6px 0">

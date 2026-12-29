@@ -1,3 +1,4 @@
+using HitPan.Web.Models;
 using HitPan.Web.Services;
 
 namespace HitPan.Web.Helpers;
@@ -21,6 +22,37 @@ public static class StaffViewRule
     /// <summary>「연차 부여」 탭 — 대표 또는 그 권한의 조회. 서버 <c>AnnualLeaveController</c> 의 문과 같다. 못 읽었으면 안 그린다.</summary>
     public static bool ShowLeaveGrant(bool isOwner, UsersLevelModel? me) =>
         isOwner || UsersLevelModel.CanViewOrUnknown(me, "ANNUAL_LEAVE_GRANT") == true;
+
+    // ── 권한표의 전체허용 · 전체해제(결함 11 · 20) — 권한 설정과 옛 권한 화면이 함께 쓴다 ──
+
+    /// <summary>전체허용이 건드리지 않는 줄. 대표님이 맡길 직원에게만 그 줄에서 따로 켠다.</summary>
+    private static readonly string[] OneByOneMenus = { "PAYROLL", "APPROVAL_OVERRIDE" };
+
+    /// <summary>
+    /// 받은 줄을 한 번에 켜거나 끈다. 켤 때 「급여」 · 「직권 결재」는 <b>지금 값을 그대로 둔다</b>(이미 켠 것도 끄지 않음). 끌 때는 모두 끈다.
+    /// </summary>
+    public static void SetAllMenus(IEnumerable<MenuPermissionModel> rows, bool value)
+    {
+        foreach (var p in rows)
+        {
+            if (value && OneByOneMenus.Contains(p.MenuCode, StringComparer.OrdinalIgnoreCase)) continue;
+            p.CanView = value;
+            p.CanCreate = value;
+            p.CanUpdate = value;
+            p.CanDelete = value;
+            p.CanExport = value;
+        }
+    }
+
+    /// <summary>전체허용 · 전체해제 단추 아래 글(두 화면).</summary>
+    public const string SelectAllNote =
+        "「급여」 · 「직권 결재」 · 「직원 계정 관리」는 전체허용으로 켜지지 않습니다. 맡길 직원에게만 그 줄에서 따로 켜 주세요.";
+
+    /// <summary>권한표의 한 줄 아래에 보일 글. 없으면 <c>null</c>.</summary>
+    public static string? MenuRowNote(string? menuCode) =>
+        string.Equals(menuCode, "APPROVAL_OVERRIDE", StringComparison.OrdinalIgnoreCase)
+            ? "「수정」을 켜야 대신 결재할 수 있습니다(「결재」 조회도 함께). 급여명세서는 「급여」 조회까지 켜야 합니다."
+            : null;
 
     /// <summary>하루 보기 연차 칸의 안내(결함 2). 대표는 전부 보므로 없다.</summary>
     public static string? LeaveNote(bool isOwner) =>
