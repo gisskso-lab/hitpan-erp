@@ -40,8 +40,8 @@ public interface IPayrollService
     Task MarkPaidAsync(string tenantId, string actorId, string slipId, DateTime payDate,
         CancellationToken ct = default);
 
-    /// <summary>취소.</summary>
-    Task CancelSlipAsync(string tenantId, string actorId, string slipId, CancellationToken ct = default);
+    /// <summary>취소. 지급한 명세면 회계장부에 반대 기록이 남는다. 돌려주는 값 = 담당자에게 알릴 글(없으면 null).</summary>
+    Task<string?> CancelSlipAsync(string tenantId, string actorId, string slipId, CancellationToken ct = default);
 
     // ── 퇴직금 ──
 

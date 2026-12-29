@@ -391,8 +391,15 @@ public sealed class PayrollGuardTests
     [Fact]
     public void 같은_달_명세는_하나뿐이다()
     {
-        var ddl = ReadSource("src", "HitPan.API", "Migrations", "SQL", "DB-100_payroll.sql");
-        Assert.Contains("UNIQUE KEY `uk_payroll_emp_month` (`tenant_id`, `employee_id`, `pay_year`, `pay_month`)", ddl);
+        // 20261229 결함 64 — 지급했다가 취소한 명세(void_key)만 따로 두고, 살아 있는 명세는 여전히 한 달에 하나다.
+        const string live = "`uk_payroll_emp_month_live` (`tenant_id`,`employee_id`,`pay_year`,`pay_month`,`void_key`)";
+        var mig = ReadSource("src", "HitPan.API", "Migrations", "SQL", "DB-154_payroll_void_key.sql");
+        Assert.True(mig.IndexOf("ADD UNIQUE KEY " + live, StringComparison.Ordinal) is var added and > 0
+                    && mig.IndexOf("DROP INDEX IF EXISTS `uk_payroll_emp_month`", StringComparison.Ordinal) > added,
+            "새 유일 조건을 먼저 만들고 옛 것을 지워야 한다");
+        var shipped = ReadSource("installer", "hitpan_db_clean.sql");
+        Assert.Contains("UNIQUE KEY " + live, shipped);
+        Assert.DoesNotContain("`uk_payroll_emp_month` (", shipped);
 
         // 서버도 미리 막고 사유를 말해 준다(DB 오류 그대로 보여주면 못 알아본다).
         var svc = StripComments(

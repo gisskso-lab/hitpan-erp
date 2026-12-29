@@ -15,7 +15,7 @@ namespace HitPan.Tests.Integrity;
 /// 20261229 D2 — DB 없이도 도는 시험. 서비스를 실제로 부르고 가짜 연결이 받은 문장의 차례 · 저장 · 되돌림을 본다(결함 17 · 18 · 20 · 21 · 25).
 /// </summary>
 /// <remarks>문장이 진짜 DB 에서 도는지는 <see cref="ApprovalLinkDbTests"/> 가 본다.</remarks>
-public sealed class ApprovalLinkOrderTests
+public sealed partial class ApprovalLinkOrderTests
 {
     private static readonly DateTime Day = new(2026, 11, 10);
     private static readonly DateTime RequestedAt = new DateTime(2026, 11, 10, 9, 30, 15).AddTicks(1_234_560);
@@ -350,6 +350,10 @@ public sealed class ApprovalLinkOrderTests
         /// <summary>지금 읽기가 묻는 사원 번호(<c>@EmployeeId</c>).</summary>
         public static string? Who => Asking.Value;
 
+        private static readonly AsyncLocal<string?> AskingSource = new();
+        /// <summary>지금 읽기가 찾는 분개의 이름표(<c>@SourceType</c>).</summary>
+        public static string? Source => AskingSource.Value;
+
         public int Commits { get; private set; }
         public int Rollbacks { get; private set; }
         public List<(string Sql, bool InTx, Dictionary<string, object?> Ps)> Writes { get; } = new();
@@ -365,6 +369,7 @@ public sealed class ApprovalLinkOrderTests
         private DataTable Answer(DbCommand cmd)
         {
             Asking.Value = cmd.Parameters.Contains("EmployeeId") ? cmd.Parameters["EmployeeId"].Value as string : null;
+            AskingSource.Value = cmd.Parameters.Contains("SourceType") ? cmd.Parameters["SourceType"].Value as string : null;
             // 분개 줄을 다시 더해 보는 읽기 — 한 줄이 꼭 돌아와야 한다. 합이 맞는지는 DB 시험이 본다.
             if (cmd.CommandText.Contains("SUM(debit_amount)", StringComparison.Ordinal)) return Row(("d", 0m), ("c", 0m));
             return answer(cmd.CommandText) ?? new DataTable { Columns = { "none" } };
