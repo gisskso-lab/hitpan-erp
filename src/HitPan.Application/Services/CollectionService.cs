@@ -466,11 +466,11 @@ public class CollectionService : ICollectionService
     /// (DF-E-032-— · 2026-12-27). 끝이 WHERE 조건이라 부르는 쪽이 <c>AND …</c> · <c>ORDER BY</c> 를 이어 붙인다. 파라미터 <c>@TenantId</c>.
     /// </summary>
     /// <remarks>20261230 결함 55 — 식은 <see cref="PartnerMoneyFormula"/> 한 곳. 여기서는 남은 돈이 있는 전표만 고른다.</remarks>
-    internal const string ReceivableDocSql =
+    internal static readonly string ReceivableDocSql =
         PartnerMoneyFormula.ReceivableDocBaseSql + " AND " + PartnerMoneyFormula.ReceivableDocOutstanding + " > 0";
 
     /// <summary>전표별 줄 돈 — 지급 화면(<see cref="GetPayablesAsync"/>)과 업체 삭제 검사가 같이 쓴다. 쓰는 법은 <see cref="ReceivableDocSql"/> 과 같다.</summary>
-    internal const string PayableDocSql =
+    internal static readonly string PayableDocSql =
         PartnerMoneyFormula.PayableDocBaseSql + " AND " + PartnerMoneyFormula.PayableDocOutstanding + " > 0";
 
     public async Task<ReceivablesResponseDto> GetReceivablesAsync(string tenantId, CancellationToken ct = default)
@@ -479,7 +479,7 @@ public class CollectionService : ICollectionService
 
         // 전표별 미수 잔액 (status=confirmed AND outstanding > 0)
         // ⬛ [옮긴 줄 · 20261227] var docSql = @"SELECT … ORDER BY sd.delivery_date ASC"; — 조회문을 글자 그대로 위 ReceivableDocSql 로 옮겼다.
-        const string docSql = ReceivableDocSql + " ORDER BY sd.delivery_date ASC";
+        var docSql = ReceivableDocSql + " ORDER BY sd.delivery_date ASC";
 
         var docs = (await _db.QueryAsync<ReceivableDocumentDto>(new CommandDefinition(
             docSql, new { TenantId = tenantId }, cancellationToken: ct))).ToList();
@@ -549,7 +549,7 @@ public class CollectionService : ICollectionService
         await EnsureOpenAsync(ct);
 
         // ⬛ [옮긴 줄 · 20261227] var docSql = @"SELECT … ORDER BY pr.receipt_date ASC"; — 조회문을 글자 그대로 위 PayableDocSql 로 옮겼다.
-        const string docSql = PayableDocSql + " ORDER BY pr.receipt_date ASC";
+        var docSql = PayableDocSql + " ORDER BY pr.receipt_date ASC";
 
         var docs = (await _db.QueryAsync<PayableDocumentDto>(new CommandDefinition(
             docSql, new { TenantId = tenantId }, cancellationToken: ct))).ToList();
@@ -792,7 +792,7 @@ public class CollectionService : ICollectionService
 
         // 20261230 결함 55 — 위에서 명세서를 잠근 뒤 목록과 같은 식으로 다시 읽는다. 반품한 만큼은 받을 돈이 아니다.
         var remaining = await _db.ExecuteScalarAsync<decimal>(new CommandDefinition(
-            "SELECT d.Outstanding FROM (" + PartnerMoneyFormula.ReceivableDocBaseSql + " AND sd.delivery_id = @RefId) d",
+            $"SELECT d.Outstanding FROM ({PartnerMoneyFormula.ReceivableDocBase(oneDoc: true)}) d",
             new { TenantId = tenantId, RefId = request.RefDocId }, transaction: tx, cancellationToken: ct));
         if (request.Amount > remaining)
             throw new InvalidOperationException(string.Format(Ko, MsgDeliveryOver, Math.Max(remaining, 0m)));
@@ -827,7 +827,7 @@ public class CollectionService : ICollectionService
 
         // 20261230 결함 55 — 수금과 같다. 목록과 같은 식으로 다시 읽는다.
         var remaining = await _db.ExecuteScalarAsync<decimal>(new CommandDefinition(
-            "SELECT d.Outstanding FROM (" + PartnerMoneyFormula.PayableDocBaseSql + " AND pr.receipt_id = @RefId) d",
+            $"SELECT d.Outstanding FROM ({PartnerMoneyFormula.PayableDocBase(oneDoc: true)}) d",
             new { TenantId = tenantId, RefId = request.RefOrderId }, transaction: tx, cancellationToken: ct));
         if (request.Amount > remaining)
             throw new InvalidOperationException(string.Format(Ko, MsgReceiptOver, Math.Max(remaining, 0m)));

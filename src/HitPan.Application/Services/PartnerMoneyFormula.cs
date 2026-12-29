@@ -25,7 +25,10 @@ public static class PartnerMoneyFormula
     /// ⒜ 거래명세서마다 합계 · 반품 · 수금 · 남은 돈(0 이하도 나온다). 끝이 WHERE 조건이라 부르는 쪽이 <c>AND …</c> 를 이어 붙인다.
     /// 이월잔액이 있는 회사의 이관 명세서는 ⒞ 한 줄이 대신하므로 뺀다.
     /// </summary>
-    public const string ReceivableDocBaseSql = $"""
+    public static readonly string ReceivableDocBaseSql = ReceivableDocBase();
+
+    /// <summary><see cref="ReceivableDocBaseSql"/> 를 만든다. <paramref name="oneDoc"/> 면 전표 하나(<c>@RefId</c>)만 읽는다 — 수금 · 반품을 회사 전체로 묶지 않아 빠르다.</summary>
+    public static string ReceivableDocBase(bool oneDoc = false) => $"""
         SELECT
           sd.partner_id          AS PartnerId,
           sd.delivery_id         AS DeliveryId,
@@ -45,17 +48,17 @@ public static class PartnerMoneyFormula
         LEFT JOIN (
           SELECT ref_doc_id, SUM(amount) AS collected
           FROM collections
-          WHERE is_active = 1 AND ref_doc_type = 'sales_delivery' AND tenant_id = @TenantId
+          WHERE is_active = 1 AND ref_doc_type = 'sales_delivery' AND tenant_id = @TenantId{(oneDoc ? " AND ref_doc_id = @RefId" : "")}
           GROUP BY ref_doc_id
         ) c ON c.ref_doc_id = sd.delivery_id
         LEFT JOIN (
           SELECT rt.delivery_id, SUM(rti.supply_amount + rti.vat_amount) AS returned
           FROM sales_returns rt
           LEFT JOIN sales_return_items rti ON rti.return_id = rt.return_id AND rti.tenant_id = rt.tenant_id
-          WHERE rt.tenant_id = @TenantId AND rt.is_deleted = 0 AND rt.status = 'confirmed'
+          WHERE rt.tenant_id = @TenantId AND rt.is_deleted = 0 AND rt.status = 'confirmed'{(oneDoc ? " AND rt.delivery_id = @RefId" : "")}
           GROUP BY rt.delivery_id
         ) ret ON ret.delivery_id = sd.delivery_id
-        WHERE sd.tenant_id = @TenantId
+        WHERE sd.tenant_id = @TenantId{(oneDoc ? " AND sd.delivery_id = @RefId" : "")}
           AND sd.status IN ('confirmed', 'invoiced')
           AND sd.is_deleted = 0
           AND NOT (COALESCE(sd.source_type, '') = 'migration' AND {MdbLegacyPartnerBalance.HasLegacyBalanceSql})
@@ -66,7 +69,10 @@ public static class PartnerMoneyFormula
         "((sd.total_amount + sd.vat_amount) - IFNULL(ret.returned, 0) - IFNULL(c.collected, 0))";
 
     /// <summary>⒜ 매입전표마다. 쓰는 법은 <see cref="ReceivableDocBaseSql"/> 과 같다. 매입 표에는 <c>is_deleted</c> 칸이 없다.</summary>
-    public const string PayableDocBaseSql = $"""
+    public static readonly string PayableDocBaseSql = PayableDocBase();
+
+    /// <summary><see cref="PayableDocBaseSql"/> 를 만든다. 쓰는 법은 <see cref="ReceivableDocBase"/> 와 같다.</summary>
+    public static string PayableDocBase(bool oneDoc = false) => $"""
         SELECT
           pr.partner_id          AS PartnerId,
           pr.receipt_id          AS ReceiptId,
@@ -86,17 +92,17 @@ public static class PartnerMoneyFormula
         LEFT JOIN (
           SELECT ref_order_id, SUM(amount) AS paid
           FROM payments
-          WHERE is_active = 1 AND payment_type = 'purchase' AND tenant_id = @TenantId
+          WHERE is_active = 1 AND payment_type = 'purchase' AND tenant_id = @TenantId{(oneDoc ? " AND ref_order_id = @RefId" : "")}
           GROUP BY ref_order_id
         ) pay ON pay.ref_order_id = pr.receipt_id
         LEFT JOIN (
           SELECT rt.receipt_id, SUM(rti.supply_amount + rti.vat_amount) AS returned
           FROM purchase_returns rt
           LEFT JOIN purchase_return_items rti ON rti.return_id = rt.return_id AND rti.tenant_id = rt.tenant_id
-          WHERE rt.tenant_id = @TenantId AND rt.is_deleted = 0 AND rt.status = 'confirmed'
+          WHERE rt.tenant_id = @TenantId AND rt.is_deleted = 0 AND rt.status = 'confirmed'{(oneDoc ? " AND rt.receipt_id = @RefId" : "")}
           GROUP BY rt.receipt_id
         ) ret ON ret.receipt_id = pr.receipt_id
-        WHERE pr.tenant_id = @TenantId
+        WHERE pr.tenant_id = @TenantId{(oneDoc ? " AND pr.receipt_id = @RefId" : "")}
           AND pr.status = 'confirmed'
           AND NOT (COALESCE(pr.source_type, '') = 'migration' AND {MdbLegacyPartnerBalance.HasLegacyBalanceSql})
         """;
