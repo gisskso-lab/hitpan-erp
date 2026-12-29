@@ -32,12 +32,18 @@
             <MudButton Variant="Variant.Outlined" Color="Color.Success" OnClick="BulkConfirmAsync" Disabled="@(!_selectedRows.Any())">
                 선택 일괄 확정
             </MudButton>
+            @if (_purchase.Actions.Create)
+            {
             <MudButton Variant="Variant.Outlined" Color="Color.Tertiary" StartIcon="@Icons.Material.Filled.SwapHoriz" OnClick="BulkConvertToReceiptAsync" Disabled="@(!_selectedRows.Any())">
                 매입으로 전환
             </MudButton>
+            }
+            @if (_order.Actions.Delete)
+            {
             <MudButton Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.Delete" OnClick="BulkDeleteAsync" Disabled="@(!_selectedRows.Any())">
                 선택 삭제
             </MudButton>
+            }
             <MudSpacer />
             <MudText Typo="Typo.caption" Style="color:#888">행을 <b>더블클릭</b>하면 작성창에 불러옵니다</MudText>
         </MudStack>
@@ -84,11 +90,14 @@
             <MudTd Class="text-right" @ondblclick="@(() => SelectRowAsync(context))" style="cursor:pointer">@context.TotalAmount.ToString("N0")</MudTd>
             <MudTd>
                 <div @onclick:stopPropagation="true">
+                    @if (_order.Actions.Delete)
+                    {
                     <MudIconButton Icon="@Icons.Material.Filled.Delete"
                                    Color="Color.Error"
                                    Size="Size.Small"
                                    Disabled="@(!string.Equals(context.Status, "draft", StringComparison.OrdinalIgnoreCase))"
                                    OnClick="@(() => DeleteOneAsync(context))" />
+                    }
                 </div>
             </MudTd>
         </RowTemplate>

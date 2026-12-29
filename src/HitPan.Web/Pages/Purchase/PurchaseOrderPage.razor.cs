@@ -51,8 +51,16 @@ public partial class PurchaseOrderPage : ComponentBase
     /// 초기 진입 시 신규 발주 초안을 구성한다.
     /// </summary>
     /// <returns>초기화 작업</returns>
+    // 20261229 결함 3 — 단추를 그릴 판정(막는 것은 서버). 매입전환은 매입이 새로 생기는 일이라 「매입명세서」 등록을 본다.
+    private MenuAccessModel _order = new();
+    private MenuAccessModel _purchase = new();
+
     protected override async Task OnInitializedAsync()
     {
+        var access = await new AccountLinkApi(Http, LinkLog).GetMenuAccessAsync(AuthState, "PURCHASE_ORDER", "PURCHASE");
+        (_order, _purchase) = (access[0], access[1]);
+        if (!_order.CanOpen) return;
+
         _itemCache = await ItemsApi.GetListAsync() ?? new();
         _draft = new DeliveryDraftModel
         {
