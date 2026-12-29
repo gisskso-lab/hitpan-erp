@@ -2623,7 +2623,6 @@ public class SalesService : ISalesService
         //   전날 날짜로 채번해 전표 일자와 번호의 날짜가 하루 어긋났다. 매입은 이미 BusinessDate(작18 W4).
         var returnDate = request.ReturnDate == default ? BusinessDate.Today : request.ReturnDate.Date;
         await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tenantId, returnDate, ct);        // 결함 60
-        await NormalizeSalesReturnVatAsync(tenantId, request.DeliveryId, request.Items, ct);    // 결함 49
         var hasLoss = await HasSalesReturnLossColumnAsync(ct).ConfigureAwait(false);
 
         // 20261229 결함 39 — 머리와 줄을 한 거래로 묶는다. 원 거래명세서를 먼저 잠그고 상태와 남은 수량을 본다.
@@ -2631,6 +2630,8 @@ public class SalesService : ISalesService
         try
         {
             await LockReturnSourceAsync(_db, tx, tenantId, request.DeliveryId, request.PartnerId, "FOR UPDATE", ct);
+            // 결함 49 — 세금을 바로잡는다. 다른 반품이 가져간 금액을 함께 보므로 잠근 뒤에 셈한다(20261230 D9 2번).
+            await NormalizeSalesReturnAmountsAsync(tx, tenantId, request.DeliveryId, request.Items, selfReturnId: null, ct);
             await EnsureWithinDeliveryQtyAsync(_db, tx, tenantId, request.DeliveryId,
                 request.Items.Select(x => (x.ItemId, x.DeliveryItemId, x.Qty)), selfReturnId: null, ct);
 
@@ -2733,16 +2734,16 @@ public class SalesService : ISalesService
         await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tenantId, returnDate, ct);                      // 새 날짜
         // 화면이 원 거래명세서를 안 보내면 전표에 적힌 것을 본다.
         var deliveryId = string.IsNullOrWhiteSpace(request.DeliveryId) ? (string?)current.delivery_id : request.DeliveryId;
-        await NormalizeSalesReturnVatAsync(tenantId, deliveryId, request.Items, ct);   // 결함 49
         var hasLossU = await HasSalesReturnLossColumnAsync(ct).ConfigureAwait(false);
-        decimal totalAmount = 0, totalVat = 0;
-        foreach (var it in request.Items) { totalAmount += it.SupplyAmount; totalVat += it.VatAmount; }
 
         using var tx = _db.BeginTransaction();
         try
         {
             // 결함 39 — 잠그는 차례는 저장 · 확정과 같게 「원 거래명세서 → 반품 머리」다.
             await LockReturnSourceAsync(_db, tx, tenantId, deliveryId, request.PartnerId, "FOR UPDATE", ct);
+            await NormalizeSalesReturnAmountsAsync(tx, tenantId, deliveryId, request.Items, returnId, ct);   // 결함 49 — 저장과 같이 잠근 뒤에 셈한다
+            decimal totalAmount = 0, totalVat = 0;
+            foreach (var it in request.Items) { totalAmount += it.SupplyAmount; totalVat += it.VatAmount; }
             var headerUpdated = await _db.ExecuteAsync(new CommandDefinition(
                 // 20260825작7: delivery_id 를 함께 갱신한다.
                 //   종전엔 이 SET 에 delivery_id 가 없어서, 불러온 반품확인서를 한 번만 더 고쳐 저장하면
@@ -2893,12 +2894,14 @@ public class SalesService : ISalesService
     }
 
     /// <summary>판매반품 줄의 세금을 바로잡는다(20261229 결함 49). 원 거래명세서의 그 줄(없으면 같은 품목 합)이 낸 비율, 원 거래가 없으면 품목의 세금 구분을 따른다.</summary>
-    private async Task NormalizeSalesReturnVatAsync(
-        string tenantId, string? deliveryId, List<CreateSalesReturnItemRequest> items, CancellationToken ct)
+    /// <remarks>원 거래명세서를 잠근 거래 안에서 부른다.</remarks>
+    private async Task NormalizeSalesReturnAmountsAsync(
+        IDbTransaction tx, string tenantId, string? deliveryId, List<CreateSalesReturnItemRequest> items, string? selfReturnId, CancellationToken ct)
     {
-        var inputs = await SalesReturnTaxInputsAsync(_db, null, tenantId, deliveryId,
+        foreach (var x in items) x.SupplyAmount = LineTax.WonSupply(x.SupplyAmount);   // 20261230 D9 2번 — 공급가도 줄마다 원 단위
+        var inputs = await SalesReturnTaxInputsAsync(_db, tx, tenantId, deliveryId,
             items.Select(x => ((string?)x.ItemId, x.DeliveryItemId, x.SupplyAmount, x.VatAmount)).ToList(), ct);
-        var vats = await LineTaxNormalizer.NormalizeVatAsync(_db, null, tenantId, inputs, ct);
+        var vats = await LineTaxNormalizer.NormalizeVatAsync(_db, tx, tenantId, inputs, ct);
         for (var i = 0; i < items.Count; i++) items[i].VatAmount = vats[i];
     }
 
@@ -3085,6 +3088,14 @@ public class SalesService : ISalesService
             var sourceId = (string?)header.delivery_id;
             var checkedPartnerId = (string?)header.partner_id;
             await LockReturnSourceAsync(conn, dbTx, tenantId, sourceId, checkedPartnerId, "LOCK IN SHARE MODE", ct);
+            //    20261230 D9 2번 — 이어서 원 거래명세서의 줄을 쥔다. 같은 명세서의 반품 둘을 함께 확정하면 한 사람씩 선다.
+            //    머리는 함께 쥐기만 하므로(위 설명) 이것이 없으면 둘이 같은 「남은 세금」을 가져간다. 매출취소는 머리에서 기다리므로 줄을 두고 물리지 않는다.
+            if (!string.IsNullOrWhiteSpace(sourceId))
+            {
+                await conn.ExecuteScalarAsync<string?>(new CommandDefinition(
+                    "SELECT delivery_item_id FROM sales_delivery_items WHERE delivery_id=@Did AND tenant_id=@Tid FOR UPDATE",
+                    new { Did = sourceId, Tid = tenantId }, transaction: dbTx, cancellationToken: ct));
+            }
             var claimed = await conn.ExecuteAsync(new CommandDefinition(
                 "UPDATE sales_returns SET status='confirmed', updated_at=NOW(6) WHERE return_id=@Id AND tenant_id=@Tid AND status='draft' AND is_deleted=0",
                 new { Id = returnId, Tid = tenantId }, transaction: dbTx, cancellationToken: ct));
