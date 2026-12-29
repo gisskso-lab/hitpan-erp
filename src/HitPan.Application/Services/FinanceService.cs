@@ -68,7 +68,17 @@ public class FinanceService : IFinanceService
                            WHERE k.tenant_id = e.tenant_id AND k.is_active = 1 AND k.ref_doc_type = e.source_type AND k.ref_doc_id = e.source_id)
         """;
 
-    /// <summary>같은 날 · 같은 방향 · 같은 금액 · 같은 현금 계정으로 이미 장부에 적힌 돈.</summary>
+    /// <summary>
+    /// 카드로 낸 지급이 적은 줄(20261230 CTO 판정 6). 지급은 카드여도 보통예금으로 적히는데 출납장의 카드 출금은 미지급금이라
+    /// 계정만 견주면 같은 돈을 못 찾는다. <b>출납장 줄이 카드 출금일 때만</b> 붙인다. 계좌이체 지급 · 급여는 묻지 않는다.
+    /// </summary>
+    private const string CardPaymentMoneySql = $"""
+        e.source_type = 'payment' AND l.account_code = '{AutoJournalHelper.BankDeposit}'
+          AND EXISTS (SELECT 1 FROM payments pm
+                       WHERE pm.tenant_id = e.tenant_id AND pm.payment_id = e.source_id AND pm.payment_method = 'card')
+        """;
+
+    /// <summary>같은 날 · 같은 방향 · 같은 금액 · 같은 현금 계정으로 이미 장부에 적힌 돈. 카드 출금이면 카드로 낸 지급도 본다.</summary>
     private async Task<List<CashbookSameMoneyDto>> FindSameMoneyAsync(
         IDbTransaction tx, string tenantId, DateTime date, bool isIncome, decimal amount, string? method, CancellationToken ct)
         => (await _db.QueryAsync<CashbookSameMoneyDto>(new CommandDefinition(
@@ -78,12 +88,14 @@ public class FinanceService : IFinanceService
               FROM journal_entries e
               JOIN journal_lines l ON l.entry_id = e.entry_id AND l.tenant_id = e.tenant_id
               LEFT JOIN partners p ON p.partner_id = l.partner_id AND p.tenant_id = l.tenant_id
-             WHERE e.tenant_id = @TenantId AND e.entry_date = @Date AND l.account_code = @Account
+             WHERE e.tenant_id = @TenantId AND e.entry_date = @Date
+               AND (l.account_code = @Account OR (@CardOut = 1 AND {CardPaymentMoneySql}))
                AND {(isIncome ? "l.debit_amount" : "l.credit_amount")} = @Amount
                AND {OpenAutoMoneySql}
              ORDER BY e.created_at
             """,
-            new { TenantId = tenantId, Date = date.Date, Account = AutoJournalHelper.ResolveCashbookAccount(isIncome, method), Amount = amount },
+            new { TenantId = tenantId, Date = date.Date, Account = AutoJournalHelper.ResolveCashbookAccount(isIncome, method), Amount = amount,
+                  CardOut = !isIncome && string.Equals(method, "card", StringComparison.OrdinalIgnoreCase) ? 1 : 0 },
             transaction: tx, cancellationToken: ct))).ToList();
 
     public async Task<CashbookCreateResult> CreateCashbookAsync(CreateCashbookRequest req, string tenantId, string userId, CancellationToken ct = default)
@@ -980,8 +992,10 @@ public class FinanceService : IFinanceService
                 JOIN journal_entries ce ON ce.tenant_id = c.tenant_id AND ce.source_type = 'cashbook' AND ce.source_id = c.cashbook_id
                 JOIN journal_lines cl ON cl.tenant_id = ce.tenant_id AND cl.entry_id = ce.entry_id
                 JOIN journal_entries e ON e.tenant_id = c.tenant_id AND e.entry_date = ce.entry_date
-                JOIN journal_lines l ON l.tenant_id = e.tenant_id AND l.entry_id = e.entry_id AND l.account_code = cl.account_code
+                JOIN journal_lines l ON l.tenant_id = e.tenant_id AND l.entry_id = e.entry_id
                                     AND l.debit_amount = cl.debit_amount AND l.credit_amount = cl.credit_amount
+                                    AND (l.account_code = cl.account_code
+                                         OR (c.tx_type = 'expense' AND c.payment_method = 'card' AND {CardPaymentMoneySql}))
                WHERE c.tenant_id = @T AND c.is_active = 1 AND COALESCE(c.ref_doc_type, '') = ''
                  AND cl.account_code IN ('{AutoJournalHelper.Cash}', '{AutoJournalHelper.BankDeposit}', '{AutoJournalHelper.AccountsPayableOther}')
                  AND {OpenAutoMoneySql}

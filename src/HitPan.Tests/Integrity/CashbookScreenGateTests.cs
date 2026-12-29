@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -75,6 +76,27 @@ public sealed class CashbookScreenGateTests
         var row = Assert.Single(db.WritesTo("INSERT INTO cashbook"));
         Assert.Equal((refType, refId), ((string?)row["RefType"], (string?)row["RefId"]));
         Assert.Equal(entries, db.WritesTo("INSERT INTO journal_entries").Count);
+    }
+
+    [Theory(DisplayName = "결함 48 같은 돈 찾기 — 출납장 카드 출금일 때만 카드로 낸 지급도 본다")]
+    [InlineData("expense", "card", 1, "25300")]
+    [InlineData("income", "card", 0, "10300")]
+    [InlineData("expense", "cash", 0, "10100")]
+    [InlineData("expense", "bank_transfer", 0, "10300")]
+    public async Task SameMoney_LooksAtCardPayments_OnlyForCardExpense(string type, string method, int cardOut, string account)
+    {
+        var asked = new List<IReadOnlyDictionary<string, object?>>();
+        var db = new ScriptedConnection((sql, args) =>
+        {
+            if (!sql.Contains("AS DocType")) return null;
+            Assert.Contains("pm.payment_method = 'card'", sql);
+            asked.Add(args);
+            return new("DocType,DocId,TxDate,PartnerName,Description,Amount", new object?[] { "payment", "P1", Day, "가나상사", null, 900m });
+        });
+
+        Assert.Equal("P1", Assert.Single((await Service(db).CreateCashbookAsync(Request(type, method), "t", "u")).Candidates).DocId);
+        var values = Assert.Single(asked);
+        Assert.Equal((cardOut, account), (Convert.ToInt32(values["CardOut"]), (string)values["Account"]!));
     }
 
     [Theory(DisplayName = "결함 48 마감한 달 — [같은 돈]도 등록 못 하고, 삭제도 통째로 되돌아간다")]
