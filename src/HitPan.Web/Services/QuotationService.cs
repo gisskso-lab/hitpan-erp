@@ -103,6 +103,7 @@ public sealed class QuotationService(HttpClient http, ILogger<QuotationService> 
                     Qty = x.Qty,
                     UnitPrice = x.UnitPrice,
                     DiscountRate = x.DiscountRate,
+                    TaxType = LineTaxType.OfVoucher(body.Status, x.VatAmount),
                     Note = x.Memo ?? string.Empty
                 };
                 line.RecalculateAmount();

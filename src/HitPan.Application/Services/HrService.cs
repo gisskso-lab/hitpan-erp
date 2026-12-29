@@ -349,6 +349,10 @@ public class HrService : IHrService
     /// </remarks>
     public async Task<string> CreateHrExpenseAsync(CreateHrExpenseRequest req, string tenantId, string employeeId, CancellationToken ct = default)
     {
+        // 20261229 결함 50 — 회계 화면의 경비 등록과 같은 금액 검사.
+        if (ExpenseJournalPoster.InvalidAmountReason(req.Amount, 0m) is { } invalid)
+            throw new InvalidOperationException($"{invalid} 금액을 확인해 주세요.");
+
         await EnsureOpenAsync(ct);
 
         // 🔴 ③ 마감한 달에는 못 넣는다. 회계 쪽과 같은 규칙을 쓴다 —

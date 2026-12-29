@@ -319,7 +319,8 @@ public partial class SalesOrderPage : ComponentBase
                             ItemId = x.ItemId, No = x.RowNo > 0 ? x.RowNo : i + 1,
                             IsPlaceholder = false, ItemName = x.ItemName,
                             Spec = x.Spec ?? "", Unit = string.IsNullOrEmpty(x.Unit) ? "EA" : x.Unit!,
-                            Quantity = x.Qty, UnitPrice = x.UnitPrice, Note = x.Memo ?? ""
+                            Quantity = x.Qty, UnitPrice = x.UnitPrice, Note = x.Memo ?? "",
+                            TaxType = LineTaxType.OfVoucher(detail.Status, x.VatAmount)
                         }).ToList()
                         : new List<DeliveryLineModel> { new() { No = 1, IsPlaceholder = true } }
                 };
@@ -537,6 +538,7 @@ public partial class SalesOrderPage : ComponentBase
                 Unit = string.IsNullOrWhiteSpace(it.Unit) ? "EA" : it.Unit!,
                 Quantity = it.Qty,
                 UnitPrice = it.UnitPrice,
+                TaxType = LineTaxType.OfVoucher(detail.Status, it.VatAmount),
                 IsPlaceholder = false
             });
         }
@@ -597,6 +599,7 @@ public partial class SalesOrderPage : ComponentBase
             return;
         }
 
+        LineTaxType.Fill(_draft.Lines, _itemCache);   // 20261229 결함 49 — 면세 · 영세 줄의 세금을 0으로
         var lines = _draft.Lines.Where(x => !x.IsPlaceholder).ToList();
         _summary.SupplyAmount = lines.Sum(x => x.Amount);
         _summary.VatAmount = lines.Sum(x => x.VatAmount);

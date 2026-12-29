@@ -272,6 +272,7 @@
                     Unit = it.Unit ?? "EA",
                     Quantity = -it.Qty,                  // (−) 전량. 담당자가 줄을 지우거나 수량을 줄인다.
                     UnitPrice = it.UnitPrice,
+                    TaxType = LineTaxType.OfSource(it.Qty * it.UnitPrice, it.VatAmount),   // 돌려줄 세금은 원 거래 · 저장된 반품을 따른다
                     Warehouse = it.WarehouseId ?? string.Empty,   // 반품은 나간 창고로 되돌아온다
                     // 🔴 줄 단위 사슬 링크 — 어느 판매 줄에서 왔는지. 원단가 추적의 근거다.
                     //   20260825작7 에서 "컬럼·FK·DTO 는 다 있는데 화면에 값이 안 와서 못 채우던" 자리다.
@@ -1156,6 +1157,7 @@
     private void RecalculateSummary()
     {
         if (_draft is null) return;
+        LineTaxType.Fill(_draft.Lines, _itemCache);   // 20261229 결함 49 — 면세 · 영세 줄의 세금을 0으로
         var lines = _draft.Lines.Where(x => !x.IsPlaceholder).ToList();
         var supply = lines.Sum(x => x.Amount);
         var vat = lines.Sum(x => x.VatAmount);
@@ -1613,6 +1615,7 @@
                 // 저장은 양수 · 화면은 (−) — 담당자가 보는 것은 마이너스 전표다.
                 Quantity = -Math.Abs(it.Qty),
                 UnitPrice = it.UnitPrice,
+                TaxType = LineTaxType.OfReturn(detail.Status, it.SupplyAmount, it.VatAmount, hasSource: !string.IsNullOrEmpty(detail.DeliveryId)),   // 돌려줄 세금은 원 거래 · 저장된 반품을 따른다
                 Warehouse = it.WarehouseId ?? string.Empty
             });
         }
@@ -1655,13 +1658,15 @@
         var lines = detail.Items.Count > 0
             ? detail.Items
                 .OrderBy(x => x.RowNo)
-                .Select((x, i) => DeliveryLineModel.FromDetail(x, x.RowNo > 0 ? x.RowNo : i + 1)).ToList()
+                .Select((x, i) => DeliveryLineModel.FromDetail(x, x.RowNo > 0 ? x.RowNo : i + 1, detail.Status)).ToList()
             : new List<DeliveryLineModel> { new() { No = 1, IsPlaceholder = true } };
 
         for (var i = 0; i < lines.Count; i++)
         {
             lines[i].No = i + 1;
         }
+
+        LineTaxType.Fill(lines, _itemCache);
 
         _draft = new DeliveryDraftModel
         {

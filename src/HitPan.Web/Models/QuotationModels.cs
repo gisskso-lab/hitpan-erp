@@ -58,6 +58,9 @@ public sealed class QuotationLineModel
     /// <summary>할인율(%)이다.</summary>
     public decimal DiscountRate { get; set; }
 
+    /// <summary>품목의 세금 구분이다. 비어 있으면 과세로 셈한다(20261229 결함 49).</summary>
+    public string? TaxType { get; set; }
+
     /// <summary>공급가액이다.</summary>
     public decimal Amount { get; set; }
 
@@ -82,7 +85,7 @@ public sealed class QuotationLineModel
         }
 
         Amount = decimal.Round(Qty * UnitPrice * discountRatio, 2, MidpointRounding.AwayFromZero);
-        VatAmount = decimal.Round(Amount * 0.1m, 2, MidpointRounding.AwayFromZero);
+        VatAmount = HitPan.Contracts.LineTax.VatOf(Amount, TaxType);
     }
 }
 

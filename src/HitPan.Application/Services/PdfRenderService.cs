@@ -5,6 +5,7 @@ using Dapper;
 using HitPan.Application.Interfaces;
 using HitPan.Application.DTOs.Documents;
 using HitPan.Application.DTOs.Settings;
+using HitPan.Contracts;
 using HitPan.Contracts.Forms;
 using Microsoft.Extensions.Logging;
 using QuestPDF.Fluent;
@@ -4100,7 +4101,7 @@ public sealed class PdfRenderService : IPdfRenderService
             var qty = (decimal)(i % 5 + 1);
             var unit = 10000m + (i % 7) * 1500m;
             var supply = qty * unit;
-            var vat = Math.Round(supply * 0.1m, 0, MidpointRounding.AwayFromZero);
+            var vat = LineTax.VatOf(supply, taxType: null);   // 예시 품목은 과세로 본다
             lines.Add(new DocumentLine
             {
                 ItemName = $"예시품목 {i}",

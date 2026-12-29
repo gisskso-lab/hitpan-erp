@@ -46,6 +46,12 @@ public sealed class DeliveryBatchService : IDeliveryBatchService
             var dateToken = now.ToString("yyyyMMdd");
             var deliveryDate = now.Date;
 
+            // 20261229 결함 60 — 마감한 달의 전표가 한 장이라도 있으면 묶음 전체를 저장하지 않는다. 첫 쓰기 전에 본다.
+            foreach (var date in requests.Select(r => r.DeliveryDate == default ? deliveryDate : r.DeliveryDate.Date).Distinct().Order())
+            {
+                await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tx, tenantId, date, ct);
+            }
+
             var nextSeq = await GetNextSequenceAsync(tenantId, dateToken, tx, ct);
             var defaultWarehouseId = await GetDefaultWarehouseIdAsync(tenantId, tx, ct);
 
@@ -67,7 +73,18 @@ public sealed class DeliveryBatchService : IDeliveryBatchService
 
                 var deliveryId = Guid.NewGuid().ToString();
                 var supply = request.Items.Sum(x => x.SupplyAmount);
-                var vat = request.Items.Sum(x => x.VatAmount);
+
+                // 20261229 결함 49 — 면세 · 영세 품목의 세금을 0으로 바로잡아 줄과 전표 합에 같이 쓴다.
+                // 품명만 온 줄은 품목 번호를 먼저 찾아야 면세인지 안다.
+                var itemIds = new List<string>(request.Items.Count);
+                foreach (var item in request.Items)
+                {
+                    var itemId = item.ItemId?.Trim() ?? string.Empty;
+                    itemIds.Add(string.IsNullOrWhiteSpace(itemId) ? await ResolveItemIdAsync(tenantId, item.ItemName, tx, ct) : itemId);
+                }
+                var vats = await LineTaxNormalizer.NormalizeVatAsync(_db, tx, tenantId,
+                    request.Items.Select((x, i) => new LineTaxInput(itemIds[i], x.SupplyAmount, x.VatAmount)).ToList(), ct);
+                var vat = vats.Sum();
 
                 const string insertDeliverySql = """
                                                  INSERT INTO sales_deliveries
@@ -100,14 +117,9 @@ public sealed class DeliveryBatchService : IDeliveryBatchService
                     tx,
                     cancellationToken: ct));
 
-                foreach (var item in request.Items)
+                for (var i = 0; i < request.Items.Count; i++)
                 {
-                    var itemId = item.ItemId?.Trim() ?? string.Empty;
-                    if (string.IsNullOrWhiteSpace(itemId))
-                    {
-                        itemId = await ResolveItemIdAsync(tenantId, item.ItemName, tx, ct);
-                    }
-
+                    var item = request.Items[i];
                     var warehouseId = string.IsNullOrWhiteSpace(item.WarehouseId) ? defaultWarehouseId : item.WarehouseId;
 
                     const string insertItemSql = """
@@ -127,12 +139,12 @@ public sealed class DeliveryBatchService : IDeliveryBatchService
                             DeliveryId = deliveryId,
                             TenantId = tenantId,
                             item.OrderItemId,
-                            ItemId = itemId,
+                            ItemId = itemIds[i],
                             WarehouseId = warehouseId,
                             item.Qty,
                             item.UnitPrice,
                             item.SupplyAmount,
-                            item.VatAmount
+                            VatAmount = vats[i]
                         },
                         tx,
                         cancellationToken: ct));

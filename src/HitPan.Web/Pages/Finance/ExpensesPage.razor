@@ -150,8 +150,8 @@
         if (string.IsNullOrWhiteSpace(_edit.Description)) { Snackbar.Add("내용을 입력해주세요.", Severity.Warning); return; }
         if (_edit.Amount <= 0) { Snackbar.Add("금액을 입력해주세요.", Severity.Warning); return; }
         _edit.ExpenseDate = _editDate ?? DateTime.Today;
-        var ok = await FinSvc.CreateExpenseAsync(_edit);
+        var (ok, message) = await FinSvc.CreateExpenseDetailedAsync(_edit);
         if (ok) { Snackbar.Add("등록됨", Severity.Success); _edit = new(); _editDate = DateTime.Today; _items = await FinSvc.GetExpensesAsync(); }
-        else Snackbar.Add("등록 실패", Severity.Error);
+        else Snackbar.Add(message ?? "등록하지 못했습니다.", Severity.Error);
     }
 }

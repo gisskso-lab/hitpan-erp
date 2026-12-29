@@ -638,6 +638,7 @@ public partial class SalesReturnPage : ComponentBase
                     Quantity = it.Qty,
                     // 반품은 판 값으로 돌려준다 — 여기서 단가를 다시 계산하면 환불액이 어긋난다.
                     UnitPrice = it.UnitPrice,
+                    TaxType = LineTaxType.OfSource(it.Qty * it.UnitPrice, it.VatAmount),   // 돌려줄 세금은 원 거래 · 저장된 반품을 따른다
                     Warehouse = it.WarehouseId ?? string.Empty,
                     // 어느 판매 줄에서 왔는지 — 원단가 추적의 근거다.
                     DeliveryItemId = it.DeliveryItemId,
@@ -736,6 +737,7 @@ public partial class SalesReturnPage : ComponentBase
                 Unit = string.IsNullOrWhiteSpace(it.Unit) ? "EA" : it.Unit!,
                 Quantity = it.Qty,
                 UnitPrice = it.UnitPrice,
+                TaxType = LineTaxType.OfReturn(detail.Status, it.SupplyAmount, it.VatAmount, hasSource: !string.IsNullOrEmpty(detail.DeliveryId)),   // 돌려줄 세금은 원 거래 · 저장된 반품을 따른다
                 Warehouse = it.WarehouseId ?? string.Empty,
                 // 20260825작6: 저장된 로스 표시를 되살린다 — 안 하면 다시 열 때 체크가 사라진다.
                 IsLoss = it.IsLoss,
@@ -922,6 +924,7 @@ public partial class SalesReturnPage : ComponentBase
     private void RecalculateSummary()
     {
         if (_draft is null) return;
+        LineTaxType.Fill(_draft.Lines, _itemCache);   // 20261229 결함 49 — 면세 · 영세 줄의 세금을 0으로
         var lines = _draft.Lines.Where(x => !x.IsPlaceholder).ToList();
         _summary.SupplyAmount = lines.Sum(x => x.Amount);
         _summary.VatAmount = lines.Sum(x => x.VatAmount);
