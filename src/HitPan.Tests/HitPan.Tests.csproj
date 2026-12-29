@@ -190,6 +190,9 @@
     <Compile Include="..\HitPan.Web\Models\ItemModels.cs" Link="Linked\ItemModels.cs" />
     <!-- 20261229 결함 5 — 내 연차 응답을 화면 모델이 그대로 읽는지 잰다 -->
     <Compile Include="..\HitPan.Web\Models\EmployeeModels.cs" Link="Linked\EmployeeModels.cs" />
+    <!-- 20261229 결함 4 — 출퇴근 · 초과근무의 까닭 글을 실제로 불러 본다 -->
+    <Compile Include="..\HitPan.Web\Models\HrModels.cs" Link="Linked\HrModels.cs" />
+    <Compile Include="..\HitPan.Web\Services\HrService.cs" Link="Linked\HrService.cs" />
     <!-- 20261229 결함 64 · 67 — 급여 화면의 단추가 언제 보이는지 실제로 불러 잰다(순수 C#). -->
     <Compile Include="..\HitPan.Web\Models\AbsenceModels.cs" Link="Linked\AbsenceModels.cs" />
     <Compile Include="..\HitPan.Web\Models\PayrollModels.cs" Link="Linked\PayrollModels.cs" />

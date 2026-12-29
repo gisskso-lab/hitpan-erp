@@ -95,9 +95,9 @@
         _edit.WorkDate = _editDate ?? DateTime.Today;
         _edit.StartTime = _startTime ?? new(18, 0, 0);
         _edit.EndTime = _endTime ?? new(21, 0, 0);
-        var ok = await HrSvc.CreateOvertimeAsync(_edit);
+        var (ok, msg) = await HrSvc.CreateOvertimeWithReasonAsync(_edit);
         if (ok) { Snackbar.Add("신청 완료", Severity.Success); _edit = new(); _items = await HrSvc.GetOvertimeAsync(); }
-        else Snackbar.Add("신청 실패", Severity.Error);
+        else Snackbar.Add(msg, Severity.Error);
     }
 
     // 봉합 (2026-06-23, 19차): 초과근무 승인/반려 처리 — 워크플로우 끊김 해소.

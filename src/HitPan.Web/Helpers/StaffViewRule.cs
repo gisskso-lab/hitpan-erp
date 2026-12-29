@@ -48,9 +48,18 @@ public static class StaffViewRule
     public const string SelectAllNote =
         "「급여」 · 「직권 결재」 · 「직원 계정 관리」는 전체허용으로 켜지지 않습니다. 맡길 직원에게만 그 줄에서 따로 켜 주세요.";
 
+    /// <summary>
+    /// 권한표에서 「조회」만 그리는 줄(결함 4). 「인사」의 다른 칸은 서버가 보는 곳이 없다 — 켜도 달라지는 것이 없는 칸은 안 그린다.
+    /// 저장된 옛 값은 지우지 않는다.
+    /// </summary>
+    public static bool ViewOnlyMenu(string? menuCode) =>
+        string.Equals(menuCode, "HR", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>권한표의 한 줄 아래에 보일 글. 없으면 <c>null</c>.</summary>
     public static string? MenuRowNote(string? menuCode) =>
-        string.Equals(menuCode, "APPROVAL_OVERRIDE", StringComparison.OrdinalIgnoreCase)
+        ViewOnlyMenu(menuCode)
+            ? "전 직원의 근태 · 초과근무 · 연차와 사원 목록을 봅니다. 자기 출퇴근과 초과근무 · 경비 신청은 이 칸 없이도 할 수 있습니다."
+        : string.Equals(menuCode, "APPROVAL_OVERRIDE", StringComparison.OrdinalIgnoreCase)
             ? "「수정」을 켜야 대신 결재할 수 있습니다(「결재」 조회도 함께). 급여명세서는 「급여」 조회까지 켜야 합니다."
             : null;
 

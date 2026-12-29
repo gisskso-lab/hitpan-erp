@@ -31,6 +31,35 @@ public sealed class HrClientService(HttpClient http)
         catch (Exception ex) { LogFailure(nameof(CheckOutAsync), ex); return false; }
     }
 
+    // ── 20261229 결함 4 — 서버가 준 까닭까지 돌려준다. 위의 참 · 거짓 함수는 그대로 둔다(#1).
+
+    /// <summary>내 출근.</summary>
+    public Task<(bool Ok, string Message)> CheckInWithReasonAsync(CancellationToken ct = default)
+        => PostOwnAsync("api/hr/check-in", new { }, "출근 처리하지 못했습니다.", ct);
+
+    /// <summary>내 퇴근.</summary>
+    public Task<(bool Ok, string Message)> CheckOutWithReasonAsync(CancellationToken ct = default)
+        => PostOwnAsync("api/hr/check-out", new { }, "퇴근 처리하지 못했습니다.", ct);
+
+    /// <summary>내 초과근무 신청.</summary>
+    public Task<(bool Ok, string Message)> CreateOvertimeWithReasonAsync(CreateOvertimeModel m, CancellationToken ct = default)
+        => PostOwnAsync("api/hr/overtime", m, "초과근무를 신청하지 못했습니다.", ct);
+
+    private async Task<(bool Ok, string Message)> PostOwnAsync(string url, object body, string failText, CancellationToken ct)
+    {
+        try
+        {
+            using var r = await http.PostAsJsonAsync(url, body, ct);
+            if (r.IsSuccessStatusCode) return (true, string.Empty);
+            return (false, await ReadMessageAsync(r, ct) ?? failText + " 잠시 뒤 다시 해 주세요.");
+        }
+        catch (Exception ex)
+        {
+            LogFailure(nameof(PostOwnAsync), ex);
+            return (false, "서버에 연결하지 못했습니다.");
+        }
+    }
+
     // ── 🔴 대리 근태 (작10 A) ──────────────────────────────────────────────
     //
     // 사장님(2026-08-21): "사원등록만 되있고 계정이 없는 직원은 인사담당자가 수동으로
