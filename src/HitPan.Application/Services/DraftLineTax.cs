@@ -26,12 +26,13 @@ internal static class DraftLineTax
         public string? ItemId { get; init; }
         /// <summary>반품 줄이 가리키는 원 판매 줄. 다른 전표는 늘 비어 있다.</summary>
         public string? SourceLineId { get; init; }
+        public decimal Qty { get; init; }
         public decimal Supply { get; init; }
         public decimal Vat { get; init; }
     }
 
     /// <summary>바뀐 줄이 있으면 고치고 새 전표 세금 합을, 없으면 null 을 돌려준다.</summary>
-    /// <param name="toInputs">반품이 원래 거래의 비율을 함께 넘길 때 쓴다. 없으면 품목의 세금 구분만 본다.</param>
+    /// <param name="toInputs">반품이 원래 거래의 비율과 남은 세금을 함께 넘길 때 쓴다. 공급가는 이미 저장된 대로 두고 세금만 고친다. 없으면 품목의 세금 구분만 본다.</param>
     internal static async Task<decimal?> FixAsync(
         IDbConnection conn, IDbTransaction tx, string tenantId, Voucher voucher, string documentId, CancellationToken ct,
         Func<IReadOnlyList<Line>, Task<List<LineTaxInput>>>? toInputs = null)
@@ -39,7 +40,7 @@ internal static class DraftLineTax
         var lines = (await conn.QueryAsync<Line>(new CommandDefinition(
             $"""
             SELECT {voucher.LineIdColumn} AS LineId, item_id AS ItemId, {voucher.SourceLineColumn} AS SourceLineId,
-                   supply_amount AS Supply, vat_amount AS Vat
+                   qty AS Qty, supply_amount AS Supply, vat_amount AS Vat
               FROM {voucher.LineTable}
              WHERE {voucher.IdColumn} = @Id AND tenant_id = @Tid
             """,

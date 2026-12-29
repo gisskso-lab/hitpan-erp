@@ -1657,34 +1657,36 @@ public class PurchaseService : IPurchaseService
         IDbTransaction tx, string tenantId, string? receiptId, List<CreatePurchaseReturnItemRequest> items, string? selfReturnId, CancellationToken ct)
     {
         foreach (var x in items) x.SupplyAmount = LineTax.WonSupply(x.SupplyAmount);   // 20261230 D9 2번 — 공급가도 줄마다 원 단위
-        var inputs = await ReturnTaxInputsAsync(_db, tx, tenantId, receiptId,
-            items.Select(x => ((string?)x.ItemId, x.SupplyAmount, x.VatAmount)).ToList(), ct);
+        var inputs = await ReturnTaxInputsAsync(_db, tx, tenantId, receiptId, selfReturnId,
+            items.Select(x => new ReturnShare.Line { ItemId = x.ItemId, Qty = x.Qty, UnitPrice = x.UnitPrice, Supply = x.SupplyAmount, Vat = x.VatAmount }).ToList(), ct);
         var vats = await LineTaxNormalizer.NormalizeVatAsync(_db, tx, tenantId, inputs, ct);
-        for (var i = 0; i < items.Count; i++) items[i].VatAmount = vats[i];
+        for (var i = 0; i < items.Count; i++) (items[i].SupplyAmount, items[i].VatAmount) = (inputs[i].Supply, vats[i]);
     }
 
-    /// <summary>매입반품 줄마다 원 매입의 같은 품목 공급가 · 세금을 붙인다. 저장 · 고쳐 저장과 확정이 같이 쓴다.</summary>
+    /// <summary>매입반품 줄마다 원 매입의 같은 품목 공급가 · 세금과 남은 몫을 붙인다. 저장 · 고쳐 저장과 확정이 같이 쓴다.</summary>
+    /// <remarks>매입반품 줄에는 원 매입 줄 번호가 없어 같은 품목을 한 덩어리로 본다.</remarks>
     private static async Task<List<LineTaxInput>> ReturnTaxInputsAsync(
-        IDbConnection conn, IDbTransaction? tx, string tenantId, string? receiptId,
-        IReadOnlyList<(string? ItemId, decimal Supply, decimal Vat)> items, CancellationToken ct)
+        IDbConnection conn, IDbTransaction? tx, string tenantId, string? receiptId, string? selfReturnId,
+        IReadOnlyList<ReturnShare.Line> items, CancellationToken ct)
     {
-        var originals = new Dictionary<string, (decimal Supply, decimal Vat)>(StringComparer.OrdinalIgnoreCase);
-        if (!string.IsNullOrWhiteSpace(receiptId))
-        {
-            var rows = await conn.QueryAsync<(string ItemId, decimal Supply, decimal Vat)>(new CommandDefinition(
-                """
-                SELECT item_id AS ItemId, SUM(supply_amount) AS Supply, SUM(vat_amount) AS Vat
-                  FROM purchase_receipt_items
-                 WHERE receipt_id=@Rid AND tenant_id=@Tid AND item_id IS NOT NULL
-                 GROUP BY item_id
-                """,
-                new { Rid = receiptId, Tid = tenantId }, transaction: tx, cancellationToken: ct));
-            foreach (var row in rows) originals[row.ItemId] = (row.Supply, row.Vat);
-        }
+        if (string.IsNullOrWhiteSpace(receiptId)) return ReturnShare.Build(Array.Empty<ReturnShare.Line>(), Array.Empty<ReturnShare.Line>(), items);
 
-        return items.Select(x => originals.TryGetValue(x.ItemId ?? string.Empty, out var original)
-            ? new LineTaxInput(x.ItemId, x.Supply, x.Vat, original.Supply, original.Vat)
-            : new LineTaxInput(x.ItemId, x.Supply, x.Vat)).ToList();
+        var arg = new { Rid = receiptId, Tid = tenantId, Self = selfReturnId ?? string.Empty };
+        var bought = (await conn.QueryAsync<ReturnShare.Line>(new CommandDefinition(
+            """
+            SELECT receipt_item_id AS LineId, item_id AS ItemId, qty AS Qty, unit_price AS UnitPrice, supply_amount AS Supply, vat_amount AS Vat
+              FROM purchase_receipt_items
+             WHERE receipt_id=@Rid AND tenant_id=@Tid AND item_id IS NOT NULL
+            """, arg, transaction: tx, cancellationToken: ct))).ToList();
+        var others = (await conn.QueryAsync<ReturnShare.Line>(new CommandDefinition(
+            """
+            SELECT rti.item_id AS ItemId, rti.qty AS Qty, rti.supply_amount AS Supply, rti.vat_amount AS Vat
+              FROM purchase_return_items rti
+              JOIN purchase_returns r ON r.return_id = rti.return_id AND r.tenant_id = rti.tenant_id
+             WHERE r.receipt_id=@Rid AND r.tenant_id=@Tid
+               AND r.is_deleted=0 AND r.status <> 'canceled' AND r.return_id <> @Self
+            """, arg, transaction: tx, cancellationToken: ct))).ToList();
+        return ReturnShare.Build(bought, others, items);
     }
 
     // 결재 트리거는 ApprovalTriggerHelper.TryCreateApprovalAsync로 통합됨
@@ -1744,8 +1746,8 @@ public class PurchaseService : IPurchaseService
             // 20261229 결함 49 — 고치기 전에 저장된 초안의 세금을 분개 앞에서 바로잡는다. 원 매입이 있으면 그 비율이다.
             var sourceReceiptId = (string?)header.receipt_id;
             vatAmount = await DraftLineTax.FixAsync(conn, dbTx, tenantId, DraftLineTax.PurchaseReturn, returnId, ct,
-                    lines => ReturnTaxInputsAsync(conn, dbTx, tenantId, sourceReceiptId,
-                        lines.Select(x => (x.ItemId, x.Supply, x.Vat)).ToList(), ct))
+                    lines => ReturnTaxInputsAsync(conn, dbTx, tenantId, sourceReceiptId, returnId,
+                        lines.Select(x => new ReturnShare.Line { ItemId = x.ItemId, Qty = x.Qty, Supply = x.Supply, Vat = x.Vat }).ToList(), ct))
                 ?? (decimal)header.vat_amount;
 
             // 결함 37 — 산 수량보다 많이 반품하지 않는다. 저장 때도 보지만 확정에서 한 번 더 본다.
