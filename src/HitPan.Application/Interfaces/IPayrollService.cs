@@ -33,11 +33,11 @@ public interface IPayrollService
     Task<string> SaveSlipAsync(string tenantId, string actorId, SavePayrollSlipRequest request,
         CancellationToken ct = default);
 
-    /// <summary>확정. 확정하면 못 고친다 — 확정한 급여가 뒤에서 바뀌면 명세서가 거짓이 된다.</summary>
-    Task ConfirmSlipAsync(string tenantId, string actorId, string slipId, CancellationToken ct = default);
+    /// <summary>확정. 확정하면 못 고친다 — 확정한 급여가 뒤에서 바뀌면 명세서가 거짓이 된다. 돌려주는 값 = 담당자에게 알릴 글(없으면 null).</summary>
+    Task<string?> ConfirmSlipAsync(string tenantId, string actorId, string slipId, CancellationToken ct = default);
 
-    /// <summary>지급 완료 표시. 지급일을 사람이 넣는다.</summary>
-    Task MarkPaidAsync(string tenantId, string actorId, string slipId, DateTime payDate,
+    /// <summary>지급 완료 표시. 지급일을 사람이 넣는다. 돌려주는 값 = 담당자에게 알릴 글(없으면 null).</summary>
+    Task<string?> MarkPaidAsync(string tenantId, string actorId, string slipId, DateTime payDate,
         CancellationToken ct = default);
 
     /// <summary>취소. 지급한 명세면 회계장부에 반대 기록이 남는다. 돌려주는 값 = 담당자에게 알릴 글(없으면 null).</summary>

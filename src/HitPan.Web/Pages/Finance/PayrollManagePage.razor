@@ -239,6 +239,22 @@ else
                 </MudAlert>
             }
 
+            @if (_selectedContext?.OvertimesToAdd(_edit) is { Count: > 0 } overtimes)
+            {
+                @* 20261230 결함 66 — 승인된 초과근무를 보여만 준다. 눌러야 들어가고 금액은 고칠 수 있다(반자동). *@
+                <MudAlert Severity="Severity.Info" Dense="true">
+                    <MudText Typo="Typo.body2">아직 안 넣은 승인 초과근무 <b>@overtimes.Count</b>건 — 손으로 적지 말고 여기서 넣어 주세요.</MudText>
+                    @foreach (var o in overtimes)
+                    {
+                        <div style="display:flex;gap:8px;align-items:center">
+                            <MudText Typo="Typo.body2">@o.WorkDate.ToString("yyyy-MM-dd") · @o.Hours.ToString("0.#")시간 · <b>@o.Amount.ToString("#,0")원</b></MudText>
+                            <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary"
+                                       OnClick="@(() => _edit.Lines.Add(o.ToLine()))">지급 항목으로 추가</MudButton>
+                        </div>
+                    }
+                </MudAlert>
+            }
+
             <MudDatePicker Label="지급일" @bind-Date="_payDate" Variant="Variant.Outlined"
                            Margin="Margin.Dense" DateFormat="yyyy-MM-dd"
                            HelperText="귀속월과 다를 수 있습니다(2월분을 3월에 주는 경우)." />
@@ -580,6 +596,7 @@ else
     private void OnEmployeeChanged(string employeeId)
     {
         _edit.EmployeeId = employeeId;
+        _edit.Lines.RemoveAll(l => l.OvertimeId is not null);   // 앞에 고른 직원의 초과근무는 같이 넘어가지 않는다(결함 66)
         _selectedContext = _context.FirstOrDefault(c => c.EmployeeId == employeeId);
         StateHasChanged();
     }
@@ -653,7 +670,7 @@ else
     {
         var confirmed = await DialogService.ShowMessageBoxAsync("급여 확정",
             $"{item.EmployeeName} 님의 {item.PeriodDisplay} 급여를 확정합니까? "
-            + $"실지급 {item.NetPayment:#,0}원. 확정하면 고칠 수 없습니다.",
+            + $"실지급 {item.NetPayment:#,0}원. 확정하면 고칠 수 없습니다." + LeftOvertimeText(item),
             yesText: "확정", cancelText: "취소");
 
         if (confirmed != true) return;
@@ -661,6 +678,7 @@ else
         var (ok, message) = await PayrollSvc.ConfirmSlipAsync(item.SlipId);
         Snackbar.Add(ok ? "확정했습니다." : message ?? "확정하지 못했습니다.",
             ok ? Severity.Success : Severity.Error);
+        if (ok && message is not null) Snackbar.Add(message, Severity.Warning);   // 안 넣은 초과근무(결함 66)
 
         if (ok) await LoadAsync();
     }
@@ -668,7 +686,7 @@ else
     private async Task PayAsync(PayrollSlipModel item)
     {
         var confirmed = await DialogService.ShowMessageBoxAsync("지급 완료",
-            $"{item.EmployeeName} 님의 급여를 오늘({DateTime.Today:yyyy-MM-dd}) 자로 지급 처리합니까?",
+            $"{item.EmployeeName} 님의 급여를 오늘({DateTime.Today:yyyy-MM-dd}) 자로 지급 처리합니까?" + LeftOvertimeText(item),
             yesText: "지급 처리", cancelText: "취소");
 
         if (confirmed != true) return;
@@ -676,6 +694,7 @@ else
         var (ok, message) = await PayrollSvc.MarkPaidAsync(item.SlipId, DateTime.Today);
         Snackbar.Add(ok ? "지급 처리했습니다." : message ?? "지급 처리하지 못했습니다.",
             ok ? Severity.Success : Severity.Error);
+        if (ok && message is not null) Snackbar.Add(message, Severity.Warning);   // 안 넣은 초과근무(결함 66)
 
         if (ok) await LoadAsync();
     }
@@ -703,6 +722,13 @@ else
             ok ? Severity.Success : Severity.Error);
 
         if (ok) await LoadAsync();
+    }
+
+    /// <summary>확정 · 지급을 누르기 전에 안 넣은 초과근무를 먼저 알린다. 막지는 않는다(20261230 결함 66).</summary>
+    private string LeftOvertimeText(PayrollSlipModel item)
+    {
+        var left = _context.FirstOrDefault(c => c.EmployeeId == item.EmployeeId)?.Overtimes.Count(o => o.SlipId is null) ?? 0;
+        return left == 0 ? "" : $" (넣지 않은 승인 초과근무 {left}건이 있습니다.)";
     }
 
     private static Color ToColor(string name) => name switch

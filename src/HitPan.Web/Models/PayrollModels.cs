@@ -85,6 +85,27 @@ public sealed class PayrollSlipLineModel
     public int SortOrder { get; set; }
     public bool IsTaxable { get; set; } = true;
     public string? Memo { get; set; }
+
+    /// <summary>이 항목이 옮겨 온 초과근무(20261230 결함 66). 손으로 적은 항목이면 null.</summary>
+    public string? OvertimeId { get; set; }
+}
+
+/// <summary>급여에 넣자고 보여 주는 승인 초과근무 한 건. 서버 <c>PayrollOvertimeDto</c> 와 짝(#12).</summary>
+public sealed class PayrollOvertimeModel
+{
+    public string OvertimeId { get; set; } = "";
+    public DateTime WorkDate { get; set; }
+    public decimal Hours { get; set; }
+    public decimal Amount { get; set; }
+
+    /// <summary>이미 넣어 둔 이 달 명세. 아직 안 넣었으면 null.</summary>
+    public string? SlipId { get; set; }
+
+    /// <summary>[지급 항목으로 추가]를 눌렀을 때 들어가는 줄. 금액은 담당자가 고칠 수 있다.</summary>
+    public PayrollSlipLineModel ToLine() => new()
+    {
+        LineType = "payment", ItemName = $"초과근무수당({Hours:0.#}시간)", Amount = Amount, IsTaxable = true, OvertimeId = OvertimeId,
+    };
 }
 
 /// <summary>급여 명세 저장 요청.</summary>
@@ -120,6 +141,13 @@ public sealed class PayrollContextModel
     public string? ExistingStatus { get; set; }
 
     public List<string> Notes { get; set; } = new();
+
+    /// <summary>그 달 말일까지 근무한 승인 초과근무(금액 있는 것).</summary>
+    public List<PayrollOvertimeModel> Overtimes { get; set; } = new();
+
+    /// <summary>지금 고치는 명세에 아직 없는 초과근무. 넣었다가 지운 줄은 다시 나온다(20261230 결함 66).</summary>
+    public List<PayrollOvertimeModel> OvertimesToAdd(SavePayrollSlipModel edit) =>
+        Overtimes.Where(o => (o.SlipId is null || o.SlipId == edit.SlipId) && edit.Lines.All(l => l.OvertimeId != o.OvertimeId)).ToList();
 
     public string WorkStatusDisplay => WorkStatusLabels.Of(WorkStatus);
     public bool HasSlip => !string.IsNullOrWhiteSpace(ExistingSlipId);

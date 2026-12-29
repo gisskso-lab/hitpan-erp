@@ -2665,6 +2665,7 @@ CREATE TABLE `overtime` (
   `approved_at` datetime(6) DEFAULT NULL,
   `created_at` datetime(6) NOT NULL DEFAULT current_timestamp(6),
   `updated_at` datetime(6) NOT NULL DEFAULT current_timestamp(6) ON UPDATE current_timestamp(6),
+  `amount` decimal(15,2) NOT NULL DEFAULT 0.00 COMMENT '수당 금액. 사람이 적는다. 0 = 적지 않음 (DB-155)',
   PRIMARY KEY (`overtime_id`),
   KEY `idx_tenant_emp` (`tenant_id`,`employee_id`),
   KEY `idx_tenant_date` (`tenant_id`,`work_date`)
@@ -2881,8 +2882,10 @@ CREATE TABLE `payroll_slip_lines` (
   `memo` varchar(200) DEFAULT NULL,
   `created_at` datetime(6) NOT NULL DEFAULT current_timestamp(6),
   `updated_at` datetime(6) NOT NULL DEFAULT current_timestamp(6) ON UPDATE current_timestamp(6),
+  `overtime_id` varchar(36) DEFAULT NULL COMMENT '이 항목이 옮겨 온 초과근무. 빈 값 = 손으로 적은 항목 (DB-155)',
   PRIMARY KEY (`line_id`),
-  KEY `idx_payroll_line_slip` (`tenant_id`,`slip_id`,`line_type`,`sort_order`)
+  KEY `idx_payroll_line_slip` (`tenant_id`,`slip_id`,`line_type`,`sort_order`),
+  KEY `idx_payroll_line_overtime` (`tenant_id`,`overtime_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='급여 항목 — 이름도 사람이 적는다. DB-100';
 /*!40101 SET character_set_client = @saved_cs_client */;
 
@@ -3676,7 +3679,7 @@ INSERT INTO `schema_migrations` (`migration_id`, `app_version`, `success`) VALUE
 ('DB-78','clean-ddl',1),('DB-79','clean-ddl',1),('DB-80','clean-ddl',1),('DB-81','clean-ddl',1),
 ('DB-82','clean-ddl',1),('DB-83','clean-ddl',1),('DB-84','clean-ddl',1),('DB-85','clean-ddl',1),
 ('DB-86','clean-ddl',1),('DB-87','clean-ddl',1),('DB-88','clean-ddl',1),('DB-89','clean-ddl',1),('DB-90','clean-ddl',1),('DB-91','clean-ddl',1),('DB-92','clean-ddl',1),('DB-93','clean-ddl',1),('DB-94','clean-ddl',1),('DB-95','clean-ddl',1),('DB-96','clean-ddl',1),('DB-97','clean-ddl',1),('DB-98','clean-ddl',1),('DB-99','clean-ddl',1),('DB-100','clean-ddl',1),('DB-101','clean-ddl',1),('DB-102','clean-ddl',1),('DB-103','clean-ddl',1),('DB-104','clean-ddl',1),('DB-105','clean-ddl',1),('DB-106','clean-ddl',1),('DB-107','clean-ddl',1),('DB-108','clean-ddl',1),('DB-109','clean-ddl',1),('DB-110','clean-ddl',1),('DB-111','clean-ddl',1),('DB-112','clean-ddl',1),('DB-113','clean-ddl',1),('DB-114','clean-ddl',1),('DB-115','clean-ddl',1),('DB-116','clean-ddl',1),('DB-117','clean-ddl',1),('DB-118','clean-ddl',1),('DB-119','clean-ddl',1),('DB-120','clean-ddl',1),('DB-123','clean-ddl',1),('DB-126','clean-ddl',1),('DB-127','clean-ddl',1),('DB-128','clean-ddl',1),('DB-129','clean-ddl',1),('DB-130','clean-ddl',1),('DB-131','clean-ddl',1),('DB-132','clean-ddl',1),('DB-133','clean-ddl',1),('DB-134','clean-ddl',1),('DB-135','clean-ddl',1),('DB-136','clean-ddl',1),('DB-137','clean-ddl',1),('DB-138','clean-ddl',1),('DB-139','clean-ddl',1),('DB-140','clean-ddl',1),('DB-141','clean-ddl',1),('DB-142','clean-ddl',1),('DB-143','clean-ddl',1),('DB-144','clean-ddl',1),('DB-145','clean-ddl',1),('DB-146','clean-ddl',1),('DB-147','clean-ddl',1),('DB-148','clean-ddl',1),('DB-149','clean-ddl',1),('DB-150','clean-ddl',1),
-('DB-151','clean-ddl',1),('DB-152','clean-ddl',1),('DB-154','clean-ddl',1),('DB-158','clean-ddl',1),('DB-159','clean-ddl',1);
+('DB-151','clean-ddl',1),('DB-152','clean-ddl',1),('DB-154','clean-ddl',1),('DB-155','clean-ddl',1),('DB-158','clean-ddl',1),('DB-159','clean-ddl',1);
 
 --
 -- Table structure for table `service_tickets`

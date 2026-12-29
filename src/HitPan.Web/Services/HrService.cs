@@ -45,6 +45,10 @@ public sealed class HrClientService(HttpClient http)
     public Task<(bool Ok, string Message)> CreateOvertimeWithReasonAsync(CreateOvertimeModel m, CancellationToken ct = default)
         => PostOwnAsync("api/hr/overtime", m, "초과근무를 신청하지 못했습니다.", ct);
 
+    /// <summary>초과근무 승인 · 반려. 마감한 달처럼 안 되는 까닭이 있으면 그대로 돌려준다(20261230 결함 66).</summary>
+    public Task<(bool Ok, string Message)> ApproveOvertimeWithReasonAsync(string overtimeId, string action, CancellationToken ct = default)
+        => PostOwnAsync($"api/hr/overtime/{overtimeId}/approve", new { action }, "처리하지 못했습니다.", ct);
+
     private async Task<(bool Ok, string Message)> PostOwnAsync(string url, object body, string failText, CancellationToken ct)
     {
         try

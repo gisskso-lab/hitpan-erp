@@ -50,6 +50,24 @@ public class OvertimeModel
     public string OvertimeType { get; set; } = string.Empty;
     public string? Reason { get; set; }
     public string Status { get; set; } = string.Empty;
+
+    /// <summary>수당 금액. 0 = 적지 않음. null = 급여를 볼 수 있는 사람이 아니라 서버가 비운 것(20261230 결함 66).</summary>
+    public decimal? Amount { get; set; }
+    public string AmountDisplay => Amount switch { null => "볼 수 없음", 0m => "-", { } won => won.ToString("#,0") };
+}
+
+/// <summary>초과근무 신청 창이 미리 보여 주는 시간(20261230 결함 66). 셈은 서버 <c>OvertimeJournalHelper.Hours</c> 와 같다.</summary>
+public static class OvertimeTimeText
+{
+    /// <summary>「다음 날 02:00까지 · 4시간」. 시작과 끝이 같으면 다시 고르라고 알린다.</summary>
+    public static string Of(TimeSpan? start, TimeSpan? end)
+    {
+        if (start is not { } from || end is not { } to) return "";
+        if (from == to) return "시작과 종료가 같습니다. 다시 골라 주세요.";
+        var nextDay = to < from;
+        var hours = Math.Round(((nextDay ? to + TimeSpan.FromDays(1) : to) - from).TotalHours, 1);
+        return $"{(nextDay ? "다음 날 " : "")}{to:hh\\:mm}까지 · {hours:0.#}시간";
+    }
 }
 
 public class CreateOvertimeModel
@@ -59,6 +77,7 @@ public class CreateOvertimeModel
     public TimeSpan EndTime { get; set; } = new(21, 0, 0);
     public string OvertimeType { get; set; } = "weekday";
     public string? Reason { get; set; }
+    public decimal Amount { get; set; }
 }
 
 public class HrExpenseModel
