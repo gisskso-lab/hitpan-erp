@@ -175,8 +175,61 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         Assert.Equal("draft", await w.DeliveryStatusAsync(late));
     }
 
+    // ── 결함 31 ─────────────────────────────────────────────────────
+
+    [Fact(DisplayName = "결함 31 매출취소 — 수주의 나간 수량이 0으로, 줄은 대기 · 수주는 확정으로 돌아오고 반대 원장이 +10")]
+    public async Task CancelDelivery_RevertsOrderDeliveredQty()
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(CancelDelivery_RevertsOrderDeliveredQty));
+        if (w is null) return;
+        var item = await w.ItemAsync(stock: 100m);
+        var (order, orderLine) = await w.OrderAsync(item, 10m);
+        var (delivery, _) = await w.DeliveryAsync(order, orderLine, item, 10m, w.Main);
+        await w.ConfirmDeliveryAsync(delivery);
+        Assert.Equal("closed", await w.OrderStatusAsync(order));
+
+        await w.Sales.CancelConfirmedDeliveryAsync(delivery, w.T, "u");
+        Assert.Equal((0m, "pending"), await w.OrderLineAsync(orderLine));
+        Assert.Equal("confirmed", await w.OrderStatusAsync(order));
+        Assert.Equal(10m, await w.Db.ExecuteScalarAsync<decimal>("SELECT SUM(qty_in) FROM stock_ledger WHERE source_id = @D AND source_type = 'sales_cancel'", new { D = delivery }));
+    }
+
+    [Fact(DisplayName = "결함 31 나눠 낸 명세서 하나만 취소 — 다른 명세서가 낸 수량은 남고 줄 · 수주는 일부 출고")]
+    public async Task CancelPartial_KeepsOther()
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(CancelPartial_KeepsOther));
+        if (w is null) return;
+        var item = await w.ItemAsync(stock: 100m);
+        var (order, orderLine) = await w.OrderAsync(item, 10m);
+        var (four, _) = await w.DeliveryAsync(order, orderLine, item, 4m, w.Main);
+        await w.ConfirmDeliveryAsync(four);
+        var (six, _) = await w.DeliveryAsync(order, orderLine, item, 6m, w.Main);
+        await w.ConfirmDeliveryAsync(six);
+
+        await w.Sales.CancelConfirmedDeliveryAsync(six, w.T, "u");
+        Assert.Equal((4m, "partial"), await w.OrderLineAsync(orderLine));
+        Assert.Equal("partial", await w.OrderStatusAsync(order));
+    }
+
+    [Fact(DisplayName = "결함 31 수주 없이 바로 낸 명세서를 취소 — 자동으로 만든 수주도 취소(미납품에 안 뜸)")]
+    public async Task CancelDirectSale_CancelsAutoOrder()
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(CancelDirectSale_CancelsAutoOrder));
+        if (w is null) return;
+        var item = await w.ItemAsync(stock: 100m);
+        var (order, orderLine) = await w.OrderAsync(item, 10m, auto: true);
+        var (delivery, _) = await w.DeliveryAsync(order, null, item, 10m, w.Main);
+        await w.ConfirmDeliveryAsync(delivery);
+        await w.Sales.CancelConfirmedDeliveryAsync(delivery, w.T, "u");
+        Assert.Equal((0m, "pending"), await w.OrderLineAsync(orderLine));
+        Assert.Equal("cancelled", await w.OrderStatusAsync(order));
+    }
+
     private sealed partial class World
     {
+        public Task<string?> OrderStatusAsync(string order)
+            => Db.ExecuteScalarAsync<string?>("SELECT status FROM sales_orders WHERE order_id = @Id", new { Id = order });
+
         /// <summary>계산서 한 장(공급가 1,000 · 세금 100 · 작성일 2026-12-02 · 국세청 전송 전)을 붙인다.</summary>
         public async Task<string> InvoiceAsync(string delivery, string no = "세-1", string? sourceType = null)
         {

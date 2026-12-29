@@ -638,29 +638,7 @@ public class SalesService : ISalesService
             // 4/29 SO-20260428-001 사고 진범. PurchaseService PO 헤더 동기화와 동일 패턴.
             if (!string.IsNullOrWhiteSpace(delivery.OrderId))
             {
-                await conn.ExecuteAsync(new CommandDefinition(
-                    """
-                    UPDATE sales_orders so
-                    LEFT JOIN (
-                        SELECT order_id,
-                               SUM(CASE WHEN item_status='closed'  THEN 1 ELSE 0 END) AS closed_cnt,
-                               SUM(CASE WHEN item_status='partial' THEN 1 ELSE 0 END) AS partial_cnt,
-                               COUNT(*) AS total_cnt
-                        FROM sales_order_items
-                        WHERE order_id = @OrderId
-                        GROUP BY order_id
-                    ) s ON s.order_id = so.order_id
-                    SET so.status = CASE
-                                       WHEN s.closed_cnt = s.total_cnt THEN 'closed'
-                                       WHEN s.closed_cnt > 0 OR s.partial_cnt > 0 THEN 'partial'
-                                       ELSE 'confirmed'
-                                    END,
-                        so.updated_at = NOW(6)
-                    WHERE so.order_id = @OrderId AND so.tenant_id = @TenantId
-                    """,
-                    new { OrderId = delivery.OrderId, TenantId = delivery.TenantId },
-                    transaction: dbTx,
-                    cancellationToken: ct));
+                await SyncOrderStatusAsync(conn, dbTx, delivery.TenantId, delivery.OrderId, ct);
             }
 
             // 3) monthly_summary 매출 갱신 — 멱등 가드 (작4 P0-4, 동일 tx)
@@ -1221,7 +1199,7 @@ public class SalesService : ISalesService
     public async Task CancelConfirmedDeliveryAsync(string deliveryId, string tenantId, string? employeeId, CancellationToken ct = default)
     {
         var header = await _db.QueryFirstOrDefaultAsync<dynamic>(new CommandDefinition(
-            "SELECT delivery_id, delivery_no, partner_id, delivery_date, status, total_amount, vat_amount FROM sales_deliveries WHERE delivery_id=@Id AND tenant_id=@Tid",
+            "SELECT delivery_id, delivery_no, order_id, partner_id, delivery_date, status, total_amount, vat_amount FROM sales_deliveries WHERE delivery_id=@Id AND tenant_id=@Tid",
             new { Id = deliveryId, Tid = tenantId }, cancellationToken: ct))
             ?? throw new InvalidOperationException("거래명세서를 찾을 수 없습니다.");
 
@@ -1358,6 +1336,12 @@ public class SalesService : ISalesService
                 new { Tid = tenantId, Did = deliveryId },
                 transaction: tx, cancellationToken: ct));
 
+            // 3-O) 20261229 결함 31 — 확정 때 올린 수주 나간 수량과 수주 상태를 되돌린다.
+            if (!string.IsNullOrWhiteSpace((string?)header.order_id))
+            {
+                await RevertOrderDeliveredQtyAsync(_db, tx, tenantId, deliveryId, (string)header.order_id, ct);
+            }
+
             // 20261229 결함 32 — 살아 있는 수금이 있으면 위에서 거절하므로 아래 수금 끄기는 이제 0건이다.
             // 🔴 20260917 [3-V] 병렬이슈45 (PM 추가 지시 · R2) — 끄기 전에 꺼질 수금을 읽어 둔다: 수금마다 취소 역분개(원 수금일 · 원 분개 없으면 역분개 없음 = R1 규칙).
             //   종전엔 is_active=0 만 하고 역분개를 안 남겨 외상매출금·현금 분개가 살아 있었다(수금 삭제 경로 R1 봉합과 비대칭).
@@ -1479,6 +1463,88 @@ public class SalesService : ISalesService
             try { tx.Rollback(); } catch (Exception rbex) { Console.Error.WriteLine($"[SalesService] rollback failed: {rbex.Message}"); }
             throw;
         }
+    }
+
+    /// <summary>
+    /// 취소한 명세서가 올려 둔 수주 나간 수량을 뺀다(20261229 결함 31). 확정이 올린 줄(<c>order_item_id</c>)만 뺀다.
+    /// </summary>
+    /// <remarks>
+    /// 수주 없이 바로 낸 명세서의 자동 수주는 그 명세서 하나만을 위한 것이라 「취소」로 둔다. 안 그러면 미납품으로 뜬다.
+    /// 이미 틀어져 있던 옛 나간 수량은 짐작으로 고치지 않는다.
+    /// </remarks>
+    private static async Task RevertOrderDeliveredQtyAsync(
+        IDbConnection conn, IDbTransaction tx, string tenantId, string deliveryId, string orderId, CancellationToken ct)
+    {
+        var isAuto = await conn.ExecuteScalarAsync<bool>(new CommandDefinition(
+            "SELECT is_auto FROM sales_orders WHERE order_id=@Oid AND tenant_id=@Tid",
+            new { Oid = orderId, Tid = tenantId }, transaction: tx, cancellationToken: ct));
+        if (isAuto)
+        {
+            await conn.ExecuteAsync(new CommandDefinition(
+                """
+                UPDATE sales_order_items SET delivered_qty=0, item_status='pending' WHERE order_id=@Oid AND tenant_id=@Tid;
+                UPDATE sales_orders SET status='cancelled', updated_at=NOW(6) WHERE order_id=@Oid AND tenant_id=@Tid;
+                """,
+                new { Oid = orderId, Tid = tenantId }, transaction: tx, cancellationToken: ct));
+            return;
+        }
+
+        var lines = (await conn.QueryAsync<DeliveredLineRow>(new CommandDefinition(
+            """
+            SELECT order_item_id AS OrderItemId, SUM(qty) AS Qty FROM sales_delivery_items
+             WHERE delivery_id=@Did AND tenant_id=@Tid AND COALESCE(order_item_id, '') <> ''
+             GROUP BY order_item_id ORDER BY order_item_id
+            """,
+            new { Did = deliveryId, Tid = tenantId }, transaction: tx, cancellationToken: ct))).ToList();
+        foreach (var line in lines)
+        {
+            // 한 표짜리 UPDATE 는 SET 을 왼쪽부터 셈한다 — item_status 는 이미 줄어든 delivered_qty 로 정해진다.
+            await conn.ExecuteAsync(new CommandDefinition(
+                """
+                UPDATE sales_order_items
+                   SET delivered_qty = GREATEST(0, delivered_qty - @Qty),
+                       item_status = CASE WHEN delivered_qty <= 0 THEN 'pending'
+                                          WHEN delivered_qty < ordered_qty THEN 'partial'
+                                          ELSE 'closed' END
+                 WHERE order_item_id=@OrderItemId AND tenant_id=@Tid
+                """,
+                new { line.Qty, line.OrderItemId, Tid = tenantId }, transaction: tx, cancellationToken: ct));
+        }
+
+        await SyncOrderStatusAsync(conn, tx, tenantId, orderId, ct);
+    }
+
+    /// <summary>수주 머리 상태를 줄 상태로 다시 셈한다. 확정과 취소가 같이 부른다.</summary>
+    private static Task SyncOrderStatusAsync(
+        IDbConnection conn, IDbTransaction? tx, string tenantId, string orderId, CancellationToken ct)
+        => conn.ExecuteAsync(new CommandDefinition(
+            """
+            UPDATE sales_orders so
+            LEFT JOIN (
+                SELECT order_id,
+                       SUM(CASE WHEN item_status='closed'  THEN 1 ELSE 0 END) AS closed_cnt,
+                       SUM(CASE WHEN item_status='partial' THEN 1 ELSE 0 END) AS partial_cnt,
+                       COUNT(*) AS total_cnt
+                FROM sales_order_items
+                WHERE order_id = @OrderId
+                GROUP BY order_id
+            ) s ON s.order_id = so.order_id
+            SET so.status = CASE
+                               WHEN s.closed_cnt = s.total_cnt THEN 'closed'
+                               WHEN s.closed_cnt > 0 OR s.partial_cnt > 0 THEN 'partial'
+                               ELSE 'confirmed'
+                            END,
+                so.updated_at = NOW(6)
+            WHERE so.order_id = @OrderId AND so.tenant_id = @TenantId
+            """,
+            new { OrderId = orderId, TenantId = tenantId },
+            transaction: tx,
+            cancellationToken: ct));
+
+    private sealed class DeliveredLineRow
+    {
+        public string OrderItemId { get; init; } = string.Empty;
+        public decimal Qty { get; init; }
     }
 
     /// <summary>
