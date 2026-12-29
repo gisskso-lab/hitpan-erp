@@ -172,6 +172,10 @@ public class CollectionService : ICollectionService
                 """,
                 new { TenantId = tenantId, request.PartnerId, request.Amount }, transaction: tx, cancellationToken: ct));
 
+            // 20261229 결함 61 — 월 집계의 수금 칸. 등록은 더하고 삭제는 같은 달에서 뺀다. 마감이 이 값을 저장한다.
+            await MonthlySummaryGuard.TryApplyAsync(_db, tx, tenantId, request.CollectionDate, "collection", id,
+                MonthlySummaryGuard.SummaryField.TotalReceipt, request.Amount, ct);
+
             // 🔴 20260827작4 (사장님 오더 "모든 돈의 흐름을 회계장부 하나로") — 수금 자동기표.
             //   차변 현금·보통예금 / 대변 외상매출금.
             //   ⚠️ **같은 트랜잭션 안**이다 — 수금은 저장됐는데 분개만 빠지는 일이 없어야 한다.
@@ -238,6 +242,10 @@ public class CollectionService : ICollectionService
                 WHERE tenant_id = @TenantId AND partner_id = @PartnerId
                 """,
                 new { TenantId = tenantId, col.PartnerId, col.Amount }, transaction: tx, cancellationToken: ct));
+
+            // 20261229 결함 61 — 월 집계의 수금 칸. 등록은 더하고 삭제는 같은 달에서 뺀다. 마감이 이 값을 저장한다.
+            await MonthlySummaryGuard.TryApplyAsync(_db, tx, tenantId, col.Date, "collection", $"{collectionId}:cancel",
+                MonthlySummaryGuard.SummaryField.TotalReceipt, -col.Amount, ct);
 
             // 🔴 20260915작1 3판 R1 (R-A5①) — 수금 취소 역분개. 같은 트랜잭션 · 원 수금일.
             var reversed = await AutoJournalHelper.RecordCollectionCancelAsync(
@@ -348,6 +356,10 @@ public class CollectionService : ICollectionService
                 """,
                 new { TenantId = tenantId, request.PartnerId, request.Amount }, transaction: tx, cancellationToken: ct));
 
+            // 20261229 결함 61 — 월 집계의 지급 칸. 등록은 더하고 삭제는 같은 달에서 뺀다. 마감이 이 값을 저장한다.
+            await MonthlySummaryGuard.TryApplyAsync(_db, tx, tenantId, request.PaymentDate, "payment", id,
+                MonthlySummaryGuard.SummaryField.TotalPayment, request.Amount, ct);
+
             // 🔴 20260827작4 — 지급 자동기표. 차변 외상매입금 / 대변 현금·보통예금.
             //   수금(RecordCollectionAsync)의 정확한 반대. 같은 트랜잭션 안이다.
             await AutoJournalHelper.RecordPaymentAsync(
@@ -409,6 +421,10 @@ public class CollectionService : ICollectionService
                 WHERE tenant_id = @TenantId AND partner_id = @PartnerId
                 """,
                 new { TenantId = tenantId, pay.PartnerId, pay.Amount }, transaction: tx, cancellationToken: ct));
+
+            // 20261229 결함 61 — 월 집계의 지급 칸. 등록은 더하고 삭제는 같은 달에서 뺀다. 마감이 이 값을 저장한다.
+            await MonthlySummaryGuard.TryApplyAsync(_db, tx, tenantId, pay.Date, "payment", $"{paymentId}:cancel",
+                MonthlySummaryGuard.SummaryField.TotalPayment, -pay.Amount, ct);
 
             // 🔴 20260915작1 3판 R1 (R-A5①) — 지급 취소 역분개. 같은 트랜잭션 · 원 지급일.
             var reversed = await AutoJournalHelper.RecordPaymentCancelAsync(

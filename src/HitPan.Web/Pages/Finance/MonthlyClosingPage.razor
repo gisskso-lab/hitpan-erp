@@ -149,9 +149,23 @@ else
     }
 
     // 마감 2단계 — ① 다이얼로그 오픈
-    private void OpenCloseDialog(MonthlyClosingModel target)
+    // 결함 62 — 열어 둔 사이에 바뀐 금액을 보고 마감하지 않게, 창을 열 때 다시 읽는다.
+    private async Task OpenCloseDialog(MonthlyClosingModel target)
     {
-        _closeTarget = target;
+        var months = await ClosingSvc.GetStatusAsync();
+        var latest = months.Find(m => m.YearMonth == target.YearMonth);
+        if (latest is null)
+        {
+            Snackbar.Add("지금 금액을 읽지 못했습니다. 화면을 새로 고친 뒤 다시 눌러 주세요.", Severity.Error);
+            return;
+        }
+        _months = months;
+        if (latest.Status == "closed")
+        {
+            Snackbar.Add($"{latest.YearMonthLabel}은 이미 마감되어 있습니다.", Severity.Info);
+            return;
+        }
+        _closeTarget = latest;
         _closeConfirmed = false;
         _showClose = true;
     }
