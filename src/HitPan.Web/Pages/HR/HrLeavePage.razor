@@ -211,7 +211,8 @@ else
                 <MudChip T="string" Size="Size.Small" Color="@GetStatusColor(context.Status)">@GetStatusLabel(context.Status)</MudChip>
             </MudTd>
             <MudTd Style="text-align:center">
-                @if (context.Status == "pending")
+                @* 결함 15 — 승인 · 반려는 서버가 대표만 받는다. 다른 분에게는 단추를 그리지 않는다. *@
+                @if (context.Status == "pending" && _isOwner)
                 {
                     <MudTooltip Text="승인">
                         <MudIconButton Icon="@Icons.Material.Filled.Check" Color="Color.Success" Size="Size.Small"
@@ -378,6 +379,7 @@ else
 
     private bool _tabsReady;
     private bool _canSeeAllLeave;
+    private bool _isOwner;
 
     // 탭 위치. 0=내 연차, 1=신청·승인, 2=전사 현황, 3=휴가 일정 (「전사 현황」이 없는 직원은 2=휴가 일정)
     // 🔴 작20260824작2 에서 「내 연차」가 0번으로 들어와 **뒤가 전부 한 칸씩 밀렸다.**
@@ -429,6 +431,7 @@ else
         var uri = Nav.Uri;
         // 🔴 「내 연차」가 0번으로 들어오며 뒤가 한 칸씩 밀렸다(1→2, 2→3).
         // 20261229 결함 2 — 「전사 현황」을 못 보는 직원이 그 주소로 오면 「내 연차」를 연다.
+        _isOwner = HitPan.Web.Helpers.AccountTypeHelper.IsTenantAdmin((await AuthState.GetAuthenticationStateAsync()).User);
         _canSeeAllLeave = await CanSeeAllLeaveAsync();
         if (uri.Contains("/hr/leave-status", StringComparison.OrdinalIgnoreCase)) _tabIndex = _canSeeAllLeave ? 2 : 0;
         else if (uri.Contains("/hr/leave-calendar", StringComparison.OrdinalIgnoreCase)) _tabIndex = _canSeeAllLeave ? 3 : 2;

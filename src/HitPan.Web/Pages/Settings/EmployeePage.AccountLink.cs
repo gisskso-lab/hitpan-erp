@@ -1,6 +1,7 @@
 using HitPan.Web.Models;
 using HitPan.Web.Services;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.Logging;
 using MudBlazor;
 
@@ -20,6 +21,15 @@ public partial class EmployeePage
     [Inject] private HttpClient Http { get; set; } = default!;
     [Inject] private ILogger<AccountLinkApi> LinkLog { get; set; } = default!;
     [Inject] private ILogger<AccountSeatApi> SeatLog { get; set; } = default!;
+
+    [Inject] private AuthenticationStateProvider AuthState { get; set; } = default!;
+
+    /// <summary>결함 10 · 15 — 대표인가(로그인 정보). 대표만 되는 단추와 대표만 부를 수 있는 읽기를 이것으로 가른다.</summary>
+    private bool _isOwner;
+
+    private async Task LoadOwnerAsync() =>
+        _isOwner = HitPan.Web.Helpers.AccountTypeHelper.IsTenantAdmin(
+            (await AuthState.GetAuthenticationStateAsync().ConfigureAwait(false)).User);
 
     private AccountLinkApi? _linkApi;
     private AccountSeatApi? _seatApi;

@@ -399,10 +399,14 @@ else
                     </RowTemplate>
                 </MudTable>
 
-                <div class="mt-2" style="display:flex;gap:6px">
-                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Disabled="@(_selectedPendingLeaveId is null)" OnClick="ApproveLeaveAsync">승인</MudButton>
-                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error" Disabled="@(_selectedPendingLeaveId is null)" OnClick="RejectLeaveAsync">반려</MudButton>
-                </div>
+                @* 결함 15 — 승인 · 반려는 서버가 대표만 받는다. *@
+                @if (_isOwner)
+                {
+                    <div class="mt-2" style="display:flex;gap:6px">
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Disabled="@(_selectedPendingLeaveId is null)" OnClick="ApproveLeaveAsync">승인</MudButton>
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error" Disabled="@(_selectedPendingLeaveId is null)" OnClick="RejectLeaveAsync">반려</MudButton>
+                    </div>
+                }
             </MudPaper>
 
             <MudPaper Elevation="0" Class="pa-4 mb-3" Style="border:0.5px solid var(--mud-palette-lines-default);border-radius:12px">

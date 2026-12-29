@@ -60,6 +60,8 @@
             글자검사만으로는 또 놓친다 — **불러서 결과를 본다.** -->
     <Compile Include="..\HitPan.Web\Services\ApiErrorText.cs" Link="Linked\ApiErrorText.cs" />
     <Compile Include="..\HitPan.Web\Services\DataResetMenuRule.cs" Link="Linked\DataResetMenuRule.cs" />
+    <!-- 20261229 결함 15 — 월마감 실패 까닭을 대역 응답으로 실제로 불러 잰다(HttpClient · ILogger 만). -->
+    <Compile Include="..\HitPan.Web\Services\MonthlyClosingService.cs" Link="Linked\MonthlyClosingService.cs" />
     <!-- 🔴 2026-11-27 W-S-01 갈래 A (G-A4 · G-A5) — 닫힌 화면 주소 규칙(순수 C#)을 실제로 불러 잰다(BetaClosedRoutesGateTests). -->
     <Compile Include="..\HitPan.Web\Services\BetaClosedRoutes.cs" Link="Linked\BetaClosedRoutes.cs" />
     <!-- DF-E-001-⑥ (12-25 · CompanyPlanGateTests) — 회사 정보 요금제 · 인원을 읽는 호출을 대역 응답으로 실제로 불러 잰다(HttpClient · ILogger 만). -->
