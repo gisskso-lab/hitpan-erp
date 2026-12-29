@@ -1,7 +1,7 @@
 using System;
 using System.Linq;
 using System.Threading.Tasks;
-using HitPan.Application.DTOs.Finance;
+using HitPan.Application.DTOs.Approval;
 using HitPan.Application.Interfaces;
 using HitPan.Application.Services;
 using Moq;

@@ -1,8 +1,8 @@
 using System;
 using System.Data;
 using System.Threading.Tasks;
-using HitPan.Application.DTOs.Finance;
-using HitPan.Application.DTOs.Hr;
+using HitPan.Application.DTOs.Approval;
+using HitPan.Application.DTOs.Employee;
 using HitPan.Application.Interfaces;
 using HitPan.Application.Services;
 using Moq;
