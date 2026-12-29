@@ -5,7 +5,7 @@ namespace HitPan.Application.Services;
 /// <summary>반품 줄이 원래 줄에서 가져갈 몫을 정한다(20261230 D9 2번). 판매반품 · 매입반품의 저장과 확정이 같이 쓴다.</summary>
 /// <remarks>
 /// 줄마다 원 단위로 하면 세 번에 나눠 돌려준 세금이 33 · 33 · 33 이 되어 원래의 100 과 1원이 어긋난다.
-/// 그래서 남은 수량을 다 돌려주는 줄은 남은 금액을 가져간다(34). 부르는 쪽이 원 전표를 잠근 뒤에 부른다.
+/// 그래서 남은 수량을 다 돌려주는 줄은 남은 금액을 가져간다(34). 그 앞의 줄도 남은 금액을 넘지 않는다. 부르는 쪽이 원 전표를 잠근 뒤에 부른다.
 /// </remarks>
 internal static class ReturnShare
 {
@@ -57,25 +57,30 @@ internal static class ReturnShare
                 mine = mine.Where(n => Same(SourceOf(lines[n]), source)).ToList();
             }
 
-            var all = !mixed && origin.Sum(r => r.Qty) == done.Sum(x => x.Qty) + mine.Sum(n => lines[n].Qty);
-            if (!all)
-            {
-                inputs.Add(new LineTaxInput(line.ItemId, line.Supply, line.Vat, supply, vat));
-                continue;
-            }
-
             var count = done.Count + mine.Count;
-            var last = mine[^1] == i;   // 한 전표에 같은 줄이 여럿이면 마지막 줄이 가져간다
-            if (last && line.UnitPrice is { } price && origin.All(r => r.UnitPrice == price))
-            {
-                var left = supply - done.Sum(x => x.Supply) - mine.Where(n => n != i).Sum(n => supplies[n]);
-                if (Math.Abs(left - line.Supply) <= count) supplies[i] = left;   // 앞의 반품을 값을 깎아 돌려줬으면 몰아주지 않는다
-            }
+            // 이 줄로 원래 줄을 다 돌려주는가. 한 전표에 같은 줄이 여럿이면 마지막 줄이 나머지를 가져간다.
+            var takesRest = !mixed && mine[^1] == i && origin.Sum(r => r.Qty) == done.Sum(x => x.Qty) + mine.Sum(n => lines[n].Qty);
+            // 공급가는 저장할 때만, 단가가 원래와 같을 때만 맞춘다. 값을 달리한 반품은 적은 대로 둔다.
+            if (!mixed && line.UnitPrice is { } price && origin.All(r => r.UnitPrice == price))
+                supplies[i] = Take(line.Supply, supply - done.Sum(x => x.Supply) - mine.Where(n => n < i).Sum(n => supplies[n]), count, takesRest);
 
-            inputs.Add(new LineTaxInput(line.ItemId, supplies[i], line.Vat, supply, vat,
-                new ReturnRemainder($"{line.ItemId}|{source}".ToUpperInvariant(), vat - done.Sum(x => x.Vat), count, last)));
+            inputs.Add(new LineTaxInput(line.ItemId, supplies[i], line.Vat, supply, vat, mixed ? null : new ReturnRemainder(
+                $"{line.ItemId}|{source}".ToUpperInvariant(), vat - done.Sum(x => x.Vat),
+                done.Sum(x => x.Supply) + mine.Where(n => n <= i).Sum(n => supplies[n]), count, takesRest)));
         }
         return inputs;
+    }
+
+    /// <summary>반품 한 줄이 가져갈 몫. 비율로 셈한 몫이 남은 몫을 넘으면 남은 몫까지만, 마지막 줄은 남은 몫을 가져간다(20261230 판정 10).</summary>
+    /// <remarks>
+    /// 매번 0.5원을 1원으로 올리면 마지막에 남은 몫이 0원 밑으로 내려가 분개가 거절된다. 그래서 0원 밑으로는 안 내려간다.
+    /// 차이가 반품 줄 수(원)보다 크면 끝전이 아니라 값을 달리한 반품이거나 옛 자료다. 그때는 비율로 셈한 몫 그대로다.
+    /// </remarks>
+    internal static decimal Take(decimal share, decimal left, int returnLines, bool takesRest)
+    {
+        if (!takesRest && share <= Math.Max(left, 0m)) return share;
+        if (Math.Abs(left - share) > returnLines) return share;
+        return share >= 0m && left < 0m ? 0m : left;
     }
 
     private static bool Same(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
