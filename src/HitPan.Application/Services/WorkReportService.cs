@@ -442,7 +442,7 @@ public sealed class WorkReportService : IWorkReportService
         // 🔴 만들었다고 믿지 않고 "있는지" 본다. 위 판정을 통과해도 중복 방지(exists>0)나
         //    설정 변경이 겹치면 안 만들어질 수 있다 — "만들었을 것" 과 "있다" 는 다르다.
         var created = await _db.ExecuteScalarAsync<int>(new CommandDefinition(
-            "SELECT COUNT(*) FROM approval_documents WHERE tenant_id=@TenantId AND doc_type=@DocType AND ref_id=@RefId",
+            "SELECT COUNT(*) FROM approval_documents WHERE tenant_id=@TenantId AND doc_type=@DocType AND ref_id=@RefId AND status='pending'",
             new { TenantId = tenantId, DocType = docType, RefId = reportId },
             cancellationToken: ct)).ConfigureAwait(false);
 

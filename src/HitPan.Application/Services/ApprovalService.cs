@@ -698,6 +698,96 @@ public class ApprovalService : IApprovalService
         return new ApprovalDetailDto { Document = doc, History = history, Lines = lines };
     }
 
+    /// <summary>
+    /// 결재 상세 창. 업무 문서의 내용까지 싣는다(20261229 결함 18 · 권한 확인).
+    /// </summary>
+    /// <returns>볼 수 있는 사람이 아니면 null. 없는 문서와 같은 답을 준다.</returns>
+    public async Task<ApprovalDetailDto?> GetDetailForViewerAsync(
+        string approvalId, string tenantId, string viewerEmployeeId, CancellationToken ct = default)
+    {
+        await EnsureOpenAsync(ct);
+        if (!await CanViewAsync(approvalId, tenantId, viewerEmployeeId, ct)) return null;
+
+        var detail = await GetDetailAsync(approvalId, tenantId, ct);
+        if (detail is null) return null;
+
+        var doc = detail.Document;
+        detail.Contents = await ApprovalContentReader.ReadAsync(_db, tenantId, doc.DocType, doc.RefId, ct);
+
+        if (doc.Status is "pending" or "cancelled" && ApprovalLinkHelper.HasSource(doc.DocType))
+        {
+            var source = await ApprovalLinkHelper.GetSourceStateAsync(_db, null, tenantId, doc.DocType, doc.RefId, ct);
+            if (doc.Status == "pending" && source != ApprovalLinkState.Pending)
+                detail.Notice = ApprovalLinkHelper.DescribeSource(source);
+            detail.CanResubmit = doc.Status == "cancelled" && source == ApprovalLinkState.Pending
+                && (doc.RequesterId == viewerEmployeeId || await IsOwnerEmployeeAsync(tenantId, viewerEmployeeId, ct));
+        }
+        return detail;
+    }
+
+    /// <summary>신청자, 이 종류 결재선의 결재자와 기간 안 위임자, 이 문서를 결재한 사람, 대표만 본다.</summary>
+    private async Task<bool> CanViewAsync(string approvalId, string tenantId, string viewerEmployeeId, CancellationToken ct)
+    {
+        var related = await _db.ExecuteScalarAsync<int>(new CommandDefinition(
+            $"""
+            SELECT COUNT(*) FROM approval_documents ad
+             WHERE ad.tenant_id = @TenantId AND ad.approval_id = @ApprovalId
+               AND (ad.requester_id = @EmployeeId
+                    OR {MyHistoryExists}
+                    OR EXISTS (SELECT 1 FROM approval_doc_lines al
+                                WHERE al.tenant_id = ad.tenant_id AND al.doc_type = ad.doc_type AND al.is_active = 1
+                                  AND (al.approver_id = @EmployeeId
+                                       OR (al.delegate_id = @EmployeeId
+                                           AND CURDATE() BETWEEN al.delegate_start AND al.delegate_end))))
+            """,
+            new { TenantId = tenantId, ApprovalId = approvalId, EmployeeId = viewerEmployeeId }, cancellationToken: ct));
+        return related > 0 || await IsOwnerEmployeeAsync(tenantId, viewerEmployeeId, ct);
+    }
+
+    /// <summary>
+    /// 취소된 결재를 같은 문서로 첫 결재자부터 다시 올린다(20261229 결함 18).
+    /// </summary>
+    /// <remarks>반려된 것은 여기서 받지 않는다. 업무 화면에서 고쳐 다시 내면 그 길에서 다시 열린다.</remarks>
+    public async Task ResubmitAsync(string approvalId, string tenantId, string actorEmployeeId, CancellationToken ct = default)
+    {
+        await EnsureOpenAsync(ct);
+        var doc = (await GetDetailAsync(approvalId, tenantId, ct))?.Document
+            ?? throw new InvalidOperationException("결재 문서를 찾을 수 없습니다.");
+        if (doc.RequesterId != actorEmployeeId && !await IsOwnerEmployeeAsync(tenantId, actorEmployeeId, ct))
+            throw new InvalidOperationException("신청한 사람이나 대표만 다시 올릴 수 있습니다.");
+
+        var blocker = await ApprovalTriggerHelper.DescribeApprovalBlockerAsync(_db, tenantId, doc.DocType, ct);
+        if (blocker is not null) throw new InvalidOperationException(blocker);
+        var lineCount = (await GetLinesAsync(tenantId, doc.DocType, ct)).Count;
+
+        using (var tx = _db.BeginTransaction())
+        {
+            try
+            {
+                if (await ApprovalLinkHelper.GetStateAsync(_db, tx, tenantId, doc.DocType, doc.RefId, ct) != ApprovalLinkState.Cancelled)
+                    throw new InvalidOperationException("취소된 결재만 다시 올릴 수 있습니다.");
+                var source = await ApprovalLinkHelper.GetSourceStateAsync(_db, tx, tenantId, doc.DocType, doc.RefId, ct);
+                if (source != ApprovalLinkState.Pending)
+                    throw new InvalidOperationException(ApprovalLinkHelper.DescribeSource(source) + " 다시 올릴 수 없습니다.");
+
+                await ApprovalLinkHelper.ReopenAsync(_db, tx,
+                    new ApprovalReopenValues(tenantId, doc.DocType, doc.RefId, doc.RefNo, doc.Title, doc.Amount, doc.RequesterId, doc.RequesterName),
+                    lineCount, ct);
+                tx.Commit();
+            }
+            catch (Exception)
+            {
+                try { tx.Rollback(); }
+                catch (Exception rbex) { Console.Error.WriteLine($"[ApprovalService] rollback failed: {rbex.Message}"); }
+                throw;
+            }
+        }
+
+        await _audit.LogAsync("state_change", "approval", approvalId, afterJson: "{\"action\":\"resubmitted\"}", ct: ct);
+        if (_notifier is not null)
+            await ApprovalTriggerHelper.NotifyApproverAsync(_db, doc.DocType, tenantId, doc.Title, seqNo: 1, _notifier, ct);
+    }
+
     public async Task<ProcessApprovalResult> ProcessAsync(string approvalId, ProcessApprovalRequest request, string tenantId,
         string employeeId, string employeeName, CancellationToken ct = default)
     {

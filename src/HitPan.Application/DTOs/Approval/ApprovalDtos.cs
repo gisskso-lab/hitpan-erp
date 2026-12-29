@@ -126,6 +126,23 @@ public class ApprovalDetailDto
     public ApprovalDocumentDto Document { get; set; } = new();
     public List<ApprovalHistoryDto> History { get; set; } = new();
     public List<ApprovalLineDto> Lines { get; set; } = new();
+
+    // 20261229 결함 18 — 아래 셋은 상세 창(GetDetailForViewerAsync)만 채운다.
+    /// <summary>업무 문서의 내용(이름 · 값). 결재자가 무엇을 승인하는지 여기서 읽는다.</summary>
+    public List<ApprovalContentDto> Contents { get; set; } = new();
+
+    /// <summary>결재는 대기인데 업무 문서가 이미 처리됐을 때의 안내. 없으면 null.</summary>
+    public string? Notice { get; set; }
+
+    /// <summary>보는 사람이 지금 [다시 올리기]를 누를 수 있는가.</summary>
+    public bool CanResubmit { get; set; }
+}
+
+/// <summary>결재 상세의 내용 한 줄.</summary>
+public class ApprovalContentDto
+{
+    public string Name { get; set; } = string.Empty;
+    public string Value { get; set; } = string.Empty;
 }
 
 /// <summary>

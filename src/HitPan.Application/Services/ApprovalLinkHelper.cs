@@ -187,6 +187,9 @@ public static class ApprovalLinkHelper
         return ApprovalLinkState.None;
     }
 
+    /// <summary>업무 문서와 이어지는 종류인가. 옛 ERP 전표 결재는 이어지지 않는다.</summary>
+    internal static bool HasSource(string docType) => SourceStatusSql(docType).Length > 0;
+
     private static string[] SourceStatusSql(string docType) => docType switch
     {
         "leave" => ["SELECT status FROM leave_requests WHERE tenant_id = @TenantId AND request_id = @RefId"],

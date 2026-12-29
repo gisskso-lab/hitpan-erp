@@ -203,10 +203,25 @@ public class ApprovalController : ControllerBase
     public async Task<IActionResult> GetDetail(string approvalId, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
-        if (string.IsNullOrEmpty(tenantId)) return Forbid();
-        var detail = await _approvalService.GetDetailAsync(approvalId, tenantId, ct);
-        if (detail is null) return NotFound();
+        var employeeId = HttpContext.Items["EmployeeId"]?.ToString();
+        if (string.IsNullOrEmpty(tenantId) || string.IsNullOrEmpty(employeeId)) return Forbid();
+        // 20261229 결함 18 — 권한 확인
+        var detail = await _approvalService.GetDetailForViewerAsync(approvalId, tenantId, employeeId, ct);
+        if (detail is null) return NotFound(new { message = "결재 문서를 열 수 없습니다. 신청자와 결재자, 대표만 볼 수 있습니다." });
         return Ok(detail);
+    }
+
+    /// <summary>취소된 결재를 다시 올린다(20261229 결함 18)</summary>
+    [Authorize(Policy = "TenantOnly")]
+    [HttpPost("documents/{approvalId}/resubmit")]
+    [RequirePermission("APPROVAL", "create")]
+    public async Task<IActionResult> Resubmit(string approvalId, CancellationToken ct)
+    {
+        var tenantId = HttpContext.Items["TenantId"]?.ToString();
+        var employeeId = HttpContext.Items["EmployeeId"]?.ToString();
+        if (string.IsNullOrEmpty(tenantId) || string.IsNullOrEmpty(employeeId)) return Forbid();
+        await _approvalService.ResubmitAsync(approvalId, tenantId, employeeId, ct);
+        return Ok(new { message = "다시 올렸습니다." });
     }
 
     /// <summary>결재 처리 (승인/반려)</summary>

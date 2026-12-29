@@ -112,6 +112,21 @@ public sealed class ApprovalService(HttpClient http, ILogger<ApprovalService> lo
         catch (Exception ex) { logger.LogWarning(ex, "GetDetailAsync failed approvalId={ApprovalId}", approvalId); return null; }
     }
 
+    /// <summary>취소된 결재를 다시 올린다. 성공이면 null, 실패면 까닭을 돌려준다(20261229 결함 18).</summary>
+    public async Task<string?> ResubmitAsync(string approvalId, CancellationToken ct = default)
+    {
+        try
+        {
+            using var r = await http.PostAsync($"api/approval/documents/{Uri.EscapeDataString(approvalId)}/resubmit", null, ct);
+            return r.IsSuccessStatusCode ? null : ApiErrorText.Extract(await r.Content.ReadAsStringAsync(ct), (int)r.StatusCode);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "결재 다시 올리기 실패 approvalId={ApprovalId}", approvalId);
+            return ApiErrorText.ServerUnreachableText;
+        }
+    }
+
     public async Task<bool> ProcessAsync(string approvalId, string action, string? comment = null, CancellationToken ct = default)
     {
         try
@@ -148,7 +163,8 @@ public sealed class ApprovalService(HttpClient http, ILogger<ApprovalService> lo
             using var r = await http.PostAsJsonAsync($"api/approval/documents/{Uri.EscapeDataString(approvalId)}/process",
                 new { action, comment }, ct);
 
-            if (!r.IsSuccessStatusCode) return new ProcessApprovalResultModel { Ok = false };
+            if (!r.IsSuccessStatusCode)
+                return new ProcessApprovalResultModel { Ok = false, Error = ApiErrorText.Extract(await r.Content.ReadAsStringAsync(ct), (int)r.StatusCode) };
 
             try
             {
