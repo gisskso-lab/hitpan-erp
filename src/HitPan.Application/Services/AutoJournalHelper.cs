@@ -610,6 +610,21 @@ internal static class AutoJournalHelper
             "payment_cancel", sourceId, entryDate, string.Empty, employeeId, ct);
 
     /// <summary>
+    /// 20261229 결함 64 — 지급한 급여의 취소. <c>source_type='payroll_cancel'</c> · <c>source_id</c> = 명세 번호.
+    /// 급여 · 예수금 · 예금 줄을 적힌 그대로 뒤집는다(<see cref="ReverseEntryAsync"/>).
+    /// </summary>
+    public static Task<ReverseResult> RecordPayrollCancelAsync(
+        IDbConnection conn,
+        IDbTransaction tx,
+        string tenantId,
+        string sourceId,
+        DateTime entryDate,
+        string? employeeId,
+        CancellationToken ct)
+        => ReverseEntryAsync(conn, tx, tenantId, new[] { "payroll" }, sourceId,
+            "payroll_cancel", sourceId, entryDate, string.Empty, employeeId, ct);
+
+    /// <summary>
     /// 이미 적힌 분개를 읽어 차변 · 대변만 바꾼 새 분개를 적는다(원장은 INSERT 만). 20261229 결함 46.
     /// </summary>
     /// <param name="originalTypes">찾을 이름표. 앞에서부터 찾아 <b>처음 나온 하나</b>만 뒤집는다.</param>
@@ -699,6 +714,7 @@ internal static class AutoJournalHelper
         "purchase_return_cancel" => "매입반품 취소",
         "collection_cancel" => "수금 취소",
         "payment_cancel" => "지급 취소",
+        "payroll_cancel" => "급여 지급 취소",
         _ => "취소",
     };
 

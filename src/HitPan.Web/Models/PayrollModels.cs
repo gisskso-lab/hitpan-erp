@@ -45,10 +45,24 @@ public sealed class PayrollSlipModel
         _ => "Warning",
     };
 
-    public bool CanEdit => Status is "draft";
+    /// <summary>지급했다가 취소한 명세. 보기만 한다.</summary>
+    public bool IsVoided { get; set; }
+
+    /// <summary>확정했는데 아직 지급할 수 없는 까닭. null = 지급할 수 있다. 판정은 서버가 한다.</summary>
+    public string? PayBlock { get; set; }
+
+    public string PayBlockDisplay => PayBlock switch
+    {
+        null => "",
+        "pending" => "결재 대기",
+        "rejected" => "결재 반려",
+        _ => "결재 안 올라감",
+    };
+
+    public bool CanEdit => Status is "draft" || (Status is "confirmed" && PayBlock is not (null or "pending"));
     public bool CanConfirm => Status is "draft";
-    public bool CanPay => Status is "confirmed";
-    public bool CanCancel => Status is "draft" or "confirmed";
+    public bool CanPay => Status is "confirmed" && PayBlock is null;
+    public bool CanCancel => Status is "draft" or "confirmed" or "paid";
 
     /// <summary>휴직이 걸린 달인가. 화면이 표시해 담당자가 지나치지 않게 한다.</summary>
     public bool HasAbsence => !string.IsNullOrWhiteSpace(AbsenceId);

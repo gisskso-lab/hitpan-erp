@@ -52,7 +52,50 @@ public sealed class PayrollSlipDto
     /// <summary>확정 전에만 고칠 수 있다. 확정한 급여가 뒤에서 바뀌면 명세서가 거짓이 된다.</summary>
     public bool CanEdit => Status is "draft";
     public bool CanConfirm => Status is "draft";
-    public bool CanCancel => Status is "draft" or "confirmed";
+    public bool CanCancel => Status is "draft" or "confirmed" or "paid";
+
+    /// <summary>지급했다가 취소한 명세(20261229 결함 64). 보기만 하고, 그 달은 새 명세로 다시 만든다.</summary>
+    public bool IsVoided { get; set; }
+
+    /// <summary>확정했는데 아직 지급할 수 없는 까닭(<see cref="PayrollPayBlock"/>). null = 지급할 수 있다.</summary>
+    public string? PayBlock { get; set; }
+}
+
+/// <summary>
+/// 확정한 급여를 지급할 수 있는지 결재 결과로 정한다(20261229 결함 17 · 64). 목록 · 지급 · 수정이 모두 이것만 쓴다.
+/// </summary>
+public static class PayrollPayBlock
+{
+    public const string Pending = "pending";
+    public const string Rejected = "rejected";
+    /// <summary>결재를 쓰는 회사인데 지금 명세의 결재가 없다.</summary>
+    public const string Missing = "missing";
+
+    /// <param name="approvalStatus">결재 문서의 상태. 문서가 없으면 null.</param>
+    /// <param name="approvalInUse">급여명세서 결재를 켰고 결재선도 있는 회사인가.</param>
+    /// <param name="confirmedAt">명세를 확정한 때.</param>
+    /// <param name="decidedAt">결재가 끝난 때.</param>
+    /// <returns>지급할 수 있으면 null.</returns>
+    /// <remarks>
+    /// 결재는 확정한 뒤에 올라간다. 그래서 확정이 결재보다 나중이면 그 결재는 고치기 전 명세의 것이라 없는 것으로 본다.
+    /// 결재를 안 쓰는 회사(결재선 없음 포함)는 막지 않는다. 다만 대기 · 반려인 문서가 남아 있으면 그것이 앞선다.
+    /// </remarks>
+    public static string? Of(string? approvalStatus, bool approvalInUse, DateTime? confirmedAt, DateTime? decidedAt)
+    {
+        if (approvalStatus == "pending") return Pending;
+        var old = decidedAt is not null && confirmedAt > decidedAt;
+        if (!old && approvalStatus == "approved") return null;
+        if (!old && approvalStatus == "rejected") return Rejected;
+        return approvalInUse ? Missing : null;
+    }
+
+    /// <summary>담당자에게 보일 까닭과 다음에 할 일.</summary>
+    public static string Describe(string block) => block switch
+    {
+        Pending => "결재가 끝나지 않은 급여명세서입니다. 결재가 승인된 뒤 지급해 주세요.",
+        Rejected => "결재가 반려된 급여명세서입니다. [수정]으로 고쳐 저장한 뒤 다시 확정해 주세요.",
+        _ => "결재가 올라가지 않은 급여명세서입니다. [수정]으로 저장한 뒤 다시 확정하면 결재가 올라갑니다.",
+    };
 }
 
 /// <summary>

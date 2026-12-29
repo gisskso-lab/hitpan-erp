@@ -43,8 +43,9 @@
 
         @if (_slips is { Count: > 0 })
         {
+            var live = _slips.Where(s => s.Status != "cancelled").ToList();   // 취소한 명세는 안 센다(결함 64)
             <MudText Typo="Typo.caption" Color="Color.Secondary">
-                @_slips.Count 명 · 실지급 합계 <b>@_slips.Sum(s => s.NetPayment).ToString("#,0")</b>원
+                @live.Count 명 · 실지급 합계 <b>@live.Sum(s => s.NetPayment).ToString("#,0")</b>원
             </MudText>
         }
     </div>
@@ -108,6 +109,10 @@ else
                 {
                     @* 휴직이 걸린 달은 표시한다 — 담당자가 그냥 지나치면 안 된다. *@
                     <MudText Typo="Typo.caption" Color="Color.Warning">휴직 있음</MudText>
+                }
+                @if (context.IsVoided)
+                {
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">지급했다가 취소한 명세</MudText>
                 }
                 @if (!string.IsNullOrWhiteSpace(context.Memo))
                 {
