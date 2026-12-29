@@ -171,6 +171,50 @@ public sealed class SettingsService(HttpClient http, ILogger<SettingsService> lo
     }
 
     /// <summary>
+    /// 회사의 부가세 끝전 설정을 읽어 전표 화면의 세금 셈에 쓴다(20261230 D9 2번).
+    /// 못 읽으면 <c>null</c> 이고 화면은 「반올림」으로 셈한다. 저장할 때 서버가 회사 설정대로 바로잡는다.
+    /// </summary>
+    public async Task<string?> LoadVatRoundingAsync(CancellationToken ct = default)
+    {
+        string? mode = null;
+        try
+        {
+            var res = await http.GetFromJsonAsync<VatRoundingModel>("api/settings/vat-rounding", JsonOptions, ct)
+                .ConfigureAwait(false);
+            mode = res?.VatRoundType;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "부가세 끝전 설정 조회 실패");
+        }
+        VatRounding.Set(mode);
+        return mode;
+    }
+
+    /// <summary>부가세 끝전 설정 한 칸만 저장한다(<c>PUT api/settings/vat-rounding</c>).</summary>
+    public async Task<bool> SaveVatRoundingAsync(string mode, CancellationToken ct = default)
+    {
+        try
+        {
+            using var res = await http.PutAsJsonAsync("api/settings/vat-rounding", new VatRoundingModel { VatRoundType = mode }, ct)
+                .ConfigureAwait(false);
+            if (!res.IsSuccessStatusCode) return false;
+            VatRounding.Set(mode);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "부가세 끝전 설정 저장 실패");
+            return false;
+        }
+    }
+
+    private sealed class VatRoundingModel
+    {
+        public string? VatRoundType { get; set; }
+    }
+
+    /// <summary>
     /// 사업장 기본정보를 tenants 테이블에 반영한다.
     /// </summary>
     public async Task<bool> SaveCompanyAsync(TenantCompanyModel model, CancellationToken ct = default)
