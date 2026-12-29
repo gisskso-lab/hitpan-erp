@@ -52,18 +52,14 @@ public sealed class VoucherBusinessDateGateTests
         Assert.Contains("BusinessDate.", code);
     }
 
-    /// <summary>실사(AdjustStockAsync)는 결함 51 쪽 묶음이 고치므로 그 함수만 뺀다. 그 묶음이 들어오면 빼는 것도 없앤다.</summary>
-    [Fact(DisplayName = "43 재고 서비스는 실사 밖에서 세계시를 쓰지 않는다")]
-    public void 재고_서비스는_실사_밖에_세계시가_없다()
+    [Fact(DisplayName = "43 · 51 재고 서비스는 실사까지 세계시를 쓰지 않는다")]
+    public void 재고_서비스에_세계시가_없다()
     {
         var code = StripComments(Read("HitPan.Application", "Services", "StockService.cs"));
-        const string head = "    public async Task";
-        var parts = code.Split(head);
-        Assert.Single(parts, p => p.Contains(" AdjustStockAsync("));   // 뺄 함수를 못 찾으면 이 시험이 뜻을 잃는다
-        var rest = string.Concat(parts.Where(p => !p.Contains(" AdjustStockAsync(")));
 
-        Assert.Contains("TransferStockAsync(", rest);
-        Assert.DoesNotContain("UtcNow", rest);
+        Assert.Contains("AdjustStockAsync(", code);
+        Assert.Contains("TransferStockAsync(", code);
+        Assert.DoesNotContain("UtcNow", code);
     }
 
     [Fact(DisplayName = "43 서명 완료 화면은 서명 시각을 이 PC 시각으로 바꿔 보인다")]

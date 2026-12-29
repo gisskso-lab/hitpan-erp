@@ -776,6 +776,46 @@ internal static class AutoJournalHelper
     }
 
     /// <summary>
+    /// 재고 실사 기표(20261229 결함 51).
+    /// 줄었으면 차변: 재고자산감모손실 / 대변: 그 품목의 집 계정. 늘었으면 그 반대.
+    /// </summary>
+    /// <param name="sourceId">실사 기록 표의 번호. 재고 원장의 근거 번호와도 같다.</param>
+    public static async Task RecordStockAdjustmentAsync(
+        IDbConnection conn,
+        IDbTransaction tx,
+        string tenantId,
+        string sourceId,
+        DateTime entryDate,
+        string itemId,
+        bool isIncrease,
+        decimal amount,
+        string? employeeId,
+        string? memo,
+        CancellationToken ct)
+    {
+        if (amount == 0m) return;   // 단가를 모르는 품목 — 기록과 재고만 남는다
+
+        var accounts = await ResolveStockAccountsAsync(conn, tx, tenantId, new[] { itemId }, ct).ConfigureAwait(false);
+        var home = accounts.GetValueOrDefault(itemId, PurchaseCost);
+
+        var entryId = Guid.NewGuid().ToString();
+        var entryNo = $"JE-{entryDate:yyyyMMdd}-{Guid.NewGuid().ToString()[..8].ToUpperInvariant()}";
+        var desc = $"재고 실사: {memo}";
+        if (desc.Length > 200) desc = desc[..200];   // 사유가 200자까지라 앞말을 붙이면 장부 칸(200자)을 넘을 수 있다
+
+        await InsertEntryAsync(conn, tx, entryId, tenantId, entryNo, entryDate,
+            "stock_adjustment", sourceId, employeeId, desc, ct).ConfigureAwait(false);
+
+        await InsertLineAsync(conn, tx, entryId, tenantId, isIncrease ? home : InventoryShortageLoss, "debit",
+            amount, null, isIncrease ? "실사로 늘어난 재고" : "실사로 줄어든 재고", ct).ConfigureAwait(false);
+
+        await InsertLineAsync(conn, tx, entryId, tenantId, isIncrease ? InventoryShortageLoss : home, "credit",
+            amount, null, isIncrease ? "실사로 늘어난 재고" : "실사로 줄어든 재고", ct).ConfigureAwait(false);
+
+        await EnsureEntryBalanceAsync(conn, tx, tenantId, entryId, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// 지급 기표. 차변: 외상매입금 / 대변: 현금·보통예금.
     /// 갚을 돈(외상매입금)이 줄고 현금이 나간다. 수금의 정확한 반대다.
     /// </summary>

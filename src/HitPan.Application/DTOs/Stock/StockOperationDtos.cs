@@ -22,11 +22,12 @@ public class StockAdjustResultDto
     public string ItemId { get; set; } = string.Empty;
     public string ItemName { get; set; } = string.Empty;
     public string WarehouseName { get; set; } = string.Empty;
-    public decimal BeforeQty { get; set; }       // 조정 전 수량
-    public decimal ActualQty { get; set; }       // 실사 수량
+    public decimal? BeforeQty { get; set; }      // 조정 전 수량 (옛 실사는 남아 있지 않아 빈 값 · 결함 51)
+    public decimal? ActualQty { get; set; }      // 실사 수량 (위와 같음)
     public decimal DiffQty { get; set; }         // 차이 (실사 - 장부)
     public string AdjustType { get; set; } = string.Empty; // increase/decrease/match
     public DateTime AdjustedAt { get; set; }
+    public string Reason { get; set; } = string.Empty;     // 조정 사유
 }
 
 // ── 재고 이송 ──

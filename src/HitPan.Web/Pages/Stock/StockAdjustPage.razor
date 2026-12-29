@@ -62,7 +62,7 @@
 
 @* 조정 이력 테이블 *@
 <MudPaper Elevation="0" Style="border:0.5px solid var(--mud-palette-lines-default);border-radius:12px;overflow:hidden">
-    <MudTable T="AdjustHistoryRow" Items="_history" Dense="true" Hover="true" Striped="true" FixedHeader="true" Height="calc(100vh - 420px)">
+    <MudTable T="StockAdjustRow" Items="_history" Dense="true" Hover="true" Striped="true" FixedHeader="true" Height="calc(100vh - 420px)">
         <HeaderContent>
             <MudTh>일자</MudTh>
             <MudTh>품목</MudTh>
@@ -74,13 +74,13 @@
             <MudTh>사유</MudTh>
         </HeaderContent>
         <RowTemplate>
-            <MudTd>@context.AdjustDate</MudTd>
+            <MudTd>@context.AdjustedAt.ToString("yyyy-MM-dd")</MudTd>
             <MudTd>@context.ItemName</MudTd>
             <MudTd>@context.WarehouseName</MudTd>
-            <MudTd Style="text-align:right">@context.BookQty.ToString("N1")</MudTd>
-            <MudTd Style="text-align:right">@context.ActualQty.ToString("N1")</MudTd>
-            <MudTd Style="@($"text-align:right;color:{(context.Diff > 0 ? "var(--hitpan-info)" : context.Diff < 0 ? "var(--hitpan-expense)" : "inherit")}")">@context.Diff.ToString("N1")</MudTd>
-            <MudTd>@context.AdjustType</MudTd>
+            <MudTd Style="text-align:right">@StockAdjustRow.QtyText(context.BeforeQty)</MudTd>
+            <MudTd Style="text-align:right">@StockAdjustRow.QtyText(context.ActualQty)</MudTd>
+            <MudTd Style="@($"text-align:right;color:{(context.DiffQty > 0 ? "var(--hitpan-info)" : context.DiffQty < 0 ? "var(--hitpan-expense)" : "inherit")}")">@StockAdjustRow.QtyText(context.DiffQty)</MudTd>
+            <MudTd>@context.AdjustTypeText</MudTd>
             <MudTd>@context.Reason</MudTd>
         </RowTemplate>
         <NoRecordsContent><MudText Class="pa-4" Style="color:#9CA3AF">조정 이력이 없습니다.</MudText></NoRecordsContent>
@@ -102,7 +102,7 @@
 
     // --- 데이터 ---
     private List<WarehouseOption> _warehouses = new();
-    private List<AdjustHistoryRow> _history = new();
+    private List<StockAdjustRow> _history = new();
     private List<ItemListModel>? _itemCache;
 
     protected override async Task OnInitializedAsync()
@@ -194,7 +194,9 @@
             }
             else
             {
-                Snackbar.Add("조정 처리에 실패했습니다.", Severity.Error);
+                // 서버가 알려 준 까닭을 그대로 보여 준다(마감한 달 · 음수 수량 등).
+                var body = await resp.Content.ReadAsStringAsync();
+                Snackbar.Add($"조정하지 못했습니다. {ApiErrorText.Extract(body, (int)resp.StatusCode)}", Severity.Error);
             }
         }
         catch (Exception ex)
@@ -218,7 +220,7 @@
             if (_from.HasValue) qs.Add($"from={_from:yyyy-MM-dd}");
             if (_to.HasValue) qs.Add($"to={_to:yyyy-MM-dd}");
             var path = "api/stock/adjust/history" + (qs.Any() ? "?" + string.Join("&", qs) : "");
-            _history = await Http.GetFromJsonAsync<List<AdjustHistoryRow>>(path) ?? new();
+            _history = await Http.GetFromJsonAsync<List<StockAdjustRow>>(path) ?? new();
         }
         catch (Exception _hp15Ex)
         {
@@ -240,17 +242,5 @@
 
         [System.Text.Json.Serialization.JsonPropertyName("whName")]
         public string Name { get; set; } = "";
-    }
-
-    private class AdjustHistoryRow
-    {
-        public string AdjustDate { get; set; } = "";
-        public string ItemName { get; set; } = "";
-        public string WarehouseName { get; set; } = "";
-        public decimal BookQty { get; set; }
-        public decimal ActualQty { get; set; }
-        public decimal Diff { get; set; }
-        public string AdjustType { get; set; } = "";
-        public string Reason { get; set; } = "";
     }
 }

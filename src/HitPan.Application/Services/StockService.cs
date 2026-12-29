@@ -183,80 +183,137 @@ public class StockService : IStockService
 
     // ── 재고 실사·조정 ──
 
+    /// <summary>실사 한 번을 적는 이름. 기록 표의 <c>source_type</c> 과 분개의 <c>source_type</c> 이 같다. 원장은 전부터 쓰던 <c>adjustment</c> 그대로다.</summary>
+    internal const string StockAdjustmentSource = "stock_adjustment";
+
     /// <summary>재고 실사 조정 처리</summary>
+    /// <remarks>
+    /// 20261229 결함 51 — 실사 한 번 = 기록 표 한 줄(차이가 없어도). 차이가 있으면 원장 · 재고 · 분개를 같은 거래에서 적는다.
+    /// 세 곳이 같은 번호를 쓴다: 기록 표 <c>adjust_id</c> = 원장 <c>source_id</c> = 분개 <c>source_id</c>.
+    /// </remarks>
     public async Task<StockAdjustResultDto> AdjustStockAsync(string tenantId, string userId, StockAdjustRequest req, CancellationToken ct = default)
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
 
-        // 1. 현재 장부 수량 조회
-        const string qtySQL = """
-            SELECT COALESCE(current_qty, 0)
-            FROM item_stock
-            WHERE tenant_id = @TenantId AND item_id = @ItemId AND warehouse_id = @WarehouseId
-            """;
-        var currentQty = await _dbConnection.ExecuteScalarAsync<decimal>(
-            new CommandDefinition(qtySQL, new { TenantId = tenantId, req.ItemId, req.WarehouseId }, cancellationToken: ct)).ConfigureAwait(false);
+        // 장부 날짜 · 달 · 적은 시각이 모두 한국 날짜다. 세계 표준시로 적으면 새벽 실사가 전날(월초면 전달)로 들어간다.
+        var now = BusinessDate.Now;
+        var reason = string.IsNullOrWhiteSpace(req.Reason) ? "재고 실사 조정" : req.Reason.Trim();
+        decimal currentQty;
+        decimal diff;
+        string adjustType;
 
-        // 2. 차이 계산
-        var diff = req.ActualQty - currentQty;
-        var adjustType = diff > 0 ? "increase" : diff < 0 ? "decrease" : "match";
-        var now = DateTime.UtcNow;
-
-        // 3. 차이가 있으면 stock_ledger INSERT (INSERT ONLY 원칙)
-        if (diff != 0)
+        // ── 트랜잭션 감싸기 (재고 정합성 보장 — 중간 실패 시 전체 롤백) ──
+        using (var tx = _dbConnection.BeginTransaction())
         {
-            // ── 트랜잭션 감싸기 (재고 정합성 보장 — 중간 실패 시 전체 롤백) ──
-            // stock_ledger INSERT + item_stock UPDATE를 원자적으로 묶어 부분 실패로 인한 불일치 방지
-            using var tx = _dbConnection.BeginTransaction();
             try
             {
-                // stock_ledger 실 스키마: source_id NOT NULL. 실사조정은 원본 전표가 없으므로
-                // 조정 이벤트 자체에 GUID를 부여해 추적성 확보(INSERT ONLY 원칙 §3과 일관).
-                var adjustSourceId = Guid.NewGuid().ToString();
-                const string ledgerInsert = """
-                    INSERT INTO stock_ledger
-                        (tenant_id, item_id, warehouse_id, ledger_date, ym,
-                         move_type, source_type, source_id, qty_in, qty_out, memo, created_by, created_at)
-                    VALUES
-                        (@TenantId, @ItemId, @WarehouseId, @LedgerDate, @Ym,
-                         @MoveType, 'adjustment', @SourceId, @QtyIn, @QtyOut, @Memo, @CreatedBy, @CreatedAt)
+                await ApprovalTriggerHelper.EnsureNotClosedAsync(_dbConnection, tx, tenantId, now, ct).ConfigureAwait(false);
+
+                // 1. 장부 수량 — 줄을 잠그고 읽는다. 읽은 뒤 판매 · 매입이 끼면 차이를 잘못 센다.
+                const string stockSql = """
+                    SELECT current_qty AS Qty, avg_cost AS Cost
+                    FROM item_stock
+                    WHERE tenant_id = @TenantId AND item_id = @ItemId AND warehouse_id = @WarehouseId
+                    FOR UPDATE
                     """;
-                await _dbConnection.ExecuteAsync(new CommandDefinition(ledgerInsert, new
+                var stock = await _dbConnection.QueryFirstOrDefaultAsync<(decimal Qty, decimal Cost)>(
+                    new CommandDefinition(stockSql, new { TenantId = tenantId, req.ItemId, req.WarehouseId },
+                        transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+                currentQty = stock.Qty;
+
+                // 2. 차이 계산
+                diff = req.ActualQty - currentQty;
+                adjustType = diff > 0 ? "increase" : diff < 0 ? "decrease" : "match";
+
+                // 단가 — 평균 단가, 아직 없으면(0) 상품에 적힌 매입단가
+                var unitCost = stock.Cost;
+                if (unitCost == 0m)
                 {
+                    unitCost = await _dbConnection.ExecuteScalarAsync<decimal?>(new CommandDefinition(
+                        "SELECT purchase_price FROM items WHERE tenant_id = @TenantId AND item_id = @ItemId",
+                        new { TenantId = tenantId, req.ItemId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false) ?? 0m;
+                }
+
+                // 3. 기록 표 — 차이가 없어도 「세어 봤다」를 남긴다.
+                var adjustId = Guid.NewGuid().ToString();
+                const string logInsert = """
+                    INSERT INTO stock_adjust_logs
+                        (adjust_id, tenant_id, item_id, warehouse_id, before_qty, after_qty, adjust_qty,
+                         before_cost, after_cost, reason, user_id, source_type, created_at)
+                    VALUES
+                        (@AdjustId, @TenantId, @ItemId, @WarehouseId, @BeforeQty, @AfterQty, @AdjustQty,
+                         @UnitCost, @UnitCost, @Reason, @UserId, @SourceType, @CreatedAt)
+                    """;
+                await _dbConnection.ExecuteAsync(new CommandDefinition(logInsert, new
+                {
+                    AdjustId = adjustId,
                     TenantId = tenantId,
                     req.ItemId,
                     req.WarehouseId,
-                    LedgerDate = now,
-                    Ym = now.ToString("yyyy-MM"),
-                    MoveType = diff > 0 ? "in" : "out",
-                    SourceId = adjustSourceId,
-                    QtyIn = diff > 0 ? Math.Abs(diff) : 0m,
-                    QtyOut = diff < 0 ? Math.Abs(diff) : 0m,
-                    Memo = req.Reason ?? "재고 실사 조정",
-                    CreatedBy = userId,
+                    BeforeQty = currentQty,
+                    AfterQty = req.ActualQty,
+                    AdjustQty = diff,
+                    UnitCost = unitCost,
+                    Reason = reason,
+                    UserId = userId,
+                    SourceType = StockAdjustmentSource,
                     CreatedAt = now
                 }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
 
-                // 4. item_stock 갱신 — 실 스키마는 current_qty / last_updated_at (available_qty, updated_at 없음).
-                // 봉합 (2026-06-22, 10차 ADJ-01 P2): 종전 plain UPDATE 는 (item,warehouse) 행이 없으면 0행 →
-                //   신규품 첫 실사조정 시 재고현황 미반영. TransferStock 도착측·매입·BOM 과 동일하게
-                //   INSERT ... ON DUPLICATE KEY UPDATE UPSERT 로 변경(UNIQUE: tenant_id,item_id,warehouse_id).
-                //   신규행이면 INSERT, 있으면 current_qty 를 실사수량으로 갱신.
-                const string updateStock = """
-                    INSERT INTO item_stock (stock_id, tenant_id, item_id, warehouse_id, current_qty, avg_cost, last_updated_at)
-                    VALUES (UUID(), @TenantId, @ItemId, @WarehouseId, @ActualQty, 0, @Now)
-                    ON DUPLICATE KEY UPDATE
-                        current_qty = @ActualQty,
-                        last_updated_at = @Now
-                    """;
-                await _dbConnection.ExecuteAsync(new CommandDefinition(updateStock, new
+                // 4. 차이가 있으면 stock_ledger INSERT (INSERT ONLY 원칙) + 재고 갱신 + 분개
+                if (diff != 0)
                 {
-                    req.ActualQty,
-                    Now = now,
-                    TenantId = tenantId,
-                    req.ItemId,
-                    req.WarehouseId
-                }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+                    var amount = Math.Round(Math.Abs(diff) * unitCost, 2, MidpointRounding.AwayFromZero);
+                    const string ledgerInsert = """
+                        INSERT INTO stock_ledger
+                            (tenant_id, item_id, warehouse_id, ledger_date, ym,
+                             move_type, source_type, source_id, qty_in, qty_out, unit_cost, supply_amount, memo, created_by, created_at)
+                        VALUES
+                            (@TenantId, @ItemId, @WarehouseId, @LedgerDate, @Ym,
+                             @MoveType, 'adjustment', @SourceId, @QtyIn, @QtyOut, @UnitCost, @SupplyAmount, @Memo, @CreatedBy, @CreatedAt)
+                        """;
+                    await _dbConnection.ExecuteAsync(new CommandDefinition(ledgerInsert, new
+                    {
+                        TenantId = tenantId,
+                        req.ItemId,
+                        req.WarehouseId,
+                        LedgerDate = now,
+                        Ym = now.ToString("yyyy-MM"),
+                        MoveType = diff > 0 ? "in" : "out",
+                        SourceId = adjustId,
+                        QtyIn = diff > 0 ? Math.Abs(diff) : 0m,
+                        QtyOut = diff < 0 ? Math.Abs(diff) : 0m,
+                        UnitCost = unitCost,
+                        SupplyAmount = amount,
+                        Memo = reason,
+                        CreatedBy = userId,
+                        CreatedAt = now
+                    }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+
+                    // item_stock 갱신 — 실 스키마는 current_qty / last_updated_at (available_qty, updated_at 없음).
+                    // 봉합 (2026-06-22, 10차 ADJ-01 P2): 종전 plain UPDATE 는 (item,warehouse) 행이 없으면 0행 →
+                    //   신규품 첫 실사조정 시 재고현황 미반영. TransferStock 도착측·매입·BOM 과 동일하게
+                    //   INSERT ... ON DUPLICATE KEY UPDATE UPSERT 로 변경(UNIQUE: tenant_id,item_id,warehouse_id).
+                    //   신규행이면 INSERT, 있으면 current_qty 를 실사수량으로 갱신.
+                    const string updateStock = """
+                        INSERT INTO item_stock (stock_id, tenant_id, item_id, warehouse_id, current_qty, avg_cost, last_updated_at)
+                        VALUES (UUID(), @TenantId, @ItemId, @WarehouseId, @ActualQty, 0, @Now)
+                        ON DUPLICATE KEY UPDATE
+                            current_qty = @ActualQty,
+                            last_updated_at = @Now
+                        """;
+                    await _dbConnection.ExecuteAsync(new CommandDefinition(updateStock, new
+                    {
+                        req.ActualQty,
+                        Now = now,
+                        TenantId = tenantId,
+                        req.ItemId,
+                        req.WarehouseId
+                    }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+
+                    await AutoJournalHelper.RecordStockAdjustmentAsync(_dbConnection, tx, tenantId, adjustId, now,
+                        req.ItemId, diff > 0, amount, userId, reason, ct).ConfigureAwait(false);
+                }
 
                 tx.Commit();
             }
@@ -290,34 +347,60 @@ public class StockService : IStockService
             ActualQty = req.ActualQty,
             DiffQty = diff,
             AdjustType = adjustType,
-            AdjustedAt = now
+            AdjustedAt = now,
+            Reason = reason
         };
     }
 
     /// <summary>재고 조정 이력 조회</summary>
+    /// <remarks>
+    /// 20261229 결함 51 — 새 실사는 기록 표에서, 그 전의 실사는 원장에서 읽는다(기록 표에 짝이 없는 줄만 — 두 번 안 보이게).
+    /// 옛 실사는 그때 장부에 몇 개였는지 남아 있지 않아 장부 · 실사 수량이 빈 값이다.
+    /// 상품과 안쪽으로 잇는 것은 지킨다 — 풀면 지운 상품의 옛 이력이 다시 보인다.
+    /// </remarks>
     public async Task<List<StockAdjustResultDto>> GetAdjustHistoryAsync(string tenantId, DateTime? from, DateTime? to, CancellationToken ct = default)
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
 
         const string sql = """
-            SELECT l.item_id AS ItemId, i.item_name AS ItemName,
-                   COALESCE(w.wh_name, '') AS WarehouseName,
-                   0 AS BeforeQty,
-                   CASE WHEN l.move_type = 'in' THEN l.qty_in ELSE -l.qty_out END AS DiffQty,
-                   CASE WHEN l.move_type = 'in' THEN l.qty_in ELSE l.qty_out END AS ActualQty,
-                   CASE WHEN l.move_type = 'in' THEN 'increase' ELSE 'decrease' END AS AdjustType,
-                   l.ledger_date AS AdjustedAt
-            FROM stock_ledger l
-            JOIN items i ON i.item_id = l.item_id AND i.tenant_id = l.tenant_id
-            LEFT JOIN warehouses w ON w.warehouse_id = l.warehouse_id AND w.tenant_id = l.tenant_id
-            WHERE l.tenant_id = @TenantId
-              AND l.source_type = 'adjustment'
-              AND (@From IS NULL OR l.ledger_date >= @From)
-              AND (@To IS NULL OR l.ledger_date <= @To)
-            ORDER BY l.ledger_date DESC
+            SELECT h.ItemId, h.ItemName, h.WarehouseName, h.BeforeQty, h.ActualQty, h.DiffQty, h.AdjustType, h.AdjustedAt, h.Reason
+            FROM (
+                SELECT a.item_id AS ItemId, i.item_name AS ItemName,
+                       COALESCE(w.wh_name, '') AS WarehouseName,
+                       a.before_qty AS BeforeQty,
+                       a.after_qty AS ActualQty,
+                       a.adjust_qty AS DiffQty,
+                       CASE WHEN a.adjust_qty > 0 THEN 'increase' WHEN a.adjust_qty < 0 THEN 'decrease' ELSE 'match' END AS AdjustType,
+                       a.created_at AS AdjustedAt,
+                       COALESCE(a.reason, '') AS Reason
+                FROM stock_adjust_logs a
+                JOIN items i ON i.item_id = a.item_id AND i.tenant_id = a.tenant_id
+                LEFT JOIN warehouses w ON w.warehouse_id = a.warehouse_id AND w.tenant_id = a.tenant_id
+                WHERE a.tenant_id = @TenantId
+                  AND a.source_type = 'stock_adjustment'
+                  AND (@From IS NULL OR a.created_at >= @From)
+                  AND (@ToNext IS NULL OR a.created_at < @ToNext)
+                UNION ALL
+                SELECT l.item_id, i.item_name, COALESCE(w.wh_name, ''),
+                       CAST(NULL AS DECIMAL(10,2)),
+                       CAST(NULL AS DECIMAL(10,2)),
+                       l.qty_in - l.qty_out,
+                       CASE WHEN l.move_type = 'in' THEN 'increase' ELSE 'decrease' END,
+                       CAST(l.ledger_date AS DATETIME(6)),
+                       COALESCE(l.memo, '')
+                FROM stock_ledger l
+                JOIN items i ON i.item_id = l.item_id AND i.tenant_id = l.tenant_id
+                LEFT JOIN warehouses w ON w.warehouse_id = l.warehouse_id AND w.tenant_id = l.tenant_id
+                WHERE l.tenant_id = @TenantId
+                  AND l.source_type = 'adjustment'
+                  AND NOT EXISTS (SELECT 1 FROM stock_adjust_logs a WHERE a.adjust_id = l.source_id AND a.tenant_id = l.tenant_id)
+                  AND (@From IS NULL OR l.ledger_date >= @From)
+                  AND (@ToNext IS NULL OR l.ledger_date < @ToNext)
+            ) h
+            ORDER BY h.AdjustedAt DESC
             """;
         var rows = await _dbConnection.QueryAsync<StockAdjustResultDto>(
-            new CommandDefinition(sql, new { TenantId = tenantId, From = from, To = to }, cancellationToken: ct)).ConfigureAwait(false);
+            new CommandDefinition(sql, new { TenantId = tenantId, From = from?.Date, ToNext = to?.Date.AddDays(1) }, cancellationToken: ct)).ConfigureAwait(false);
         return rows.ToList();
     }
 

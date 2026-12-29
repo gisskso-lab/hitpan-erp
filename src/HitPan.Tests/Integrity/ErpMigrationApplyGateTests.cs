@@ -54,28 +54,30 @@ public sealed class ErpMigrationApplyGateTests : IDisposable
     // ══════════════════════════════════════════════════════════════
     // G-W13-1 — 🔴 **새 마이그가 실제로 돈다**
     //
-    //   이 묶음의 본체다. 출하 DDL 로 신규설치본을 세우고, **번호가 가장 큰 마이그 한 건**의
-    //   시드만 지운 뒤 실물 러너를 태운다 ⇒ 「그 차수가 더한 SQL 이 진짜 도나」를 잰다.
+    //   이 묶음의 본체다. 출하 DDL 로 신규설치본을 세우고, **지난 판 뒤에 들어온 마이그 전부**의
+    //   시드만 지운 뒤 실물 러너를 태운다 ⇒ 「이번 판이 더한 SQL 이 진짜 도나」를 잰다.
+    //   (20261229 전에는 번호가 가장 큰 한 건만 쟀다 — 한 판에 여럿이 들어오면 나머지가 안 재인 채 초록이었다.)
     //
     //   🔴 **파일 이름을 적지 않는다.** 번호 최대를 스스로 찾는다 — 이름을 적으면 다음 차수가
     //      이 게이트를 고쳐야 하고, 안 고치면 **조용히 옛 것만 재면서 초록**이 된다.
     //      (작3 이 겪은 모양: 게이트가 늘 같은 자리만 보며 새 자리를 안 봤다.)
     // ══════════════════════════════════════════════════════════════
-    [Fact(DisplayName = "G-W13-1 🔴 가장 새 마이그가 신규설치본 위에서 실물 적용기로 실제로 돈다 (결-E′ 본체)")]
+    [Fact(DisplayName = "G-W13-1 🔴 새 마이그 전부가 신규설치본 위에서 실물 적용기로 실제로 돈다 (결-E′ 본체)")]
     public async Task G_W13_1_새_마이그가_실제로_돈다()
     {
         const string gate = "G-W13-1 새 마이그가 돈다";
         if (!await _db.ReadyAsync(gate)) return;
 
-        var newest = MigrationGateDb.NewestMigrationId();
+        var added = MigrationGateDb.NewMigrationIds();
+        var names = string.Join(" · ", added);
 
         await using var db = await _db.OpenAsync();
 
-        // 신규설치본에서 **그 한 건의 시드만** 지운다 — 판정 변수를 하나로 묶는다.
+        // 신규설치본에서 **새로 들어온 것들의 시드만** 지운다 — 다른 것은 안 건드린다.
         var deleted = await db.ExecuteAsync(
-            "DELETE FROM schema_migrations WHERE migration_id = @Id;", new { Id = newest });
-        Assert.True(deleted == 1,
-            $"[{gate}] 출하 DDL 시드에 `{newest}` 가 없다(지운 행 {deleted}건) — "
+            "DELETE FROM schema_migrations WHERE migration_id IN @Ids;", new { Ids = added });
+        Assert.True(deleted == added.Count,
+            $"[{gate}] 출하 DDL 시드에 `{names}` 가 없다(새 마이그 {added.Count}건 중 지운 행 {deleted}건) — "
           + "MigrationLocationGuardTests 가 먼저 빨강이어야 한다. 시드부터 고쳐라.");
 
         MigrationGateDb.MaterializeRepoSql();
@@ -84,18 +86,18 @@ public sealed class ErpMigrationApplyGateTests : IDisposable
             var r = await _db.RunRealRunnerAsync();
 
             Assert.True(r.Success,
-                $"[{gate}] 🔴 가장 새 마이그 `{newest}` 가 신규설치본 위에서 **죽었다**.\n"
+                $"[{gate}] 🔴 새 마이그 `{names}` 가 신규설치본 위에서 **죽었다**.\n"
               + $"  실패 마이그: {r.FailedMigrationId}\n  사유: {r.FailureMessage}\n"
               + "  이것은 그 차수의 게시가 고객 PC 에서 **마이그 단계에서 멈춘다**는 뜻이다 — "
               + "워치독이 업데이트를 강제 중단한다(1.2.63 전례).");
 
-            Assert.Equal(new[] { newest }, r.AppliedMigrationIds.ToArray());
+            Assert.Equal(added, r.AppliedMigrationIds);
 
             var ok = await db.ExecuteScalarAsync<long>(
-                "SELECT COUNT(*) FROM schema_migrations WHERE migration_id = @Id AND success = 1;",
-                new { Id = newest });
-            Assert.True(ok == 1,
-                $"[{gate}] `{newest}` 가 success=1 로 앉지 않았다 — 다음 업데이트가 같은 자리를 또 돈다.");
+                "SELECT COUNT(*) FROM schema_migrations WHERE migration_id IN @Ids AND success = 1;",
+                new { Ids = added });
+            Assert.True(ok == added.Count,
+                $"[{gate}] `{names}` 가 success=1 로 앉지 않았다 — 다음 업데이트가 같은 자리를 또 돈다.");
         }
         finally
         {
@@ -120,7 +122,8 @@ public sealed class ErpMigrationApplyGateTests : IDisposable
         const string gate = "G-W13-2 두 진실원 정합";
         if (!await _db.ReadyAsync(gate)) return;
 
-        var newest = MigrationGateDb.NewestMigrationId();
+        var added = MigrationGateDb.NewMigrationIds();
+        var names = string.Join(" · ", added);
 
         await using var db = await _db.OpenAsync();
 
@@ -134,7 +137,7 @@ public sealed class ErpMigrationApplyGateTests : IDisposable
             $"[{gate}] 🔴 신규설치본에서 센 것이 {before.Count}줄뿐이다 — 출하 DDL 이 제대로 안 들어갔거나 "
           + "모양을 뜨는 질의가 아무것도 못 세고 있다(이 자리에서 모양 비교가 통째로 무의미해진다).");
 
-        await db.ExecuteAsync("DELETE FROM schema_migrations WHERE migration_id = @Id;", new { Id = newest });
+        await db.ExecuteAsync("DELETE FROM schema_migrations WHERE migration_id IN @Ids;", new { Ids = added });
 
         MigrationGateDb.MaterializeRepoSql();
         try
@@ -144,7 +147,7 @@ public sealed class ErpMigrationApplyGateTests : IDisposable
 
             // 🔴 **[4] C-6 봉합 ②** — 러너 폴더가 비면 「적용 대상 0건 · Success=true」로 끝나고
             //   before==after 라서 통과한다. **그 마이그가 실제로 돌았다**는 것을 단언한다.
-            Assert.Contains(newest, r.AppliedMigrationIds);
+            Assert.Equal(added, r.AppliedMigrationIds);
 
             // ② 마이그를 돌린 뒤의 모양
             var after = await MigrationGateDb.ShapeAsync(db);
@@ -153,7 +156,7 @@ public sealed class ErpMigrationApplyGateTests : IDisposable
             var onlyInShipping = before.Except(after, StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal).ToList();
 
             Assert.True(onlyInMigration.Count == 0,
-                $"[{gate}] 🔴 `{newest}` 마이그가 **출하 DDL 에 없는 것**을 만들었다 — "
+                $"[{gate}] 🔴 `{names}` 마이그가 **출하 DDL 에 없는 것**을 만들었다 — "
               + "신규 설치 고객에게는 그것이 **없다**(#36 위반).\n  마이그만 만든 것:\n    "
               + string.Join("\n    ", onlyInMigration)
               + "\n  🔴 `installer/hitpan_db_clean.sql` 에 같은 것을 더해라. "
@@ -238,10 +241,10 @@ public sealed class ErpMigrationApplyGateTests : IDisposable
         const string gate = "G-W13-4 멱등";
         if (!await _db.ReadyAsync(gate)) return;
 
-        var newest = MigrationGateDb.NewestMigrationId();
+        var added = MigrationGateDb.NewMigrationIds();
 
         await using var db = await _db.OpenAsync();
-        await db.ExecuteAsync("DELETE FROM schema_migrations WHERE migration_id = @Id;", new { Id = newest });
+        await db.ExecuteAsync("DELETE FROM schema_migrations WHERE migration_id IN @Ids;", new { Ids = added });
 
         MigrationGateDb.MaterializeRepoSql();
         try
@@ -261,12 +264,12 @@ public sealed class ErpMigrationApplyGateTests : IDisposable
 
             // 🔴 시드를 또 지우고 돌리면 **파일이 다시 실제로 돈다** — 그때도 안 깨져야 멱등이다.
             //   (위 2회차는 skip 이라 SQL 을 안 돈다. 그것만 재고 「멱등」이라 적으면 거짓이다.)
-            await db.ExecuteAsync("DELETE FROM schema_migrations WHERE migration_id = @Id;", new { Id = newest });
+            await db.ExecuteAsync("DELETE FROM schema_migrations WHERE migration_id IN @Ids;", new { Ids = added });
             var third = await _db.RunRealRunnerAsync();
             Assert.True(third.Success,
                 $"[{gate}] 🔴 같은 마이그를 **실제로 두 번 돌리면** 깨진다: {third.FailureMessage}\n"
               + "  `IF NOT EXISTS` 가 빠졌다 — 업데이트 재시도가 그 고객을 이 자리에 갇히게 한다.");
-            Assert.Equal(new[] { newest }, third.AppliedMigrationIds.ToArray());
+            Assert.Equal(added, third.AppliedMigrationIds);
 
             var shapeAfterThird = await MigrationGateDb.ShapeAsync(db);
             Assert.Equal(shapeAfterFirst.OrderBy(x => x, StringComparer.Ordinal),
@@ -799,6 +802,18 @@ internal sealed class MigrationGateDb : IDisposable
         var all = AllMigrationIdsOnDisk();
         Assert.True(all.Count > 0, "마이그 파일이 0건이다 — 폴더 자리가 바뀌었나");
         return all[^1];
+    }
+
+    /// <summary>고객에게 이미 나간 마지막 마이그 번호. 판을 낸 뒤 이 숫자를 올린다(안 올려도 옛 것을 더 잴 뿐 새 것을 놓치지 않는다).</summary>
+    private const int LastReleasedMigrationNumber = 150;
+
+    /// <summary>아직 안 나간 마이그 전부(번호순). 늘 가장 새 것을 품는다.</summary>
+    public static IReadOnlyList<string> NewMigrationIds()
+    {
+        var added = AllMigrationIdsOnDisk()
+            .Where(id => int.Parse(MigrationFilePattern.Match(id + "_").Groups["num"].Value) > LastReleasedMigrationNumber)
+            .ToList();
+        return added.Count > 0 ? added : new[] { NewestMigrationId() };
     }
 
     /// <summary>
