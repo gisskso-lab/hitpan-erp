@@ -6,6 +6,7 @@ using HitPan.Application.DTOs.Bom;
 using HitPan.Application.DTOs.Purchase;
 using HitPan.Application.Events;
 using HitPan.Application.Interfaces;
+using HitPan.Contracts;
 
 namespace HitPan.Application.Services;
 
@@ -1113,7 +1114,7 @@ public class BomService : IBomService
 
         // 1) 알림에서 item_id·부족수량 조회 — bom_items 에는 auto_order_* 컬럼이 없으므로
         //    items.auto_order_partner_id / auto_order_qty 만 사용 (사장님 보고 2026-04-26 회귀 수정).
-        var alert = await _db.QueryFirstOrDefaultAsync<(string ItemId, string ItemName, decimal ShortageQty, string? AutoOrderPartnerId, decimal AutoOrderQty, decimal PurchasePrice, string Status, string ItemType, bool AutoReceiveOnOrder)>(
+        var alert = await _db.QueryFirstOrDefaultAsync<(string ItemId, string ItemName, decimal ShortageQty, string? AutoOrderPartnerId, decimal AutoOrderQty, decimal PurchasePrice, string Status, string ItemType, bool AutoReceiveOnOrder, string? TaxType)>(
             new CommandDefinition(
                 """
                 SELECT sa.item_id AS ItemId,
@@ -1125,7 +1126,8 @@ public class BomService : IBomService
                        sa.status AS Status,
                        -- 신규 (2026-08-25, 20260825작1 W2): 사슬 판정에 필요한 두 칸.
                        COALESCE(i.item_type, 'material') AS ItemType,
-                       COALESCE(i.auto_receive_on_order, 0) AS AutoReceiveOnOrder
+                       COALESCE(i.auto_receive_on_order, 0) AS AutoReceiveOnOrder,
+                       i.tax_type AS TaxType
                 FROM stock_alerts sa
                 LEFT JOIN items i ON i.item_id = sa.item_id AND i.tenant_id = sa.tenant_id
                 WHERE sa.alert_id = @AlertId AND sa.tenant_id = @TenantId
@@ -1147,7 +1149,7 @@ public class BomService : IBomService
         var orderQty = alert.AutoOrderQty > 0 ? alert.AutoOrderQty : alert.ShortageQty;
         var unitPrice = alert.PurchasePrice;
         var supply = orderQty * unitPrice;
-        var vat = Math.Round(supply * 0.1m, 0, MidpointRounding.AwayFromZero);
+        var vat = LineTax.VatOf(supply, alert.TaxType);   // 20261229 결함 49 — 면세 · 영세 품목은 0
 
         // 사슬을 태워도 되는지 여기서 정한다 (20260825작1 W2, 사장님 결재).
         //   세 조건이 모두 맞아야 한다 — 하나라도 아니면 발주서만 만든다.

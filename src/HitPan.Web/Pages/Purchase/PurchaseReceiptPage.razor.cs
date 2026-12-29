@@ -717,6 +717,7 @@ public partial class PurchaseReceiptPage : ComponentBase
                 Unit = string.IsNullOrWhiteSpace(it.Unit) ? "EA" : it.Unit!,
                 Quantity = it.Qty,
                 UnitPrice = it.UnitPrice,
+                TaxType = LineTaxType.OfVoucher(detail.Status, it.VatAmount),
                 Warehouse = it.WarehouseId ?? string.Empty,
                 IsPlaceholder = false
             });
@@ -783,6 +784,7 @@ public partial class PurchaseReceiptPage : ComponentBase
             return;
         }
 
+        LineTaxType.Fill(_draft.Lines, _itemCache);   // 20261229 결함 49 — 면세 · 영세 줄의 세금을 0으로
         var lines = _draft.Lines.Where(x => !x.IsPlaceholder).ToList();
         _summary.SupplyAmount = lines.Sum(x => x.Amount);
         _summary.VatAmount = lines.Sum(x => x.VatAmount);

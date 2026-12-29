@@ -170,6 +170,7 @@
         var item = ItemCache.FirstOrDefault(i => i.ItemName == itemName);
         if (item is null) return;
         line.ChangeItem(item.ItemId);   // 다른 품목으로 바꾸면 옛 판매 줄 이음과 창고를 비운다
+        line.TaxType = item.TaxType;
         line.Spec = item.Spec ?? "";
         line.Unit = item.Unit;
         line.UnitPrice = ReturnLineRule.UnitPrice(IsSalesReturn, item);

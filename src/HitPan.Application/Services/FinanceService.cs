@@ -305,6 +305,10 @@ public class FinanceService : IFinanceService
 
     public async Task<string> CreateExpenseAsync(CreateExpenseRequest req, string tenantId, string userId, CancellationToken ct = default)
     {
+        // 20261229 결함 50 — 0원 이하 경비는 장부에 적을 수 없다. 화면도 막지만 서버가 한 번 더 본다.
+        if (ExpenseJournalPoster.InvalidAmountReason(req.Amount, req.VatAmount) is { } invalid)
+            throw new InvalidOperationException($"{invalid} 금액을 확인해 주세요.");
+
         await EnsureOpenAsync(ct);
         await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tenantId, req.ExpenseDate, ct);
         var id = Guid.NewGuid().ToString();
@@ -1301,10 +1305,16 @@ public class FinanceService : IFinanceService
     //   회계기표에 직접 참조하는 표준계정. journal_lines.fk_jl_account FK 때문에 이 코드가 삭제/비활성되면
     //   다음 확정이 FK 1452 → 확정 전체 롤백("확정했는데 회계 안 잡힘"=헌법 #20 흐름 끊김). 가입시점 시드
     //   (CompanyBootstrapController)만으론 사후 삭제를 못 막으므로 삭제·비활성 경로에서 차단한다.
-    private static readonly HashSet<string> SystemRequiredAccountCodes = new()
-    {
-        "10800", "17600", "14600", "16900", "23200", "25500", "40100", "50100",
-    };
+    //   20261229 결함 53: 번호 여덟 개를 여기 따로 적어 두어 현금 · 미지급금 · 경비 계정이 빠졌었다.
+    //   이제 자동 분개가 쓰는 계정 목록(AutoJournalHelper.AutoPostedAccountCodes · 옛 여덟 개 포함)을 그대로 본다.
+    private const string AutoPostedAccountMessage =
+        "자동으로 장부를 적을 때 쓰는 계정이라 끄거나 지울 수 없습니다. 이름은 바꿀 수 있습니다.";
+
+    /// <summary>저장된 계정의 번호와 켜짐. 화면이 보낸 번호는 DB 가 같은 것으로 보는 다른 글자일 수 있어 저장된 번호로 견준다.</summary>
+    private Task<(string? Code, bool IsActive)> ReadAccountAsync(string tenantId, string accountCode, CancellationToken ct)
+        => _db.QueryFirstOrDefaultAsync<(string? Code, bool IsActive)>(new CommandDefinition(
+            "SELECT account_code, is_active FROM accounts WHERE tenant_id = @TenantId AND account_code = @AccountCode",
+            new { TenantId = tenantId, AccountCode = accountCode }, cancellationToken: ct));
 
     public async Task<string> CreateAccountAsync(string tenantId, CreateAccountRequest req, CancellationToken ct = default)
     {
@@ -1321,12 +1331,16 @@ public class FinanceService : IFinanceService
 
     public async Task UpdateAccountAsync(string tenantId, string accountCode, UpdateAccountRequest req, CancellationToken ct = default)
     {
-        // 시스템 필수계정 비활성 차단 (12차 봉합) — 비활성 시 회계 화면에서 사라져 운영 혼란(이름·정렬 변경은 허용).
-        if (!req.IsActive && SystemRequiredAccountCodes.Contains(accountCode))
-            throw new InvalidOperationException(
-                $"표준 계정({accountCode})은 매출·매입·생산 회계 처리에 사용되어 비활성화할 수 없습니다.");
-
         await EnsureOpenAsync(ct);
+        // 시스템 필수계정 비활성 차단 (12차 봉합) — 비활성 시 회계 화면에서 사라져 운영 혼란(이름·정렬 변경은 허용).
+        // 20261229 결함 53 — 막는 것은 켜짐 → 꺼짐뿐이다. 이미 꺼 둔 계정은 꺼진 채로 이름을 바꿀 수 있다.
+        if (!req.IsActive)
+        {
+            var (code, isActive) = await ReadAccountAsync(tenantId, accountCode, ct);
+            if (isActive && code is not null && AutoJournalHelper.AutoPostedAccountCodes.Contains(code))
+                throw new InvalidOperationException(AutoPostedAccountMessage);
+        }
+
         await _db.ExecuteAsync(new CommandDefinition(
             """
             UPDATE accounts SET account_name = @AccountName, is_active = @IsActive, sort_order = @SortOrder
@@ -1338,12 +1352,18 @@ public class FinanceService : IFinanceService
 
     public async Task DeleteAccountAsync(string tenantId, string accountCode, CancellationToken ct = default)
     {
-        // 시스템 필수계정 삭제 차단 (12차 봉합) — 삭제 시 매출·매입·BOM 확정이 FK 1452 로 끊김(헌법 #20).
-        if (SystemRequiredAccountCodes.Contains(accountCode))
-            throw new InvalidOperationException(
-                $"표준 계정({accountCode})은 매출·매입·생산 회계 처리에 사용되어 삭제할 수 없습니다.");
-
         await EnsureOpenAsync(ct);
+        // 시스템 필수계정 삭제 차단 (12차 봉합) — 삭제 시 매출·매입·BOM 확정이 FK 1452 로 끊김(헌법 #20).
+        var (code, _) = await ReadAccountAsync(tenantId, accountCode, ct);
+        if (code is not null && AutoJournalHelper.AutoPostedAccountCodes.Contains(code))
+            throw new InvalidOperationException(AutoPostedAccountMessage);
+
+        // 이미 쓴 계정은 외래키가 막는다. 그 전에 까닭을 알린다.
+        if (await _db.ExecuteScalarAsync<int>(new CommandDefinition(
+                "SELECT COUNT(*) FROM (SELECT 1 FROM journal_lines WHERE tenant_id = @TenantId AND account_code = @AccountCode LIMIT 1) x",
+                new { TenantId = tenantId, AccountCode = accountCode }, cancellationToken: ct)) > 0)
+            throw new InvalidOperationException("장부에 적힌 계정이라 지울 수 없습니다. 사용 여부를 꺼 주세요.");
+
         await _db.ExecuteAsync(new CommandDefinition(
             "DELETE FROM accounts WHERE tenant_id = @TenantId AND account_code = @AccountCode",
             new { TenantId = tenantId, AccountCode = accountCode }, cancellationToken: ct));
