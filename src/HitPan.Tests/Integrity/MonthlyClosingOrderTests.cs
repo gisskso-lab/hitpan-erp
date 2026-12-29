@@ -242,6 +242,37 @@ public sealed class MonthlyClosingOrderGateTests : IClassFixture<LegacyBalanceMa
         Assert.Equal(1, await ClosedCountAsync(db));
     }
 
+    [Theory(DisplayName = "결함 63 2000년 전으로 잘못 적힌 날짜만 있으면 마감을 막지 않고 목록에도 안 보인다")]
+    [InlineData("purchase", "1999-12-31")]
+    [InlineData("collection", "1900-01-01")]
+    [InlineData("cashbook", "0001-01-01")]
+    [InlineData("journal", "1999-12-31")]
+    public async Task Close_IgnoresDatesBefore2000(string kind, string day)
+    {
+        await using var db = await OpenAsync(nameof(Close_IgnoresDatesBefore2000));
+        if (db is null) return;
+        await InsertAsync(db, kind, DateTime.Parse(day), source: "manual");
+
+        Assert.Equal(12, (await Service(db).GetStatusAsync(T)).Count);
+        await Service(db).CloseAsync(new CloseMonthRequest { YearMonth = "202611" }, T, "U");
+
+        Assert.Equal(1, await ClosedCountAsync(db));
+    }
+
+    [Fact(DisplayName = "결함 63 2000년 1월 전표부터는 전처럼 그 달을 먼저 닫게 한다(더 옛날 날짜가 섞여 있어도)")]
+    public async Task Close_RefusedFrom2000()
+    {
+        await using var db = await OpenAsync(nameof(Close_RefusedFrom2000));
+        if (db is null) return;
+        await InsertAsync(db, "purchase", new DateTime(1999, 12, 31), source: "manual");
+        await InsertAsync(db, "purchase", new DateTime(2000, 1, 1), source: "manual");
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Service(db).CloseAsync(new CloseMonthRequest { YearMonth = "202611" }, T, "U"));
+
+        Assert.Equal("2000년 1월을 먼저 마감해 주세요.", ex.Message);
+        Assert.Equal(0, await ClosedCountAsync(db));
+    }
+
     [Theory(DisplayName = "결함 63 처음 닫는 달 — 끝나지 않은 수금 · 지급이 있으면 마감이 기다리고, 저장된 금액에 그 돈이 든다(되돌리면 안 든다)")]
     [InlineData("collection", false, true)]
     [InlineData("collection", false, false)]

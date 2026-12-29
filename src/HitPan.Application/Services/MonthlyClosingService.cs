@@ -229,6 +229,7 @@ public class MonthlyClosingService : IMonthlyClosingService
     /// </summary>
     /// <remarks>
     /// 저장만 한 전표도 자료로 본다. 취소한 전표와 이전 프로그램에서 옮겨 온 자료는 안 본다 — 옮겨 온 고객이 지난 몇 해를 다 닫아야 하는 일을 막는다.
+    /// 2000년 전 날짜는 잘못 적힌 것으로 보고 안 본다 — 전표 하나 때문에 마감이 막히지 않게 한다.
     /// 다시 연 달은 자료가 없어도 먼저 닫아야 한다. 달은 숫자로 견준다(글자로 견주면 표와 셈의 글자 차례가 달라 오류가 날 수 있다).
     /// </remarks>
     private async Task<string?> FindFirstUnclosedMonthAsync(string tenantId, string beforeYm, CancellationToken ct)
@@ -261,6 +262,7 @@ public class MonthlyClosingService : IMonthlyClosingService
                 SELECT CAST(`year_month` AS UNSIGNED) FROM monthly_closing
                  WHERE tenant_id = @TenantId AND `year_month` < @BeforeYm AND status <> 'closed'
             ) x
+            WHERE x.ym >= 200001
             """,
             new { TenantId = tenantId, BeforeYm = beforeYm, Before = new DateTime(int.Parse(beforeYm[..4]), int.Parse(beforeYm[4..]), 1) },
             cancellationToken: ct));
