@@ -143,7 +143,10 @@ public class PermissionEnforcementGuardTests
         var page = PermissionPageSrc();
         Assert.Contains("(\"PAYROLL\", \"급여\")", page);
         var start = page.IndexOf("EnforcedMenus = new(", StringComparison.Ordinal);
-        Assert.Contains("\"PAYROLL\"", page[start..page.IndexOf("};", start, StringComparison.Ordinal)]);
+        // 설명 줄에도 같은 글자가 있으니 주석을 빼고 본다.
+        var enforced = page[start..page.IndexOf("};", start, StringComparison.Ordinal)].Split('\n')
+            .Where(l => !l.TrimStart().StartsWith("//", StringComparison.Ordinal));
+        Assert.Contains("\"PAYROLL\"", string.Join('\n', enforced));
         var list = (List<(string Code, string Name)>)typeof(HitPan.Application.Services.PermissionService)
             .GetField("MenuList", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
         Assert.Contains(("PAYROLL", "급여"), list);
