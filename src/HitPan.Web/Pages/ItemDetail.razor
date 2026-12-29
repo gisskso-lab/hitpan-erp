@@ -44,6 +44,12 @@ else
                 <MudTextField @bind-Value="_model.Spec" Label="기본 규격(단일)" Variant="Variant.Outlined" Margin="Margin.Dense"
                               HelperText="그리드 콤보박스의 옵션은 아래 '규격 목록'에서 다중 등록" />
                 <MudTextField @bind-Value="_model.Unit" Label="단위" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                @* 결함 92 — 서버는 이미 받는데 고를 칸이 없었다. 새 상품은 늘 「사용」으로 등록된다. *@
+                @if (!_isNew)
+                {
+                    <MudSwitch T="bool" @bind-Value="_model.IsActive" Color="Color.Primary" Label="@(_model.IsActive ? "사용" : "중지")" />
+                    <MudText Typo="Typo.caption">중지해도 남은 재고는 재고현황에 나옵니다.</MudText>
+                }
             </MudPaper>
         </MudItem>
 
