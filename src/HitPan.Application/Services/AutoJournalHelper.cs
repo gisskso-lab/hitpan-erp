@@ -729,6 +729,53 @@ internal static class AutoJournalHelper
     }
 
     /// <summary>
+    /// 현금출납장에 적은 돈이 드나드는 계정(20261229 결함 48). 카드로 나간 돈은 결제일까지 미지급금이고, 나머지는 수금 · 지급과 같다.
+    /// </summary>
+    internal static string ResolveCashbookAccount(bool isIncome, string? method)
+        => !isIncome && string.Equals(method, "card", StringComparison.OrdinalIgnoreCase)
+            ? AccountsPayableOther
+            : ResolveCashAccount(method);
+
+    /// <summary>
+    /// 현금출납장 기표(20261229 결함 48).
+    /// 입금 = 차변: 현금 · 보통예금 / 대변: 가수금. 출금 = 차변: 가지급금 / 대변: 현금 · 보통예금 · 미지급금(카드).
+    /// </summary>
+    /// <remarks>출납장에는 무슨 돈인지 고르는 칸이 없어 아직 내용이 안 정해진 돈으로 적는다. 비용으로 적으면 손익이 저절로 바뀐다.</remarks>
+    public static async Task RecordCashbookAsync(
+        IDbConnection conn,
+        IDbTransaction tx,
+        string tenantId,
+        string sourceId,
+        DateTime entryDate,
+        string? partnerId,
+        bool isIncome,
+        decimal amount,
+        string? method,
+        string? employeeId,
+        string? memo,
+        CancellationToken ct)
+    {
+        if (amount == 0m) return;   // CHECK chk_jl_debit_or_credit: 0/0 라인 금지
+
+        var entryId = Guid.NewGuid().ToString();
+        var entryNo = $"JE-{entryDate:yyyyMMdd}-{Guid.NewGuid().ToString()[..8].ToUpperInvariant()}";
+        var cashAccount = ResolveCashbookAccount(isIncome, method);
+        var desc = $"현금출납장: {memo}";
+        if (desc.Length > 200) desc = desc[..200];   // 적요가 200자까지라 앞말을 붙이면 장부 칸(200자)을 넘을 수 있다
+
+        await InsertEntryAsync(conn, tx, entryId, tenantId, entryNo, entryDate,
+            "cashbook", sourceId, employeeId, desc, ct);
+
+        await InsertLineAsync(conn, tx, entryId, tenantId, isIncome ? cashAccount : TemporaryPaymentAsset, "debit",
+            amount, partnerId, isIncome ? "출납장 입금" : "출납장 출금(가지급금)", ct);
+
+        await InsertLineAsync(conn, tx, entryId, tenantId, isIncome ? TemporaryReceiptLiability : cashAccount, "credit",
+            amount, partnerId, isIncome ? "출납장 입금(가수금)" : "출납장 출금", ct);
+
+        await EnsureEntryBalanceAsync(conn, tx, tenantId, entryId, ct);
+    }
+
+    /// <summary>
     /// 지급 기표. 차변: 외상매입금 / 대변: 현금·보통예금.
     /// 갚을 돈(외상매입금)이 줄고 현금이 나간다. 수금의 정확한 반대다.
     /// </summary>
@@ -907,6 +954,7 @@ internal static class AutoJournalHelper
         "collection_cancel" => "수금 취소",
         "payment_cancel" => "지급 취소",
         "payroll_cancel" => "급여 지급 취소",
+        "cashbook_cancel" => "현금출납장 삭제",
         _ => "취소",
     };
 

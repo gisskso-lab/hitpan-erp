@@ -198,6 +198,11 @@
     <Compile Include="..\HitPan.Web\Models\AbsenceModels.cs" Link="Linked\AbsenceModels.cs" />
     <Compile Include="..\HitPan.Web\Models\PayrollModels.cs" Link="Linked\PayrollModels.cs" />
     <!-- 결함 88 (12-29) — 재고현황 화면이 유형마다 보이는 칸을 실제로 불러 잰다(순수 C# · StockStatusGateTests). -->
+    <!-- 20261229 결함 48 · 52 — 「이미 적힌 돈」 후보 읽기와 계정과목 거절 까닭을 실제로 불러 잰다(순수 C# · CashbookScreenGateTests). -->
+    <Compile Include="..\HitPan.Web\Models\FinanceModels.cs" Link="Linked\FinanceModels.cs" />
+    <Compile Include="..\HitPan.Web\Services\FinanceService.cs" Link="Linked\WebFinanceService.cs" />
+    <Compile Include="..\HitPan.Web\Services\AccountService.cs" Link="Linked\AccountService.cs" />
+    <Compile Include="..\HitPan.Web\Services\CashbookSameMoney.cs" Link="Linked\CashbookSameMoney.cs" />
     <Compile Include="..\HitPan.Web\Models\StockStatusModels.cs" Link="Linked\StockStatusModels.cs" />
     <!-- DF-E-243-⑵ · DF-E-228-⑶ (12-27 · 세부는 비공개) — 전체 받기 도우미(순수 C#)를 실제로 불러 잰다(PagedExportGateTests). -->
     <Compile Include="..\HitPan.Web\Services\PagedFetchAll.cs" Link="Linked\PagedFetchAll.cs" />

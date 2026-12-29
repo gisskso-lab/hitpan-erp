@@ -445,6 +445,7 @@ public sealed partial class CommonJournalGateTests : IClassFixture<LegacyBalance
             "accountCode" => "84100",
             "method" => "cash",
             "grossPay" => 1_000m,
+            "isIncome" => true,
             "materials" => new[] { ("자재", 100m) },   // 결함 47 — 생산 · 해체가 받는 자재별 금액
             _ when p.ParameterType == typeof(decimal) => 100m,
             _ when p.ParameterType == typeof(string) => "시험",
