@@ -2057,7 +2057,9 @@ public class SalesService : ISalesService
         using var tx = _db.BeginTransaction();
         try
         {
-            await _db.ExecuteAsync(new CommandDefinition(updateSql,
+            // 20261229 — 머리가 안 바뀌었으면(그 사이 명세서가 확정돼 수주가 움직였으면) 줄도 건드리지 않는다.
+            //   전에는 줄을 지우고 나간 수량 0으로 다시 넣었다. 이 UPDATE 는 확정과 같은 자리(수주 머리)에서 한 줄로 선다.
+            var headerUpdated = await _db.ExecuteAsync(new CommandDefinition(updateSql,
                 new
                 {
                     OrderId = orderId,
@@ -2069,6 +2071,17 @@ public class SalesService : ISalesService
                     VatAmount = vatAmount
                 },
                 transaction: tx, cancellationToken: ct));
+            if (headerUpdated != 1) throw new InvalidOperationException(PurchaseService.DraftTakenMessage);
+
+            // 20261229 — 줄 번호를 물려준다. 새로 지으면 이미 만든 명세서가 가리키던 수주 줄이 사라져, 나간 수량이 오르지 않는다.
+            var oldLines = (await _db.QueryAsync<(string LineId, string ItemId)>(new CommandDefinition(
+                    "SELECT order_item_id AS LineId, item_id AS ItemId FROM sales_order_items WHERE order_id = @OrderId AND tenant_id = @TenantId",
+                    new { OrderId = orderId, TenantId = tenantId },
+                    transaction: tx, cancellationToken: ct)))
+                .Select(r => new DocumentLineLink.OldLine(r.LineId, r.ItemId, null))
+                .ToList();
+            var lineLinks = DocumentLineLink.Resolve(
+                oldLines, request.Items.Select(x => new DocumentLineLink.NewLine(null, x.ItemId)).ToList());
 
             // 기존 라인 전체 삭제 후 재INSERT (UpdateDeliveryAsync 라인 처리 패턴).
             await _db.ExecuteAsync(new CommandDefinition(
@@ -2076,8 +2089,9 @@ public class SalesService : ISalesService
                 new { OrderId = orderId, TenantId = tenantId },
                 transaction: tx, cancellationToken: ct));
 
-            foreach (var item in request.Items)
+            for (var i = 0; i < request.Items.Count; i++)
             {
+                var item = request.Items[i];
                 await _db.ExecuteAsync(new CommandDefinition(
                     """
                     INSERT INTO sales_order_items
@@ -2089,7 +2103,7 @@ public class SalesService : ISalesService
                     """,
                     new
                     {
-                        OrderItemId = Guid.NewGuid().ToString(),
+                        OrderItemId = lineLinks[i].LineId ?? Guid.NewGuid().ToString(),
                         OrderId = orderId,
                         TenantId = tenantId,
                         ItemId = item.ItemId,
