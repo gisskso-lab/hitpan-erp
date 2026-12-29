@@ -530,6 +530,117 @@ internal static class AutoJournalHelper
     }
 
     /// <summary>
+    /// BOM 생산 기표 — 자재별 금액을 받아 품목의 집 계정으로 적는다(20261229 결함 47).
+    /// 차변: 완제품의 집 계정(제품) = 자재 금액 합 / 대변: 자재별 집 계정(자재면 원재료).
+    /// </summary>
+    public static async Task RecordBomProductionAsync(
+        IDbConnection conn,
+        IDbTransaction tx,
+        string tenantId,
+        string sourceId,
+        string documentNo,
+        DateTime entryDate,
+        string productItemId,
+        IReadOnlyList<(string ItemId, decimal Amount)> materials,
+        string? employeeId,
+        CancellationToken ct)
+    {
+        if (materials.All(m => m.Amount == 0m)) return;   // CHECK chk_jl_debit_or_credit: 0/0 라인 금지
+
+        var entryId = Guid.NewGuid().ToString();
+        var entryNo = $"JE-{entryDate:yyyyMMdd}-{Guid.NewGuid().ToString()[..8].ToUpperInvariant()}";
+        var (productAccount, amounts) = await SplitMaterialsByStockAccountAsync(conn, tx, tenantId, productItemId, materials, ct);
+
+        await InsertEntryAsync(conn, tx, entryId, tenantId, entryNo, entryDate,
+            "bom_production", sourceId, employeeId, $"BOM생산 원가기표: {documentNo}", ct);
+
+        await InsertStockLinesAsync(conn, tx, entryId, tenantId, "debit",
+            new(StringComparer.Ordinal) { [productAccount] = amounts.Values.Sum() }, null, $"제품 입고 {documentNo}", ct);
+        await InsertStockLinesAsync(conn, tx, entryId, tenantId, "credit", amounts, null, $"자재 출고 {documentNo}", ct);
+
+        await EnsureEntryBalanceAsync(conn, tx, tenantId, entryId, ct);
+    }
+
+    /// <summary>
+    /// BOM 해체 기표 — 생산의 반대. 금액은 돌아온 자재 금액의 합이다(20261229 결함 47 · DC-727 짝표 #15).
+    /// 차변: 자재별 집 계정 / 대변: 완제품의 집 계정(제품).
+    /// </summary>
+    /// <remarks>
+    /// 옛 생산은 제품이 아니라 재공품에 적혀 있다. 그 BOM 이 재공품에 남긴 돈을 먼저 빼고, 넘는 몫만 제품에서 뺀다.
+    /// 어느 생산을 푸는지는 자료로 이어져 있지 않아 분개 설명의 <c>(BOM:번호)</c> 로 찾는다.
+    /// </remarks>
+    public static async Task RecordBomDisassembleAsync(
+        IDbConnection conn,
+        IDbTransaction tx,
+        string tenantId,
+        string sourceId,
+        string documentNo,
+        DateTime entryDate,
+        string bomId,
+        string productItemId,
+        IReadOnlyList<(string ItemId, decimal Amount)> materials,
+        string? employeeId,
+        CancellationToken ct)
+    {
+        if (materials.All(m => m.Amount == 0m)) return;
+
+        var entryId = Guid.NewGuid().ToString();
+        var entryNo = $"JE-{entryDate:yyyyMMdd}-{Guid.NewGuid().ToString()[..8].ToUpperInvariant()}";
+        var (productAccount, amounts) = await SplitMaterialsByStockAccountAsync(conn, tx, tenantId, productItemId, materials, ct);
+        var total = amounts.Values.Sum();
+        var fromOld = Math.Min(Math.Max(total, 0m), await OldWorkInProcessAsync(conn, tx, tenantId, bomId, ct));
+
+        await InsertEntryAsync(conn, tx, entryId, tenantId, entryNo, entryDate,
+            "bom_disassemble", sourceId, employeeId, $"BOM해체 역분개: {documentNo}", ct);
+
+        await InsertStockLinesAsync(conn, tx, entryId, tenantId, "debit", amounts, null, $"자재 복귀 {documentNo}", ct);
+        await InsertStockLinesAsync(conn, tx, entryId, tenantId, "credit",
+            new(StringComparer.Ordinal) { [productAccount] = total - fromOld, [WorkInProcess] = fromOld },
+            null, $"제품 출고 {documentNo}", ct);
+
+        await EnsureEntryBalanceAsync(conn, tx, tenantId, entryId, ct);
+    }
+
+    /// <summary>자재 금액을 집 계정별로 모으고, 완제품의 집 계정을 함께 돌려준다.</summary>
+    private static async Task<(string ProductAccount, SortedDictionary<string, decimal> Amounts)> SplitMaterialsByStockAccountAsync(
+        IDbConnection conn, IDbTransaction tx, string tenantId, string productItemId,
+        IReadOnlyList<(string ItemId, decimal Amount)> materials, CancellationToken ct)
+    {
+        var accountOf = await ResolveStockAccountsAsync(conn, tx, tenantId,
+            materials.Select(m => m.ItemId).Append(productItemId), ct).ConfigureAwait(false);
+
+        var amounts = new SortedDictionary<string, decimal>(StringComparer.Ordinal);
+        foreach (var (itemId, amount) in materials)
+        {
+            var account = accountOf.GetValueOrDefault(itemId, PurchaseCost);
+            amounts[account] = amounts.GetValueOrDefault(account) + amount;
+        }
+        return (accountOf.GetValueOrDefault(productItemId, FinishedGoods), amounts);
+    }
+
+    /// <summary>옛 생산 분개가 재공품에 남긴 그 BOM 의 돈(차변 − 대변). 없거나 이미 다 빠졌으면 0.</summary>
+    /// <remarks>
+    /// 이제 재공품에 새로 적는 길이 없어 이 값은 줄기만 한다. 그래서 먼저 그냥 읽고, 남은 것이 있을 때만 잠그고 다시 읽는다 —
+    /// 해체 둘이 겹치면 뒤의 것은 거래를 열 때의 옛 값을 볼 수 있어, 그대로 쓰면 같은 돈을 두 번 뺀다.
+    /// </remarks>
+    private static async Task<decimal> OldWorkInProcessAsync(
+        IDbConnection conn, IDbTransaction tx, string tenantId, string bomId, CancellationToken ct)
+    {
+        const string sql = """
+            SELECT COALESCE(SUM(l.debit_amount - l.credit_amount), 0)
+              FROM journal_entries e
+              JOIN journal_lines l ON l.entry_id = e.entry_id AND l.tenant_id = e.tenant_id
+             WHERE e.tenant_id = @TenantId AND e.source_type IN ('bom_production', 'bom_disassemble')
+               AND LOCATE(@Mark, e.description) > 0 AND l.account_code = @Account
+            """;
+        Task<decimal> Read(string query) => conn.ExecuteScalarAsync<decimal>(new CommandDefinition(
+            query, new { TenantId = tenantId, Mark = $"(BOM:{bomId})", Account = WorkInProcess }, transaction: tx, cancellationToken: ct));
+
+        if (await Read(sql).ConfigureAwait(false) <= 0m) return 0m;
+        return Math.Max(0m, await Read(sql + " LOCK IN SHARE MODE").ConfigureAwait(false));
+    }
+
+    /// <summary>
     /// WS-D-2 (2026-05-18) 마이그 분개 중복 방지 가드.
     /// 사장님 결재 Q2: 마이그 분개(source_type='migration')는 DOCF7 이관 시 이미 기표됨.
     /// 사용자가 마이그된 거래에 대해 재확정 누를 때 운영 자동 분개 중복 INSERT 차단.

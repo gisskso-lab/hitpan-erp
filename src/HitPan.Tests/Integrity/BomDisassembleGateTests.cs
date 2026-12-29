@@ -19,9 +19,11 @@ namespace HitPan.Tests.Integrity;
 /// <para>임시 표가 아니라 <b>출하 DDL 로 만든 새 DB</b>(<see cref="LegacyBalanceMatchDbFixture"/>)를 쓴다 —
 /// 둘째 연결에서도 보이고(시험 6), 분개 줄의 계정 외래키와 차 · 대변 CHECK 가 살아 있다(시험 1 · 5).
 /// 사례마다 회사(tenant)와 품목 번호를 새로 만들어 서로 섞이지 않는다.</para>
-/// <para>🔴 <b>못 보는 것</b> — 「원래대로」 안 되는 다섯 경우(Loss · 소수 수량을 나눠 해체 / 조립 뒤 BOM 고침 / 조립 뒤 단가 바뀜 /
-/// Loss · 소수 수량이면 한 번에 풀어도 분개가 다름 / 완제품 매입단가 0 이면 해체 분개가 없음)는
+/// <para>🔴 <b>못 보는 것</b> — 「원래대로」 안 되는 네 경우(Loss · 소수 수량을 나눠 해체 / 조립 뒤 BOM 고침 / 조립 뒤 단가 바뀜 /
+/// Loss · 소수 수량이면 한 번에 풀어도 분개가 다름)는
 /// 재고 = 원장이 그대로 맞아서 이 시험이 모두 초록이어도 안 드러난다(<c>DF-E-051-⑶</c>). 여기 자료는 Loss 0 · 정수 · 같은 단가다.</para>
+/// <para>20261229 결함 47 — 생산 · 해체의 기대 계정을 재공품에서 제품(15000)으로 바꿨다(DC-727 짝표 #15).
+/// 해체 금액은 자재 금액의 합이라 완제품 단가가 0이거나 달라도 같다. 새 시험은 해체-8 ~ 13.</para>
 /// </remarks>
 [Collection("DeviceAndKeyGate")]
 public sealed class BomDisassembleGateTests : IClassFixture<LegacyBalanceMatchDbFixture>
@@ -40,6 +42,7 @@ public sealed class BomDisassembleGateTests : IClassFixture<LegacyBalanceMatchDb
     private const string Uid = "gate-bom-disassemble";
     private const string RawMaterials = "14600";
     private const string WorkInProcess = "16900";
+    private const string FinishedGoods = "15000";
 
     public BomDisassembleGateTests(LegacyBalanceMatchDbFixture fx, ITestOutputHelper output)
     {
@@ -63,10 +66,11 @@ public sealed class BomDisassembleGateTests : IClassFixture<LegacyBalanceMatchDb
 
     private BomAssembleDto Qty(decimal qty) => new() { BomId = BomId, ProduceQty = qty, Memo = "gate" };
 
-    private async Task SeedAsync(MySqlConnection db, bool withWorkInProcess = true)
+    private async Task SeedAsync(MySqlConnection db, bool withFinishedGoods = true)
     {
         await SeedAccountAsync(db, RawMaterials, "원재료");
-        if (withWorkInProcess) await SeedAccountAsync(db, WorkInProcess, "재공품");
+        await SeedAccountAsync(db, WorkInProcess, "재공품");
+        if (withFinishedGoods) await SeedAccountAsync(db, FinishedGoods, "제품");
 
         await db.ExecuteAsync("""
             INSERT INTO warehouses (warehouse_id, tenant_id, wh_code, wh_name, wh_type, is_active, created_at, updated_at) VALUES
@@ -164,9 +168,9 @@ public sealed class BomDisassembleGateTests : IClassFixture<LegacyBalanceMatchDb
         Assert.Contains((X, WhA, 80m, 84m, 4m), logs);
         Assert.Contains((Y, WhMain, 70m, 76m, 6m), logs);
 
-        // 분개 — 조립 19,000(재공품 차 / 원재료 대) · 해체 3,800(원재료 차 / 재공품 대)
-        await AssertJournalAsync(db, "bom_production", WorkInProcess, RawMaterials, 19_000m, entries: 1);
-        await AssertJournalAsync(db, "bom_disassemble", RawMaterials, WorkInProcess, 3_800m, entries: 1);
+        // 분개 — 조립 19,000(제품 차 / 원재료 대) · 해체 3,800(원재료 차 / 제품 대)
+        await AssertJournalAsync(db, "bom_production", FinishedGoods, RawMaterials, 19_000m, entries: 1);
+        await AssertJournalAsync(db, "bom_disassemble", RawMaterials, FinishedGoods, 3_800m, entries: 1);
     }
 
     // ── 2 ─────────────────────────────────────────────────────────────────
@@ -190,7 +194,7 @@ public sealed class BomDisassembleGateTests : IClassFixture<LegacyBalanceMatchDb
         Assert.Equal(0, await StockLedgerMismatchAsync(db));
         Assert.Equal(6, await CountAsync(db, "stock_ledger", DisassembleSource));
         Assert.Equal(6, await CountAsync(db, "stock_adjust_logs", DisassembleLog));
-        await AssertJournalAsync(db, "bom_disassemble", RawMaterials, WorkInProcess, 7_600m, entries: 2);
+        await AssertJournalAsync(db, "bom_disassemble", RawMaterials, FinishedGoods, 7_600m, entries: 2);
     }
 
     /// <summary>그 출처의 분개가 <paramref name="entries"/> 건이고, 줄은 차변 · 대변 한 계정씩, 합이 <paramref name="total"/> 인가.</summary>
@@ -270,8 +274,8 @@ public sealed class BomDisassembleGateTests : IClassFixture<LegacyBalanceMatchDb
     {
         if (Skip(nameof(D5_뒤에서_실패하면_모두_되돌아간다))) return;
         await using var db = await OpenAsync();
-        // 재공품 계정을 안 만든다 → 해체의 마지막 문장(재공품 대변)이 계정 외래키(1452)에 걸린다
-        await SeedAsync(db, withWorkInProcess: false);
+        // 제품 계정을 안 만든다 → 해체의 마지막 문장(제품 대변)이 계정 외래키(1452)에 걸린다
+        await SeedAsync(db, withFinishedGoods: false);
         await SeedStockAsync(db, P, WhMain, 10m);
         await SeedStockAsync(db, X, WhA, 100m);
         await SeedStockAsync(db, Y, WhMain, 100m);
@@ -285,7 +289,7 @@ public sealed class BomDisassembleGateTests : IClassFixture<LegacyBalanceMatchDb
         Assert.Equal(before, await SnapshotAsync(db));
 
         // 짝 — 그 계정만 만들면 같은 요청이 된다(실패한 까닭이 계정 하나뿐이었다)
-        await SeedAccountAsync(db, WorkInProcess, "재공품");
+        await SeedAccountAsync(db, FinishedGoods, "제품");
         await svc.DisassembleAsync(Qty(2m), T, Uid);
         Assert.NotEqual(before, await SnapshotAsync(db));
         Assert.Equal(8m, await StockAsync(db, P, WhMain));
@@ -368,7 +372,7 @@ public sealed class BomDisassembleGateTests : IClassFixture<LegacyBalanceMatchDb
         Assert.Equal(0, await StockLedgerMismatchAsync(c1));
         Assert.Equal(3 * ok, await CountAsync(c1, "stock_ledger", DisassembleSource));
         Assert.Equal(3 * ok, await CountAsync(c1, "stock_adjust_logs", DisassembleLog));
-        await AssertJournalAsync(c1, "bom_disassemble", RawMaterials, WorkInProcess, 3_800m * ok, entries: ok);
+        await AssertJournalAsync(c1, "bom_disassemble", RawMaterials, FinishedGoods, 3_800m * ok, entries: ok);
     }
 
     private enum Outcome { Ok, Deadlock, LockWait, Shortage }
@@ -429,6 +433,130 @@ public sealed class BomDisassembleGateTests : IClassFixture<LegacyBalanceMatchDb
         Assert.Equal(0, await CountAsync(other, "stock_ledger", DisassembleSource));
         Assert.Equal(0, await CountAsync(other, "stock_adjust_logs", DisassembleLog));
         Assert.Equal(0, await CountAsync(other, "journal_entries", "source_type='bom_disassemble'"));
+    }
+
+    // ── 8 ~ 13 (결함 47) ──────────────────────────────────────────────────
+    /// <summary>그 계정에 남은 돈(차변 − 대변).</summary>
+    private Task<decimal> AccountAsync(MySqlConnection db, string code) => db.ExecuteScalarAsync<decimal>(
+        "SELECT COALESCE(SUM(debit_amount - credit_amount), 0) FROM journal_lines WHERE tenant_id=@T AND account_code=@Code", new { T, Code = code });
+
+    /// <summary>제품 계정이 없던 때의 생산 분개 — 재공품 차 / 원재료 대.</summary>
+    private Task SeedOldProductionAsync(MySqlConnection db, decimal amount) => db.ExecuteAsync("""
+        INSERT INTO journal_entries (entry_id, tenant_id, entry_no, entry_date, ym, description, source_type, source_id, is_confirmed)
+        VALUES (@E, @T, 'JE-OLD', '2026-01-01', '2026-01', @Desc, 'bom_production', UUID(), 1);
+        INSERT INTO journal_lines (entry_id, tenant_id, account_code, debit_amount, credit_amount)
+        VALUES (@E, @T, '16900', @A, 0), (@E, @T, '14600', 0, @A);
+        """, new { E = Guid.NewGuid().ToString(), T, A = amount, Desc = $"BOM생산 원가기표: 해체시험 BOM(BOM:{BomId})" });
+
+    [Theory(DisplayName = "결함 47 해체-8 완제품 단가가 0이어도, 자재 합과 달라도 해체 금액은 자재 금액의 합이다")]
+    [InlineData(0)]
+    [InlineData(9_999)]
+    public async Task Disassemble_AmountIsMaterialCost(int productPrice)
+    {
+        if (Skip(nameof(Disassemble_AmountIsMaterialCost))) return;
+        await using var db = await OpenAsync();
+        await SeedAsync(db);
+        await SeedStockAsync(db, P, WhMain, 10m);
+        await db.ExecuteAsync("UPDATE items SET purchase_price=@Price WHERE item_id=@P", new { Price = productPrice, P });
+
+        await NewService(db).DisassembleAsync(Qty(3m), T, Uid);
+
+        await AssertJournalAsync(db, "bom_disassemble", RawMaterials, FinishedGoods, 5_700m, entries: 1);
+    }
+
+    [Fact(DisplayName = "결함 47 해체-9 3개 생산 뒤 3개 해체 — 완제품 단가가 달라도 제품 · 원재료가 처음으로 돌아온다")]
+    public async Task ProduceThenDisassemble_ProductIsZero()
+    {
+        if (Skip(nameof(ProduceThenDisassemble_ProductIsZero))) return;
+        await using var db = await OpenAsync();
+        await SeedAsync(db);
+        await SeedStockAsync(db, X, WhA, 100m);
+        await SeedStockAsync(db, Y, WhMain, 100m);
+        await db.ExecuteAsync("UPDATE items SET purchase_price=7777 WHERE item_id=@P", new { P });
+        var svc = NewService(db);
+
+        await svc.AssembleAsync(Qty(3m), T, Uid);
+        Assert.Equal((5_700m, -5_700m), (await AccountAsync(db, FinishedGoods), await AccountAsync(db, RawMaterials)));
+        await svc.DisassembleAsync(Qty(3m), T, Uid);
+
+        Assert.Equal((0m, 0m), (await AccountAsync(db, FinishedGoods), await AccountAsync(db, RawMaterials)));
+        Assert.Equal(0, await CountAsync(db, "journal_lines", "account_code='16900'"));
+    }
+
+    [Fact(DisplayName = "결함 47 해체-10 옛 생산이 재공품에 남긴 돈을 먼저 빼고, 넘는 몫만 제품에서 뺀다")]
+    public async Task Disassemble_TakesOldWorkInProcessFirst()
+    {
+        if (Skip(nameof(Disassemble_TakesOldWorkInProcessFirst))) return;
+        await using var db = await OpenAsync();
+        await SeedAsync(db);
+        await SeedStockAsync(db, P, WhMain, 10m);
+        await SeedOldProductionAsync(db, 5_000m);
+        var svc = NewService(db);
+
+        await svc.DisassembleAsync(Qty(2m), T, Uid);   // 3,800 — 모두 옛 재공품에서
+        Assert.Equal((1_200m, 0m), (await AccountAsync(db, WorkInProcess), await AccountAsync(db, FinishedGoods)));
+        await svc.DisassembleAsync(Qty(2m), T, Uid);   // 3,800 — 옛 1,200 + 제품 2,600
+        Assert.Equal((0m, -2_600m), (await AccountAsync(db, WorkInProcess), await AccountAsync(db, FinishedGoods)));
+        await svc.DisassembleAsync(Qty(2m), T, Uid);   // 3,800 — 모두 제품에서
+        Assert.Equal((0m, -6_400m), (await AccountAsync(db, WorkInProcess), await AccountAsync(db, FinishedGoods)));
+    }
+
+    [Fact(DisplayName = "결함 47 해체-11 다른 BOM 이 재공품에 남긴 돈은 건드리지 않는다")]
+    public async Task Disassemble_LeavesOtherBomWorkInProcess()
+    {
+        if (Skip(nameof(Disassemble_LeavesOtherBomWorkInProcess))) return;
+        await using var db = await OpenAsync();
+        await SeedAsync(db);
+        await SeedStockAsync(db, P, WhMain, 10m);
+        await SeedOldProductionAsync(db, 5_000m);
+        await db.ExecuteAsync("UPDATE journal_entries SET description='BOM생산 원가기표: 다른 것(BOM:other)' WHERE tenant_id=@T", new { T });
+
+        await NewService(db).DisassembleAsync(Qty(2m), T, Uid);
+
+        Assert.Equal((5_000m, -3_800m), (await AccountAsync(db, WorkInProcess), await AccountAsync(db, FinishedGoods)));
+    }
+
+    [Fact(DisplayName = "결함 47 해체-12 자재로 쓴 상품은 상품매입에서, 다른 BOM 의 완제품은 제품에서 빠지고 해체하면 그대로 돌아온다")]
+    public async Task Materials_UseTheirOwnHomeAccount()
+    {
+        if (Skip(nameof(Materials_UseTheirOwnHomeAccount))) return;
+        await using var db = await OpenAsync();
+        await SeedAsync(db);
+        await SeedAccountAsync(db, "50100", "상품매입");
+        await SeedStockAsync(db, X, WhA, 100m);
+        await SeedStockAsync(db, Y, WhMain, 100m);
+        // X = 그냥 상품 · Y = 상품으로 등록했지만 꺼진 BOM 의 완제품
+        await db.ExecuteAsync("""
+            UPDATE items SET item_type='product' WHERE item_id IN (@X, @Y);
+            INSERT INTO bom_headers (bom_id, tenant_id, product_item_id, bom_name, is_active) VALUES (UUID(), @T, @Y, '꺼진 BOM', 0);
+            """, new { X, Y, T });
+        var svc = NewService(db);
+
+        await svc.AssembleAsync(Qty(10m), T, Uid);     // X 4,000 · Y 15,000
+        Assert.Equal((-4_000m, 4_000m, 0m), (await AccountAsync(db, "50100"), await AccountAsync(db, FinishedGoods), await AccountAsync(db, RawMaterials)));
+        await svc.DisassembleAsync(Qty(10m), T, Uid);
+        Assert.Equal((0m, 0m), (await AccountAsync(db, "50100"), await AccountAsync(db, FinishedGoods)));
+    }
+
+    [Fact(DisplayName = "결함 47 해체-13 두 연결이 옛 재공품이 남은 BOM 을 동시에 해체 — 재공품을 두 번 빼지 않는다")]
+    public async Task Disassemble_Concurrent_TakesOldWorkInProcessOnce()
+    {
+        if (Skip(nameof(Disassemble_Concurrent_TakesOldWorkInProcessOnce))) return;
+        await using var c1 = await OpenAsync();
+        await using var c2 = await OpenAsync();
+        await SeedAsync(c1);
+        await SeedStockAsync(c1, P, WhMain, 4m);
+        await SeedOldProductionAsync(c1, 3_800m);
+
+        var first = await Task.WhenAll(new[] { c1, c2 }.Select(c => Task.Run(() => TryDisassembleAsync(c)))); // 연결은 저마다 하나씩
+        foreach (var (outcome, c) in first.Zip(new[] { c1, c2 }))
+        {
+            var last = outcome;
+            for (var retry = 0; retry < 5 && last is Outcome.Deadlock or Outcome.LockWait; retry++) last = await TryDisassembleAsync(c);
+            Assert.Equal(Outcome.Ok, last);
+        }
+
+        Assert.Equal((0m, -3_800m), (await AccountAsync(c1, WorkInProcess), await AccountAsync(c1, FinishedGoods)));
     }
 }
 

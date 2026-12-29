@@ -740,8 +740,7 @@ public class BomService : IBomService
                 transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
 
             // 회계 기표 — BOM 생산 원가 반영 (INSERT ONLY)
-            // 차변: 재공품(제품) — 완성품 원가 전입
-            // 대변: 원재료 — 자재 원가 출고
+            // 20261229 결함 47 — 차변: 제품(자재 금액 합) / 대변: 자재별 집 계정(원재료 · 상품매입 · 제품)
             var totalMaterialCost = productionCost;
             if (totalMaterialCost != 0m)
             {
@@ -758,7 +757,8 @@ public class BomService : IBomService
                     $"{bom.BomName}(BOM:{dto.BomId})",
                     // DateTime.UtcNow,   ← 옛 값. 한국 오전 0~9시에 분개 번호 · 날짜 · 월이 전날이 됐다(DF-E-050-④)
                     workDate,
-                    totalMaterialCost,
+                    bom.ProductItemId,
+                    materials.Select(m => (m.ItemId, m.UsedQty * m.UnitCost)).ToList(),
                     userId,
                     ct);
             }
@@ -922,12 +922,14 @@ public class BomService : IBomService
                     RequiredQty = g.Sum(i => Math.Ceiling(i.Qty * (1 + i.LossRate / 100m) * dto.ProduceQty))
                 })
                 .ToList();
+            var returnedMaterials = new List<(string ItemId, decimal Amount)>();   // 분개에 넘길 자재별 금액(결함 47)
             foreach (var item in disassembleGroups)
             {
                 var requiredQty = item.RequiredQty;
                 var matUnitCost = await _db.QueryFirstOrDefaultAsync<decimal>(new CommandDefinition(
                     "SELECT COALESCE(purchase_price, cost_price, 0) FROM items WHERE item_id=@ItemId",
                     new { ItemId = item.MaterialItemId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+                returnedMaterials.Add((item.MaterialItemId, matUnitCost * requiredQty));
 
                 // 🔴 자재가 돌아갈 창고 — 생산 때 뺀 곳과 같은 규칙으로 정한다(작20).
                 //    ② 상품마스터 기본창고 → ③ 테넌트 기본창고.
@@ -986,9 +988,9 @@ public class BomService : IBomService
             }
 
             // 회계 역분개 — BOM 해체 (생산 기표의 정확한 Reverse, INSERT ONLY)
-            // 차변: 원재료 — 자재 원가 복귀
-            // 대변: 재공품(제품) — 완성품 원가 역산
-            if (unitProductionCost != 0m)
+            // 20261229 결함 47 — 차변: 자재별 집 계정 / 대변: 제품(옛 생산이 재공품에 남긴 몫은 재공품 먼저).
+            //   금액은 돌아온 자재 금액의 합이다. 완제품 단가로 셈하던 때는 생산과 서로 안 지워지고, 단가가 0이면 분개가 없었다.
+            if (returnedMaterials.Any(m => m.Amount != 0m))
             {
                 // 재봉합 (2026-06-22, 12차 2단 교차검증 BOM-RUN-JOURNAL P0): AssembleAsync 와 동일 —
                 //   journal uq_je_source 회차 충돌 방지. source_id 를 회차 GUID(disassembleRunId)로,
@@ -1000,7 +1002,9 @@ public class BomService : IBomService
                     $"{bom.BomName}(BOM:{dto.BomId})",
                     // DateTime.UtcNow,   ← 옛 값. 한국 오전 0~9시에 분개 번호 · 날짜 · 월이 전날이 됐다(DF-E-050-④)
                     workDate,
-                    unitProductionCost * dto.ProduceQty,
+                    dto.BomId,
+                    bom.ProductItemId,
+                    returnedMaterials,
                     userId,
                     ct);
             }
