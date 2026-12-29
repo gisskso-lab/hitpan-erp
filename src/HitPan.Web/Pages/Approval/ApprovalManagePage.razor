@@ -282,7 +282,7 @@ else
     /// <summary>필터1 이 무엇을 보여주는지 한 줄로 알린다.</summary>
     private string ScopeHint => _scope switch
     {
-        "pending"   => _items.Any(i => !i.IsMyTurn) ? "회사에서 기다리는 모든 결재" : "내가 처리해야 할 결재",
+        "pending"   => _items.Any(i => !i.IsMyTurn) ? "회사에서 기다리는 결재" : "내가 처리해야 할 결재",
         "completed" => "내가 결재한 승인 완료 문서",
         "rejected"  => "반려된 문서",
         "sent"      => "내가 올린 결재",
@@ -402,7 +402,7 @@ else
         // 🔴 20260826작6 W3 — 본문까지 읽는 ProcessDetailedAsync 를 쓴다.
         //    종전 ProcessAsync(bool) 은 응답을 버려서 "1단 승인" 과 "최종 승인" 을 구분 못 했다.
         var res = await ApprovalSvc.ProcessDetailedAsync(doc.ApprovalId, action, comment,
-            byOverride: !doc.IsMyTurn, expectedSeq: doc.CurrentSeq);
+            byOverride: !doc.IsMyTurn, expectedSeq: doc.CurrentSeq, expectedRequestedAt: doc.RequestedAt);
         if (!res.Ok) { Snackbar.Add(res.Error ?? "처리하지 못했습니다. 잠시 뒤 다시 시도해 주세요.", Severity.Error); return; }
 
         Snackbar.Add(action == "approved" ? "승인 완료" : "반려 완료", Severity.Success);

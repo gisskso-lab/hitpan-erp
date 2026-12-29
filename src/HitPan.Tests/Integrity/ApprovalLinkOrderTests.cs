@@ -18,6 +18,7 @@ namespace HitPan.Tests.Integrity;
 public sealed class ApprovalLinkOrderTests
 {
     private static readonly DateTime Day = new(2026, 11, 10);
+    private static readonly DateTime RequestedAt = new DateTime(2026, 11, 10, 9, 30, 15).AddTicks(1_234_560);
 
     // ── 결함 17 ─────────────────────────────────────────────────────
 
@@ -46,6 +47,23 @@ public sealed class ApprovalLinkOrderTests
         var db = new ScriptDb(sql => sql.Contains("FROM monthly_closing", StringComparison.Ordinal) ? Row(("status", "closed")) : ExpenseDoc(seq: 2)(sql));
         await Assert.ThrowsAsync<InvalidOperationException>(() => Approve(db, "BOSS"));
         Assert.Equal((0, 1), (db.Commits, db.Rollbacks));
+    }
+
+    [Theory(DisplayName = "결함 17 회계 화면에서 이미 승인된 옛 경비 — 그 달이 마감이어도 결재는 닫히고 새 분개는 없음")]
+    [InlineData("SELECT status FROM hr_expense_requests")]
+    [InlineData("SELECT approval_status FROM expenses")]
+    public async Task ExpenseAlreadyApproved_ClosedMonth_Closes(string sourceSql)
+    {
+        // 지출일은 문장이 「대기」를 묻지 않을 때만 돌려준다. 이미 승인된 경비라 「대기」로 물으면 줄이 없다.
+        var db = new ScriptDb(
+            sql => sql.Contains("FROM monthly_closing", StringComparison.Ordinal) ? Row(("status", "closed"))
+                : sql.Contains(sourceSql, StringComparison.Ordinal) ? Row(("status", "approved"))
+                : sql.Contains("SELECT request_date", StringComparison.Ordinal) && sql.Contains("status = 'pending'", StringComparison.Ordinal) ? null
+                : ExpenseDoc(seq: 2)(sql),
+            sql => sql.Contains("UPDATE hr_expense_requests", StringComparison.Ordinal) || sql.Contains("UPDATE expenses", StringComparison.Ordinal) ? 0 : 1);
+        await Approve(db, "BOSS");
+        Assert.DoesNotContain(db.Writes, w => w.Sql.Contains("journal", StringComparison.Ordinal));
+        Assert.Equal((1, 0), (db.Commits, db.Rollbacks));
     }
 
     [Theory(DisplayName = "결함 17 업무 문서가 이미 처리돼 있을 때 — 결과가 같으면 저장, 다르면 되돌림")]
@@ -98,6 +116,51 @@ public sealed class ApprovalLinkOrderTests
         Assert.Equal(expected, string.Join(',', db.Writes.Select(w => w.Sql.TrimStart()[..6])));
     }
 
+    [Theory(DisplayName = "결함 18 낡은 화면의 승인 — 그 사이 다시 올라왔으면 거절. 소수 자리와 시간대 표시가 달라도 같은 때면 통과, 안 보내면 확인 안 함")]
+    [InlineData("""{"action":"approved","expectedSeq":1}""", true)]
+    [InlineData("""{"action":"approved","expectedSeq":1,"expectedRequestedAt":"2026-11-10T09:30:15.123456"}""", true)]
+    [InlineData("""{"action":"approved","expectedSeq":1,"expectedRequestedAt":"2026-11-10T09:30:15.123"}""", true)]
+    [InlineData("""{"action":"approved","expectedSeq":1,"expectedRequestedAt":"2026-11-10T09:30:15"}""", true)]
+    [InlineData("UTC", true)]
+    [InlineData("OFFSET", true)]
+    [InlineData("""{"action":"approved","expectedSeq":1,"expectedRequestedAt":"2026-11-10T09:25:15.123456"}""", false)]
+    public async Task StaleScreen_ByRequestedAt(string body, bool passes)
+    {
+        // 같은 때를 다른 시간대 표시로 보낸 것. 시험하는 기계의 시간대에 매이지 않게 여기서 만든다.
+        var at = new DateTimeOffset(DateTime.SpecifyKind(RequestedAt, DateTimeKind.Local));
+        if (body is "UTC" or "OFFSET")
+            body = $$"""{"action":"approved","expectedSeq":1,"expectedRequestedAt":"{{(body == "UTC" ? at.UtcDateTime.ToString("O") : at.ToOffset(TimeSpan.FromHours(-5)).ToString("O"))}}"}""";
+        var request = System.Text.Json.JsonSerializer.Deserialize<ProcessApprovalRequest>(body,
+            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!;
+
+        var db = new ScriptDb(Doc("overtime", seq: 1));
+        var ex = await Record.ExceptionAsync(() => new ApprovalService(db, Mock.Of<IAuditService>()).ProcessAsync("A", request, "T", "BOSS", "부장"));
+        if (passes) { Assert.Null(ex); return; }
+        Assert.StartsWith("그 사이 다시 올라온 문서입니다.", Assert.IsType<InvalidOperationException>(ex).Message);
+        Assert.Empty(db.Writes);
+    }
+
+    [Theory(DisplayName = "결함 18 손으로 만드는 결재 — 업무 문서와 이어지는 종류는 거절, 이어지지 않는 종류는 전처럼 만듦")]
+    [InlineData("leave", false)]
+    [InlineData("absence", false)]
+    [InlineData("overtime", false)]
+    [InlineData("resignation", false)]
+    [InlineData("payslip", false)]
+    [InlineData("expense", false)]
+    [InlineData("report_daily", false)]
+    [InlineData("PaySlip ", false)]
+    [InlineData("labor_contract", true)]
+    public async Task CreateByHand_LinkedTypes_Refused(string docType, bool passes)
+    {
+        var db = new ScriptDb(sql => sql.Contains("FROM approval_doc_lines", StringComparison.Ordinal)
+            ? Row(("LineId", "L"), ("DocType", docType), ("SeqNo", 1), ("ApproverId", "BOSS"), ("ApproverName", "부장")) : null);
+        var ex = await Record.ExceptionAsync(() => new ApprovalService(db, Mock.Of<IAuditService>())
+            .CreateApprovalAsync(new CreateApprovalRequest { DocType = docType, RefId = "R", Title = "t" }, "T", "E", "직원"));
+        Assert.Equal(passes, ex is null);
+        Assert.Equal(passes ? 1 : 0, db.Writes.Count(w => w.Sql.Contains("INSERT INTO approval_documents", StringComparison.Ordinal)));
+        if (!passes) Assert.IsType<InvalidOperationException>(ex);
+    }
+
     // ── 결함 20 ─────────────────────────────────────────────────────
 
     [Fact(DisplayName = "결함 20 대표 직권 — 자리마다 이력 한 줄씩 적고 결재를 끝까지 마친 뒤 업무 문서에 반영")]
@@ -135,6 +198,48 @@ public sealed class ApprovalLinkOrderTests
         Assert.DoesNotContain(db.Writes, w => w.Sql.Contains("UPDATE overtime", StringComparison.Ordinal));
     }
 
+    [Theory(DisplayName = "결함 20 권한 확인 — 급여명세서")]
+    [InlineData("HOLDER", 1, false)]
+    [InlineData("HOLDER", 2, false)]
+    [InlineData("PAYHOLDER", 1, true)]
+    public async Task Payslip_Override(string who, int seq, bool passes)
+    {
+        foreach (var action in new[] { "approved", "rejected" })
+        {
+            var db = new ScriptDb(Doc("payslip", seq));
+            var ex = await Record.ExceptionAsync(() => new ApprovalService(db, Mock.Of<IAuditService>())
+                .ProcessAsync("A", new ProcessApprovalRequest { Action = action, Override = true }, "T", who, "x"));
+            if (passes) { Assert.Null(ex); Assert.Equal(1, db.Commits); continue; }
+            Assert.Equal("급여명세서는 「급여」 조회 권한이 있어야 대신 결재할 수 있습니다. 대표님께 요청해 주세요.", Assert.IsType<InvalidOperationException>(ex).Message);
+            Assert.Empty(db.Writes);
+        }
+    }
+
+    [Theory(DisplayName = "결함 20 자기가 올린 문서 — 직권은 거절, 자기 차례의 보통 승인과 대표의 직권은 됨")]
+    [InlineData("HOLDER", true, "approved", false)]
+    [InlineData("HOLDER", true, "rejected", false)]
+    [InlineData("BOSS", false, "approved", true)]
+    [InlineData("OWNER", true, "approved", true)]
+    public async Task OwnDocument_Override(string who, bool byOverride, string action, bool passes)
+    {
+        var db = new ScriptDb(Doc("overtime", seq: 1, requester: who));
+        var ex = await Record.ExceptionAsync(() => new ApprovalService(db, Mock.Of<IAuditService>())
+            .ProcessAsync("A", new ProcessApprovalRequest { Action = action, Override = byOverride }, "T", who, "x"));
+        if (passes) { Assert.Null(ex); return; }
+        Assert.Equal("본인이 올린 문서는 직권으로 처리할 수 없습니다. 결재 차례를 기다리거나 대표님께 요청해 주세요.", Assert.IsType<InvalidOperationException>(ex).Message);
+        Assert.Empty(db.Writes);
+    }
+
+    [Theory(DisplayName = "결함 20 직권 거절 글의 차례 — 급여 → 본인 문서 → 마지막 자리")]
+    [InlineData("payslip", "HOLDER", "급여명세서는")]
+    [InlineData("payslip", "PAYHOLDER", "본인이 올린 문서는")]
+    [InlineData("overtime", "HOLDER", "본인이 올린 문서는")]
+    public async Task Override_RefusalOrder(string docType, string who, string starts)
+    {
+        var db = new ScriptDb(Doc(docType, seq: 2, requester: who));   // 셋에 모두 걸리는 문서
+        Assert.StartsWith(starts, (await Assert.ThrowsAsync<InvalidOperationException>(() => Override(db, who))).Message);
+    }
+
     // ── 결함 21 ─────────────────────────────────────────────────────
 
     [Theory(DisplayName = "결함 21 초근 화면 처리 — 결재 문서를 먼저 닫고, 초근이 이미 처리됐으면 결재도 되돌림")]
@@ -170,6 +275,29 @@ public sealed class ApprovalLinkOrderTests
         employees.Verify(e => e.ResignAsync("T", "E", Day, It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Exactly(callsResign ? 1 : 0));
     }
 
+    /// <summary>칸 끝에 걸리는 이모지 셋: 두 조각짜리, 여러 자가 한 글자로 보이는 가족, 피부색이 붙은 손.</summary>
+    public static TheoryData<string, string> LongReasons => new()
+    {
+        { new string('가', 80), new string('가', 80) },
+        { new string('가', 81), new string('가', 80) },
+        { new string('가', 79) + "\U0001F600끝", new string('가', 79) + "\U0001F600" },
+        { new string('가', 78) + "\U0001F468\u200D\U0001F469\u200D\U0001F467끝", new string('가', 78) },
+        { new string('가', 79) + "\U0001F44D\U0001F3FD끝", new string('가', 79) },
+    };
+
+    [Theory(DisplayName = "결함 25 긴 사직 사유 — 사원 표에는 80자까지만 넘기고, 이모지를 반으로 자르지 않음")]
+    [MemberData(nameof(LongReasons))]
+    public async Task Accept_LongReason_Truncated(string reason, string expected)
+    {
+        var employees = new Mock<IEmployeeService>();
+        var db = new ScriptDb(sql =>
+            sql.Contains("FROM resignation_letters", StringComparison.Ordinal) ? Row(("ResignationId", "R"), ("EmployeeId", "E"), ("Status", "approved"), ("Reason", reason))
+            : sql.Contains("is_resigned AS IsResigned", StringComparison.Ordinal) ? Row(("IsResigned", false), ("ResignDate", Day))
+            : null);
+        await new ResignationService(db, employees.Object).AcceptAsync("R", new AcceptResignationRequest { ActualDate = Day }, "T", "BOSS");
+        employees.Verify(e => e.ResignAsync("T", "E", Day, expected, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     // ── 도우미 ──────────────────────────────────────────────────────
 
     private static Task<ProcessApprovalResult> Approve(ScriptDb db, string who)
@@ -179,12 +307,12 @@ public sealed class ApprovalLinkOrderTests
         => new ApprovalService(db, Mock.Of<IAuditService>())
             .ProcessAsync("A", new ProcessApprovalRequest { Action = "approved", Override = true }, "T", who, "누른 사람");
 
-    /// <summary>두 단계 결재 문서. 지금 차례의 결재자는 BOSS(퇴사), 마지막은 OWNER(대표). HOLDER 는 직권 권한자.</summary>
-    private static Func<string, DataTable?> Doc(string docType, int seq) => sql =>
+    /// <summary>두 단계 결재 문서. 지금 차례의 결재자는 BOSS(퇴사), 마지막은 OWNER(대표). HOLDER 는 직권 권한자, PAYHOLDER 는 「급여」 조회까지 있는 직권 권한자.</summary>
+    private static Func<string, DataTable?> Doc(string docType, int seq, string requester = "E") => sql =>
     {
         bool Has(string s) => sql.Contains(s, StringComparison.Ordinal);
         if (Has("total_lines AS TotalLines, doc_type"))
-            return Row(("Status", "pending"), ("CurrentSeq", seq), ("TotalLines", 2), ("DocType", docType), ("RefId", "R"), ("Title", "t"));
+            return Row(("Status", "pending"), ("CurrentSeq", seq), ("TotalLines", 2), ("DocType", docType), ("RefId", "R"), ("Title", "t"), ("RequesterId", requester), ("RequestedAt", RequestedAt));
         if (Has("AS AwayReason"))
         {
             var t = Row(("SeqNo", 1), ("ApproverId", "BOSS"), ("RoleName", "부장"), ("AwayReason", "퇴사"));
@@ -193,7 +321,8 @@ public sealed class ApprovalLinkOrderTests
         }
         if (Has("AS DelegateActive")) return Row(("ApproverId", "BOSS"), ("DelegateId", ""), ("DelegateActive", false));
         if (Has("SELECT u.is_parent")) return ScriptDb.Who switch { "OWNER" => Row(("p", 1)), _ => Row(("p", 0)) };
-        if (Has("APPROVAL_OVERRIDE")) return Row(("n", ScriptDb.Who == "HOLDER" ? 1 : 0));
+        if (Has("APPROVAL_OVERRIDE")) return Row(("n", ScriptDb.Who is "HOLDER" or "PAYHOLDER" ? 1 : 0));
+        if (Has("'PAYROLL'")) return Row(("n", ScriptDb.Who == "PAYHOLDER" ? 1 : 0));
         return null;
     };
 

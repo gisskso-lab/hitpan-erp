@@ -485,6 +485,12 @@ public class ApprovalService : IApprovalService
 
     public async Task<string> CreateApprovalAsync(CreateApprovalRequest request, string tenantId, string userId, string userName, CancellationToken ct = default)
     {
+        // 20261229 결함 18 — 업무 문서와 이어지는 종류는 업무 화면이 문서를 올릴 때 결재를 만든다(ApprovalTriggerHelper). 손으로는 만들지 않는다.
+        //   DB 는 대소문자와 끝 빈칸을 가리지 않으므로 맞춰서 본다.
+        request.DocType ??= string.Empty;
+        if (ApprovalLinkHelper.HasSource(request.DocType.Trim().ToLowerInvariant()))
+            throw new InvalidOperationException("이 종류의 결재는 해당 업무 화면에서 신청해 주세요. 신청하면 결재가 함께 올라갑니다.");
+
         await EnsureOpenAsync(ct);
 
         // 결재라인 조회
@@ -725,7 +731,7 @@ public class ApprovalService : IApprovalService
         return detail;
     }
 
-    /// <summary>신청자, 이 종류 결재선의 결재자와 기간 안 위임자, 이 문서를 결재한 사람, 대표, 직권 결재 권한자(대기 문서만)가 본다.</summary>
+    /// <summary>신청자, 이 종류 결재선의 결재자와 기간 안 위임자, 이 문서를 결재한 사람, 대표, 직권 결재 권한자(대신 결재할 수 있는 문서만)가 본다.</summary>
     private async Task<bool> CanViewAsync(string approvalId, string tenantId, string viewerEmployeeId, CancellationToken ct)
     {
         var related = await _db.ExecuteScalarAsync<int>(new CommandDefinition(
@@ -743,11 +749,12 @@ public class ApprovalService : IApprovalService
             new { TenantId = tenantId, ApprovalId = approvalId, EmployeeId = viewerEmployeeId }, cancellationToken: ct));
         if (related > 0 || await IsOwnerEmployeeAsync(tenantId, viewerEmployeeId, ct)) return true;
 
-        // 직권 결재 권한이 있으면 대기 중인 문서만 읽는다. 처리한 뒤에는 이력이 있어 위에서 통과한다.
-        return await HasOverridePermissionAsync(tenantId, viewerEmployeeId, ct)
-            && await _db.ExecuteScalarAsync<int>(new CommandDefinition(
-                "SELECT COUNT(*) FROM approval_documents WHERE tenant_id = @TenantId AND approval_id = @ApprovalId AND status = 'pending'",
-                new { TenantId = tenantId, ApprovalId = approvalId }, cancellationToken: ct)) > 0;
+        // 직권 결재 권한자는 대신 결재할 수 있는 대기 문서만 읽는다. 마지막 자리는 대표만 하므로 열지 않는다. 처리한 뒤에는 이력이 있어 위에서 통과한다.
+        var waitingDocType = await _db.ExecuteScalarAsync<string?>(new CommandDefinition(
+            "SELECT doc_type FROM approval_documents WHERE tenant_id = @TenantId AND approval_id = @ApprovalId AND status = 'pending' AND current_seq < total_lines",
+            new { TenantId = tenantId, ApprovalId = approvalId }, cancellationToken: ct));
+        return waitingDocType is not null
+            && await GetOverrideRightAsync(tenantId, viewerEmployeeId, waitingDocType, ct) == OverrideRight.Allowed;
     }
 
     /// <summary>
@@ -801,9 +808,9 @@ public class ApprovalService : IApprovalService
 
         // 현재 문서 조회 (RefId 추가 — NEW-A1: doc_type='leave' 최종처리 시 원본 leave_requests 동기화용)
         // 작(2026-08-13) 단계2: Title 추가 — 다음 결재자 알림 본문에 "무엇에 대한 결재인가" 를 담는다.
-        var doc = await _db.QueryFirstOrDefaultAsync<(string Status, int CurrentSeq, int TotalLines, string DocType, string RefId, string Title)>(
+        var doc = await _db.QueryFirstOrDefaultAsync<(string Status, int CurrentSeq, int TotalLines, string DocType, string RefId, string Title, string RequesterId, DateTime RequestedAt)>(
             new CommandDefinition(
-                "SELECT status AS Status, current_seq AS CurrentSeq, total_lines AS TotalLines, doc_type AS DocType, ref_id AS RefId, title AS Title FROM approval_documents WHERE approval_id = @ApprovalId AND tenant_id = @TenantId",
+                "SELECT status AS Status, current_seq AS CurrentSeq, total_lines AS TotalLines, doc_type AS DocType, ref_id AS RefId, title AS Title, requester_id AS RequesterId, requested_at AS RequestedAt FROM approval_documents WHERE approval_id = @ApprovalId AND tenant_id = @TenantId",
                 new { ApprovalId = approvalId, TenantId = tenantId }, cancellationToken: ct));
 
         // 봉합 (2026-06-20, APPR-02): 문서 미존재(QueryFirstOrDefault → default 튜플, Status=null)를
@@ -814,6 +821,8 @@ public class ApprovalService : IApprovalService
             throw new InvalidOperationException("이미 처리된 결재입니다.");
         if (request.ExpectedSeq is { } seen && seen != doc.CurrentSeq)
             throw new InvalidOperationException("그 사이 결재 차례가 바뀌었습니다. 목록을 다시 열어 확인해 주세요.");
+        if (request.ExpectedRequestedAt is { } seenAt && !IsSameRequestedAt(seenAt, doc.RequestedAt))
+            throw new InvalidOperationException("그 사이 다시 올라온 문서입니다. 목록을 다시 열어 바뀐 내용을 확인해 주세요.");
 
         // 결재 권한 확인 (현재 순서의 결재자 또는 위임자인지)
         // 봉합 (2026-06-23, 19차 P2 위임날짜 시간원 불일치): 종전엔 위임 유효기간을 C# DateTime.Today
@@ -855,8 +864,13 @@ public class ApprovalService : IApprovalService
             isDelegated = true;
             originalApproverId = line.ApproverId;
         }
-        else if (request.Override && await HasOverridePermissionAsync(tenantId, employeeId, ct))
+        else if (request.Override && await GetOverrideRightAsync(tenantId, employeeId, doc.DocType, ct) is var right and not OverrideRight.None)
         {
+            if (right == OverrideRight.PayrollViewNeeded)
+                throw new InvalidOperationException("급여명세서는 「급여」 조회 권한이 있어야 대신 결재할 수 있습니다. 대표님께 요청해 주세요.");
+            // 직권은 남의 자리를 대신하는 일이다. 올린 사람이 자기 문서의 확인을 스스로 넘기지 못한다. 자기 차례의 보통 결재는 위에서 지나간다.
+            if (doc.RequesterId == employeeId)
+                throw new InvalidOperationException("본인이 올린 문서는 직권으로 처리할 수 없습니다. 결재 차례를 기다리거나 대표님께 요청해 주세요.");
             if (doc.CurrentSeq >= doc.TotalLines)
                 throw new InvalidOperationException("마지막 결재는 대표만 할 수 있습니다.");
             overrideSeats = await ReadSeatsAsync(tenantId, doc.DocType, employeeId, doc.CurrentSeq, doc.CurrentSeq, ct);
@@ -1257,6 +1271,17 @@ public class ApprovalService : IApprovalService
     // 헬퍼
     // ═══════════════════════════════════════════
 
+    /// <summary>화면이 보던 「올린 때」가 지금 문서의 것과 같은가(20261229 결함 18).</summary>
+    /// <remarks>
+    /// 화면을 오가며 소수 자리가 깎일 수 있어 1초 안의 차이는 같은 것으로 본다. DB 에는 이 PC 의 시각이 적히므로,
+    /// 세계 표준시로 온 값은 이 PC 의 시각으로 바꿔 견준다. 다른 시간대 표시가 붙은 값은 읽을 때 이미 이 PC 의 시각으로 바뀌어 있다.
+    /// </remarks>
+    internal static bool IsSameRequestedAt(DateTime seen, DateTime stored)
+    {
+        if (seen.Kind == DateTimeKind.Utc) seen = seen.ToLocalTime();
+        return (seen - stored).Duration() < TimeSpan.FromSeconds(1);
+    }
+
     /// <summary>직권으로 넘기는 자리 하나. <c>Note</c> 가 null 이면 누른 사람 자신의 자리다.</summary>
     private sealed record OverrideSeat(int SeqNo, string? OriginalApproverId, bool IsDelegated, string? Note);
 
@@ -1311,6 +1336,39 @@ public class ApprovalService : IApprovalService
         return text.Length <= 500 ? text : text[..500];
     }
 
+    /// <summary>대표가 아닌 사람이 이 종류의 문서를 직권으로 다룰 수 있는가.</summary>
+    private enum OverrideRight
+    {
+        None,
+        /// <summary>직권 결재 권한은 있으나 급여명세서라서 「급여」 조회 권한이 더 있어야 한다.</summary>
+        PayrollViewNeeded,
+        Allowed,
+    }
+
+    private const string PayslipDocType = "payslip";
+
+    /// <summary>직권 결재 권한자의 판정 한 자리(20261229 결함 20 · 권한 확인). 상세와 처리가 함께 부르고, 목록은 같은 조건을 조회문에 넣는다.</summary>
+    private async Task<OverrideRight> GetOverrideRightAsync(string tenantId, string employeeId, string docType, CancellationToken ct)
+    {
+        if (!await HasOverridePermissionAsync(tenantId, employeeId, ct)) return OverrideRight.None;
+        return docType != PayslipDocType || await HasPayrollViewAsync(tenantId, employeeId, ct)
+            ? OverrideRight.Allowed
+            : OverrideRight.PayrollViewNeeded;
+    }
+
+    /// <summary>「급여」 조회 권한이 있는가. 메뉴 코드는 <c>PayrollController</c> · 권한 설정과 같은 <c>PAYROLL</c> 이다.</summary>
+    private async Task<bool> HasPayrollViewAsync(string tenantId, string employeeId, CancellationToken ct)
+        => await _db.ExecuteScalarAsync<int>(new CommandDefinition(
+            """
+            SELECT COUNT(*)
+              FROM employees e
+              INNER JOIN users u ON u.user_id = e.user_id AND u.tenant_id = e.tenant_id AND u.is_deleted = 0 AND u.is_active = 1
+              INNER JOIN user_permissions p ON p.tenant_id = e.tenant_id AND p.user_id = e.user_id
+             WHERE e.tenant_id = @TenantId AND e.employee_id = @EmployeeId
+               AND p.menu_code = 'PAYROLL' AND p.can_view = 1
+            """,
+            new { TenantId = tenantId, EmployeeId = employeeId }, cancellationToken: ct)) > 0;
+
     /// <summary>대표가 준 「직권 결재」 권한이 있는가(20261229 결함 20 · 권한 확인).</summary>
     private async Task<bool> HasOverridePermissionAsync(string tenantId, string employeeId, CancellationToken ct)
         => await _db.ExecuteScalarAsync<int>(new CommandDefinition(
@@ -1325,13 +1383,16 @@ public class ApprovalService : IApprovalService
             new { TenantId = tenantId, EmployeeId = employeeId }, cancellationToken: ct)) > 0;
 
     /// <summary>경비를 지출한 달이 마감됐으면 예외. 승인 거래 안에서 부른다(20261229 결함 17).</summary>
+    /// <remarks>
+    /// 아직 「대기」인 경비만 본다. 회계 화면에서 이미 승인된 옛 경비는 이번 승인이 장부에 아무것도 안 적고 결재만 닫으므로 마감과 상관없다.
+    /// </remarks>
     private async Task EnsureExpenseMonthOpenAsync(IDbTransaction tx, string tenantId, string expenseId, CancellationToken ct)
     {
         var spentOn = await _db.QueryFirstOrDefaultAsync<DateTime?>(new CommandDefinition(
             """
-            SELECT request_date FROM hr_expense_requests WHERE tenant_id = @TenantId AND request_id = @Id
+            SELECT request_date FROM hr_expense_requests WHERE tenant_id = @TenantId AND request_id = @Id AND status = 'pending'
             UNION ALL
-            SELECT expense_date FROM expenses WHERE tenant_id = @TenantId AND expense_id = @Id AND is_active = 1
+            SELECT expense_date FROM expenses WHERE tenant_id = @TenantId AND expense_id = @Id AND is_active = 1 AND approval_status = 'pending'
             """,
             new { TenantId = tenantId, Id = expenseId }, transaction: tx, cancellationToken: ct));
         if (spentOn is { } date)
@@ -1425,13 +1486,17 @@ public class ApprovalService : IApprovalService
         var isOwner = scope is "all" or "pending" && await IsOwnerEmployeeAsync(tenantId, employeeId, ct);
         // 20261229 결함 20 — 대표와 직권 권한자의 「대기」에는 회사의 대기 문서가 모두 보인다. 옆 메뉴 숫자(GetPendingAsync)는 내 차례만 센다.
         var canOverride = scope == "pending" && (isOwner || await HasOverridePermissionAsync(tenantId, employeeId, ct));
+        // 급여명세서는 「급여」 조회 권한이 있어야 직권 대상이다. 없으면 내 차례인 것만 남긴다.
+        var payslipHidden = canOverride && !isOwner && !await HasPayrollViewAsync(tenantId, employeeId, ct);
 
         // ── 필터1(scope) → WHERE 조건 ──
         // 🔴 completed 는 status='approved' 를 본다. 종전 GetCompletedAsync 는 이걸 안 봐서
         //    반려건과 아직 도는 중인 건까지 "완료" 에 섞였다(실측 확인). 그 결함의 봉합이다.
         var scopeSql = scope switch
         {
-            "pending" => canOverride ? "ad.status = 'pending'" : PendingCondition,
+            "pending" => payslipHidden ? OverridePendingWithoutPayslip
+                : canOverride ? "ad.status = 'pending'"
+                : PendingCondition,
             "completed" => CompletedCondition,
             // 🔴 requester_id 를 OR 로 넣는다. 1차에서 반려되면 내 이력이 없다 —
             //    신청자에게 안 보이면 "왜 안 오는지 모른다" 가 그대로 남는다.
@@ -1483,7 +1548,7 @@ public class ApprovalService : IApprovalService
         foreach (var d in list.Where(d => canOverride && !d.IsMyTurn))
         {
             d.OverrideFinishes = isOwner;
-            d.CanOverride = isOwner || d.CurrentSeq < d.TotalLines;   // 마지막 결재는 대표만
+            d.CanOverride = isOwner || (d.CurrentSeq < d.TotalLines && d.RequesterId != employeeId);   // 마지막 결재는 대표만, 자기가 올린 것은 못 넘긴다
         }
         return list;
     }
@@ -1509,6 +1574,8 @@ public class ApprovalService : IApprovalService
         """;
 
     private const string PendingCondition = "ad.status = 'pending' AND " + MyTurnExists;
+    private const string OverridePendingWithoutPayslip =
+        "ad.status = 'pending' AND (ad.doc_type <> '" + PayslipDocType + "' OR " + MyTurnExists + ")";
     private const string CompletedCondition = "ad.status = 'approved' AND " + MyHistoryExists;
     private const string RejectedCondition =
         "ad.status = 'rejected' AND (ad.requester_id = @EmployeeId OR " + MyHistoryExists + ")";

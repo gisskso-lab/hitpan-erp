@@ -157,12 +157,12 @@ public sealed class ApprovalService(HttpClient http, ILogger<ApprovalService> lo
     /// </para>
     /// </remarks>
     public async Task<ProcessApprovalResultModel> ProcessDetailedAsync(string approvalId, string action, string? comment = null, CancellationToken ct = default,
-        bool byOverride = false, int? expectedSeq = null)
+        bool byOverride = false, int? expectedSeq = null, DateTime? expectedRequestedAt = null)
     {
         try
         {
             using var r = await http.PostAsJsonAsync($"api/approval/documents/{Uri.EscapeDataString(approvalId)}/{(byOverride ? "override" : "process")}",
-                new { action, comment, expectedSeq }, ct);
+                new { action, comment, expectedSeq, expectedRequestedAt }, ct);
 
             if (!r.IsSuccessStatusCode)
                 return new ProcessApprovalResultModel { Ok = false, Error = ApiErrorText.Extract(await r.Content.ReadAsStringAsync(ct), (int)r.StatusCode) };
