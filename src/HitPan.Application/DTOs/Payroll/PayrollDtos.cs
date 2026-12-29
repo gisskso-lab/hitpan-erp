@@ -59,6 +59,9 @@ public sealed class PayrollSlipDto
 
     /// <summary>확정했는데 아직 지급할 수 없는 까닭(<see cref="PayrollPayBlock"/>). null = 지급할 수 있다.</summary>
     public string? PayBlock { get; set; }
+
+    /// <summary>지급이 막힌 까닭과 다음에 할 일. 화면이 [지급완료] 자리 대신 그대로 보인다.</summary>
+    public string? PayBlockText => PayBlock is null ? null : PayrollPayBlock.Describe(PayBlock);
 }
 
 /// <summary>

@@ -140,6 +140,30 @@ public sealed class PayslipMailGateTests
         Assert.Contains("NotApproved", judge);
     }
 
+    /// <summary>지급한 명세는 결재를 다시 묻지 않는다 — 지급 뒤에 결재를 켠 회사의 직원도 명세서를 받는다.</summary>
+    [Theory(DisplayName = "결함 67 확정한 명세는 승인되어야 나가고, 지급한 명세는 결재를 다시 묻지 않는다")]
+    [InlineData("confirmed", true, false, "not_approved")]
+    [InlineData("confirmed", true, true, null)]
+    [InlineData("confirmed", false, false, null)]
+    [InlineData("paid", true, false, null)]
+    [InlineData("draft", true, true, "not_confirmed")]
+    [InlineData("cancelled", true, true, "not_confirmed")]
+    public void 지급한_명세는_결재를_다시_묻지_않는다(string status, bool approvalRequired, bool approved, string? reason)
+    {
+        const System.Reflection.BindingFlags any = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
+        var service = typeof(HitPan.Application.Services.PayslipMailService);
+        var rowType = service.GetNestedType("SlipRow", any)!;
+        var row = Activator.CreateInstance(rowType)!;
+        rowType.GetProperty("Status")!.SetValue(row, status);
+        rowType.GetProperty("IsApproved")!.SetValue(row, approved);
+        rowType.GetProperty("Email")!.SetValue(row, "a@example.com");
+
+        var target = (HitPan.Application.DTOs.Payroll.PayslipSendTargetDto)
+            service.GetMethod("ToTarget", any)!.Invoke(null, new object[] { row, approvalRequired })!;
+
+        Assert.Equal((reason is null, reason), (target.CanSend, target.BlockReason));
+    }
+
     /// <summary>
     /// ⚠️ 결재를 <b>안 쓰는 회사</b>가 한 통도 못 보내면 안 된다(#20).
     /// </summary>

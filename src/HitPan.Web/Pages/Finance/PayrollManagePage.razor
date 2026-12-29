@@ -132,6 +132,11 @@ else
                     @* 휴직이 걸린 달은 표시한다 — 담당자가 그냥 지나치면 안 된다. *@
                     <MudText Typo="Typo.caption" Color="Color.Warning">휴직 있음</MudText>
                 }
+                @if (!string.IsNullOrWhiteSpace(context.PayBlockText))
+                {
+                    @* 지급이 막히면 [지급완료]가 없으므로 다음에 할 일을 여기서 알린다(20261229 결함 64). *@
+                    <MudText Typo="Typo.caption" Color="Color.Warning">@context.PayBlockText</MudText>
+                }
                 @if (context.IsVoided)
                 {
                     <MudText Typo="Typo.caption" Color="Color.Secondary">지급했다가 취소한 명세</MudText>
@@ -685,6 +690,13 @@ else
             yesText: "취소하기", cancelText: "돌아가기");
 
         if (confirmed != true) return;
+
+        // 매출취소 · 반품취소와 같은 확인 — 장부가 이미 움직인 명세다(20261229 결함 64).
+        if (item.Status == "paid" && !await StepUpDialog.RequestAsync(DialogService,
+                "지급한 급여입니다. 취소하시려면 패스워드 입력이 필요합니다"))
+        {
+            return;
+        }
 
         var (ok, message) = await PayrollSvc.CancelSlipAsync(item.SlipId);
         Snackbar.Add(message ?? (ok ? "취소했습니다." : "취소하지 못했습니다."),

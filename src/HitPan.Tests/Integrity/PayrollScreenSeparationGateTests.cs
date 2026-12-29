@@ -170,6 +170,24 @@ public sealed class PayrollScreenSeparationGateTests
         Assert.Equal(expected, string.Join(' ', shown.Where(s => s.Item1).Select(s => s.Item2)));
     }
 
+    /// <summary>지급이 막힌 명세에는 [지급완료]가 없으므로, 까닭과 다음에 할 일을 줄에 보인다.</summary>
+    [Fact(DisplayName = "결함 64 지급이 막히면 서버가 준 안내 글이 줄에 보이고, 지급한 급여의 취소는 비밀번호를 다시 묻는다")]
+    public void 막힌_까닭과_지급취소_본인확인()
+    {
+        var dto = new HitPan.Application.DTOs.Payroll.PayrollSlipDto { PayBlock = "missing" };
+        var json = System.Text.Json.JsonSerializer.Serialize(dto);
+        var m = System.Text.Json.JsonSerializer.Deserialize<HitPan.Web.Models.PayrollSlipModel>(json)!;
+        Assert.Contains("다시 확정하면 결재가 올라갑니다", m.PayBlockText);
+        dto.PayBlock = null;
+        Assert.Null(dto.PayBlockText);
+
+        var page = CodeLines(FinancePage());
+        Assert.Contains(">@context.PayBlockText</MudText>", page);
+        var cancel = page[page.IndexOf("private async Task CancelAsync(", StringComparison.Ordinal)..];
+        var ask = cancel.IndexOf("item.Status == \"paid\" && !await StepUpDialog.RequestAsync(", StringComparison.Ordinal);
+        Assert.InRange(ask, 0, cancel.IndexOf("PayrollSvc.CancelSlipAsync(", StringComparison.Ordinal));
+    }
+
     /// <summary>두 화면 모두 [명세서 받기]를 관리 권한과 상관없이 「받을 수 있는 상태」로만 그린다.</summary>
     [Fact(DisplayName = "결함 67 [명세서 받기] — 급여 관리 · 급여 조회 두 화면에 있고, 관리 권한 갈래 밖에 있음")]
     public void 명세서받기_두_화면()
