@@ -202,5 +202,13 @@ public sealed partial class AccessMapGateTests
         // 결함 30의 새 입구 둘, 결함 3에서 뺀다
         "950b3d89c56adf07",
         "aceb954facb44226",
+        // 20261229 DC-773 결함 4 — 범위는 StaffPermissionDoorGateTests.OwnRecords 가 본다
+        "340521b6725f1cc5",
+        "3ef113f99f904eb2",
+        "51ce4e56471b1c1d",
+        "92c44d5044a7292c",
+        "d4f901a0df023b05",
+        "df56eac8281e7d75",
+        "e5c35c8eae7a5844",
     };
 }

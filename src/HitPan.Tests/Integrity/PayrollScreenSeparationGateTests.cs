@@ -151,6 +151,61 @@ public sealed class PayrollScreenSeparationGateTests
     }
 
     // ══════════════════════════════════════════════════════════════════
+    //  ⑤ 단추 — 결함 64 · 67 (20261229)
+    // ══════════════════════════════════════════════════════════════════
+
+    /// <summary>상태와 결재에 따라 보이는 단추. 급여 관리 권한이 있는 사람의 화면이다.</summary>
+    [Theory(DisplayName = "결함 64 · 67 급여 단추 — 지급완료에도 [취소], 결재가 안 끝나면 [지급완료] 없음, 확정 · 지급완료면 [명세서 받기]")]
+    [InlineData("draft", null, "수정 확정 취소")]
+    [InlineData("confirmed", null, "지급 취소 받기")]
+    [InlineData("confirmed", "pending", "취소 받기")]
+    [InlineData("confirmed", "rejected", "수정 취소 받기")]
+    [InlineData("confirmed", "missing", "수정 취소 받기")]
+    [InlineData("paid", null, "취소 받기")]
+    [InlineData("cancelled", null, "")]
+    public void 급여_단추(string status, string? payBlock, string expected)
+    {
+        var m = new HitPan.Web.Models.PayrollSlipModel { Status = status, PayBlock = payBlock };
+        var shown = new[] { (m.CanEdit, "수정"), (m.CanConfirm, "확정"), (m.CanPay, "지급"), (m.CanCancel, "취소"), (m.CanDownload, "받기") };
+        Assert.Equal(expected, string.Join(' ', shown.Where(s => s.Item1).Select(s => s.Item2)));
+    }
+
+    /// <summary>지급이 막힌 명세에는 [지급완료]가 없으므로, 까닭과 다음에 할 일을 줄에 보인다.</summary>
+    [Fact(DisplayName = "결함 64 지급이 막히면 서버가 준 안내 글이 줄에 보이고, 지급한 급여의 취소는 비밀번호를 다시 묻는다")]
+    public void 막힌_까닭과_지급취소_본인확인()
+    {
+        var dto = new HitPan.Application.DTOs.Payroll.PayrollSlipDto { PayBlock = "missing" };
+        var json = System.Text.Json.JsonSerializer.Serialize(dto);
+        var m = System.Text.Json.JsonSerializer.Deserialize<HitPan.Web.Models.PayrollSlipModel>(json)!;
+        Assert.Contains("다시 확정하면 결재가 올라갑니다", m.PayBlockText);
+        dto.PayBlock = null;
+        Assert.Null(dto.PayBlockText);
+
+        var page = CodeLines(FinancePage());
+        Assert.Contains(">@context.PayBlockText</MudText>", page);
+        var cancel = page[page.IndexOf("private async Task CancelAsync(", StringComparison.Ordinal)..];
+        var ask = cancel.IndexOf("item.Status == \"paid\" && !await StepUpDialog.RequestAsync(", StringComparison.Ordinal);
+        Assert.InRange(ask, 0, cancel.IndexOf("PayrollSvc.CancelSlipAsync(", StringComparison.Ordinal));
+    }
+
+    /// <summary>두 화면 모두 [명세서 받기]를 관리 권한과 상관없이 「받을 수 있는 상태」로만 그린다.</summary>
+    [Fact(DisplayName = "결함 67 [명세서 받기] — 급여 관리 · 급여 조회 두 화면에 있고, 관리 권한 갈래 밖에 있음")]
+    public void 명세서받기_두_화면()
+    {
+        foreach (var page in new[] { CodeLines(FinancePage()), CodeLines(StaffPage()) })
+        {
+            Assert.Matches(new Regex(@"\n\s*@if \(context\.CanDownload\)\s*\{\s*<MudButton[^<]*DownloadSlipAsync\(context\)[^<]*명세서 받기</MudButton>"), page);
+            Assert.Single(Regex.Matches(page, "명세서 받기</MudButton>"));
+        }
+        // 관리 권한 갈래는 받기 단추 앞에서 닫혔어야 한다.
+        var finance = CodeLines(FinancePage());
+        var cell = finance[finance.IndexOf("<MudTd DataLabel=\"처리\">", StringComparison.Ordinal)..];
+        var before = cell[..cell.IndexOf("@if (context.CanDownload)", StringComparison.Ordinal)];
+        Assert.Contains("@if (_canManage)", before);
+        Assert.Equal(before.Count(c => c == '{'), before.Count(c => c == '}'));
+    }
+
+    // ══════════════════════════════════════════════════════════════════
     //  헬퍼
     // ══════════════════════════════════════════════════════════════════
 

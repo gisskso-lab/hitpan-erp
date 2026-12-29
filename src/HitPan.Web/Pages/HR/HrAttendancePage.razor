@@ -71,7 +71,7 @@
             </MudItem>
         </MudGrid>
         <MudText Typo="Typo.caption" Class="mt-1" Style="color:var(--hitpan-text-faint)">
-            대신 넣은 기록에는 처리한 사람이 함께 남습니다. 목록까지 보려면 인사 조회도 필요합니다.
+            대신 넣은 기록에는 처리한 사람이 함께 남습니다. 다른 직원의 목록까지 보려면 인사 조회도 필요합니다.
         </MudText>
         @if (_proxyNotice is not null)
         {
@@ -119,9 +119,17 @@
                     var row = context;
                     <span @onmouseenter="@(() => PreloadHistoryAsync(row))">
                         <MudTooltip Text="@SourceTooltip(row)">
+                            @if (_canViewHistory || _canEditCheckOut)
+                            {
                             <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined"
                                      Color="@(row.CheckOutSource == CooltimeScreenRules.SourceEdited ? Color.Info : Color.Warning)"
                                      OnClick="@(() => OpenCheckOutDialogAsync(row))">@sourceLabel</MudChip>
+                            }
+                            else
+                            {
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined"
+                                     Color="@(row.CheckOutSource == CooltimeScreenRules.SourceEdited ? Color.Info : Color.Warning)">@sourceLabel</MudChip>
+                            }
                         </MudTooltip>
                     </span>
                 }
@@ -181,7 +189,11 @@
             }
 
             <MudText Typo="Typo.subtitle2" Class="mt-4">고친 기록</MudText>
-            @if (_historyLoading)
+            @if (!_canViewHistory)
+            {
+                <MudText Typo="Typo.body2" Style="color:var(--hitpan-text-faint)">고친 기록은 「인사」 조회 권한이 있어야 볼 수 있습니다. 대표님께 요청해 주세요.</MudText>
+            }
+            else if (_historyLoading)
             {
                 <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mt-1" />
             }
@@ -274,6 +286,9 @@
         try
         {
             var auth = await AuthStateProvider.GetAuthenticationStateAsync();
+            // 결함 4 — 고친 기록은 「인사」 조회가 있어야 서버가 준다. 못 읽으면 안 부른다.
+            _canViewHistory = HitPan.Web.Helpers.AccountTypeHelper.IsTenantAdmin(auth.User)
+                || UsersLevelModel.CanViewOrUnknown(await new AccountLinkApi(Http, LinkLog).GetMyLevelAsync(), "HR") == true;
             // 결함 13 — 한 사람 권한 읽기는 대표만 부를 수 있어, 누구나 부르는 my-level 의 동작 표로 판정한다(대표는 늘 참).
             _proxyActions = await new AccountLinkApi(Http, LinkLog).GetMenuActionsAsync(AuthStateProvider, "HR_PROXY");
             _canProxy = _proxyActions.Create || _proxyActions.Update;
@@ -301,6 +316,7 @@
         {
             _canProxy = false;
             _canEditCheckOut = false;
+            _canViewHistory = false;
             _proxyActions = new();
             Console.Error.WriteLine($"[HrAttendancePage] 대리입력 권한 확인 실패: {ex.Message}");
         }
@@ -338,6 +354,7 @@
     //
     // ⚠️ 화면 판정(_canEditCheckOut · IsEditableSource)은 ★표시용★ — 서버가 권한과 대상(WHERE)을 다시 본다.
     private bool _canEditCheckOut;
+    private bool _canViewHistory;
     private bool _editOpen;
     private bool _editBusy;
     private bool _historyLoading;
@@ -369,7 +386,7 @@
         // 🆕 11/27 고침 차례(§273 V3) — 「고침」 행도 다시 고칠 수 있다(작은 창에 고치기 칸 · 매번 기록이 쌓임).
         CooltimeScreenRules.SourceEdited => _historyTip.TryGetValue(a.AttendanceId, out var tip)
             ? tip
-            : "인사담당이 고친 퇴근입니다. 누르면 고친 기록을 볼 수 있습니다."
+            : "인사담당이 고친 퇴근입니다." + (_canViewHistory ? " 누르면 고친 기록을 볼 수 있습니다." : "")
               + (_canEditCheckOut ? " 잘못 고쳤으면 다시 고칠 수 있습니다." : ""),
         CooltimeScreenRules.SourceCooltime => "자동 로그아웃되어 정시 퇴근 시각으로 적혔습니다."
             + (_canEditCheckOut ? " 누르면 고칠 수 있습니다." : ""),
@@ -386,7 +403,7 @@
         _editTime = a.CheckOut is { } co ? new TimeSpan(co.Hour, co.Minute, 0) : null;
         _history = new();
         _editOpen = true;
-        await LoadHistoryAsync(a);
+        if (_canViewHistory) await LoadHistoryAsync(a);
     }
 
     private void CloseCheckOutDialog() => _editOpen = false;
@@ -405,7 +422,7 @@
 
     private async Task PreloadHistoryAsync(AttendanceModel a)
     {
-        if (a.CheckOutSource != CooltimeScreenRules.SourceEdited || _historyTip.ContainsKey(a.AttendanceId)) return;
+        if (!_canViewHistory || a.CheckOutSource != CooltimeScreenRules.SourceEdited || _historyTip.ContainsKey(a.AttendanceId)) return;
         var (ok, items) = await HrSvc.GetCheckOutHistoryAsync(a.AttendanceId);
         if (ok && items.Count > 0)
         {
@@ -481,15 +498,15 @@
 
     private async Task CheckInAsync()
     {
-        var ok = await HrSvc.CheckInAsync();
+        var (ok, msg) = await HrSvc.CheckInWithReasonAsync();
         if (ok) { Snackbar.Add("출근 완료", Severity.Success); await LoadAsync(); StateHasChanged(); }
-        else Snackbar.Add("출근 실패 — 이미 출근했거나 권한이 없습니다.", Severity.Error);
+        else Snackbar.Add(msg, Severity.Error);   // 서버가 준 까닭 그대로(결함 4)
     }
 
     private async Task CheckOutAsync()
     {
-        var ok = await HrSvc.CheckOutAsync();
+        var (ok, msg) = await HrSvc.CheckOutWithReasonAsync();
         if (ok) { Snackbar.Add("퇴근 완료", Severity.Success); await LoadAsync(); StateHasChanged(); }
-        else Snackbar.Add("퇴근 실패 — 출근 기록이 없습니다.", Severity.Error);
+        else Snackbar.Add(msg, Severity.Error);
     }
 }

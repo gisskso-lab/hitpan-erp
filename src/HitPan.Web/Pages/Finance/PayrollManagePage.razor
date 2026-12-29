@@ -56,8 +56,9 @@
 
         @if (_slips is { Count: > 0 })
         {
+            var live = _slips.Where(s => s.Status != "cancelled").ToList();   // 취소한 명세는 안 센다(결함 64)
             <MudText Typo="Typo.caption" Color="Color.Secondary">
-                @_slips.Count 명 · 실지급 합계 <b>@_slips.Sum(s => s.NetPayment).ToString("#,0")</b>원
+                @live.Count 명 · 실지급 합계 <b>@live.Sum(s => s.NetPayment).ToString("#,0")</b>원
             </MudText>
         }
     </div>
@@ -120,12 +121,25 @@ else
             <MudTd DataLabel="진행">
                 <MudChip T="string" Size="Size.Small" Variant="Variant.Text"
                          Color="@ToColor(context.StatusColor)">@context.StatusDisplay</MudChip>
+                @if (context.PayBlock is not null)
+                {
+                    <MudText Typo="Typo.caption" Color="Color.Warning">@context.PayBlockDisplay</MudText>
+                }
             </MudTd>
             <MudTd DataLabel="비고">
                 @if (context.HasAbsence)
                 {
                     @* 휴직이 걸린 달은 표시한다 — 담당자가 그냥 지나치면 안 된다. *@
                     <MudText Typo="Typo.caption" Color="Color.Warning">휴직 있음</MudText>
+                }
+                @if (!string.IsNullOrWhiteSpace(context.PayBlockText))
+                {
+                    @* 지급이 막히면 [지급완료]가 없으므로 다음에 할 일을 여기서 알린다(20261229 결함 64). *@
+                    <MudText Typo="Typo.caption" Color="Color.Warning">@context.PayBlockText</MudText>
+                }
+                @if (context.IsVoided)
+                {
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">지급했다가 취소한 명세</MudText>
                 }
                 @if (!string.IsNullOrWhiteSpace(context.Memo))
                 {
@@ -161,8 +175,9 @@ else
                         }
                     </div>
                 }
-                else
+                @if (context.CanDownload)
                 {
+                    @* 20261229 결함 67 — 급여를 관리하는 사람에게도 보인다. 전에는 관리 권한이 없을 때만 그렸다. *@
                     @* 🔴 여기는 ★회계★ 화면이다 — 경리가 전 직원 명세서를 다룬다.
                          직원 본인 조회는 그룹웨어 /hr/payroll 이 따로 한다(그 화면은 본인 것만 나온다).
 
@@ -668,13 +683,23 @@ else
     private async Task CancelAsync(PayrollSlipModel item)
     {
         var confirmed = await DialogService.ShowMessageBoxAsync("급여 취소",
-            $"{item.EmployeeName} 님의 {item.PeriodDisplay} 급여 명세를 취소합니까?",
+            item.Status == "paid"
+                ? $"{item.EmployeeName} 님의 {item.PeriodDisplay} 급여는 이미 지급 처리했습니다. 취소하면 회계장부에 반대 기록이 남고, "
+                  + "이 달은 새 명세로 다시 등록합니다. 취소합니까?"
+                : $"{item.EmployeeName} 님의 {item.PeriodDisplay} 급여 명세를 취소합니까?",
             yesText: "취소하기", cancelText: "돌아가기");
 
         if (confirmed != true) return;
 
+        // 매출취소 · 반품취소와 같은 확인 — 장부가 이미 움직인 명세다(20261229 결함 64).
+        if (item.Status == "paid" && !await StepUpDialog.RequestAsync(DialogService,
+                "지급한 급여입니다. 취소하시려면 패스워드 입력이 필요합니다"))
+        {
+            return;
+        }
+
         var (ok, message) = await PayrollSvc.CancelSlipAsync(item.SlipId);
-        Snackbar.Add(ok ? "취소했습니다." : message ?? "취소하지 못했습니다.",
+        Snackbar.Add(message ?? (ok ? "취소했습니다." : "취소하지 못했습니다."),
             ok ? Severity.Success : Severity.Error);
 
         if (ok) await LoadAsync();

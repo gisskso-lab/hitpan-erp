@@ -207,6 +207,16 @@ public sealed class ChatDocumentColumnGuardTests
         Assert.Contains(condition, code[start..code.IndexOf("\"\"\"", start, StringComparison.Ordinal)]);
     }
 
+    /// <summary>🔴 20261229 결함 9 — 권한 확인. 급여명세서 갈래는 내 명세 목록과 같은 상태만 준다. 실제 결과는 G-17(DB 게이트)이 본다.</summary>
+    [Fact]
+    public void 급여명세서_갈래는_확정한_것만_준다()
+    {
+        var code = ReadSource("src", "HitPan.Application", "Services", "ChatService.cs");
+        var start = code.IndexOf("SELECT 'payroll' AS RefType", StringComparison.Ordinal);
+        Assert.True(start > 0, "급여명세서 갈래 쿼리를 찾아야 한다");
+        Assert.Contains("AND status IN ('confirmed','paid')", code[start..code.IndexOf("\"\"\"", start, StringComparison.Ordinal)]);
+    }
+
     /// <summary>
     /// 🔴 문서 목록은 <b>내 것만</b> 나와야 한다 — 이 목록이 권한 판정도 겸한다.
     /// </summary>

@@ -397,10 +397,21 @@ else
                             <MudText Style="font-size:12px">@perm.MenuName</MudText>
                             <div style="display:flex;gap:2px">
                                 <MudCheckBox T="bool" @bind-Value="perm.CanView" Dense="true" Color="Color.Primary" />
+                                @if (!HitPan.Web.Helpers.StaffViewRule.ViewOnlyMenu(perm.MenuCode))
+                                {
                                 <MudCheckBox T="bool" @bind-Value="perm.CanCreate" Dense="true" Color="Color.Primary" />
                                 <MudCheckBox T="bool" @bind-Value="perm.CanUpdate" Dense="true" Color="Color.Primary" />
                                 <MudCheckBox T="bool" @bind-Value="perm.CanDelete" Dense="true" Color="Color.Primary" />
                                 <MudCheckBox T="bool" @bind-Value="perm.CanExport" Dense="true" Color="Color.Primary" />
+                                }
+                                else
+                                {
+                                    @for (var blank = 0; blank < 4; blank++)
+                                    {
+                                        @* 자리만 채운다 — 「조회」 칸이 다른 줄과 같은 자리에 오게 *@
+                                        <MudCheckBox T="bool" Value="false" Disabled="true" Dense="true" Style="visibility:hidden" aria-hidden="true" />
+                                    }
+                                }
                             </div>
                         </div>
                         @if (HitPan.Web.Helpers.StaffViewRule.MenuRowNote(perm.MenuCode) is { } rowNote)

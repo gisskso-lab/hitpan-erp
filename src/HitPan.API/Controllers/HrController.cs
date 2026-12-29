@@ -1,4 +1,5 @@
 using HitPan.API.Authorization;
+using HitPan.API.Security;
 using HitPan.Application.DTOs.Employee;
 using HitPan.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
@@ -13,17 +14,34 @@ namespace HitPan.API.Controllers;
 public class HrController : ControllerBase
 {
     private readonly IHrService _svc;
-    public HrController(IHrService svc) => _svc = svc;
+    private readonly IPermissionService _permission;
+    private readonly ILogger<HrController> _logger;
+
+    public HrController(IHrService svc, IPermissionService permission, ILogger<HrController> logger)
+    {
+        _svc = svc;
+        _permission = permission;
+        _logger = logger;
+    }
+
+    // ── 20261229 DC-773 결함 4 · 6 — 권한 확인 ──
+    // 자기 출퇴근 · 초과근무 · 경비는 권한 없이 된다. 그래서 이 일곱 함수는 표식 대신 함수 안에서 범위를 정한다.
+    //   목록 = StaffScope(「인사」 조회면 모두, 아니면 본인) · 쓰기와 경비 목록 = 로그인 정보의 사원번호만.
+    // 표식을 떼는 것과 범위를 정하는 것은 한 몸이다 — 하나만 바꾸면 시험(StaffPermissionDoorGateTests.OwnRecords)이 막는다.
+
+    /// <summary>이어진 사원이 없는 계정의 답. 까닭과 할 일을 함께 알린다.</summary>
+    private BadRequestObjectResult NoEmployee() =>
+        BadRequest(new { message = "이 계정에 연결된 사원이 없어 할 수 없습니다. 「사원관리」에서 사원과 계정을 연결하면 쓸 수 있습니다." });
 
     // ── 출퇴근 ──
 
     [HttpGet("attendance")]
-    [RequirePermission("HR", "view")]
     public async Task<IActionResult> GetAttendance([FromQuery] DateTime? from, [FromQuery] DateTime? to, [FromQuery] string? employeeId, CancellationToken ct)
     {
         var tid = HttpContext.Items["TenantId"]?.ToString();
         if (string.IsNullOrEmpty(tid)) return Forbid();
-        return Ok(await _svc.GetAttendanceAsync(tid, from, to, employeeId, ct));
+        var scope = await StaffScope.ResolveAsync(HttpContext, _permission, "HR", _logger, ct);
+        return Ok(await _svc.GetAttendanceAsync(tid, from, to, scope.SeesAll ? employeeId : null, scope.SeesAll, scope.EmployeeId, ct));
     }
 
     // 봉합 (2026-06-22, 13차 축7 P1 — 7차 A-P0-1 HR 모듈 누락분): HR 근태/초과근무/경비는 employee_id
@@ -31,25 +49,39 @@ public class HrController : ControllerBase
     //   Items["UserId"](user_id, employee_id 와 별개 GUID)를 넘겨, 목록 조회 JOIN 영구 미매치 → 사원명 NULL,
     //   CheckOut 본인조회 "출근 기록 없음" 오류였다. 결재 모듈(7차 봉합)과 동일하게 Items["EmployeeId"] 사용.
     [HttpPost("check-in")]
-    [RequirePermission("HR", "create")]
     public async Task<IActionResult> CheckIn([FromBody] CheckInOutRequest req, CancellationToken ct)
     {
         var tid = HttpContext.Items["TenantId"]?.ToString();
         var eid = HttpContext.Items["EmployeeId"]?.ToString();
-        if (string.IsNullOrEmpty(tid) || string.IsNullOrEmpty(eid)) return Forbid();
-        var id = await _svc.CheckInAsync(tid, eid, req, ct);
-        return Ok(new { id, message = "출근 완료" });
+        if (string.IsNullOrEmpty(tid)) return Forbid();
+        if (string.IsNullOrEmpty(eid)) return NoEmployee();
+        try
+        {
+            var id = await _svc.CheckInAsync(tid, eid, req, ct);
+            return Ok(new { id, message = "출근 완료" });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });   // 「오늘 이미 출근 처리되었습니다.」 같은 까닭을 그대로 전한다
+        }
     }
 
     [HttpPost("check-out")]
-    [RequirePermission("HR", "update")]
     public async Task<IActionResult> CheckOut(CancellationToken ct)
     {
         var tid = HttpContext.Items["TenantId"]?.ToString();
         var eid = HttpContext.Items["EmployeeId"]?.ToString();
-        if (string.IsNullOrEmpty(tid) || string.IsNullOrEmpty(eid)) return Forbid();
-        await _svc.CheckOutAsync(tid, eid, ct);
-        return Ok(new { message = "퇴근 완료" });
+        if (string.IsNullOrEmpty(tid)) return Forbid();
+        if (string.IsNullOrEmpty(eid)) return NoEmployee();
+        try
+        {
+            await _svc.CheckOutAsync(tid, eid, ct);
+            return Ok(new { message = "퇴근 완료" });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
     }
 
     // ── 🔴 대리 근태 (작10 A) ──────────────────────────────────────────────
@@ -143,28 +175,28 @@ public class HrController : ControllerBase
     // ── 초과근무 ──
 
     [HttpGet("overtime")]
-    [RequirePermission("HR", "view")]
     public async Task<IActionResult> GetOvertime([FromQuery] DateTime? from, [FromQuery] DateTime? to, CancellationToken ct)
     {
         var tid = HttpContext.Items["TenantId"]?.ToString();
         if (string.IsNullOrEmpty(tid)) return Forbid();
-        return Ok(await _svc.GetOvertimeAsync(tid, from, to, ct));
+        var scope = await StaffScope.ResolveAsync(HttpContext, _permission, "HR", _logger, ct);
+        return Ok(await _svc.GetOvertimeAsync(tid, from, to, scope.SeesAll, scope.EmployeeId, ct));
     }
 
     [HttpPost("overtime")]
-    [RequirePermission("HR", "create")]
     public async Task<IActionResult> CreateOvertime([FromBody] CreateOvertimeRequest req, CancellationToken ct)
     {
         var tid = HttpContext.Items["TenantId"]?.ToString();
         var eid = HttpContext.Items["EmployeeId"]?.ToString();
-        if (string.IsNullOrEmpty(tid) || string.IsNullOrEmpty(eid)) return Forbid();
+        if (string.IsNullOrEmpty(tid)) return Forbid();
+        if (string.IsNullOrEmpty(eid)) return NoEmployee();
         var id = await _svc.CreateOvertimeAsync(req, tid, eid, ct);
         return Created($"/api/hr/overtime/{id}", new { id });
     }
 
     // 봉합 (2026-06-23, 19차): 초과근무 승인/반려 — 신청만 되고 승인 경로가 없던 워크플로우 끊김 봉합.
     [HttpPost("overtime/{id}/approve")]
-    [RequirePermission("HR", "update")]
+    [Authorize(Policy = "TenantAdminOnly")]   // 20261229 결함 6 — 연차 승인과 같은 문
     public async Task<IActionResult> ApproveOvertime(string id, [FromBody] OvertimeApproveRequest req, CancellationToken ct)
     {
         var tid = HttpContext.Items["TenantId"]?.ToString();
@@ -197,9 +229,8 @@ public class HrController : ControllerBase
     /// (<c>HrService.GetHrExpensesAsync</c> 는 <c>employeeId</c> 가 비면 필터를 안 건다).
     /// </para>
     /// <para>
-    /// <c>[RequirePermission("HR","view")]</c> 하나로는 못 막는다 — 그건 <b>"HR 화면을 볼 수 있나"</b> 이지
-    /// <b>"누구 것을 볼 수 있나"</b> 가 아니다. 경비를 올리는 직원은 <b>당연히 이 권한이 있어야</b> 하므로,
-    /// 그 직원이 <c>employeeId</c> 없이 부르면 남의 경비가 그대로 보였다.
+    /// 메뉴 권한은 <b>"화면을 볼 수 있나"</b> 이지 <b>"누구 것을 볼 수 있나"</b> 가 아니다.
+    /// 그래서 20261229(결함 4)부터 권한 표식 없이, 범위만 본인으로 고정한다.
     /// </para>
     /// <para>
     /// 🔴 <b>급여는 진작 막고 있었다</b>(<c>PayrollController.ResolveScopeAsync</c>, 8/13 사장님 지시
@@ -213,12 +244,12 @@ public class HrController : ControllerBase
     /// </para>
     /// </remarks>
     [HttpGet("expense-requests")]
-    [RequirePermission("HR", "view")]
     public async Task<IActionResult> GetHrExpenses(CancellationToken ct)
     {
         var tid = HttpContext.Items["TenantId"]?.ToString();
         var eid = HttpContext.Items["EmployeeId"]?.ToString();
-        if (string.IsNullOrEmpty(tid) || string.IsNullOrEmpty(eid)) return Forbid();
+        if (string.IsNullOrEmpty(tid)) return Forbid();
+        if (string.IsNullOrEmpty(eid)) return Ok(Array.Empty<HrExpenseRequestDto>());   // 이어진 사원이 없으면 내 것도 없다
 
         // 🔴 화면이 보내온 값을 아예 받지 않는다. 파라미터 자체를 없앴다 —
         //   받아서 무시하면 다음 사람이 "왜 안 먹지" 하고 되살릴 수 있다.
@@ -238,12 +269,12 @@ public class HrController : ControllerBase
     /// 결재를 안 쓰는 회사도 정상 운영이다. 다만 <b>그 사실을 감추지 않는다.</b>
     /// </remarks>
     [HttpPost("expense-requests")]
-    [RequirePermission("HR", "create")]
     public async Task<IActionResult> CreateHrExpense([FromBody] CreateHrExpenseRequest req, CancellationToken ct)
     {
         var tid = HttpContext.Items["TenantId"]?.ToString();
         var eid = HttpContext.Items["EmployeeId"]?.ToString();
-        if (string.IsNullOrEmpty(tid) || string.IsNullOrEmpty(eid)) return Forbid();
+        if (string.IsNullOrEmpty(tid)) return Forbid();
+        if (string.IsNullOrEmpty(eid)) return NoEmployee();
 
         try
         {

@@ -89,19 +89,30 @@ public sealed class PayrollController : ControllerBase
     /// <remarks>
     /// 🔴 화면이 보내온 <c>employeeId</c> 를 믿지 않는다 — 주소창에 남의 id 를 넣으면 그대로 새 나간다.
     /// </remarks>
-    private async Task<(bool Allowed, string? ScopedEmployeeId)> ResolveScopeAsync(string? requested)
+    private async Task<(bool Allowed, string? ScopedEmployeeId, bool SelfOnly)> ResolveScopeAsync(string? requested)
     {
         if (await CanSeeOthersAsync().ConfigureAwait(false))
         {
-            return (true, requested);   // 전 직원 또는 요청한 한 사람
+            return (true, requested, false);   // 전 직원 또는 요청한 한 사람
         }
 
         var me = CurrentEmployeeId();
-        if (string.IsNullOrEmpty(me)) return (false, null);
+        if (string.IsNullOrEmpty(me)) return (false, null, true);
 
         // 🔴 요청을 무시하고 본인으로 덮는다.
-        return (true, me);
+        return (true, me, true);
     }
+
+    /// <summary>
+    /// 20261229 결함 9 — 본인에게 보이는 것은 확정 · 지급완료뿐이다(작성중 · 취소는 담당자와 대표만).
+    /// 급여와 퇴직금, 목록 · 한 건 · 명세서 받기가 모두 이 판정 하나를 쓴다.
+    /// </summary>
+    private static bool VisibleToSelf(string? status) =>
+        status is PayrollStatusLabels.Confirmed or PayrollStatusLabels.Paid;
+
+    /// <summary>없는 명세와 아직 본인에게 보이지 않는 명세의 답은 같다.</summary>
+    private NotFoundObjectResult NoSlip() =>
+        NotFound(new { message = "급여 명세가 없습니다. 회사에서 확정한 명세만 볼 수 있습니다." });
 
     // ───────────────────────────────────────────────────────────────
     // 급여 명세
@@ -129,14 +140,16 @@ public sealed class PayrollController : ControllerBase
             var self = CurrentEmployeeId();
             if (string.IsNullOrEmpty(self)) return Ok(Array.Empty<PayrollSlipDto>()); // 이어진 사원이 없으면 내 명세도 없다
             var (my, mm) = Normalize(year, month);
-            return Ok(await _service.GetSlipsAsync(tenantId, my, mm, self, ct).ConfigureAwait(false));
+            var own = await _service.GetSlipsAsync(tenantId, my, mm, self, ct).ConfigureAwait(false);
+            return Ok(own.Where(s => VisibleToSelf(s.Status)).ToList());
         }
 
-        var (allowed, scoped) = await ResolveScopeAsync(employeeId).ConfigureAwait(false);
+        var (allowed, scoped, selfOnly) = await ResolveScopeAsync(employeeId).ConfigureAwait(false);
         if (!allowed) return Forbid();
 
         var (y, m) = Normalize(year, month);
         var list = await _service.GetSlipsAsync(tenantId, y, m, scoped, ct).ConfigureAwait(false);
+        if (selfOnly) list = list.Where(s => VisibleToSelf(s.Status)).ToList();
         return Ok(list);
     }
 
@@ -154,14 +167,17 @@ public sealed class PayrollController : ControllerBase
         if (string.IsNullOrEmpty(tenantId)) return Forbid();
 
         var dto = await _service.GetSlipAsync(tenantId, slipId, ct).ConfigureAwait(false);
-        if (dto is null) return NotFound();
+        if (dto is null) return NoSlip();
 
         // 🔴 남의 급여면 막는다. 본인 것이거나, 남의 것을 볼 수 있는 사람이어야 한다.
-        if (!await CanSeeOthersAsync().ConfigureAwait(false)
-            && dto.EmployeeId != CurrentEmployeeId())
+        var seesOthers = await CanSeeOthersAsync().ConfigureAwait(false);
+        if (!seesOthers && dto.EmployeeId != CurrentEmployeeId())
         {
             return Forbid();
         }
+
+        // 결함 9 — 목록과 같은 판정. 확정 전이면 없는 것과 같은 답을 준다.
+        if (!seesOthers && !VisibleToSelf(dto.Status)) return NoSlip();
 
         return Ok(dto);
     }
@@ -251,7 +267,7 @@ public sealed class PayrollController : ControllerBase
         }
     }
 
-    /// <summary>취소.</summary>
+    /// <summary>취소. 지급한 명세면 회계장부에 반대 기록이 남는다.</summary>
     [HttpPost("slips/{slipId}/cancel")]
     [RequirePermission(Menu, "delete")]
     public async Task<IActionResult> CancelSlip(string slipId, CancellationToken ct)
@@ -261,8 +277,8 @@ public sealed class PayrollController : ControllerBase
 
         try
         {
-            await _service.CancelSlipAsync(tenantId, Actor(), slipId, ct).ConfigureAwait(false);
-            return Ok(new { ok = true });
+            var notice = await _service.CancelSlipAsync(tenantId, Actor(), slipId, ct).ConfigureAwait(false);
+            return Ok(new { ok = true, message = notice });
         }
         catch (InvalidOperationException ex)
         {
@@ -287,10 +303,11 @@ public sealed class PayrollController : ControllerBase
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
         if (string.IsNullOrEmpty(tenantId)) return Forbid();
 
-        var (allowed, scoped) = await ResolveScopeAsync(employeeId).ConfigureAwait(false);
+        var (allowed, scoped, selfOnly) = await ResolveScopeAsync(employeeId).ConfigureAwait(false);
         if (!allowed) return Forbid();
 
         var list = await _service.GetSeveranceListAsync(tenantId, scoped, ct).ConfigureAwait(false);
+        if (selfOnly) list = list.Where(s => VisibleToSelf(s.Status)).ToList();
         return Ok(list);
     }
 
@@ -389,15 +406,18 @@ public sealed class PayrollController : ControllerBase
         if (string.IsNullOrEmpty(tenantId)) return Forbid();
 
         var dto = await _service.GetSlipAsync(tenantId, slipId, ct).ConfigureAwait(false);
-        if (dto is null) return NotFound();
+        if (dto is null) return NoSlip();
 
         // 🔴 남의 급여면 막는다. GetSlip 과 같은 판정이다 —
         //    조회만 막고 PDF 를 열어두면 막은 것이 아니다.
-        if (!await CanSeeOthersAsync().ConfigureAwait(false)
-            && dto.EmployeeId != CurrentEmployeeId())
+        var seesOthers = await CanSeeOthersAsync().ConfigureAwait(false);
+        if (!seesOthers && dto.EmployeeId != CurrentEmployeeId())
         {
             return Forbid();
         }
+
+        // 결함 9 — 목록과 같은 판정. 확정 전이면 없는 것과 같은 답을 준다.
+        if (!seesOthers && !VisibleToSelf(dto.Status)) return NoSlip();
 
         // 🔴 발송 기준과 같은 관문을 통과해야 받을 수 있다(확정 + 필요 시 결재 승인).
         var (canGet, reason) = await _payslipMail
