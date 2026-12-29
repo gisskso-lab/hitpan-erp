@@ -329,7 +329,7 @@ public sealed class ChainIntegrityCheckGateTests
               receipt_no varchar(30) NULL, po_id varchar(36) NULL, partner_id varchar(36) NULL,
               receipt_date date NOT NULL, status varchar(20) NOT NULL DEFAULT 'draft',
               total_amount decimal(15,2) NOT NULL DEFAULT 0,
-              vat_amount decimal(15,2) NOT NULL DEFAULT 0
+              vat_amount decimal(15,2) NOT NULL DEFAULT 0, source_type varchar(20) NULL
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
             """);
         Exec(db, """
