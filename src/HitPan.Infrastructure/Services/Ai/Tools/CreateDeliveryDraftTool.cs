@@ -98,7 +98,7 @@ public sealed class CreateDeliveryDraftTool : IHitpanTool
             {
                 return ToolResult.Fail("각 품목은 이름·수량(>0)·단가(>0)가 필요합니다.");
             }
-            var supply = Math.Round(qty * unitPrice, 0);
+            var supply = LineTax.SupplyOf(qty, unitPrice);
             // 이름만 알고 면세인지는 모른다. 과세로 셈해 넘기면 저장할 때 면세 · 영세 품목의 세금은 0으로, 1원 미만은 회사의 끝전 설정대로 바로잡힌다(결함 49).
             var vat = LineTax.VatOf(supply, taxType: null, LineTax.Round);
             items.Add(new CreateDeliveryItemRequest

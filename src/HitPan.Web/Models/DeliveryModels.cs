@@ -32,7 +32,7 @@ public sealed class DeliveryLineModel
     }
 
     public decimal UnitPrice { get; set; }
-    public decimal Amount => decimal.Round(Quantity * UnitPrice, 2, MidpointRounding.AwayFromZero);
+    public decimal Amount => LineTax.SupplyOf(Quantity, UnitPrice);
     /// <summary>품목의 세금 구분. 비어 있으면 과세로 셈한다(20261229 결함 49). 채우는 곳은 품목 고르기와 <c>LineTaxType</c>.</summary>
     public string? TaxType { get; set; }
 

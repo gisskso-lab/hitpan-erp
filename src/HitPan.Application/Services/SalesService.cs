@@ -53,6 +53,7 @@ public class SalesService : ISalesService
             _db, _currentTenant.TenantId, request.Items.Select(x => x.ItemId), null, ct);
 
         // 20261229 결함 49 — 화면이 보낸 세금을 품목의 세금 구분에 맞춘다. 전표 합은 아래에서 이 줄들로 셈한다.
+        foreach (var x in request.Items) x.SupplyAmount = LineTax.WonSupply(x.SupplyAmount);   // 20261230 D9 2번 — 공급가도 줄마다 원 단위
         var lineVats = await LineTaxNormalizer.NormalizeVatAsync(
             _db, null, _currentTenant.TenantId!, request.Items.Select(x => new LineTaxInput(x.ItemId, x.SupplyAmount, x.VatAmount)).ToList(), ct);
         for (var i = 0; i < request.Items.Count; i++) request.Items[i].VatAmount = lineVats[i];
@@ -251,6 +252,7 @@ public class SalesService : ISalesService
         }
 
         // 20261229 결함 49 — 화면이 보낸 세금을 품목의 세금 구분에 맞춘다. 전표 합은 아래에서 이 줄들로 셈한다.
+        foreach (var x in request.Items) x.SupplyAmount = LineTax.WonSupply(x.SupplyAmount);   // 20261230 D9 2번 — 공급가도 줄마다 원 단위
         var lineVats = await LineTaxNormalizer.NormalizeVatAsync(
             _db, null, _currentTenant.TenantId!, request.Items.Select(x => new LineTaxInput(x.ItemId, x.SupplyAmount, x.VatAmount)).ToList(), ct);
         for (var i = 0; i < request.Items.Count; i++) request.Items[i].VatAmount = lineVats[i];
@@ -978,6 +980,7 @@ public class SalesService : ISalesService
         await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tenantId, dto.OrderDate, ct);
 
         // 20261229 결함 49 — 화면이 보낸 세금을 품목의 세금 구분에 맞춘다. 전표 합은 아래에서 이 줄들로 셈한다.
+        foreach (var x in dto.Items) x.Amount = LineTax.WonSupply(x.Amount);   // 20261230 D9 2번 — 공급가도 줄마다 원 단위
         var lineVats = await LineTaxNormalizer.NormalizeVatAsync(
             _db, null, tenantId, dto.Items.Select(x => new LineTaxInput(x.ItemId, x.Amount, x.VatAmount)).ToList(), ct);
         for (var i = 0; i < dto.Items.Count; i++) dto.Items[i].VatAmount = lineVats[i];
@@ -1808,9 +1811,9 @@ public class SalesService : ISalesService
                 ItemId = x.ItemId,
                 Qty = x.OrderedQty - x.DeliveredQty,
                 UnitPrice = x.UnitPrice,
-                SupplyAmount = (x.OrderedQty - x.DeliveredQty) * x.UnitPrice,
+                SupplyAmount = LineTax.SupplyOf(x.OrderedQty - x.DeliveredQty, x.UnitPrice),
                 // 결함 49 — 과세로 셈해 넘기면 CreateDeliveryAsync 가 면세 · 영세 품목을 0으로, 1원 미만을 회사의 끝전 설정대로 바로잡는다.
-                VatAmount = LineTax.VatOf((x.OrderedQty - x.DeliveredQty) * x.UnitPrice, null, LineTax.Round)
+                VatAmount = LineTax.VatOf(LineTax.SupplyOf(x.OrderedQty - x.DeliveredQty, x.UnitPrice), null, LineTax.Round)
             }).ToList();
 
         if (deliveryItems.Count == 0)
@@ -2053,6 +2056,7 @@ public class SalesService : ISalesService
             _db, tenantId, request.Items.Select(x => x.ItemId), null, ct);
 
         // 20261229 결함 49 — 화면이 보낸 세금을 품목의 세금 구분에 맞춘다. 전표 합은 아래에서 이 줄들로 셈한다.
+        foreach (var x in request.Items) x.SupplyAmount = LineTax.WonSupply(x.SupplyAmount);   // 20261230 D9 2번 — 공급가도 줄마다 원 단위
         var lineVats = await LineTaxNormalizer.NormalizeVatAsync(
             _db, null, tenantId, request.Items.Select(x => new LineTaxInput(x.ItemId, x.SupplyAmount, x.VatAmount)).ToList(), ct);
         for (var i = 0; i < request.Items.Count; i++) request.Items[i].VatAmount = lineVats[i];
@@ -2338,7 +2342,7 @@ public class SalesService : ISalesService
             var lines = grp.ToList();
             // 20261229 결함 49 — 줄을 먼저 셈하고 머리는 줄의 합으로 한다. 전에는 머리와 줄의 수량 셈이 달랐다.
             var qtys = lines.Select(x => x.SuggestedOrderQty > 0 ? x.SuggestedOrderQty : Math.Max(x.SafetyQty - x.CurrentQty, 1m)).ToArray();
-            var supplies = lines.Select((x, i) => qtys[i] * x.UnitPrice).ToArray();
+            var supplies = lines.Select((x, i) => LineTax.SupplyOf(qtys[i], x.UnitPrice)).ToArray();
             var vats = await LineTaxNormalizer.NormalizeVatAsync(_db, null, tenantId,
                 lines.Select((x, i) => new LineTaxInput(x.ItemId, supplies[i], LineTax.VatOf(supplies[i], null, LineTax.Round))).ToList(), ct);
             var supply = supplies.Sum();

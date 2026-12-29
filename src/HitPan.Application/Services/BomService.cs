@@ -1158,7 +1158,7 @@ public class BomService : IBomService
 
         var orderQty = alert.AutoOrderQty > 0 ? alert.AutoOrderQty : alert.ShortageQty;
         var unitPrice = alert.PurchasePrice;
-        var supply = orderQty * unitPrice;
+        var supply = LineTax.SupplyOf(orderQty, unitPrice);
         // 20261229 결함 49 — 면세 · 영세 품목은 0. 20261230 D9 2번 — 1원 미만은 회사의 끝전 설정대로.
         var vat = LineTax.VatOf(supply, alert.TaxType, await VatRoundingSetting.ReadAsync(_db, null, tenantId, ct).ConfigureAwait(false));
 

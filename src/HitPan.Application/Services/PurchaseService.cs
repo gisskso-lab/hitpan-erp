@@ -38,6 +38,7 @@ public class PurchaseService : IPurchaseService
             _db, _currentTenant.TenantId, request.Items.Select(x => x.ItemId), null, ct);
 
         // 20261229 결함 49 — 화면이 보낸 세금을 품목의 세금 구분에 맞춘다. 전표 합은 아래에서 이 줄들로 셈한다.
+        foreach (var x in request.Items) x.SupplyAmount = LineTax.WonSupply(x.SupplyAmount);   // 20261230 D9 2번 — 공급가도 줄마다 원 단위
         var lineVats = await LineTaxNormalizer.NormalizeVatAsync(
             _db, null, _currentTenant.TenantId!, request.Items.Select(x => new LineTaxInput(x.ItemId, x.SupplyAmount, x.VatAmount)).ToList(), ct);
         for (var i = 0; i < request.Items.Count; i++) request.Items[i].VatAmount = lineVats[i];
@@ -111,6 +112,7 @@ public class PurchaseService : IPurchaseService
             _db, _currentTenant.TenantId, request.Items.Select(x => x.ItemId), null, ct);
 
         // 20261229 결함 49 — 화면이 보낸 세금을 품목의 세금 구분에 맞춘다. 전표 합은 아래에서 이 줄들로 셈한다.
+        foreach (var x in request.Items) x.SupplyAmount = LineTax.WonSupply(x.SupplyAmount);   // 20261230 D9 2번 — 공급가도 줄마다 원 단위
         var lineVats = await LineTaxNormalizer.NormalizeVatAsync(
             _db, null, _currentTenant.TenantId!, request.Items.Select(x => new LineTaxInput(x.ItemId, x.SupplyAmount, x.VatAmount)).ToList(), ct);
         for (var i = 0; i < request.Items.Count; i++) request.Items[i].VatAmount = lineVats[i];
@@ -221,6 +223,7 @@ public class PurchaseService : IPurchaseService
 
         await ItemTenantGuard.EnsureItemsBelongToTenantAsync(_db, tenantId, request.Items.Select(x => x.ItemId), null, ct);
 
+        foreach (var x in request.Items) x.SupplyAmount = LineTax.WonSupply(x.SupplyAmount);   // 20261230 D9 2번 — 공급가도 줄마다 원 단위
         var vats = await LineTaxNormalizer.NormalizeVatAsync(
             _db, null, tenantId, request.Items.Select(x => new LineTaxInput(x.ItemId, x.SupplyAmount, x.VatAmount)).ToList(), ct);
 
@@ -312,6 +315,7 @@ public class PurchaseService : IPurchaseService
         await FillEmptyWarehousesAsync(tenantId, request.Items, ct);
 
         // 결함 49 — 화면이 보낸 세금을 품목의 세금 구분에 맞춘다.
+        foreach (var x in request.Items) x.SupplyAmount = LineTax.WonSupply(x.SupplyAmount);   // 20261230 D9 2번 — 공급가도 줄마다 원 단위
         var vats = await LineTaxNormalizer.NormalizeVatAsync(
             _db, null, tenantId, request.Items.Select(x => new LineTaxInput(x.ItemId, x.SupplyAmount, x.VatAmount)).ToList(), ct);
 
@@ -1035,9 +1039,9 @@ public class PurchaseService : IPurchaseService
                 WarehouseId = x.WarehouseId ?? string.Empty,
                 Qty = x.OrderedQty - x.ReceivedQty,
                 UnitPrice = x.UnitPrice,
-                SupplyAmount = (x.OrderedQty - x.ReceivedQty) * x.UnitPrice,
+                SupplyAmount = LineTax.SupplyOf(x.OrderedQty - x.ReceivedQty, x.UnitPrice),
                 // 결함 49 — 과세로 셈해 넘기면 CreateReceiptAsync 가 면세 · 영세 품목을 0으로, 1원 미만을 회사의 끝전 설정대로 바로잡는다.
-                VatAmount = LineTax.VatOf((x.OrderedQty - x.ReceivedQty) * x.UnitPrice, null, LineTax.Round)
+                VatAmount = LineTax.VatOf(LineTax.SupplyOf(x.OrderedQty - x.ReceivedQty, x.UnitPrice), null, LineTax.Round)
             }).ToList();
 
         if (receiptItems.Count == 0)

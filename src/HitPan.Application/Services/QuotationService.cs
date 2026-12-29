@@ -3,6 +3,7 @@ using Dapper;
 using HitPan.Application.Common;
 using HitPan.Application.DTOs.Sales;
 using HitPan.Application.Interfaces;
+using HitPan.Contracts;
 
 namespace HitPan.Application.Services;
 
@@ -155,7 +156,7 @@ public class QuotationService : IQuotationService
         await ItemTenantGuard.EnsureItemsBelongToTenantAsync(
             _db, tenantId, request.Items.Select(x => x.ItemId), null, ct);
 
-        await NormalizeVatAsync(tenantId, request.Items, ct);
+        await NormalizeAmountsAsync(tenantId, request.Items, ct);
 
         var quoteDate = request.QuoteDate == default ? BusinessDate.Today : request.QuoteDate.Date;
         var quoteId = Guid.NewGuid().ToString();
@@ -214,7 +215,7 @@ public class QuotationService : IQuotationService
         await ItemTenantGuard.EnsureItemsBelongToTenantAsync(
             _db, tenantId, request.Items.Select(x => x.ItemId), null, ct);
 
-        await NormalizeVatAsync(tenantId, request.Items, ct);
+        await NormalizeAmountsAsync(tenantId, request.Items, ct);
 
         var quoteDate = request.QuoteDate == default ? BusinessDate.Today : request.QuoteDate.Date;
         var totalAmount = request.Items.Sum(x => x.Amount);
@@ -396,9 +397,10 @@ public class QuotationService : IQuotationService
         return orderNo;
     }
 
-    /// <summary>견적 줄의 세금을 다른 전표와 같은 규칙으로 바로잡는다(20261230 D9 2번). 수주로 전환할 때는 이 값을 그대로 옮긴다.</summary>
-    private async Task NormalizeVatAsync(string tenantId, List<QuotationItemDto> items, CancellationToken ct)
+    /// <summary>견적 줄의 공급가를 원 단위로, 세금을 다른 전표와 같은 규칙으로 바로잡는다(20261230 D9 2번). 수주로 전환할 때는 이 값을 그대로 옮긴다.</summary>
+    private async Task NormalizeAmountsAsync(string tenantId, List<QuotationItemDto> items, CancellationToken ct)
     {
+        foreach (var x in items) x.Amount = LineTax.WonSupply(x.Amount);
         var vats = await LineTaxNormalizer.NormalizeVatAsync(
             _db, null, tenantId, items.Select(x => new LineTaxInput(x.ItemId, x.Amount, x.VatAmount)).ToList(), ct);
         for (var i = 0; i < items.Count; i++) items[i].VatAmount = vats[i];

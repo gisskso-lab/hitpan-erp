@@ -36,6 +36,12 @@ public static class LineTax
         return amount < 0m && won != 0m ? -won : won;
     }
 
+    /// <summary>줄 공급가를 원 단위로. 끝전 설정은 부가세만 정하므로 공급가는 늘 반올림이다.</summary>
+    public static decimal WonSupply(decimal supply) => ToWon(supply, Round);
+
+    /// <summary>수량 × 단가의 공급가. 원 단위.</summary>
+    public static decimal SupplyOf(decimal qty, decimal unitPrice) => WonSupply(qty * unitPrice);
+
     /// <summary>공급가의 부가세. 원 단위.</summary>
     /// <param name="mode">이 회사의 끝전 설정.</param>
     public static decimal VatOf(decimal supply, string? taxType, string? mode)
