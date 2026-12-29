@@ -7,6 +7,10 @@
 @inject GridExportService GridExport
 @inject ISnackbar Snackbar
 @inject NavigationManager Nav
+@inject IDialogService Dialog
+@inject HttpClient Http
+@inject ILogger<AccountLinkApi> LinkLog
+@inject AuthenticationStateProvider AuthState
 
 <PageTitle>수금</PageTitle>
 
@@ -129,6 +133,10 @@ else
                 <MudTh>수금수단</MudTh>
                 <MudTh>참조 전표</MudTh>
                 <MudTh>비고</MudTh>
+                @if (_actions.Delete)
+                {
+                    <MudTh Class="no-print" Style="text-align:center;width:90px">삭제</MudTh>
+                }
             </HeaderContent>
             <RowTemplate>
                 <MudTd>@context.CollectionDate.ToString("yyyy-MM-dd")</MudTd>
@@ -149,6 +157,13 @@ else
                     }
                 </MudTd>
                 <MudTd>@context.Memo</MudTd>
+                @if (_actions.Delete)
+                {
+                    <MudTd Class="no-print" Style="text-align:center">
+                        <MudButton Variant="Variant.Text" Color="Color.Error" Size="Size.Small" Disabled="_processing"
+                                   OnClick="@(() => DeleteHistoryAsync(context))">삭제</MudButton>
+                    </MudTd>
+                }
             </RowTemplate>
             <NoRecordsContent>
                 @* 20261225 (DF-E-229-⑷) — 못 받은 것을 「없음」으로 보이지 않는다. *@
@@ -214,6 +229,7 @@ else
                 <MudTh>전표번호</MudTh>
                 <MudTh>일자</MudTh>
                 <MudTh Style="text-align:right">금액(부가세포함)</MudTh>
+                <MudTh Style="text-align:right">반품</MudTh>
                 <MudTh Style="text-align:right">기수금</MudTh>
                 <MudTh Style="text-align:right">미수잔액</MudTh>
                 <MudTh Style="text-align:center">경과</MudTh>
@@ -227,6 +243,7 @@ else
                 <MudTd><strong>@context.DeliveryNo</strong></MudTd>
                 <MudTd>@context.DeliveryDate.ToString("yyyy-MM-dd")</MudTd>
                 <MudTd Style="text-align:right">@context.TotalWithVat.ToString("N0")</MudTd>
+                <MudTd Style="text-align:right">@context.Returned.ToString("N0")</MudTd>
                 <MudTd Style="text-align:right">@context.Collected.ToString("N0")</MudTd>
                 <MudTd Style="text-align:right"><strong>@context.Outstanding.ToString("N0")</strong></MudTd>
                 <MudTd Style="text-align:center">@AgingLabel(context.AgingBucket)</MudTd>
@@ -328,7 +345,7 @@ else
 
             <MudGrid Spacing="2">
                 <MudItem xs="12" sm="6">
-                    <MudNumericField T="decimal" Label="받은 금액" @bind-Value="_collectAmount" Variant="Variant.Outlined" Margin="Margin.Dense" Format="N0" Max="_targetDoc.Outstanding" />
+                    <MudNumericField T="decimal" Label="받은 금액" @bind-Value="_collectAmount" Variant="Variant.Outlined" Margin="Margin.Dense" Format="N0" />
                 </MudItem>
                 <MudItem xs="12" sm="6">
                     <MudDatePicker Label="수금일자" @bind-Date="_collectDate" Variant="Variant.Outlined" Margin="Margin.Dense" />
@@ -391,6 +408,8 @@ else
     private bool _loading = true;
     private bool _processing;
     private bool _showHistory;
+    // 20261230 결함 58 — 이력의 삭제 단추를 그릴지(「수금」 삭제). 서버와 같은 권한이고, 못 읽으면 감춘다.
+    private MenuActionsModel _actions = new();
 
     // 미수금 데이터
     private ReceivablesResponseModel _receivables = new();
@@ -442,6 +461,7 @@ else
     protected override async Task OnInitializedAsync()
     {
         // 대시보드 외상·연체 클릭으로 들어왔을 때 partner 쿼리스트링 처리 (WS-05 연동)
+        _actions = await new AccountLinkApi(Http, LinkLog).GetMenuActionsAsync(AuthState, "COLLECTION");
         await ReloadAsync();
         var uri = Nav.ToAbsoluteUri(Nav.Uri);
         var qs = System.Web.HttpUtility.ParseQueryString(uri.Query);
@@ -460,13 +480,19 @@ else
     {
         _loading = true;
         StateHasChanged();
+        await LoadSummaryAsync();
+        _loading = false;
+    }
+
+    /// <summary>미수금 자료만 다시 받는다. 보고 있는 표를 지우지 않으므로 이력에서 한 줄을 삭제한 뒤에도 쓴다.</summary>
+    private async Task LoadSummaryAsync()
+    {
         // ⬛ [낡은 줄 · 20261225 고침] _receivables = await CollSvc.GetReceivablesAsync(); — 못 받아도 빈 자료라 「미수금 없음」이 됐다.
         var loaded = await CollSvc.LoadReceivablesAsync();
         _receivablesOk = loaded.Ok;
         _receivables = loaded.Data;
         _totalOutstanding = _receivables.Summary.Sum(s => s.Outstanding);
         _overdueCount = _receivables.Summary.Count(s => s.IsOverdue);
-        _loading = false;
     }
 
     private void ToggleHistory()
@@ -585,6 +611,42 @@ else
         // ⬛ [낡은 줄 · 20261227] return new TableData<CollectionModel> { Items = paged.Items, TotalItems = paged.TotalCount };
         _historyData = new TableData<CollectionModel> { Items = paged.Items, TotalItems = paged.TotalCount };
         return _historyData;
+    }
+
+    /// <summary>20261230 결함 58 — 이력 한 줄 삭제. 막을지는 서버가 정하고(마감한 달 · 이전 프로그램에서 넘어온 줄) 그 글을 그대로 보인다.</summary>
+    private async Task DeleteHistoryAsync(CollectionModel item)
+    {
+        if (_processing) return;
+        var go = await Dialog.ShowMessageBoxAsync("수금 삭제",
+            $"{item.PartnerName} · {item.CollectionDate:yyyy-MM-dd} · {item.Amount:N0}원 — 지우면 받을 돈이 다시 늘고 반대 전표가 적힙니다. 지울까요?",
+            yesText: "삭제", cancelText: "취소");
+        if (go != true || _processing) return;
+
+        _processing = true;
+        try
+        {
+            var result = await CollSvc.DeleteCollectionWithMessageAsync(item.CollectionId);
+            if (!result.Ok)
+            {
+                Snackbar.Add(result.ErrorMessage ?? CollectionPaymentService.FallbackSaveError, Severity.Error);
+                return;
+            }
+            Snackbar.Add($"{item.PartnerName} {item.Amount:N0}원 수금을 삭제했습니다.", Severity.Success);
+            await RefreshAfterDeleteAsync();
+        }
+        finally
+        {
+            _processing = false;
+        }
+    }
+
+    private async Task RefreshAfterDeleteAsync()
+    {
+        await LoadSummaryAsync();
+        if (_historyTable is null) return;
+        await _historyTable.ReloadServerData();
+        // 마지막 쪽에 한 줄만 있었으면 그 쪽이 비어 「이력 없음」으로 보인다 → 남은 마지막 쪽으로.
+        if (_historyData.TotalItems > 0 && !_historyData.Items!.Any()) _historyTable.NavigateTo(MudBlazor.Page.Last);
     }
 
     private void OpenDocsDialog(ReceivableSummaryModel summary)
