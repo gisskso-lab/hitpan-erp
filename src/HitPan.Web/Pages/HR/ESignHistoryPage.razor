@@ -133,8 +133,8 @@
     private DateTime? _filterEnd;
 
     private IEnumerable<ESignHistoryModel> _filteredList => _all
-        .Where(x => _filterStart == null || x.SignedAt.Date >= _filterStart.Value.Date)
-        .Where(x => _filterEnd == null || x.SignedAt.Date <= _filterEnd.Value.Date)
+        .Where(x => _filterStart == null || x.SignedAt.ToLocalTime().Date >= _filterStart.Value.Date)
+        .Where(x => _filterEnd == null || x.SignedAt.ToLocalTime().Date <= _filterEnd.Value.Date)
         .OrderByDescending(x => x.SignedAt);
 
     protected override async Task OnInitializedAsync()

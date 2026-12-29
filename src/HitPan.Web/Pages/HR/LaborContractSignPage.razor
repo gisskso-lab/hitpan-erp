@@ -552,7 +552,7 @@
 
         _signed = true;
         _signedProvider = esign.Provider;
-        _signedAt = esign.SignedAt;
+        _signedAt = esign.SignedAt.ToLocalTime();
         _signedTxId = esign.TxId;
         _signing = false;
 

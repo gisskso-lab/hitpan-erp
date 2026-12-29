@@ -1435,6 +1435,8 @@ jobs:
           GATES="$GATES|PagedExportGate"
           # DF-E-044-⑵ · DF-E-035-— (12-27) — 규격(한 묶음 · 기본 하나 · 끈 규격 다시 넣기 · 동시 · 되돌림)과 지운 특별단가 다시 넣기 (ItemSpecAndSpecialPriceGateTests DB 11건 · 출하 DDL 격리 DB)
           GATES="$GATES|ItemSpecAndSpecialPriceGate"
+          # 결함 43 — 재고 이송 원장 날짜 · 달 = 한국 날짜 (TEMPORARY 표만)
+          GATES="$GATES|StockTransferBusinessDateGate"
           # §59 고침 1 ④′ 테스트 환경 준비 — 리눅스 닷넷 공용 앱 데이터 뿌리 = /usr/share(루트 소유) · FormYMigrationNoCoordsGateDbTests 가 제품 그림 뿌리에 실제 PNG 를 쓴다
           if [ -w /usr/share ]; then echo "▶ [환경] /usr/share 쓰기 가능($(id -un))"; else echo "▶ [환경] /usr/share 쓰기 불가($(id -un)) → 그림 폴더만 준비"; fi
           sudo mkdir -p /usr/share/HitPan/form-backgrounds

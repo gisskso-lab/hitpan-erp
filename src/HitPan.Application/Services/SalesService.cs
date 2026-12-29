@@ -54,7 +54,7 @@ public class SalesService : ISalesService
         var orderRepo = _unitOfWork.Repository<SalesOrder>();
         var itemRepo = _unitOfWork.Repository<SalesOrderItem>();
 
-        var date = request.OrderDate == default ? DateTime.UtcNow.Date : request.OrderDate.Date;
+        var date = request.OrderDate == default ? BusinessDate.Today : request.OrderDate.Date;
         // WO-11: 한글 prefix 통일 (수주서 = 수-)
         var prefix = $"수-{date:yyyyMMdd}-";
         // 작20260428이7 P0-A: EF 캐시 우회 + UNIQUE 충돌 방지 (DB MAX 직조회).
@@ -209,7 +209,7 @@ public class SalesService : ISalesService
             throw new InvalidOperationException("등록된 창고가 없습니다.");
         }
 
-        var date = request.DeliveryDate == default ? DateTime.UtcNow.Date : request.DeliveryDate.Date;
+        var date = request.DeliveryDate == default ? BusinessDate.Today : request.DeliveryDate.Date;
         // WO-11: 한글 prefix 통일 (거래명세서 = 명-)
         var prefix = $"명-{date:yyyyMMdd}-";
         // 작20260428이7 P0-A: EF 캐시 우회 + UNIQUE 충돌 방지 (DB MAX 직조회).
@@ -1587,7 +1587,7 @@ public class SalesService : ISalesService
             OrderId = orderId,
             PartnerId = order.PartnerId,
             EmployeeId = order.EmployeeId,
-            DeliveryDate = DateTime.UtcNow.Date,
+            DeliveryDate = BusinessDate.Today,
             Memo = $"수주 {order.OrderNo} 에서 전환",
             Items = deliveryItems
         };
@@ -1810,7 +1810,7 @@ public class SalesService : ISalesService
 
         var supplyAmount = request.Items.Sum(x => x.SupplyAmount);
         var vatAmount = request.Items.Sum(x => x.VatAmount);
-        var orderDate = request.OrderDate == default ? DateTime.UtcNow.Date : request.OrderDate.Date;
+        var orderDate = request.OrderDate == default ? BusinessDate.Today : request.OrderDate.Date;
 
         const string updateSql = """
                                  UPDATE sales_orders SET
@@ -2451,7 +2451,7 @@ public class SalesService : ISalesService
         await ItemTenantGuard.EnsureItemsBelongToTenantAsync(
             _db, tenantId, request.Items.Select(x => x.ItemId), null, ct);
 
-        var returnDate = request.ReturnDate == default ? DateTime.UtcNow.Date : request.ReturnDate.Date;
+        var returnDate = request.ReturnDate == default ? BusinessDate.Today : request.ReturnDate.Date;
         decimal totalAmount = 0, totalVat = 0;
         foreach (var it in request.Items) { totalAmount += it.SupplyAmount; totalVat += it.VatAmount; }
 
