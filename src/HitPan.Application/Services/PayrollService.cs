@@ -581,6 +581,10 @@ public sealed class PayrollService : IPayrollService
         if (payDate == default)
             throw new InvalidOperationException("지급일을 넣으세요.");
 
+        // 20261229 결함 60 — 분개 뿌리가 마감한 달을 막으므로, 「지급」으로 바꾸기 전에 먼저 본다.
+        //   뒤에서만 막히면 「지급했는데 장부에 없는 급여」가 남고 다시 지급할 수도 없다.
+        await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tenantId, payDate, ct).ConfigureAwait(false);
+
         var affected = await _db.ExecuteAsync(new CommandDefinition(
             """
             UPDATE payroll_slips

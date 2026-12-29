@@ -55,7 +55,7 @@ public static class ApprovalTriggerHelper
         return null;
     }
 
-    /// <summary>해당 날짜의 월이 마감되었으면 예외 발생</summary>
+    /// <summary>해당 날짜의 월이 마감되었으면 예외 발생. 거래를 열기 전에 미리 볼 때 쓴다.</summary>
     public static async Task EnsureNotClosedAsync(IDbConnection db, string tenantId, DateTime date, CancellationToken ct)
     {
         var ym = date.ToString("yyyyMM");
@@ -63,8 +63,31 @@ public static class ApprovalTriggerHelper
             new CommandDefinition(
                 "SELECT status FROM monthly_closing WHERE tenant_id = @TenantId AND `year_month` = @Ym",
                 new { TenantId = tenantId, Ym = ym }, cancellationToken: ct));
+        ThrowIfClosed(status, date);
+    }
+
+    /// <summary>
+    /// 해당 날짜의 월이 마감되었으면 예외 발생 — <b>쓰는 거래 안에서</b> 부른다(20261229 결함 60).
+    /// </summary>
+    /// <remarks>
+    /// 마감 줄을 나눠 잠금(<c>LOCK IN SHARE MODE</c>)으로 읽는다. 마감 처리와 겹치면 한쪽이 끝날 때까지 기다리므로
+    /// 「열려 있다」고 본 뒤 적는 사이에 마감이 끼지 않는다. 취소 · 수정은 옛 날짜와 새 날짜를 둘 다 본다.
+    /// </remarks>
+    public static async Task EnsureNotClosedAsync(IDbConnection db, IDbTransaction tx, string tenantId, DateTime date, CancellationToken ct)
+    {
+        var status = await db.QueryFirstOrDefaultAsync<string>(
+            new CommandDefinition(
+                "SELECT status FROM monthly_closing WHERE tenant_id = @TenantId AND `year_month` = @Ym LOCK IN SHARE MODE",
+                new { TenantId = tenantId, Ym = date.ToString("yyyyMM") }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+        ThrowIfClosed(status, date);
+    }
+
+    /// <summary>두 검사가 같은 글을 내게 한 곳에 둔다.</summary>
+    private static void ThrowIfClosed(string? status, DateTime date)
+    {
         if (status == "closed")
-            throw new InvalidOperationException($"{ym[..4]}년 {ym[4..]}월은 마감된 기간입니다. 전표를 수정할 수 없습니다.");
+            throw new InvalidOperationException(
+                $"{date.Year}년 {date.Month}월은 마감된 기간입니다. 월마감에서 그 달을 다시 연 뒤 고쳐 주세요.");
     }
 
     /// <summary>

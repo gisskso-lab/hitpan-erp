@@ -745,17 +745,10 @@ public class CollectionService : ICollectionService
     /// <summary>
     /// 삭제용 월마감 검사 — 호출자 트랜잭션 안에서 <c>monthly_closing</c> 행을 <c>LOCK IN SHARE MODE</c> 로 읽는다(병렬이슈46).
     /// 마감 처리(<c>MonthlyClosingService</c> INSERT … ON DUPLICATE KEY UPDATE)와 겹치면 어느 한쪽이 커밋될 때까지 기다린다.
-    /// 문구는 <see cref="ApprovalTriggerHelper.EnsureNotClosedAsync"/> 와 같다(헬퍼 파일은 이 갈래 밖이라 여기 둔다).
+    /// 20261229 결함 60: 같은 검사가 공통 함수로 옮겨 가 넘겨주기만 한다.
     /// </summary>
-    private async Task EnsureNotClosedInTxAsync(string tenantId, DateTime date, IDbTransaction tx, CancellationToken ct)
-    {
-        var ym = date.ToString("yyyyMM");
-        var status = await _db.QueryFirstOrDefaultAsync<string>(new CommandDefinition(
-            "SELECT status FROM monthly_closing WHERE tenant_id = @TenantId AND `year_month` = @Ym LOCK IN SHARE MODE",
-            new { TenantId = tenantId, Ym = ym }, transaction: tx, cancellationToken: ct));
-        if (status == "closed")
-            throw new InvalidOperationException($"{ym[..4]}년 {ym[4..]}월은 마감된 기간입니다. 전표를 수정할 수 없습니다.");
-    }
+    private Task EnsureNotClosedInTxAsync(string tenantId, DateTime date, IDbTransaction tx, CancellationToken ct)
+        => ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tx, tenantId, date, ct);
 
     /// <summary>
     /// 수금 등록 검사. ref = 이월잔액 → <see cref="LegacyBalanceMatching.EnsureMatchAllowedAsync"/> ·
