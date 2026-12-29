@@ -45,6 +45,12 @@ public sealed class ReturnScreenRuleTests
         Assert.True(guard < body.IndexOf("ConfirmSalesReturnAsync(", StringComparison.Ordinal));
     }
 
+    [Fact(DisplayName = "결함 34 반품을 확정하면 옛 내용을 비우고 서버에서 다시 읽는다 — 원 계산서가 있는데 없다고 묻지 않는다")]
+    public void DeliveryPage_ReloadsReturnAfterConfirm()
+        => Assert.Matches(
+            @"_draft\.Status = ""confirmed"";[\s\S]*_openedReturn = null;[\s\S]*await LoadReturnToGrid\(_draft\.Id\);\s*$",
+            Method(Page("Sales/DeliveryPage.razor"), "private async Task ConfirmReturnAsync()"));
+
     [Theory(DisplayName = "결함 29 저장된 반품에서 [취소]를 누르면 서버에서 다시 읽는다 — 화면 수량을 그대로 둔 채 고친 표시만 끄지 않는다")]
     [InlineData("Purchase/ReturnPage.razor.cs", "private async Task CancelAsync()", @"else\s*\{\s*await LoadReturnAsync\(_draft\.Id[^;]*;\s*return;")]
     [InlineData("Sales/SalesReturnPage.razor.cs", "private async Task CancelAsync()", @"else\s*\{\s*await LoadReturnAsync\(_draft\.Id\);\s*return;")]
