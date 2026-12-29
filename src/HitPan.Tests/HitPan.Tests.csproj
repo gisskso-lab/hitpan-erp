@@ -67,6 +67,8 @@
     <Compile Include="..\HitPan.Web\Services\AccountLinkApi.cs" Link="Linked\AccountLinkApi.cs" />
     <!-- 20261227 (DC-753 · 설계 §4-2) — AccountLinkApi 의 「조회」 판정이 대표 판정(순수 C#)을 함께 쓴다. -->
     <Compile Include="..\HitPan.Web\Helpers\AccountTypeHelper.cs" Link="Linked\AccountTypeHelper.cs" />
+    <!-- 20261229 결함 1 · 2 — 직원 화면 표시 규칙(순수 C#)을 실제로 불러 서버 판정과 맞댄다 -->
+    <Compile Include="..\HitPan.Web\Helpers\StaffViewRule.cs" Link="Linked\StaffViewRule.cs" />
     <Compile Include="..\HitPan.Web\Models\UserModels.cs" Link="Linked\UserModels.cs" />
     <Compile Include="..\HitPan.Web\Models\BillingModels.cs" Link="Linked\BillingModels.cs" />
     <!-- DF-E-323-⑷ (12-25) — 약관 문 판정(순수 C#)을 실제로 불러 잰다(TermsConsentGateTests · TermsConsentGateDbTests). -->
@@ -177,6 +179,8 @@
     <Compile Include="..\HitPan.Web\Services\PartnerMasterService.cs" Link="Linked\PartnerMasterService.cs" />
     <Compile Include="..\HitPan.Web\Services\ItemMasterService.cs" Link="Linked\ItemMasterService.cs" />
     <Compile Include="..\HitPan.Web\Models\ItemModels.cs" Link="Linked\ItemModels.cs" />
+    <!-- 20261229 결함 5 — 내 연차 응답을 화면 모델이 그대로 읽는지 잰다 -->
+    <Compile Include="..\HitPan.Web\Models\EmployeeModels.cs" Link="Linked\EmployeeModels.cs" />
     <!-- DF-E-243-⑵ · DF-E-228-⑶ (12-27 · 세부는 비공개) — 전체 받기 도우미(순수 C#)를 실제로 불러 잰다(PagedExportGateTests). -->
     <Compile Include="..\HitPan.Web\Services\PagedFetchAll.cs" Link="Linked\PagedFetchAll.cs" />
     <!-- 🔴 20261227 업체 특별단가(DF-E-035-⑵) — [저장]이 보낼 줄을 고르는 일을 **실제로 불러** 잰다(순수 C#). -->

@@ -607,12 +607,14 @@ public sealed class ChatService : IChatService
                 WHERE tenant_id = @tenantId AND employee_id = @employeeId
                 ORDER BY pay_year DESC, pay_month DESC LIMIT 24
                 """,
+            // 20261229 결함 1 — 권한 확인(계약서 목록과 같은 상태 조건)
             "contract" =>
                 """
                 SELECT 'contract' AS RefType, contract_id AS RefId,
                        '근로계약서' AS Title, status AS Status, start_date AS DocDate
                 FROM labor_contracts
                 WHERE tenant_id = @tenantId AND employee_id = @employeeId
+                  AND status IN ('sent','signed','voided')
                 ORDER BY start_date DESC LIMIT 20
                 """,
             // 🔴 봉합 (2026-08-13, 20260813검2): `report_date` 컬럼이 없다.

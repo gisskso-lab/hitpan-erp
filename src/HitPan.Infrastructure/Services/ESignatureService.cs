@@ -52,15 +52,42 @@ public sealed class ESignatureService : IESignatureService
         _aes = aes;
     }
 
+    // 20261229 결함 1 — 권한 확인
+    private const string OwnRecordSql = """
+        (user_id = @ViewerUserId
+         OR (document_type = 'labor_contract'
+             AND document_id IN (SELECT lc.contract_id FROM labor_contracts lc
+                                 WHERE lc.tenant_id = @TenantId AND lc.employee_id = @ViewerEmployeeId)))
+        """;
+
+    public async Task<bool> IsOwnRecordAsync(
+        string esignId, string tenantId, string? viewerUserId, string? viewerEmployeeId, CancellationToken ct = default)
+    {
+        await EnsureOpenAsync(ct).ConfigureAwait(false);
+
+        const string sql = $"""
+            SELECT COUNT(*) FROM esign_records
+            WHERE esign_id = @EsignId AND tenant_id = @TenantId AND {OwnRecordSql}
+            """;
+
+        return await _db.ExecuteScalarAsync<int>(new CommandDefinition(
+            sql,
+            new { EsignId = esignId, TenantId = tenantId, ViewerUserId = viewerUserId, ViewerEmployeeId = viewerEmployeeId },
+            cancellationToken: ct)).ConfigureAwait(false) > 0;
+    }
+
     public async Task<List<ESignRecordDto>> GetListAsync(
         string tenantId,
-        string? documentType = null,
-        string? documentId = null,
+        string? documentType,
+        string? documentId,
+        bool seesAll,
+        string? viewerUserId,
+        string? viewerEmployeeId,
         CancellationToken ct = default)
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
 
-        const string sql = """
+        const string sql = $"""
             SELECT
               esign_id        AS EsignId,
               document_type   AS DocumentType,
@@ -74,12 +101,21 @@ public sealed class ESignatureService : IESignatureService
             WHERE tenant_id = @TenantId
               AND (@DocumentType IS NULL OR document_type = @DocumentType)
               AND (@DocumentId IS NULL OR document_id = @DocumentId)
+              AND (@SeesAll = 1 OR {OwnRecordSql})
             ORDER BY signed_at DESC
             """;
 
         var rows = (await _db.QueryAsync<ESignRecordDto>(new CommandDefinition(
             sql,
-            new { TenantId = tenantId, DocumentType = documentType, DocumentId = documentId },
+            new
+            {
+                TenantId = tenantId,
+                DocumentType = documentType,
+                DocumentId = documentId,
+                SeesAll = seesAll ? 1 : 0,
+                ViewerUserId = viewerUserId,
+                ViewerEmployeeId = viewerEmployeeId
+            },
             cancellationToken: ct)).ConfigureAwait(false)).ToList();
 
         foreach (var r in rows)

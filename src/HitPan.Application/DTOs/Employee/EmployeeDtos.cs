@@ -113,6 +113,20 @@ public sealed class EmployeeDetailDto
 }
 
 /// <summary>
+/// 내 연차 한 줄(GET api/employees/me · 20261229 DC-773 결함 5). 직원 누구나 받으므로
+/// 여섯 칸만 둔다(칸을 더하면 시험이 빨강이 된다). Web MyLeaveSummaryModel 과 짝(#12).
+/// </summary>
+public sealed class MyLeaveSummaryDto
+{
+    public string EmpNo { get; set; } = string.Empty;
+    public string EmpName { get; set; } = string.Empty;
+    public string? DeptName { get; set; }
+    public decimal AnnualLeaveTotal { get; set; }
+    public decimal AnnualLeaveUsed { get; set; }
+    public decimal AnnualLeaveRemaining => AnnualLeaveTotal - AnnualLeaveUsed;
+}
+
+/// <summary>
 /// 작20260429 연차 저장 요청 (사장님 결재).
 /// 사원관리 그리드에서 부여·사용 일수만 단독 저장한다.
 /// </summary>

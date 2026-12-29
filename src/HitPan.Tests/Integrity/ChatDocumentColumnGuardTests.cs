@@ -192,6 +192,22 @@ public sealed class ChatDocumentColumnGuardTests
     }
 
     /// <summary>
+    /// 🔴 20261229 결함 1 — 권한 확인. 붙일 수 있는 계약서는 계약서 목록과 <b>같은 상태 조건</b>을 쓴다.
+    /// 실제 결과는 G-14(DB 게이트)가 본다.
+    /// </summary>
+    [Fact]
+    public void 계약서_갈래는_계약서_목록과_같은_상태_조건을_쓴다()
+    {
+        const string condition = "AND status IN ('sent','signed','voided')";
+        Assert.Contains(condition, ReadSource("src", "HitPan.Infrastructure", "Services", "LaborContractService.cs"));
+
+        var code = ReadSource("src", "HitPan.Application", "Services", "ChatService.cs");
+        var start = code.IndexOf("SELECT 'contract' AS RefType", StringComparison.Ordinal);
+        Assert.True(start > 0, "계약서 갈래 쿼리를 찾아야 한다");
+        Assert.Contains(condition, code[start..code.IndexOf("\"\"\"", start, StringComparison.Ordinal)]);
+    }
+
+    /// <summary>
     /// 🔴 문서 목록은 <b>내 것만</b> 나와야 한다 — 이 목록이 권한 판정도 겸한다.
     /// </summary>
     /// <remarks>

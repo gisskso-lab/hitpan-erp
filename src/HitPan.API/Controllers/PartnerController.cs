@@ -264,8 +264,11 @@ public class PartnerController : ControllerBase
         return Ok(rows);
     }
 
+    // 20261229 DC-773 결함 8 — 권한 확인
     [HttpGet("{id}/balance")]
-    [Authorize(Policy = "SalesOnly")]
+    [Authorize(Policy = "TenantOnly")]
+    [RequirePermission("COLLECTION", "view")]
+    [RequirePermission("PAYMENT", "view")]
     public async Task<IActionResult> GetBalance(string id, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();

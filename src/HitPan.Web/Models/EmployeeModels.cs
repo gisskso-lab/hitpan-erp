@@ -307,3 +307,14 @@ public sealed class EmployeeResignPrecheckModel
     /// <summary>알릴 것이 있는가.</summary>
     public bool HasWarning => ApprovalLineCount > 0 || PendingRequestCount > 0;
 }
+
+/// <summary>내 연차 한 줄(GET api/employees/me · 20261229 결함 5). 서버 MyLeaveSummaryDto 와 짝(#12).</summary>
+public sealed class MyLeaveSummaryModel
+{
+    public string EmpNo { get; set; } = string.Empty;
+    public string EmpName { get; set; } = string.Empty;
+    public string? DeptName { get; set; }
+    public decimal AnnualLeaveTotal { get; set; }
+    public decimal AnnualLeaveUsed { get; set; }
+    public decimal AnnualLeaveRemaining => AnnualLeaveTotal - AnnualLeaveUsed;
+}

@@ -130,7 +130,8 @@ public sealed partial class ApprovalRetiredAccessGateDbTests
             new { C = Guid.NewGuid().ToString(), T = _tenantA, U = userId, V = RequiredTerms.Version });
 
     private async Task<PipeOutcome> PipeAsync(MySqlConnection db, string pathAndQuery, string? userId, string? accountType,
-        string? sid, string? deviceId, bool oldDeviceJudge, string? employeeId = null, IPermissionService? permission = null)
+        string? sid, string? deviceId, bool oldDeviceJudge, string? employeeId = null, IPermissionService? permission = null,
+        string method = "GET", string? jsonBody = null)
     {
         var config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["DeviceApproval:Enabled"] = "true" })   // 출하 appsettings 그대로
@@ -172,6 +173,13 @@ public sealed partial class ApprovalRetiredAccessGateDbTests
         services.AddScoped<IPartnerService, PartnerService>();
         services.AddSingleton(Moq.Mock.Of<IPartnerBalanceRepository>());
         services.AddSingleton(Moq.Mock.Of<IGeocodingService>());
+        // 20261229 결함 1 · 5 — 권한 확인(G-14 · G-15). 서비스는 실물 · 암호화만 대역(개인정보 칸은 이 시험이 안 본다).
+        services.AddScoped<ILaborContractService, LaborContractService>();
+        services.AddScoped<IESignatureService, ESignatureService>();
+        services.AddSingleton(Moq.Mock.Of<IEncryptionService>());
+        services.AddScoped<IEmployeeService, EmployeeService>();
+        services.AddScoped<IChatService, ChatService>();                     // 붙일 문서 목록만 부른다(파일 저장은 대역)
+        services.AddSingleton(Moq.Mock.Of<IChatFileStore>());
 
         await using var sp = services.BuildServiceProvider();
         var app = new ApplicationBuilder(sp);
@@ -222,7 +230,14 @@ public sealed partial class ApprovalRetiredAccessGateDbTests
         await using var scope = sp.CreateAsyncScope();
         var q = pathAndQuery.IndexOf('?');
         var ctx = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
-        ctx.Request.Method = "GET";
+        ctx.Request.Method = method;
+        if (jsonBody is not null)
+        {
+            var bytes = Encoding.UTF8.GetBytes(jsonBody);
+            ctx.Request.ContentType = "application/json";
+            ctx.Request.ContentLength = bytes.Length;
+            ctx.Request.Body = new MemoryStream(bytes);
+        }
         ctx.Request.Path = q < 0 ? pathAndQuery : pathAndQuery[..q];
         if (q >= 0) ctx.Request.QueryString = new QueryString(pathAndQuery[q..]);
         ctx.Connection.RemoteIpAddress = IPAddress.Loopback;

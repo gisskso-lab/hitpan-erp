@@ -1,0 +1,23 @@
+namespace HitPan.Web.Helpers;
+
+/// <summary>20261229 DC-773 — 직원 화면 표시 규칙(순수 C# · 시험이 실제로 부른다). 막는 일은 서버가 한다.</summary>
+public static class StaffViewRule
+{
+    /// <summary>하루 보기 연차 칸의 안내(결함 2). 대표는 전부 보므로 없다.</summary>
+    public static string? LeaveNote(bool isOwner) =>
+        isOwner ? null : "「인사」 조회 권한이 없으면 내 연차만 보입니다.";
+
+    /// <summary>하루 보기 연차 칸이 비었을 때의 글(결함 2).</summary>
+    public static string LeaveEmptyText(bool isOwner) =>
+        isOwner ? "연차 없음" : "보여 드릴 연차가 없습니다.";
+
+    /// <summary>
+    /// 근로계약서 서명 단추를 보일까(결함 1). 서버 <c>ESignController.Sign</c> 의 조건과 같다 —
+    /// 대표이거나, 본인의 발송된 계약서.
+    /// </summary>
+    public static bool CanSignLaborContract(bool isOwner, string? myEmployeeId, string? contractEmployeeId, string? status) =>
+        isOwner
+        || (!string.IsNullOrWhiteSpace(myEmployeeId)
+            && string.Equals(contractEmployeeId, myEmployeeId, StringComparison.OrdinalIgnoreCase)
+            && status == "sent");
+}

@@ -94,7 +94,7 @@ internal sealed record ApiDoor(string Key, string Verb, string ClassDoor, string
 /// 문을 다 지나면 <see cref="DoorPassed"/> 가 본문을 돌리지 않고 <c>299</c> 로 끝낸다 — 「403 이 아님」이 다른 오류 덕분인 거짓 초록을 막는다.</para>
 /// <para>한계: 함수 본문 안의 거절 · 세션 · 약관 미들웨어 · 실제 권한 표 읽기는 여기 없다(G-4 · G-7 · G-9 와 화면 실측 몫).</para>
 /// </remarks>
-public sealed class StaffPermissionDoorGateTests
+public sealed partial class StaffPermissionDoorGateTests
 {
     /// <summary>기대표 한 줄. <c>Who</c> = 대표 · 전체허용 · 일부허용(「수금」 보기 · 등록만) · 전체해제 순서로 O 열림 / X 막힘.</summary>
     internal sealed record Row(string Key, string Verb, string Url, string ClassDoor, string MethodDoor, string Marks, string Who);
@@ -151,6 +151,7 @@ public sealed class StaffPermissionDoorGateTests
         new("EmployeeController.GetList", "GET", "/api/employees", "TenantOnly", "TenantOnly", "HR:view", "OOXX"),
         new("EmployeeController.GetDepartments", "GET", "/api/employees/departments", "TenantOnly", "TenantOnly", "", "OOOO"),
         new("EmployeeController.GetApproverCandidates", "GET", "/api/employees/approver-candidates", "TenantOnly", "TenantAdminOnly", "", "OXXX"),
+        new("EmployeeController.GetMe", "GET", "/api/employees/me", "TenantOnly", "TenantOnly", "", "OOOO"), // 20261229 결함 5
         new("EmployeeController.Get", "GET", "/api/employees/x1", "TenantOnly", "TenantAdminOnly", "", "OXXX"),
         new("EmployeeController.Create", "POST", "/api/employees", "TenantOnly", "TenantAdminOnly", "", "OXXX"),
         new("EmployeeController.Update", "PUT", "/api/employees/x1", "TenantOnly", "TenantAdminOnly", "", "OXXX"),
@@ -221,7 +222,8 @@ public sealed class StaffPermissionDoorGateTests
         var expected = Table.Select(r => $"{r.Key} {r.Verb} [{r.ClassDoor}] [{r.MethodDoor}] [{r.Marks}]").ToList();
 
         // ⬛ [낡은 수 · 20261227] Assert.Equal(71, Table.Length);
-        Assert.Equal(98, Table.Length);
+        // ⬛ [낡은 수 · 20261229 결함 5 내 연차 +1] Assert.Equal(98, Table.Length);
+        Assert.Equal(99, Table.Length);
         var missing = expected.Except(actual, StringComparer.Ordinal).ToList();
         var extra = actual.Except(expected, StringComparer.Ordinal).ToList();
         Assert.True(missing.Count == 0 && extra.Count == 0 && actual.Count == expected.Count,
@@ -238,7 +240,7 @@ public sealed class StaffPermissionDoorGateTests
 
     private static readonly string[] Who = { "owner", "full", "some", "none" };
 
-    /// <summary>권한 한 칸만 켠 직원(G-13) — 이름이 곧 켠 칸이다. <c>only:메뉴:동작</c>.</summary>
+    /// <summary>권한 한 칸만 켠 직원(G-13) — 이름이 곧 켠 칸이다. <c>only:메뉴:동작</c> · 여러 칸은 <c>+</c> 로 잇는다.</summary>
     private const string OnlyPrefix = "only:";
 
     /// <summary>
@@ -299,7 +301,7 @@ public sealed class StaffPermissionDoorGateTests
             {
                 "owner" or "full" => true,
                 "some" => menu == "COLLECTION" && (action is "view" or "create"),
-                _ when user.StartsWith(OnlyPrefix, StringComparison.Ordinal) => user == $"{OnlyPrefix}{menu}:{action}",
+                _ when user.StartsWith(OnlyPrefix, StringComparison.Ordinal) => user[OnlyPrefix.Length..].Split('+').Contains($"{menu}:{action}", StringComparer.Ordinal),
                 _ => false
             });
         // 전체허용 직원의 「직원 계정 관리」 단계 = 0 — 그 판정 자체는 PermissionService 몫(G-4). 여기서는 0 이면 문이 막는지만 본다.

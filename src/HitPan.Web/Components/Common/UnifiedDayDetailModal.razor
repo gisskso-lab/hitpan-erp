@@ -141,7 +141,12 @@
                         }
                         else
                         {
-                            <div class="hp-udm-empty">연차 없음</div>
+                            <div class="hp-udm-empty">@HitPan.Web.Helpers.StaffViewRule.LeaveEmptyText(_isOwner)</div>
+                        }
+                        @* 20261229 결함 2 — 누구 것까지 보이는지 알린다 *@
+                        @if (HitPan.Web.Helpers.StaffViewRule.LeaveNote(_isOwner) is { } leaveNote)
+                        {
+                            <div class="hp-udm-empty">@leaveNote</div>
                         }
                     </div>
 
@@ -281,6 +286,7 @@
     // 20261225 DC-753 · DF-E-241-⑶ — 서버가 false 라고 한 것만 「권한 없음」(칸이 없는 옛 응답은 지금처럼 그린다).
     private bool CollectionHidden => _data?.CollectionVisible == false;
     private bool PaymentHidden => _data?.PaymentVisible == false;
+    private bool _isOwner;
     private bool _loading;
     private DateTime _lastLoadedDate = DateTime.MinValue;
     private ElementReference _rootRef;
@@ -306,6 +312,7 @@
             StateHasChanged();
             return;
         }
+        _isOwner = HitPan.Web.Helpers.AccountTypeHelper.IsTenantAdmin(auth.User);
         _data = await UnifiedSvc.GetDayDetailAsync(SelectedDate);
         _loading = false;
         StateHasChanged();

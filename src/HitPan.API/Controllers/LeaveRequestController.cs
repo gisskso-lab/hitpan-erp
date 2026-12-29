@@ -1,4 +1,5 @@
 using HitPan.API.Authorization;
+using HitPan.API.Security;
 using HitPan.Application.DTOs.Employee;
 using HitPan.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
@@ -36,25 +37,10 @@ public sealed class LeaveRequestController : ControllerBase
             return Forbid();
         }
 
-        // 20261225 DC-753 · DF-E-291-⑵ — 보이는 줄 수는 그대로, 남의 반려 사유만 「인사」 보기 권한자(대표는 늘 참)에게.
-        //   본인 확인 = 신청 함수와 같은 employee_id 클레임. 판정이 던지면 남의 것은 안 보임 · 응답은 200(#15).
-        var canSeeAllRejectReasons = false;
-        var userId = HttpContext.Items["UserId"]?.ToString();
-        if (!string.IsNullOrEmpty(userId))
-        {
-            try
-            {
-                canSeeAllRejectReasons = await _permission.HasPermissionAsync(userId, tenantId, "HR", "view", ct).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                _logger.LogWarning(ex, "[LeaveRequest.GetList] 인사 보기 판정 실패 — 남의 반려 사유를 가린다 tenant={TenantId}", tenantId);
-            }
-        }
-
-        // ⬛ 이전: var list = await _leaveRequestService.GetListAsync(tenantId, employeeId, ct).ConfigureAwait(false);
+        // 20261229 DC-773 결함 2 — 권한 확인
+        var scope = await StaffScope.ResolveAsync(HttpContext, _permission, "HR", _logger, ct).ConfigureAwait(false);
         var list = await _leaveRequestService.GetListAsync(
-            tenantId, employeeId, canSeeAllRejectReasons, User.FindFirst("employee_id")?.Value, ct).ConfigureAwait(false);
+            tenantId, scope.SeesAll ? employeeId : null, scope.SeesAll, scope.EmployeeId, ct).ConfigureAwait(false);
         return Ok(list);
     }
 
