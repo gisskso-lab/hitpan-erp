@@ -605,7 +605,6 @@ public sealed class ChatService : IChatService
                        status AS Status, pay_date AS DocDate
                 FROM payroll_slips
                 WHERE tenant_id = @tenantId AND employee_id = @employeeId
-                  AND void_key = ''   -- 지급했다가 취소한 명세는 뺀다(같은 달이 두 줄로 보인다)
                 ORDER BY pay_year DESC, pay_month DESC LIMIT 24
                 """,
             // 20261229 결함 1 — 권한 확인(계약서 목록과 같은 상태 조건)

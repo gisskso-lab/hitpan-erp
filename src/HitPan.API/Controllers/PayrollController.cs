@@ -251,7 +251,7 @@ public sealed class PayrollController : ControllerBase
         }
     }
 
-    /// <summary>취소. 지급한 명세면 회계장부에 반대 기록이 남는다.</summary>
+    /// <summary>취소.</summary>
     [HttpPost("slips/{slipId}/cancel")]
     [RequirePermission(Menu, "delete")]
     public async Task<IActionResult> CancelSlip(string slipId, CancellationToken ct)
@@ -261,8 +261,8 @@ public sealed class PayrollController : ControllerBase
 
         try
         {
-            var notice = await _service.CancelSlipAsync(tenantId, Actor(), slipId, ct).ConfigureAwait(false);
-            return Ok(new { ok = true, message = notice });
+            await _service.CancelSlipAsync(tenantId, Actor(), slipId, ct).ConfigureAwait(false);
+            return Ok(new { ok = true });
         }
         catch (InvalidOperationException ex)
         {

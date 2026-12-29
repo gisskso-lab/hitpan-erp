@@ -434,8 +434,11 @@
         }
 
         _draft.Status = "confirmed";
+        // 20261229 결함 34 — 원 계산서 번호는 확정된 반품을 읽을 때만 온다. 옛 내용은 비우고 다시 읽는다
+        //   (다시 읽지 못하면 마이너스 계산서 단추가 보이지 않는다).
+        _openedReturn = null;
         Snackbar.Add($"반품 확정 완료: {_draft.DocumentNumber} — {stockText}", Severity.Success);
-        StateHasChanged();
+        await LoadReturnToGrid(_draft.Id);
     }
 
     /// <summary>지금 연 반품(서버에 저장된 모습). 마이너스 계산서의 금액과 번호를 여기서 읽는다(20261229 결함 34).</summary>

@@ -179,9 +179,9 @@ public sealed class PayrollService(HttpClient http, ILogger<PayrollService> logg
                 ? await http.PostAsync(url, null, ct).ConfigureAwait(false)
                 : await http.PostAsJsonAsync(url, body, ct).ConfigureAwait(false);
 
-            var msg = await ReadMessageAsync(res, ct).ConfigureAwait(false);
-            if (res.IsSuccessStatusCode) return (true, msg);   // 됐어도 알릴 글이 있을 수 있다
+            if (res.IsSuccessStatusCode) return (true, null);
 
+            var msg = await ReadMessageAsync(res, ct).ConfigureAwait(false);
             logger.LogWarning("급여 요청 실패 (url={Url}, status={Status})", url, (int)res.StatusCode);
             return (false, msg ?? Describe(res));
         }

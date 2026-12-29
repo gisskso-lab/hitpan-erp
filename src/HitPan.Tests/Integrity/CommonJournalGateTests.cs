@@ -24,13 +24,12 @@ public sealed partial class CommonJournalGateTests : IClassFixture<LegacyBalance
 
     // ── 결함 46 되돌림 ──────────────────────────────────────────────
 
-    [Theory(DisplayName = "결함 46 · 64 취소 함수 여섯 — 원래 줄의 계정 · 금액 · 거래처 · 적요를 그대로 뒤집고, 원래 줄은 안 바뀌고, 두 번째는 안 적음")]
+    [Theory(DisplayName = "결함 46 취소 함수 다섯 — 원래 줄의 계정 · 금액 · 거래처 · 적요를 그대로 뒤집고, 원래 줄은 안 바뀌고, 두 번째는 안 적음")]
     [InlineData("sales", "sales_delivery_cancel")]
     [InlineData("sales_return", "sales_return_cancel")]
     [InlineData("purchase_return", "purchase_return_cancel")]
     [InlineData("collection", "collection_cancel")]
     [InlineData("payment", "payment_cancel")]
-    [InlineData("payroll", "payroll_cancel")]
     public async Task Cancel_MirrorsOriginalLines(string originalType, string cancelType)
     {
         await using var db = await OpenAsync(nameof(Cancel_MirrorsOriginalLines));
@@ -62,7 +61,7 @@ public sealed partial class CommonJournalGateTests : IClassFixture<LegacyBalance
         var t = await NewTenantAsync(db);
         var other = await NewTenantAsync(db);
         var id = Guid.NewGuid().ToString();
-        foreach (var type in new[] { "sales", "sales_return", "purchase_return", "collection", "payment", "payroll" })
+        foreach (var type in new[] { "sales", "sales_return", "purchase_return", "collection", "payment" })
             await SeedEntryAsync(db, other, type, id, new Line("10100", 100m, 0m, null, "x"), new Line("10800", 0m, 100m, null, "x"));
 
         foreach (var cancelType in CancelTypes)
@@ -247,7 +246,7 @@ public sealed partial class CommonJournalGateTests : IClassFixture<LegacyBalance
             var t = await NewTenantAsync(db);
             var id = Guid.NewGuid().ToString();
             if (method.Name.EndsWith("CancelAsync", StringComparison.Ordinal))
-                foreach (var type in new[] { "sales", "sales_return", "purchase_return", "collection", "payment", "payroll" })
+                foreach (var type in new[] { "sales", "sales_return", "purchase_return", "collection", "payment" })
                     await SeedEntryAsync(db, t, type, id, new Line("10100", 100m, 0m, null, "x"), new Line("10800", 0m, 100m, null, "x"));
             var before = await EntryCountAsync(db, t);
 
@@ -328,7 +327,7 @@ public sealed partial class CommonJournalGateTests : IClassFixture<LegacyBalance
     // ── 받침대 ──────────────────────────────────────────────────────
 
     private static readonly string[] CancelTypes =
-        { "sales_delivery_cancel", "sales_return_cancel", "purchase_return_cancel", "collection_cancel", "payment_cancel", "payroll_cancel" };
+        { "sales_delivery_cancel", "sales_return_cancel", "purchase_return_cancel", "collection_cancel", "payment_cancel" };
 
     private async Task<MySqlConnection?> OpenAsync(string gate)
     {
@@ -425,7 +424,6 @@ public sealed partial class CommonJournalGateTests : IClassFixture<LegacyBalance
             "purchase_return_cancel" => AutoJournalHelper.RecordPurchaseReturnCancelAsync(db, tx, t, id, "N", Day, "ZZ", 1m, 2m, null, default),
             "collection_cancel" => AutoJournalHelper.RecordCollectionCancelAsync(db, tx, t, id, Day, "ZZ", 1m, "cash", null, default),
             "payment_cancel" => AutoJournalHelper.RecordPaymentCancelAsync(db, tx, t, id, Day, "ZZ", 1m, "cash", null, default),
-            "payroll_cancel" => AutoJournalHelper.RecordPayrollCancelAsync(db, tx, t, id, Day, null, default),
             _ => throw new ArgumentOutOfRangeException(nameof(cancelType)),
         });
         await tx.CommitAsync();

@@ -439,7 +439,7 @@ public sealed class MoneyFlowJournalGateTests
               pay_date date NULL, total_payment decimal(15,2) NOT NULL DEFAULT 0,
               total_deduct decimal(15,2) NOT NULL DEFAULT 0,
               net_payment decimal(15,2) NOT NULL DEFAULT 0,
-              status varchar(20) NOT NULL DEFAULT 'draft', void_key varchar(36) NOT NULL DEFAULT '',
+              status varchar(20) NOT NULL DEFAULT 'draft',
               confirmed_by varchar(36) NULL, confirmed_at datetime(6) NULL,
               created_at datetime(6) NOT NULL DEFAULT current_timestamp(6),
               updated_at datetime(6) NULL

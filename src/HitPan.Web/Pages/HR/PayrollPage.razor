@@ -4,10 +4,8 @@
 @using HitPan.Web.Models
 @using HitPan.Web.Services
 @inject PayrollService PayrollSvc
-@inject ISnackbar Snackbar
-@inject IJSRuntime JS
-@* 20260827작2 — IDialogService 주입 제거. 확인창이 전부 회계 「급여관리」로 갔다.
-   20261229 결함 67 — ISnackbar 는 [명세서 받기]가 못 받은 까닭을 알리려고 다시 넣었다. *@
+@* 20260827작2 — ISnackbar·IDialogService 주입 제거. 저장·확정 알림과 확인창이
+   전부 회계 「급여관리」로 갔으므로 이 화면에는 쓸 곳이 없다. *@
 
 @* 🔴 20260827작2 — 이름을 「급여조회」로 되돌린다.
      "관리" 라고 써두면 담당자가 여기서 고칠 수 있다고 읽는다(실제로 못 고친다).
@@ -45,9 +43,8 @@
 
         @if (_slips is { Count: > 0 })
         {
-            var live = _slips.Where(s => s.Status != "cancelled").ToList();   // 취소한 명세는 안 센다(결함 64)
             <MudText Typo="Typo.caption" Color="Color.Secondary">
-                @live.Count 명 · 실지급 합계 <b>@live.Sum(s => s.NetPayment).ToString("#,0")</b>원
+                @_slips.Count 명 · 실지급 합계 <b>@_slips.Sum(s => s.NetPayment).ToString("#,0")</b>원
             </MudText>
         }
     </div>
@@ -86,7 +83,6 @@ else
             <MudTh Style="width:130px">실지급</MudTh>
             <MudTh Style="width:100px">진행</MudTh>
             <MudTh>비고</MudTh>
-            <MudTh Style="width:150px">명세서</MudTh>
             @* 20260827작2 — 「처리」 칸 제거(조회 전용). 헤더도 같이 빼야 칸 수가 맞는다. *@
         </HeaderContent>
         <RowTemplate>
@@ -113,22 +109,9 @@ else
                     @* 휴직이 걸린 달은 표시한다 — 담당자가 그냥 지나치면 안 된다. *@
                     <MudText Typo="Typo.caption" Color="Color.Warning">휴직 있음</MudText>
                 }
-                @if (context.IsVoided)
-                {
-                    <MudText Typo="Typo.caption" Color="Color.Secondary">지급했다가 취소한 명세</MudText>
-                }
                 @if (!string.IsNullOrWhiteSpace(context.Memo))
                 {
                     <MudText Typo="Typo.body2">@context.Memo</MudText>
-                }
-            </MudTd>
-            <MudTd DataLabel="명세서">
-                @if (context.CanDownload)
-                {
-                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary"
-                               StartIcon="@Icons.Material.Filled.Download"
-                               Disabled="@_downloading"
-                               OnClick="@(() => DownloadSlipAsync(context))">명세서 받기</MudButton>
                 }
             </MudTd>
             @* 🔴 20260827작2 (사장님 결재) — 「처리」 칸을 통째로 뺐다.
@@ -181,33 +164,6 @@ else
         {
             _loading = false;
             StateHasChanged();
-        }
-    }
-
-    private bool _downloading;
-
-    /// <summary>
-    /// 내 급여명세서 PDF 를 받는다(20261229 결함 67). 인증된 연결로 바이트를 받아 브라우저에 넘긴다.
-    /// 결재 전이면 서버가 준 까닭을 그대로 보여 준다.
-    /// </summary>
-    private async Task DownloadSlipAsync(PayrollSlipModel item)
-    {
-        _downloading = true;
-        try
-        {
-            var (bytes, error) = await PayrollSvc.DownloadSlipPdfAsync(item.SlipId);
-            if (bytes is null || bytes.Length == 0)
-            {
-                Snackbar.Add(error ?? "명세서를 받지 못했습니다.", Severity.Warning);
-                return;
-            }
-
-            await JS.InvokeVoidAsync("downloadFileFromBytes",
-                $"급여명세서_{item.EmployeeName}_{item.PayYear}-{item.PayMonth:00}.pdf", "application/pdf", Convert.ToBase64String(bytes));
-        }
-        finally
-        {
-            _downloading = false;
         }
     }
 

@@ -386,8 +386,6 @@ public sealed class PayslipMailService : IPayslipMailService
               AND s.pay_year  = @Year
               AND s.pay_month = @Month
               AND (@FilterIds = 0 OR s.slip_id IN @SlipIds)
-              -- 지급했다가 취소한 명세는 명단에서 뺀다. 골라서 보낸 것이면 남겨 「확정 안 됨」으로 거절되게 한다.
-              AND (@FilterIds = 1 OR s.void_key = '')
             ORDER BY e.emp_name
             """;
 
