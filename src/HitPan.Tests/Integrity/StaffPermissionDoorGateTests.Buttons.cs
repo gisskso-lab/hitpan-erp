@@ -86,6 +86,18 @@ public sealed partial class StaffPermissionDoorGateTests
                 : Task.FromResult(new HttpResponseMessage((System.Net.HttpStatusCode)status) { Content = new StringContent(body) });
     }
 
+    /// <summary>20261229 권한 확인 — 연차 부여 화면의 쓰기 단추 둘. 대표 · 수정 있는 직원에게만 그리고, 서버 입구도 같은 칸을 본다.</summary>
+    [Theory(DisplayName = "권한 확인 🔴 연차 부여 — 확정 · 기준값 고치기는 「연차 부여」 수정이 있는 직원과 대표에게만")]
+    [InlineData("ConfirmAsync(context)", "_actions.Update", "/api/annual-leave/confirm")]
+    [InlineData("OpenPolicyEditor(context)", "_actions.Update", "/api/annual-leave/policies")]
+    public async Task 연차부여_쓰기_단추(string click, string condition, string url)
+    {
+        await 단추와_서버_문이_같다("HR/AnnualLeaveGrantPage.razor", click, condition, "POST", url, "ANNUAL_LEAVE_GRANT:view+ANNUAL_LEAVE_GRANT:update");
+        using var host = await StartHostAsync();
+        using var client = host.GetTestClient();
+        Assert.Equal(403, await CallAsync(client, "POST", url, OnlyPrefix + "ANNUAL_LEAVE_GRANT:view", "User"));
+    }
+
     // ══ 결함 10 — 화면 문 ══
 
     private static string WebText(params string[] parts) =>
@@ -162,6 +174,9 @@ public sealed partial class StaffPermissionDoorGateTests
                 Assert.Equal(DoorPassedStatus, await CallAsync(client, "GET", url, view, role));
             Assert.Equal(403, await CallAsync(client, "POST", "/api/annual-leave/confirm", view, role));
             Assert.Equal(DoorPassedStatus, await CallAsync(client, "POST", "/api/annual-leave/confirm", both, role));
+            // 20261229 권한 확인 — 기준값 저장도 확정과 같은 칸
+            Assert.Equal(403, await CallAsync(client, "POST", "/api/annual-leave/policies", view, role));
+            Assert.Equal(DoorPassedStatus, await CallAsync(client, "POST", "/api/annual-leave/policies", both, role));
             foreach (var url in new[] { "/api/employees", "/api/employees/x1", "/api/permissions" })
                 Assert.Equal(403, await CallAsync(client, "GET", url, both, role));
         }

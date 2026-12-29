@@ -108,7 +108,9 @@ public partial class PermissionPage : ComponentBase
         // 20261229 결함 20 — 서버가 강제한다(ApprovalController 직권 주소 + ApprovalService).
         "APPROVAL_OVERRIDE",
         // 20261229 결함 11 — 서버가 강제한다(PayrollController · const Menu = "PAYROLL").
-        "PAYROLL"
+        "PAYROLL",
+        // 20261229 결함 3 — 서버가 강제한다(PurchaseController 21곳 · ReportController 매입 쪽 5곳).
+        "PURCHASE_ORDER", "PURCHASE"
     };
 
     /// <summary>화면에 보여줄 메뉴 — 실제로 먹는 것만.</summary>

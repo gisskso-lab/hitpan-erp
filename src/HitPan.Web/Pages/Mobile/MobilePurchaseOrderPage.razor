@@ -4,8 +4,18 @@
 @using HitPan.Web.Models
 @using HitPan.Web.Services
 @inject DeliveryService DeliverySvc
+@inject HttpClient Http
+@inject AuthenticationStateProvider AuthState
+@inject ILogger<AccountLinkApi> LinkLog
 
 @inject ISnackbar Snackbar
+
+@if (!_canView)
+{
+    @* 20261229 결함 3 — 볼 권한이 없으면 부르지 않고 안내 한 장만 보인다. *@
+    <HitPan.Web.Components.Common.NoPermissionView />
+    return;
+}
 
 <PageTitle>발주서</PageTitle>
 
@@ -34,7 +44,14 @@
     private DateTime? _from = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
     private DateTime? _to   = DateTime.Today;
 
-    protected override async Task OnInitializedAsync() => await LoadAsync();
+    private bool _canView = true; // 20261229 결함 3 — 권한 확인(막는 것은 서버)
+
+    protected override async Task OnInitializedAsync()
+    {
+        _canView = await new AccountLinkApi(Http, LinkLog).CanViewMenuAsync(AuthState, "PURCHASE_ORDER");
+        if (!_canView) return;
+        await LoadAsync();
+    }
 
     private async Task LoadAsync()
     {

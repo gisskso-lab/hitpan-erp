@@ -39,8 +39,22 @@ public partial class ReturnPage : ComponentBase
     [Parameter, SupplyParameterFromQuery(Name = "id")]
     public string? ReturnIdFromQuery { get; set; }
 
+    // 20261229 결함 3 — 매입반품의 단추는 「매입명세서」 칸으로 그린다(막는 것은 서버). 확정 = 수정, 취소 · 삭제 = 삭제.
+    //   판매반품은 전과 같다(저장 · 삭제는 늘 보이고, 확정 · 취소는 역할로).
+    private MenuAccessModel _purchase = new();
+    private bool _salesReturnRole;
+
+    private bool CanSaveReturn => IsSalesReturnLines || _purchase.CanSave(_isNew);
+    private bool CanDeleteReturn => IsSalesReturnLines || _purchase.CanDelete(_isNew);
+    private bool CanConfirmReturn => IsSalesReturnLines ? _salesReturnRole : _purchase.Actions.Update;
+    private bool CanCancelReturn => IsSalesReturnLines ? _salesReturnRole : _purchase.Actions.Delete;
+
     protected override async Task OnInitializedAsync()
     {
+        _purchase = (await new AccountLinkApi(Http, LinkLog).GetMenuAccessAsync(AuthState, "PURCHASE"))[0];
+        var user = (await AuthState.GetAuthenticationStateAsync()).User;
+        _salesReturnRole = user.IsInRole("tenant_admin") || user.IsInRole("purchase_manager");
+
         _itemCache = await ItemsApi.GetListAsync() ?? new();
         _draft = new DeliveryDraftModel
         {

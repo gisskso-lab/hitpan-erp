@@ -205,6 +205,33 @@ public sealed partial class StaffPermissionDoorGateTests
         new("ItemController.GetList", "GET", "/api/items", "TenantOnly", "TenantOnly", "", "OOOO"),
         new("ItemController.GetGroups", "GET", "/api/items/groups", "TenantOnly", "TenantOnly", "", "OOOO"),
         new("ItemSpecController.Get", "GET", "/api/items/x1/specs", "TenantOnly", "", "", "OOOO"),
+        // 20261229 결함 3 — 매입 · 발주 · 매입반품 21 · 매입 쪽 현황 5
+        new("PurchaseController.GetOrders", "GET", "/api/purchase/orders", "TenantOnly", "", "PURCHASE_ORDER:view", "OOXX"),
+        new("PurchaseController.CreateOrder", "POST", "/api/purchase/orders", "TenantOnly", "", "PURCHASE_ORDER:create", "OOXX"),
+        new("PurchaseController.GetOrder", "GET", "/api/purchase/orders/x1", "TenantOnly", "", "PURCHASE_ORDER:view", "OOXX"),
+        new("PurchaseController.UpdateOrder", "PUT", "/api/purchase/orders/x1", "TenantOnly", "", "PURCHASE_ORDER:update", "OOXX"),
+        new("PurchaseController.DeleteOrder", "DELETE", "/api/purchase/orders/x1", "TenantOnly", "", "PURCHASE_ORDER:delete", "OOXX"),
+        new("PurchaseController.GetPurchaseReturnReasons", "GET", "/api/purchase/returns/reasons", "TenantOnly", "", "PURCHASE:view", "OOXX"),
+        new("PurchaseController.GetReturn", "GET", "/api/purchase/returns/x1", "TenantOnly", "", "PURCHASE:view", "OOXX"),
+        new("PurchaseController.ConvertOrderToReceipt", "POST", "/api/purchase/orders/x1/convert-to-receipt", "TenantOnly", "", "PURCHASE:create", "OOXX"),
+        new("PurchaseController.GetReceipts", "GET", "/api/purchase/receipts", "TenantOnly", "", "PURCHASE:view", "OOXX"),
+        new("PurchaseController.GetReturns", "GET", "/api/purchase/returns", "TenantOnly", "", "PURCHASE:view", "OOXX"),
+        new("PurchaseController.ConfirmReturn", "POST", "/api/purchase/returns/x1/confirm", "TenantOnly", "", "PURCHASE:update", "OOXX"),
+        new("PurchaseController.CancelReturn", "POST", "/api/purchase/returns/x1/cancel", "TenantOnly", "", "PURCHASE:delete", "OOXX"),
+        new("PurchaseController.DeleteReturn", "DELETE", "/api/purchase/returns/x1", "TenantOnly", "", "PURCHASE:delete", "OOXX"),
+        new("PurchaseController.CreateReturn", "POST", "/api/purchase/returns", "TenantOnly", "", "PURCHASE:create", "OOXX"),
+        new("PurchaseController.UpdateReturn", "PUT", "/api/purchase/returns/x1", "TenantOnly", "", "PURCHASE:update", "OOXX"),
+        new("PurchaseController.ConvertReceiptToReturn", "POST", "/api/purchase/receipts/x1/convert-to-return", "TenantOnly", "", "PURCHASE:create", "OOXX"),
+        new("PurchaseController.CreateReceipt", "POST", "/api/purchase/receipts", "TenantOnly", "", "PURCHASE:create", "OOXX"),
+        new("PurchaseController.GetReceipt", "GET", "/api/purchase/receipts/x1", "TenantOnly", "", "PURCHASE:view", "OOXX"),
+        new("PurchaseController.UpdateReceipt", "PUT", "/api/purchase/receipts/x1", "TenantOnly", "", "PURCHASE:update", "OOXX"),
+        new("PurchaseController.DeleteReceipt", "DELETE", "/api/purchase/receipts/x1", "TenantOnly", "", "PURCHASE:delete", "OOXX"),
+        new("PurchaseController.ConfirmReceipt", "POST", "/api/purchase/receipts/x1/confirm", "TenantOnly", "", "PURCHASE:update", "OOXX"),
+        new("ReportController.GetPurchaseOrderReport", "GET", "/api/reports/purchase-orders", "Login", "TenantOnly", "PURCHASE_ORDER:view", "OOXX"),
+        new("ReportController.GetPurchaseReport", "GET", "/api/reports/purchases", "Login", "TenantOnly", "PURCHASE:view", "OOXX"),
+        new("ReportController.GetReturnReport", "GET", "/api/reports/returns", "Login", "TenantOnly", "PURCHASE:view", "OOXX"),
+        new("ReportController.GetPurchaseRanking", "GET", "/api/reports/purchase-ranking", "Login", "TenantOnly", "PURCHASE:view", "OOXX"),
+        new("ReportController.GetPurchaseStatistics", "GET", "/api/reports/purchase-statistics", "Login", "TenantOnly", "PURCHASE:view", "OOXX"),
     };
 
     private static readonly string[] FixedControllers =
@@ -212,7 +239,15 @@ public sealed partial class StaffPermissionDoorGateTests
         nameof(CollectionController), nameof(FinanceController), nameof(BillsCardsBankController), nameof(WarehouseController),
         nameof(DepartmentController), nameof(PositionController), nameof(EmployeeController), nameof(MonthlyClosingController),
         nameof(CertificateController), nameof(LeaveRequestController),
-        nameof(BomController), nameof(ItemController), nameof(ItemSpecController) // 20261227
+        nameof(BomController), nameof(ItemController), nameof(ItemSpecController), // 20261227
+        nameof(PurchaseController) // 20261229 결함 3
+    };
+
+    /// <summary>현황 컨트롤러에서는 매입 쪽 다섯만 이 표가 본다(판매 · 재고 쪽은 G-10 목록).</summary>
+    private static readonly string[] PurchaseReports =
+    {
+        "ReportController.GetPurchaseOrderReport", "ReportController.GetPurchaseReport", "ReportController.GetReturnReport",
+        "ReportController.GetPurchaseRanking", "ReportController.GetPurchaseStatistics"
     };
 
     [Fact(DisplayName = "G-1 🔴 이번에 고친 컨트롤러의 함수마다 클래스 문 · 함수 문 · 권한 표식이 기대표와 정확히 같다(표에 없는 새 함수도 빨강)")]
@@ -220,14 +255,15 @@ public sealed partial class StaffPermissionDoorGateTests
     {
         var aging = nameof(PartnerController) + "." + nameof(PartnerController.GetAging);
         var actual = ApiDoor.ReadAll()
-            .Where(d => d.Key == aging || FixedControllers.Contains(d.Key.Split('.')[0], StringComparer.Ordinal))
+            .Where(d => d.Key == aging || PurchaseReports.Contains(d.Key, StringComparer.Ordinal) || FixedControllers.Contains(d.Key.Split('.')[0], StringComparer.Ordinal))
             .Select(d => $"{d.Key} {d.Verb} [{d.ClassDoor}] [{d.MethodDoor}] [{d.Marks}]").ToList();
         var expected = Table.Select(r => $"{r.Key} {r.Verb} [{r.ClassDoor}] [{r.MethodDoor}] [{r.Marks}]").ToList();
 
         // ⬛ [낡은 수 · 20261227] Assert.Equal(71, Table.Length);
         // ⬛ [낡은 수 · 20261229 결함 5 내 연차 +1] Assert.Equal(98, Table.Length);
         // ⬛ [낡은 수 · 20261229 결함 17 회계 입구 +2] Assert.Equal(99, Table.Length);
-        Assert.Equal(101, Table.Length);
+        // ⬛ [낡은 수 · 20261229 결함 3 매입 21 · 현황 5] Assert.Equal(101, Table.Length);
+        Assert.Equal(127, Table.Length);
         var missing = expected.Except(actual, StringComparer.Ordinal).ToList();
         var extra = actual.Except(expected, StringComparer.Ordinal).ToList();
         Assert.True(missing.Count == 0 && extra.Count == 0 && actual.Count == expected.Count,
@@ -261,6 +297,15 @@ public sealed partial class StaffPermissionDoorGateTests
         ["ITEM:create"] = new[] { "ItemController.Create", "ItemSpecController.Create" },
         ["ITEM:update"] = new[] { "ItemController.Update", "ItemController.UpsertSpecialPrice", "ItemSpecController.Update" },
         ["ITEM:delete"] = new[] { "ItemController.Delete", "ItemController.DeleteSpecialPrice", "ItemSpecController.Deactivate" },
+        // 20261229 결함 3 — 확정 = 수정, 매입반품 취소 = 삭제
+        ["PURCHASE_ORDER:view"] = new[] { "PurchaseController.GetOrders", "PurchaseController.GetOrder", "ReportController.GetPurchaseOrderReport" },
+        ["PURCHASE_ORDER:create"] = new[] { "PurchaseController.CreateOrder" },
+        ["PURCHASE_ORDER:update"] = new[] { "PurchaseController.UpdateOrder" },
+        ["PURCHASE_ORDER:delete"] = new[] { "PurchaseController.DeleteOrder" },
+        ["PURCHASE:view"] = new[] { "PurchaseController.GetReceipts", "PurchaseController.GetReceipt", "PurchaseController.GetReturns", "PurchaseController.GetReturn", "PurchaseController.GetPurchaseReturnReasons", "ReportController.GetPurchaseReport", "ReportController.GetReturnReport", "ReportController.GetPurchaseRanking", "ReportController.GetPurchaseStatistics" },
+        ["PURCHASE:create"] = new[] { "PurchaseController.CreateReceipt", "PurchaseController.CreateReturn", "PurchaseController.ConvertOrderToReceipt", "PurchaseController.ConvertReceiptToReturn" },
+        ["PURCHASE:update"] = new[] { "PurchaseController.UpdateReceipt", "PurchaseController.UpdateReturn", "PurchaseController.ConfirmReceipt", "PurchaseController.ConfirmReturn" },
+        ["PURCHASE:delete"] = new[] { "PurchaseController.DeleteReceipt", "PurchaseController.DeleteReturn", "PurchaseController.CancelReturn" },
     };
 
     /// <summary>문(정책 · 권한 표식)을 다 지난 요청을 컨트롤러 본문 앞에서 끝낸다. 자원 거르개는 권한 거르개 다음에 돈다.</summary>
@@ -390,12 +435,14 @@ public sealed partial class StaffPermissionDoorGateTests
     public Task G2_권한만_보는_문() =>
         AssertDoorsAsync(Table.Select(r => (r.Verb, r.Url, r.Who)), "User", "Manager", "sales_user");
 
-    [Fact(DisplayName = "G-13 🔴 실제 요청 — 권한 한 칸만 켠 직원(여덟 칸) · 켠 칸의 함수만 열린다(세부는 비공개)")]
+    [Fact(DisplayName = "G-13 🔴 실제 요청 — 권한 한 칸만 켠 직원(열여섯 칸) · 켠 칸의 함수만 열린다(세부는 비공개)")]
     public async Task G13_한_칸만_켠_직원()
     {
-        var doors = Table.Where(r => r.Marks.StartsWith("BOM:", StringComparison.Ordinal) || r.Marks.StartsWith("ITEM:", StringComparison.Ordinal)).ToList();
-        Assert.Equal(24, doors.Count);
-        Assert.Equal(24, OneSlot.Values.Sum(v => v.Length));
+        var doors = Table.Where(r => r.Marks.StartsWith("BOM:", StringComparison.Ordinal) || r.Marks.StartsWith("ITEM:", StringComparison.Ordinal)
+                                     || r.Marks.StartsWith("PURCHASE", StringComparison.Ordinal)).ToList();
+        // ⬛ [낡은 수 · 20261229 결함 3 매입 26] 24 · 24
+        Assert.Equal(50, doors.Count);
+        Assert.Equal(50, OneSlot.Values.Sum(v => v.Length));
 
         using var host = await StartHostAsync();
         using var client = host.GetTestClient();
@@ -425,10 +472,11 @@ public sealed partial class StaffPermissionDoorGateTests
         ("POST", "/api/users/x1/reset-password", "OXXX"),
     }, "User", "sales_user");
 
-    [Fact(DisplayName = "G-3 🔴 실제 요청 — 역할 User 직원은 전체허용이어도 견적 · 매입 등록이 403 그대로(역할 값 · 정책 명단을 넓히지 않았다)")]
+    [Fact(DisplayName = "G-3 🔴 실제 요청 — 역할 User 직원은 전체허용이어도 견적 등록이 403 그대로(역할 값 · 정책 명단을 넓히지 않았다)")]
     public Task G3_역할_문은_그대로() => AssertDoorsAsync(new[]
     {
-        ("POST", "/api/quotations", "OXXX"), ("POST", "/api/purchase/orders", "OXXX"), ("POST", "/api/purchase/receipts", "OXXX"),
+        // ⬛ [낡은 기대값 · 20261229 결함 3] 매입 · 발주 등록 "OXXX" — 이제 권한표로 연다(G-2 가 본다).
+        ("POST", "/api/quotations", "OXXX"),
     }, "User", "Manager");
 
     [Fact(DisplayName = "G-2 바닥 · 시험이 베낀 정책이 Program.cs 원본과 같다")]

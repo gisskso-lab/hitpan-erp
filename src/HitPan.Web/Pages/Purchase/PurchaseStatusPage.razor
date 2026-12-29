@@ -6,12 +6,21 @@
 @inject HttpClient Http
 @inject IJSRuntime Js
 @inject ISnackbar Snackbar
+@inject AuthenticationStateProvider AuthState
+@inject ILogger<AccountLinkApi> LinkLog
 @inject GridExportService GridExport
 @inject PartnerMasterService PartnersApi
 @inject ItemMasterService ItemsApi
 @* 🔴 20260827작3 — 전표별 매입장부가 쓰는 전표 목록 서비스 *@
 @inject DeliveryService DeliverySvc
 @inject ILogger<PurchaseStatusPage> Logger
+
+@if (!_canView)
+{
+    @* 20261229 결함 3 — 볼 권한이 없으면 부르지 않고 안내 한 장만 보인다. *@
+    <HitPan.Web.Components.Common.NoPermissionView />
+    return;
+}
 
 <PageTitle>매입현황</PageTitle>
 <MudText Typo="Typo.h6" Class="mb-3">매입현황</MudText>
@@ -168,8 +177,12 @@ else
     [Parameter, SupplyParameterFromQuery(Name = "from")] public string? FromQuery { get; set; }
     [Parameter, SupplyParameterFromQuery(Name = "to")] public string? ToQuery { get; set; }
 
+    private bool _canView = true; // 20261229 결함 3 — 권한 확인(막는 것은 서버)
+
     protected override async Task OnInitializedAsync()
     {
+        _canView = await new AccountLinkApi(Http, LinkLog).CanViewMenuAsync(AuthState, "PURCHASE");
+        if (!_canView) return;
         if (DateTime.TryParse(FromQuery, out var f)) _from = f.Date;
         if (DateTime.TryParse(ToQuery, out var t)) _to = t.Date;
         await SearchAsync();

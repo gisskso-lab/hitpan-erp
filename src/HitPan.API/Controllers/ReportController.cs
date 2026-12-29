@@ -1,3 +1,4 @@
+using HitPan.API.Authorization;
 using HitPan.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -92,6 +93,7 @@ public class ReportController : ControllerBase
     /// </summary>
     [HttpGet("purchase-orders")]
     [Authorize(Policy = "TenantOnly")]
+    [RequirePermission("PURCHASE_ORDER", "view")] // 20261229 결함 3
     public async Task<IActionResult> GetPurchaseOrderReport(
         [FromQuery] string view = "period",
         [FromQuery] DateTime? from = null,
@@ -115,6 +117,7 @@ public class ReportController : ControllerBase
     /// </summary>
     [HttpGet("purchases")]
     [Authorize(Policy = "TenantOnly")]
+    [RequirePermission("PURCHASE", "view")] // 20261229 결함 3
     public async Task<IActionResult> GetPurchaseReport(
         [FromQuery] string view = "period",
         [FromQuery] DateTime? from = null,
@@ -138,6 +141,7 @@ public class ReportController : ControllerBase
     /// </summary>
     [HttpGet("returns")]
     [Authorize(Policy = "TenantOnly")]
+    [RequirePermission("PURCHASE", "view")] // 20261229 결함 3
     public async Task<IActionResult> GetReturnReport(
         [FromQuery] string view = "period",
         [FromQuery] DateTime? from = null,
@@ -262,6 +266,7 @@ public class ReportController : ControllerBase
     /// </summary>
     [HttpGet("purchase-ranking")]
     [Authorize(Policy = "TenantOnly")]
+    [RequirePermission("PURCHASE", "view")] // 20261229 결함 3
     public async Task<IActionResult> GetPurchaseRanking(
         [FromQuery] string view = "item",
         [FromQuery] DateTime? from = null,
@@ -285,6 +290,7 @@ public class ReportController : ControllerBase
     /// </summary>
     [HttpGet("purchase-statistics")]
     [Authorize(Policy = "TenantOnly")]
+    [RequirePermission("PURCHASE", "view")] // 20261229 결함 3
     public async Task<IActionResult> GetPurchaseStatistics(
         [FromQuery] string view = "item-monthly",
         [FromQuery] DateTime? from = null,
