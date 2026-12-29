@@ -11,6 +11,11 @@ namespace HitPan.Application.Services;
 ///   업체 합에서 ⒜와 ⒞를 뺀 나머지라 따로 식을 두지 않는다.</item>
 /// <item>⒞ <see cref="LegacyBalanceMatching"/> 의 남은 돈(0 아래로 내려가도 그대로 셈한다).</item>
 /// </list>
+/// <para>업체 합은 ⒜ ⒝ ⒞ 를 따로 찾아 더하지 않고 바로 셈한다(20261230 판정 9 고침 1). 줄 돈도 같다.
+///   <c>업체 합 = 새 명세서 − 확정 반품 전부 − 이관이 아닌 수금 전부 + 처음 이월잔액</c>
+///   이월에 맞춘 수금 · 반품을 이월 쪽에서 빼든 여기서 빼든 합은 같기 때문이다.
+///   값이 달라지는 경우는 하나다 — 수금(반품)의 업체와 거기 붙은 이관 명세서의 업체가 다를 때. 회사 합은 같고, 수금에 적힌 업체에서 빠진다(저장값과 같은 쪽).
+///   지금은 등록할 때 업체가 다르면 막는다.</para>
 /// <para>반품은 「확정인 것」으로만 고른다. 취소의 철자가 표마다 달라 「취소가 아닌 것」으로 고르면 틀린다. 파라미터는 <c>@TenantId</c>.</para>
 /// </remarks>
 public static class PartnerMoneyFormula
@@ -112,7 +117,7 @@ public static class PartnerMoneyFormula
         "((pr.total_amount + pr.vat_amount) - IFNULL(ret.returned, 0) - IFNULL(pay.paid, 0))";
 
     /// <summary>
-    /// 업체마다 받을 돈. 칸 = <c>partner_id, billed</c>(판매 − 반품), <c>settled</c>(수금), <c>legacy</c>(⒞), <c>amount</c>(⒜ + ⒝ + ⒞).
+    /// 업체마다 받을 돈. 칸 = <c>partner_id, billed</c>(판매 − 반품), <c>settled</c>(이관이 아닌 수금 전부), <c>legacy</c>(처음 이월잔액), <c>amount</c>(billed − settled + legacy).
     /// 거래가 하나도 없는 업체는 줄이 없다.
     /// </summary>
     /// <param name="partnerFilter">비우면 회사 전체, <see cref="OnePartner"/> 나 <see cref="ManyPartners"/> 면 그 업체만.</param>
@@ -130,22 +135,23 @@ public static class PartnerMoneyFormula
             SELECT rt_b.partner_id, -SUM(rti_b.supply_amount + rti_b.vat_amount), 0, 0
               FROM sales_returns rt_b
               JOIN sales_return_items rti_b ON rti_b.return_id = rt_b.return_id AND rti_b.tenant_id = rt_b.tenant_id
-             WHERE rt_b.tenant_id = @TenantId {Only("rt_b", partnerFilter)} AND {LegacyBalanceMatching.SalesReturnDocSideWhere("rt_b")}
+             WHERE rt_b.tenant_id = @TenantId {Only("rt_b", partnerFilter)} AND rt_b.is_deleted = 0 AND rt_b.status = 'confirmed'
              GROUP BY rt_b.partner_id
             UNION ALL
             SELECT c_b.partner_id, 0, SUM(c_b.amount), 0
               FROM collections c_b
-             WHERE c_b.tenant_id = @TenantId {Only("c_b", partnerFilter)} AND {LegacyBalanceMatching.CollectionPartnerSideWhere("c_b")}
+             WHERE c_b.tenant_id = @TenantId {Only("c_b", partnerFilter)} AND c_b.is_active = 1
+               AND NOT (COALESCE(c_b.source_type, '') = 'migration' AND {MdbLegacyPartnerBalance.HasLegacyBalanceSql})
              GROUP BY c_b.partner_id
             UNION ALL
-            SELECT r_b.partner_id, 0, 0, r_b.remaining_amount
-              FROM ({LegacyBalanceMatching.ReceivableRemainingSql}) r_b
-             WHERE 1 = 1 {Only("r_b", partnerFilter)}
+            SELECT r_b.partner_id, 0, 0, GREATEST(r_b.balance_amount, 0)
+              FROM partner_legacy_balances r_b
+             WHERE r_b.tenant_id = @TenantId {Only("r_b", partnerFilter)}
           ) b
          GROUP BY b.partner_id
         """;
 
-    /// <summary>업체마다 줄 돈. 칸과 쓰는 법은 <see cref="ReceivableByPartnerSql"/> 과 같다(<c>billed</c> = 매입 − 반품, <c>settled</c> = 지급).</summary>
+    /// <summary>업체마다 줄 돈. 칸과 쓰는 법은 <see cref="ReceivableByPartnerSql"/> 과 같다(<c>billed</c> = 매입 − 반품, <c>settled</c> = 이관이 아닌 지급 전부).</summary>
     public static string PayableByPartnerSql(string partnerFilter = "") => $"""
         SELECT b.partner_id, SUM(b.billed) AS billed, SUM(b.settled) AS settled, SUM(b.legacy) AS legacy,
                SUM(b.billed) - SUM(b.settled) + SUM(b.legacy) AS amount
@@ -160,17 +166,18 @@ public static class PartnerMoneyFormula
             SELECT rt_b.partner_id, -SUM(rti_b.supply_amount + rti_b.vat_amount), 0, 0
               FROM purchase_returns rt_b
               JOIN purchase_return_items rti_b ON rti_b.return_id = rt_b.return_id AND rti_b.tenant_id = rt_b.tenant_id
-             WHERE rt_b.tenant_id = @TenantId {Only("rt_b", partnerFilter)} AND {LegacyBalanceMatching.PurchaseReturnDocSideWhere("rt_b")}
+             WHERE rt_b.tenant_id = @TenantId {Only("rt_b", partnerFilter)} AND rt_b.is_deleted = 0 AND rt_b.status = 'confirmed'
              GROUP BY rt_b.partner_id
             UNION ALL
             SELECT p_b.partner_id, 0, SUM(p_b.amount), 0
               FROM payments p_b
-             WHERE p_b.tenant_id = @TenantId {Only("p_b", partnerFilter)} AND {LegacyBalanceMatching.PaymentPartnerSideWhere("p_b")}
+             WHERE p_b.tenant_id = @TenantId {Only("p_b", partnerFilter)} AND p_b.is_active = 1
+               AND NOT (COALESCE(p_b.source_type, '') = 'migration' AND {MdbLegacyPartnerBalance.HasLegacyBalanceSql})
              GROUP BY p_b.partner_id
             UNION ALL
-            SELECT r_b.partner_id, 0, 0, r_b.remaining_amount
-              FROM ({LegacyBalanceMatching.PayableRemainingSql}) r_b
-             WHERE 1 = 1 {Only("r_b", partnerFilter)}
+            SELECT r_b.partner_id, 0, 0, GREATEST(-r_b.balance_amount, 0)
+              FROM partner_legacy_balances r_b
+             WHERE r_b.tenant_id = @TenantId {Only("r_b", partnerFilter)}
           ) b
          GROUP BY b.partner_id
         """;
