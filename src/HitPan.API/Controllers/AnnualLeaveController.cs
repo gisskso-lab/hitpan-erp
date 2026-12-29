@@ -110,7 +110,9 @@ public sealed class AnnualLeaveController : ControllerBase
     }
 
     /// <summary>기준값을 고친다. 새 시행일로 행이 추가된다(옛 값은 남는다).</summary>
+    /// <remarks>20261229 권한 확인 — 같은 화면의 확정과 같은 칸(<c>update</c>)이다.</remarks>
     [HttpPost("policies")]
+    [RequirePermission("ANNUAL_LEAVE_GRANT", "update")]
     public async Task<IActionResult> SavePolicy([FromBody] SaveLaborPolicyRequest request,
         CancellationToken ct)
     {
