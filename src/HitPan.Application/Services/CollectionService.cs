@@ -465,73 +465,13 @@ public class CollectionService : ICollectionService
     /// 전표별 받을 돈 — 수금 화면(<see cref="GetReceivablesAsync"/>)과 업체 삭제 검사(<see cref="PartnerOutstanding"/>)가 같이 쓴다
     /// (DF-E-032-— · 2026-12-27). 끝이 WHERE 조건이라 부르는 쪽이 <c>AND …</c> · <c>ORDER BY</c> 를 이어 붙인다. 파라미터 <c>@TenantId</c>.
     /// </summary>
-    internal const string ReceivableDocSql = @"
-        SELECT
-          sd.partner_id          AS PartnerId,
-          sd.delivery_id         AS DeliveryId,
-          sd.delivery_no         AS DeliveryNo,
-          sd.delivery_date       AS DeliveryDate,
-          (sd.total_amount + sd.vat_amount) AS TotalWithVat,
-          IFNULL(c.collected, 0) AS Collected,
-          (sd.total_amount + sd.vat_amount) - IFNULL(c.collected, 0) AS Outstanding,
-          CASE
-            WHEN DATEDIFF(CURDATE(), sd.delivery_date) <= 30 THEN '0_30'
-            WHEN DATEDIFF(CURDATE(), sd.delivery_date) <= 60 THEN '31_60'
-            WHEN DATEDIFF(CURDATE(), sd.delivery_date) <= 90 THEN '61_90'
-            ELSE '90_plus'
-          END AS AgingBucket
-        FROM sales_deliveries sd
-        LEFT JOIN (
-          SELECT ref_doc_id, SUM(amount) AS collected
-          FROM collections
-          WHERE is_active = 1 AND ref_doc_type = 'sales_delivery' AND tenant_id = @TenantId
-          GROUP BY ref_doc_id
-        ) c ON c.ref_doc_id = sd.delivery_id
-        WHERE sd.tenant_id = @TenantId
-          AND sd.status = 'confirmed'
-          AND sd.is_deleted = 0
-          AND (sd.total_amount + sd.vat_amount) - IFNULL(c.collected, 0) > 0
-          -- 🔴 20260915작1 갈래 E: 이월잔액 행이 있는 회사는 이관 명세서를 명세서별로 보이지 않는다 — 아래 「이전 프로그램 이월」 요약 1줄이 대신한다.
-          AND NOT (COALESCE(sd.source_type, '') = 'migration' AND " + MdbLegacyPartnerBalance.HasLegacyBalanceSql + ")";
+    /// <remarks>20261230 결함 55 — 식은 <see cref="PartnerMoneyFormula"/> 한 곳. 여기서는 남은 돈이 있는 전표만 고른다.</remarks>
+    internal const string ReceivableDocSql =
+        PartnerMoneyFormula.ReceivableDocBaseSql + " AND " + PartnerMoneyFormula.ReceivableDocOutstanding + " > 0";
 
     /// <summary>전표별 줄 돈 — 지급 화면(<see cref="GetPayablesAsync"/>)과 업체 삭제 검사가 같이 쓴다. 쓰는 법은 <see cref="ReceivableDocSql"/> 과 같다.</summary>
-    internal const string PayableDocSql = @"
-        SELECT
-          pr.partner_id          AS PartnerId,
-          pr.receipt_id          AS ReceiptId,
-          pr.receipt_no          AS ReceiptNo,
-          pr.receipt_date        AS ReceiptDate,
-          (pr.total_amount + pr.vat_amount) AS TotalWithVat,
-          IFNULL(pay.paid, 0)    AS Paid,
-          (pr.total_amount + pr.vat_amount) - IFNULL(ret.returned, 0) - IFNULL(pay.paid, 0) AS Outstanding,
-          CASE
-            WHEN DATEDIFF(CURDATE(), pr.receipt_date) <= 30 THEN '0_30'
-            WHEN DATEDIFF(CURDATE(), pr.receipt_date) <= 60 THEN '31_60'
-            WHEN DATEDIFF(CURDATE(), pr.receipt_date) <= 90 THEN '61_90'
-            ELSE '90_plus'
-          END AS AgingBucket
-        FROM purchase_receipts pr
-        LEFT JOIN (
-          SELECT ref_order_id, SUM(amount) AS paid
-          FROM payments
-          WHERE is_active = 1 AND payment_type = 'purchase' AND tenant_id = @TenantId
-          GROUP BY ref_order_id
-        ) pay ON pay.ref_order_id = pr.receipt_id
-        -- 🔴 20260825작17 — 반품한 만큼은 줄 돈이 아니다.
-        --   종전엔 지급(payments)만 뺐다. 반품해도 미지급이 그대로 남아
-        --   돌려준 물건 값을 아직 줘야 하는 상태로 보였다(6/23 에 지급 축에서 겪은 것과 같은 병).
-        LEFT JOIN (
-          SELECT rt.receipt_id, SUM(rti.supply_amount + rti.vat_amount) AS returned
-          FROM purchase_returns rt
-          LEFT JOIN purchase_return_items rti ON rti.return_id = rt.return_id AND rti.tenant_id = rt.tenant_id
-          WHERE rt.tenant_id = @TenantId AND rt.is_deleted = 0 AND rt.status = 'confirmed'
-          GROUP BY rt.receipt_id
-        ) ret ON ret.receipt_id = pr.receipt_id
-        WHERE pr.tenant_id = @TenantId
-          AND pr.status = 'confirmed'
-          AND (pr.total_amount + pr.vat_amount) - IFNULL(ret.returned, 0) - IFNULL(pay.paid, 0) > 0
-          -- 🔴 20260915작1 갈래 E: 이월잔액 행이 있는 회사는 이관 매입을 명세서별로 보이지 않는다 — 「이전 프로그램 이월」 요약 1줄이 대신한다.
-          AND NOT (COALESCE(pr.source_type, '') = 'migration' AND " + MdbLegacyPartnerBalance.HasLegacyBalanceSql + ")";
+    internal const string PayableDocSql =
+        PartnerMoneyFormula.PayableDocBaseSql + " AND " + PartnerMoneyFormula.PayableDocOutstanding + " > 0";
 
     public async Task<ReceivablesResponseDto> GetReceivablesAsync(string tenantId, CancellationToken ct = default)
     {
@@ -585,6 +525,20 @@ public class CollectionService : ICollectionService
                 }
             },
             (s, id, name) => { s.PartnerId = id; s.PartnerName = name; });
+
+        // 20261230 결함 55 — 전표를 안 정한 몫(전표를 안 고른 수금, 전표에 안 이어진 반품, 다 치른 뒤의 반품). 업체 합에서만 뺀다.
+        var totals = await GetPartnerTotalsAsync(tenantId, receivable: true, ct);
+        foreach (var partnerId in totals.Keys.Except(summary.Select(s => s.PartnerId), StringComparer.Ordinal).ToList())
+        {
+            if (totals[partnerId] != 0m)
+                summary.Add(new ReceivableSummaryDto { PartnerId = partnerId, PartnerName = partnerNames.GetValueOrDefault(partnerId, "") });
+        }
+        foreach (var s in summary)
+        {
+            var total = totals.GetValueOrDefault(s.PartnerId);
+            s.Unassigned = total - s.Outstanding;
+            s.Outstanding = total;
+        }
         summary = summary.OrderByDescending(s => s.Outstanding).ToList();
 
         return new ReceivablesResponseDto { Summary = summary, Documents = docs, LegacyBalances = ToLegacyRows(legacyRows, partnerNames) };
@@ -638,10 +592,30 @@ public class CollectionService : ICollectionService
                 }
             },
             (s, id, name) => { s.PartnerId = id; s.PartnerName = name; });
+
+        // 20261230 결함 55 — 전표를 안 정한 몫(전표를 안 고른 지급, 전표에 안 이어진 반품, 다 치른 뒤의 반품). 업체 합에서만 뺀다.
+        var totals = await GetPartnerTotalsAsync(tenantId, receivable: false, ct);
+        foreach (var partnerId in totals.Keys.Except(summary.Select(s => s.PartnerId), StringComparer.Ordinal).ToList())
+        {
+            if (totals[partnerId] != 0m)
+                summary.Add(new PayableSummaryDto { PartnerId = partnerId, PartnerName = partnerNames.GetValueOrDefault(partnerId, "") });
+        }
+        foreach (var s in summary)
+        {
+            var total = totals.GetValueOrDefault(s.PartnerId);
+            s.Unassigned = total - s.Outstanding;
+            s.Outstanding = total;
+        }
         summary = summary.OrderByDescending(s => s.Outstanding).ToList();
 
         return new PayablesResponseDto { Summary = summary, Documents = docs, LegacyBalances = ToLegacyRows(legacyRows, partnerNames) };
     }
+
+    /// <summary>업체마다의 합(20261230 결함 55) — 대시보드 · 업체 목록과 같은 식이라 같은 숫자가 나온다.</summary>
+    private async Task<Dictionary<string, decimal>> GetPartnerTotalsAsync(string tenantId, bool receivable, CancellationToken ct)
+        => (await _db.QueryAsync<(string PartnerId, decimal Amount)>(new CommandDefinition(
+            $"SELECT t.partner_id, t.amount FROM ({(receivable ? PartnerMoneyFormula.ReceivableByPartnerSql() : PartnerMoneyFormula.PayableByPartnerSql())}) t",
+            new { TenantId = tenantId }, cancellationToken: ct))).ToDictionary(x => x.PartnerId, x => x.Amount, StringComparer.Ordinal);
 
     /// <summary>
     /// 20260915작1 갈래 E — 거래처별 「이전 프로그램 이월」 남은 금액.
@@ -803,7 +777,7 @@ public class CollectionService : ICollectionService
 
         var doc = await _db.QueryFirstOrDefaultAsync<TargetDoc>(new CommandDefinition(
             $"""
-            SELECT sd.partner_id AS PartnerId, sd.total_amount + sd.vat_amount AS TotalWithVat,
+            SELECT sd.partner_id AS PartnerId,
                    COALESCE(sd.source_type, '') = 'migration' AND {MdbLegacyPartnerBalance.HasLegacyBalanceSql} AS MigratedUnderLegacy
               FROM sales_deliveries sd
              WHERE sd.tenant_id = @TenantId AND sd.delivery_id = @RefId
@@ -816,13 +790,10 @@ public class CollectionService : ICollectionService
         if (doc.MigratedUnderLegacy)
             throw new InvalidOperationException(MsgMigratedDelivery);
 
-        var collected = await _db.ExecuteScalarAsync<decimal>(new CommandDefinition(
-            """
-            SELECT COALESCE(SUM(amount), 0) FROM collections
-             WHERE tenant_id = @TenantId AND is_active = 1 AND ref_doc_type = 'sales_delivery' AND ref_doc_id = @RefId
-            """,
+        // 20261230 결함 55 — 위에서 명세서를 잠근 뒤 목록과 같은 식으로 다시 읽는다. 반품한 만큼은 받을 돈이 아니다.
+        var remaining = await _db.ExecuteScalarAsync<decimal>(new CommandDefinition(
+            "SELECT d.Outstanding FROM (" + PartnerMoneyFormula.ReceivableDocBaseSql + " AND sd.delivery_id = @RefId) d",
             new { TenantId = tenantId, RefId = request.RefDocId }, transaction: tx, cancellationToken: ct));
-        var remaining = doc.TotalWithVat - collected;
         if (request.Amount > remaining)
             throw new InvalidOperationException(string.Format(Ko, MsgDeliveryOver, Math.Max(remaining, 0m)));
     }
@@ -842,7 +813,7 @@ public class CollectionService : ICollectionService
 
         var doc = await _db.QueryFirstOrDefaultAsync<TargetDoc>(new CommandDefinition(
             $"""
-            SELECT pr.partner_id AS PartnerId, pr.total_amount + pr.vat_amount AS TotalWithVat,
+            SELECT pr.partner_id AS PartnerId,
                    COALESCE(pr.source_type, '') = 'migration' AND {MdbLegacyPartnerBalance.HasLegacyBalanceSql} AS MigratedUnderLegacy
               FROM purchase_receipts pr
              WHERE pr.tenant_id = @TenantId AND pr.receipt_id = @RefId AND pr.status = 'confirmed'
@@ -854,17 +825,10 @@ public class CollectionService : ICollectionService
         if (doc.MigratedUnderLegacy)
             throw new InvalidOperationException(MsgMigratedReceipt);
 
-        var used = await _db.ExecuteScalarAsync<decimal>(new CommandDefinition(
-            """
-            SELECT COALESCE((SELECT SUM(amount) FROM payments
-                              WHERE tenant_id = @TenantId AND is_active = 1 AND payment_type = 'purchase' AND ref_order_id = @RefId), 0)
-                 + COALESCE((SELECT SUM(rti.supply_amount + rti.vat_amount)
-                               FROM purchase_returns rt
-                               JOIN purchase_return_items rti ON rti.return_id = rt.return_id AND rti.tenant_id = rt.tenant_id
-                              WHERE rt.tenant_id = @TenantId AND rt.is_deleted = 0 AND rt.status = 'confirmed' AND rt.receipt_id = @RefId), 0)
-            """,
+        // 20261230 결함 55 — 수금과 같다. 목록과 같은 식으로 다시 읽는다.
+        var remaining = await _db.ExecuteScalarAsync<decimal>(new CommandDefinition(
+            "SELECT d.Outstanding FROM (" + PartnerMoneyFormula.PayableDocBaseSql + " AND pr.receipt_id = @RefId) d",
             new { TenantId = tenantId, RefId = request.RefOrderId }, transaction: tx, cancellationToken: ct));
-        var remaining = doc.TotalWithVat - used;
         if (request.Amount > remaining)
             throw new InvalidOperationException(string.Format(Ko, MsgReceiptOver, Math.Max(remaining, 0m)));
     }
@@ -872,7 +836,6 @@ public class CollectionService : ICollectionService
     private sealed class TargetDoc
     {
         public string PartnerId { get; set; } = string.Empty;
-        public decimal TotalWithVat { get; set; }
         public bool MigratedUnderLegacy { get; set; }
     }
 

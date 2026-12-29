@@ -68,6 +68,8 @@ public class ReceivableSummaryDto
     public string PartnerId { get; set; } = string.Empty;
     public string PartnerName { get; set; } = string.Empty;
     public decimal Outstanding { get; set; }
+    /// <summary>20261230 결함 55 — 전표를 안 정한 몫(0이거나 음수). <see cref="Outstanding"/> 에 이미 들어 있고 기간별 칸에는 없다.</summary>
+    public decimal Unassigned { get; set; }
     public decimal Aging0_30 { get; set; }
     public decimal Aging31_60 { get; set; }
     public decimal Aging61_90 { get; set; }
@@ -115,6 +117,8 @@ public class PayableSummaryDto
     public string PartnerId { get; set; } = string.Empty;
     public string PartnerName { get; set; } = string.Empty;
     public decimal Outstanding { get; set; }
+    /// <summary>20261230 결함 55 — 전표를 안 정한 몫(0이거나 음수). <see cref="Outstanding"/> 에 이미 들어 있고 기간별 칸에는 없다.</summary>
+    public decimal Unassigned { get; set; }
     public decimal Aging0_30 { get; set; }
     public decimal Aging31_60 { get; set; }
     public decimal Aging61_90 { get; set; }

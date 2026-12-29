@@ -821,42 +821,10 @@ public class SalesService : ISalesService
 
         delivery.Items = items;
 
-        const string balanceSql = """
-                                  SELECT COALESCE(receivable_balance, 0)
-                                  FROM v_partner_balance
-                                  WHERE partner_id = @PartnerId
-                                    AND tenant_id = @TenantId
-                                  """;
-
-        delivery.PrevReceivable = await _db.QueryFirstOrDefaultAsync<decimal>(
-            new CommandDefinition(balanceSql, new { delivery.PartnerId, TenantId = tenantId }, cancellationToken: ct));
-
-        // 🔴 20260915작1 갈래 I (§14-6 E 미반영분) — 이월잔액(partner_legacy_balances) 행이 있는 회사는 E 규칙으로 전잔액을 다시 잰다:
-        //   이관 명세서·이관 수금 제외 + 이 거래처 이월잔액(+ 미수 칸) 한 번. 대시보드 미수(FinanceService receivable)와 같은 식을 거래처 하나로.
-        //   이월잔액 행이 없는 회사는 NULL → 위 v_partner_balance 값 그대로(종전 동작 · #1).
-        //   ⚠️ 뷰는 수주 기준 · 이 식은 명세서 기준 — 뷰가 이관 수주를 가를 칸(source_type)이 없어 같은 기준으로 못 뺀다(개발명세서 §5).
-        //   DESCRIBE(#13 · 격리 33306 출하 DDL): sales_deliveries source_type varchar(20)·status·is_deleted · collections source_type varchar(30)·ref_doc_type · partner_legacy_balances balance_amount decimal(15,2).
-        var legacyPrevSql = $$"""
-                              SELECT CASE WHEN {{MdbLegacyPartnerBalance.HasLegacyBalanceSql}} THEN
-                                  COALESCE((SELECT SUM(sd.total_amount + sd.vat_amount) FROM sales_deliveries sd
-                                             WHERE sd.tenant_id = @TenantId AND sd.partner_id = @PartnerId
-                                               AND sd.status IN ('confirmed','invoiced') AND sd.is_deleted = 0
-                                               AND COALESCE(sd.source_type,'') <> 'migration'), 0)
-                                - COALESCE((SELECT SUM(c.amount) FROM collections c
-                                             WHERE c.tenant_id = @TenantId AND c.partner_id = @PartnerId
-                                               AND {{LegacyBalanceMatching.CollectionDocSideWhere("c")}}), 0)
-                                + COALESCE((SELECT r7.remaining_amount FROM ({{LegacyBalanceMatching.ReceivableRemainingSql}}) r7
-                                             WHERE r7.partner_id = @PartnerId), 0)
-                              END
-                              """;
-        // 🔴 20260915작1 3판 R2 (설계 §20 #7) — 위 식을 대시보드 미수(#1)와 같은 조각으로: 명세서 쪽 수금(활성 · M 에 든 것 제외) + 이 거래처 R(P).
-        //   종전 GREATEST(잔액,0) 는 이월 수금(ref_doc_type='legacy_balance')을 못 빼 전잔액이 줄지 않았다. R 은 클램프 없음(설계 §20 합계 클램프 없음).
-        var legacyPrev = await _db.QueryFirstOrDefaultAsync<decimal?>(
-            new CommandDefinition(legacyPrevSql, new { delivery.PartnerId, TenantId = tenantId }, cancellationToken: ct));
-        if (legacyPrev.HasValue)
-        {
-            delivery.PrevReceivable = legacyPrev.Value;
-        }
+        // 20261230 결함 55 — 전미수금은 수금 화면 · 대시보드와 같은 식이다. 종전에는 이월잔액이 없는 회사만 수주 금액을 바닥으로 셈했다.
+        delivery.PrevReceivable = await _db.ExecuteScalarAsync<decimal>(new CommandDefinition(
+            $"SELECT t.amount FROM ({PartnerMoneyFormula.ReceivableByPartnerSql(PartnerMoneyFormula.OnePartner)}) t",
+            new { delivery.PartnerId, TenantId = tenantId }, cancellationToken: ct));
 
         const string todaySql = """
                                 SELECT COALESCE(SUM(d.total_amount + d.vat_amount), 0)

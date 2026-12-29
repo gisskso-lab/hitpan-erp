@@ -61,7 +61,14 @@ else if (!_showHistory)
             </HeaderContent>
             <RowTemplate>
                 <MudTd><strong>@context.PartnerName</strong></MudTd>
-                <MudTd Style="text-align:right"><strong>@context.Outstanding.ToString("N0")</strong></MudTd>
+                <MudTd Style="text-align:right">
+                    <strong>@context.Outstanding.ToString("N0")</strong>
+                    @* 20261230 결함 55 — 기간별 칸을 더한 값과 합계가 다른 까닭을 그 자리에서 보인다. 0이면 안 보인다. *@
+                    @if (context.Unassigned != 0m)
+                    {
+                        <div style="font-size:12px;color:#6B7280">전표에 안 붙은 지급 · 반품 @context.Unassigned.ToString("N0")</div>
+                    }
+                </MudTd>
                 <MudTd Style="text-align:right">@context.Aging0_30.ToString("N0")</MudTd>
                 <MudTd Style="text-align:right">@context.Aging31_60.ToString("N0")</MudTd>
                 <MudTd Style="text-align:right">@(context.Aging61_90 > 0 ? context.Aging61_90.ToString("N0") : "0")</MudTd>
@@ -181,6 +188,10 @@ else
                     </div>
                 </div>
             </MudPaper>
+        }
+        @if (_dialogUnassigned != 0m)
+        {
+            <MudText Typo="Typo.body2" Class="mb-3">전표에 안 붙은 지급 · 반품 <strong>@_dialogUnassigned.ToString("N0")원</strong>이 미지급금 합계에 이미 들어 있습니다.</MudText>
         }
         <MudTable Items="_dialogDocs" Dense="true" Hover="true" T="PayableDocumentModel">
             <HeaderContent>
@@ -391,6 +402,7 @@ else
 
     // 20260915작1 3판 R4 — 이전 프로그램 이월잔액 (펼친 거래처 한 줄 · 지급 대상)
     private LegacyBalanceRowModel? _dialogLegacy;
+    private decimal _dialogUnassigned;
     private LegacyBalanceRowModel? _targetLegacy;
 
     // 일괄 지급 처리
@@ -492,10 +504,10 @@ else
             return;
         }
 
-        var sumHeaders = new[] { "거래처", "미지급금", "0~30일", "31~60일", "61~90일", "90일+", "연체" };
+        var sumHeaders = new[] { "거래처", "미지급금", "0~30일", "31~60일", "61~90일", "90일+", "전표에 안 붙은 지급 · 반품", "연체" };
         var sumRows = _payables.Summary.Select(s => (IReadOnlyList<object?>)new object?[]
         {
-            s.PartnerName, s.Outstanding, s.Aging0_30, s.Aging31_60, s.Aging61_90, s.Aging90Plus,
+            s.PartnerName, s.Outstanding, s.Aging0_30, s.Aging31_60, s.Aging61_90, s.Aging90Plus, s.Unassigned,
             s.IsOverdue ? "연체" : ""
         }).ToList();
 
@@ -526,6 +538,7 @@ else
         _dialogPartnerName = summary.PartnerName;
         _dialogDocs = _payables.Documents.Where(d => d.PartnerId == summary.PartnerId).ToList();
         _dialogLegacy = _payables.LegacyBalances.FirstOrDefault(l => l.PartnerId == summary.PartnerId);
+        _dialogUnassigned = summary.Unassigned;
         _checkedDocIds.Clear();
         _allChecked = false;
         _docsDialogVisible = true;
