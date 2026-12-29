@@ -172,6 +172,13 @@ public sealed partial class ApprovalLinkDbTests : IClassFixture<LegacyBalanceMat
         await Assert.ThrowsAsync<InvalidOperationException>(() => Finance(db).PostApprovedExpenseAsync(waiting, w.T, w.Owner));
         await Assert.ThrowsAsync<InvalidOperationException>(() => Finance(db).PostApprovedExpenseAsync(migrated, w.T, w.Owner));
         Assert.Equal(1, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM journal_entries WHERE tenant_id = @T", new { w.T }));
+
+        // 결함 50 — 이미 승인된 음수 경비는 반려할 수 없으므로 「반려하고 …」가 아닌 글이 나온다.
+        var minus = await InsertExpenseRequestAsync(db, w, -5_000m, "approved");
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Finance(db).PostApprovedExpenseAsync(minus, w.T, w.Owner));
+        Assert.Contains("장부에 반영할 수 없습니다", ex.Message);
+        Assert.DoesNotContain("반려하고", ex.Message);
+        Assert.Equal(0, await JournalCountAsync(db, w, minus));
     }
 
     // ── 도우미 ──────────────────────────────────────────────────────

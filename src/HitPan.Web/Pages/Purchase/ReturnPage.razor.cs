@@ -727,7 +727,7 @@ public partial class ReturnPage : ComponentBase
                     Quantity = it.Qty,
                     // 반품은 산 값으로 돌려준다 — 여기서 단가를 다시 계산하면 반품액이 어긋난다.
                     UnitPrice = it.UnitPrice,
-                    TaxType = LineTaxType.FromSaved(it.VatAmount),   // 돌려줄 세금은 원 거래 · 저장된 반품을 따른다
+                    TaxType = LineTaxType.OfSource(it.SupplyAmount, it.VatAmount),   // 돌려줄 세금은 원 거래 · 저장된 반품을 따른다
                     Warehouse = it.WarehouseId ?? string.Empty,
                     IsPlaceholder = false
                 });
@@ -807,7 +807,7 @@ public partial class ReturnPage : ComponentBase
                 Unit = string.IsNullOrWhiteSpace(it.Unit) ? "EA" : it.Unit!,
                 Quantity = it.Qty,
                 UnitPrice = it.UnitPrice,
-                TaxType = LineTaxType.FromSaved(it.VatAmount),   // 돌려줄 세금은 원 거래 · 저장된 반품을 따른다
+                TaxType = LineTaxType.OfReturn(detail.Status, it.SupplyAmount, it.VatAmount, hasSource: !string.IsNullOrEmpty(isSalesReturn ? sales?.DeliveryId : detail.ReceiptId)),   // 돌려줄 세금은 원 거래 · 저장된 반품을 따른다
                 Warehouse = it.WarehouseId ?? string.Empty,
                 IsPlaceholder = false
             });

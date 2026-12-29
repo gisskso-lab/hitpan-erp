@@ -278,6 +278,7 @@ public sealed class AutoChainPolicyGateTests
               tenant_id varchar(36) NOT NULL,
               item_name varchar(200) NOT NULL,
               item_type longtext NOT NULL,
+              tax_type varchar(20) NOT NULL DEFAULT 'taxable',
               auto_order_partner_id varchar(36) NULL,
               auto_order_qty decimal(10,2) NOT NULL DEFAULT 0,
               auto_receive_on_order tinyint(1) NOT NULL DEFAULT 0,
