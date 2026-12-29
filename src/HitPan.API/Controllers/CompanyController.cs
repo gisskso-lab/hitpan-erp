@@ -17,7 +17,9 @@ public sealed class CompanyController : ControllerBase
         _companyService = companyService;
     }
 
+    // 20261229 DC-773 결함 7 — 권한 확인
     [HttpGet]
+    [Authorize(Policy = "TenantAdminOnly")]
     public async Task<IActionResult> Get(CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
