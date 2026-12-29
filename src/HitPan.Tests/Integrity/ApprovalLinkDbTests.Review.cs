@@ -49,7 +49,96 @@ public sealed partial class ApprovalLinkDbTests
         Assert.Equal(0, await JournalCountAsync(db, w, id));
     }
 
+    // ── 결함 20 권한 확인 ───────────────────────────────────────────
+
+    [Fact(DisplayName = "결함 20 권한 확인 — 한 줄 결재선의 급여명세서와 사직서")]
+    public async Task OneLine_ViewerCheck()
+    {
+        await using var db = await OpenAsync(nameof(OneLine_ViewerCheck));
+        if (db is null) return;
+        var w = await NewWorldAsync(db, "payslip", "resignation");
+        await OwnerOnlyLineAsync(db, w);
+        await GrantOverrideAsync(db, w, w.Other);
+        var payslip = await SubmitPayslipAsync(db, w);
+        var (_, letter) = await SubmitResignationAsync(db, w);
+
+        Assert.Null(await Approval(db).GetDetailForViewerAsync(payslip, w.T, w.Other));
+        Assert.Null(await Approval(db).GetDetailForViewerAsync(letter, w.T, w.Other));
+        Assert.Equal(letter, Assert.Single(await Approval(db).GetDocumentsAsync(w.T, w.Other, "pending", null)).ApprovalId);
+        Assert.Empty(await Approval(db).GetDocumentsAsync(w.T, w.Other, "pending", "payslip"));
+
+        Assert.NotNull(await Approval(db).GetDetailForViewerAsync(payslip, w.T, w.Owner));
+        Assert.Equal(2, (await Approval(db).GetDocumentsAsync(w.T, w.Owner, "pending", null)).Count);
+    }
+
+    [Fact(DisplayName = "결함 20 권한 확인 — 두 줄 결재선의 급여명세서. 「급여」 조회가 없으면 목록 · 상세 · 처리가 닫히고, 주면 열린다")]
+    public async Task TwoLinePayslip_NeedsPayrollView()
+    {
+        await using var db = await OpenAsync(nameof(TwoLinePayslip_NeedsPayrollView));
+        if (db is null) return;
+        var w = await NewWorldAsync(db, "payslip", "expense");
+        await GrantOverrideAsync(db, w, w.Other);
+        var payslip = await SubmitPayslipAsync(db, w);
+        var (_, expense) = await SubmitExpenseAsync(db, w, 11_000m);
+
+        Assert.Equal(expense, Assert.Single(await Approval(db).GetDocumentsAsync(w.T, w.Other, "pending", null)).ApprovalId);
+        Assert.Null(await Approval(db).GetDetailForViewerAsync(payslip, w.T, w.Other));
+        foreach (var action in new[] { "approved", "rejected" })
+        {
+            var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => OverrideAsync(db, w, payslip, w.Other, action, "x"));
+            Assert.Equal("급여명세서는 「급여」 조회 권한이 있어야 대신 결재할 수 있습니다. 대표님께 요청해 주세요.", ex.Message);
+        }
+        Assert.Equal(0, await HistoryCountAsync(db, payslip));
+        Assert.NotNull(await Approval(db).GetDetailForViewerAsync(expense, w.T, w.Other));   // 다른 종류는 그대로 본다
+
+        await GrantPayrollViewAsync(db, w, w.Other);
+        Assert.True((await Approval(db).GetDocumentsAsync(w.T, w.Other, "pending", "payslip")).Single().CanOverride);
+        Assert.NotNull(await Approval(db).GetDetailForViewerAsync(payslip, w.T, w.Other));
+        Assert.False((await OverrideAsync(db, w, payslip, w.Other, "approved")).IsFinalApproved);
+        Assert.Equal(("pending", 2), await db.QueryFirstAsync<(string, int)>(
+            "SELECT status, current_seq FROM approval_documents WHERE approval_id = @Id", new { Id = payslip }));
+    }
+
+    [Fact(DisplayName = "결함 20 지킴 — 급여 결재선에 앉은 결재자는 「급여」 권한이 없어도 목록 · 상세 · 승인이 되고, 대표는 끝까지 된다")]
+    public async Task Payslip_ApproverAndOwner_Unchanged()
+    {
+        await using var db = await OpenAsync(nameof(Payslip_ApproverAndOwner_Unchanged));
+        if (db is null) return;
+        var w = await NewWorldAsync(db, "payslip");
+        await GrantOverrideAsync(db, w, w.Boss);   // 직권 권한이 있어도 자기 차례인 급여는 빠지지 않는다
+        var payslip = await SubmitPayslipAsync(db, w);
+
+        Assert.True(Assert.Single(await Approval(db).GetDocumentsAsync(w.T, w.Boss, "pending", null)).IsMyTurn);
+        Assert.NotNull(await Approval(db).GetDetailForViewerAsync(payslip, w.T, w.Boss));
+        Assert.True(Assert.Single(await Approval(db).GetDocumentsAsync(w.T, w.Owner, "pending", null)).CanOverride);
+        await ProcessAsync(db, w, payslip, w.Boss, "approved");
+        Assert.True((await ProcessAsync(db, w, payslip, w.Owner, "approved")).IsFinalApproved);
+    }
+
     // ── 도우미 ──────────────────────────────────────────────────────
+
+    /// <summary>결재선을 대표 한 줄로 바꾼다.</summary>
+    private static async Task OwnerOnlyLineAsync(MySqlConnection db, World w)
+    {
+        await db.ExecuteAsync("DELETE FROM approval_doc_lines WHERE tenant_id = @T AND seq_no = 1", new { w.T });
+        await db.ExecuteAsync("UPDATE approval_doc_lines SET seq_no = 1 WHERE tenant_id = @T", new { w.T });
+    }
+
+    private static async Task<string> SubmitPayslipAsync(MySqlConnection db, World w)
+    {
+        var id = Guid.NewGuid().ToString();
+        await db.ExecuteAsync("""
+            INSERT INTO payroll_slips (slip_id, tenant_id, employee_id, pay_year, pay_month, total_payment, total_deduct, net_payment, status)
+            VALUES (@Id, @T, @E, 2026, 11, 3000000, 300000, 2700000, 'confirmed')
+            """, new { Id = id, w.T, E = w.Emp });
+        return await SubmitAsync(db, w, "payslip", id, 2_700_000m);
+    }
+
+    private static Task GrantPayrollViewAsync(MySqlConnection db, World w, string employeeId)
+        => db.ExecuteAsync("""
+            INSERT INTO user_permissions (perm_id, tenant_id, user_id, menu_code, can_view)
+            SELECT UUID(), tenant_id, user_id, 'PAYROLL', 1 FROM employees WHERE tenant_id = @T AND employee_id = @E
+            """, new { w.T, E = employeeId });
 
     private static Task CloseMonthAsync(MySqlConnection db, World w)
         => db.ExecuteAsync("INSERT INTO monthly_closing (closing_id, tenant_id, `year_month`, status) VALUES (UUID(), @T, '202611', 'closed')", new { w.T });

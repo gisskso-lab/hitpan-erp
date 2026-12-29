@@ -282,7 +282,7 @@ else
     /// <summary>필터1 이 무엇을 보여주는지 한 줄로 알린다.</summary>
     private string ScopeHint => _scope switch
     {
-        "pending"   => _items.Any(i => !i.IsMyTurn) ? "회사에서 기다리는 모든 결재" : "내가 처리해야 할 결재",
+        "pending"   => _items.Any(i => !i.IsMyTurn) ? "회사에서 기다리는 결재" : "내가 처리해야 할 결재",
         "completed" => "내가 결재한 승인 완료 문서",
         "rejected"  => "반려된 문서",
         "sent"      => "내가 올린 결재",

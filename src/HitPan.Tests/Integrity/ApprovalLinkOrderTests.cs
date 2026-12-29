@@ -152,6 +152,23 @@ public sealed class ApprovalLinkOrderTests
         Assert.DoesNotContain(db.Writes, w => w.Sql.Contains("UPDATE overtime", StringComparison.Ordinal));
     }
 
+    [Theory(DisplayName = "결함 20 권한 확인 — 급여명세서")]
+    [InlineData("HOLDER", 1, false)]
+    [InlineData("HOLDER", 2, false)]
+    [InlineData("PAYHOLDER", 1, true)]
+    public async Task Payslip_Override(string who, int seq, bool passes)
+    {
+        foreach (var action in new[] { "approved", "rejected" })
+        {
+            var db = new ScriptDb(Doc("payslip", seq));
+            var ex = await Record.ExceptionAsync(() => new ApprovalService(db, Mock.Of<IAuditService>())
+                .ProcessAsync("A", new ProcessApprovalRequest { Action = action, Override = true }, "T", who, "x"));
+            if (passes) { Assert.Null(ex); Assert.Equal(1, db.Commits); continue; }
+            Assert.Equal("급여명세서는 「급여」 조회 권한이 있어야 대신 결재할 수 있습니다. 대표님께 요청해 주세요.", Assert.IsType<InvalidOperationException>(ex).Message);
+            Assert.Empty(db.Writes);
+        }
+    }
+
     // ── 결함 21 ─────────────────────────────────────────────────────
 
     [Theory(DisplayName = "결함 21 초근 화면 처리 — 결재 문서를 먼저 닫고, 초근이 이미 처리됐으면 결재도 되돌림")]
@@ -196,7 +213,7 @@ public sealed class ApprovalLinkOrderTests
         => new ApprovalService(db, Mock.Of<IAuditService>())
             .ProcessAsync("A", new ProcessApprovalRequest { Action = "approved", Override = true }, "T", who, "누른 사람");
 
-    /// <summary>두 단계 결재 문서. 지금 차례의 결재자는 BOSS(퇴사), 마지막은 OWNER(대표). HOLDER 는 직권 권한자.</summary>
+    /// <summary>두 단계 결재 문서. 지금 차례의 결재자는 BOSS(퇴사), 마지막은 OWNER(대표). HOLDER 는 직권 권한자, PAYHOLDER 는 「급여」 조회까지 있는 직권 권한자.</summary>
     private static Func<string, DataTable?> Doc(string docType, int seq) => sql =>
     {
         bool Has(string s) => sql.Contains(s, StringComparison.Ordinal);
@@ -210,7 +227,8 @@ public sealed class ApprovalLinkOrderTests
         }
         if (Has("AS DelegateActive")) return Row(("ApproverId", "BOSS"), ("DelegateId", ""), ("DelegateActive", false));
         if (Has("SELECT u.is_parent")) return ScriptDb.Who switch { "OWNER" => Row(("p", 1)), _ => Row(("p", 0)) };
-        if (Has("APPROVAL_OVERRIDE")) return Row(("n", ScriptDb.Who == "HOLDER" ? 1 : 0));
+        if (Has("APPROVAL_OVERRIDE")) return Row(("n", ScriptDb.Who is "HOLDER" or "PAYHOLDER" ? 1 : 0));
+        if (Has("'PAYROLL'")) return Row(("n", ScriptDb.Who == "PAYHOLDER" ? 1 : 0));
         return null;
     };
 

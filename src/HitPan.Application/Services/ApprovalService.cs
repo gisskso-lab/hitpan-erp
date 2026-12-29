@@ -725,7 +725,7 @@ public class ApprovalService : IApprovalService
         return detail;
     }
 
-    /// <summary>신청자, 이 종류 결재선의 결재자와 기간 안 위임자, 이 문서를 결재한 사람, 대표, 직권 결재 권한자(대기 문서만)가 본다.</summary>
+    /// <summary>신청자, 이 종류 결재선의 결재자와 기간 안 위임자, 이 문서를 결재한 사람, 대표, 직권 결재 권한자(대신 결재할 수 있는 문서만)가 본다.</summary>
     private async Task<bool> CanViewAsync(string approvalId, string tenantId, string viewerEmployeeId, CancellationToken ct)
     {
         var related = await _db.ExecuteScalarAsync<int>(new CommandDefinition(
@@ -743,11 +743,12 @@ public class ApprovalService : IApprovalService
             new { TenantId = tenantId, ApprovalId = approvalId, EmployeeId = viewerEmployeeId }, cancellationToken: ct));
         if (related > 0 || await IsOwnerEmployeeAsync(tenantId, viewerEmployeeId, ct)) return true;
 
-        // 직권 결재 권한이 있으면 대기 중인 문서만 읽는다. 처리한 뒤에는 이력이 있어 위에서 통과한다.
-        return await HasOverridePermissionAsync(tenantId, viewerEmployeeId, ct)
-            && await _db.ExecuteScalarAsync<int>(new CommandDefinition(
-                "SELECT COUNT(*) FROM approval_documents WHERE tenant_id = @TenantId AND approval_id = @ApprovalId AND status = 'pending'",
-                new { TenantId = tenantId, ApprovalId = approvalId }, cancellationToken: ct)) > 0;
+        // 직권 결재 권한자는 대신 결재할 수 있는 대기 문서만 읽는다. 마지막 자리는 대표만 하므로 열지 않는다. 처리한 뒤에는 이력이 있어 위에서 통과한다.
+        var waitingDocType = await _db.ExecuteScalarAsync<string?>(new CommandDefinition(
+            "SELECT doc_type FROM approval_documents WHERE tenant_id = @TenantId AND approval_id = @ApprovalId AND status = 'pending' AND current_seq < total_lines",
+            new { TenantId = tenantId, ApprovalId = approvalId }, cancellationToken: ct));
+        return waitingDocType is not null
+            && await GetOverrideRightAsync(tenantId, viewerEmployeeId, waitingDocType, ct) == OverrideRight.Allowed;
     }
 
     /// <summary>
@@ -855,8 +856,10 @@ public class ApprovalService : IApprovalService
             isDelegated = true;
             originalApproverId = line.ApproverId;
         }
-        else if (request.Override && await HasOverridePermissionAsync(tenantId, employeeId, ct))
+        else if (request.Override && await GetOverrideRightAsync(tenantId, employeeId, doc.DocType, ct) is var right and not OverrideRight.None)
         {
+            if (right == OverrideRight.PayrollViewNeeded)
+                throw new InvalidOperationException("급여명세서는 「급여」 조회 권한이 있어야 대신 결재할 수 있습니다. 대표님께 요청해 주세요.");
             if (doc.CurrentSeq >= doc.TotalLines)
                 throw new InvalidOperationException("마지막 결재는 대표만 할 수 있습니다.");
             overrideSeats = await ReadSeatsAsync(tenantId, doc.DocType, employeeId, doc.CurrentSeq, doc.CurrentSeq, ct);
@@ -1311,6 +1314,39 @@ public class ApprovalService : IApprovalService
         return text.Length <= 500 ? text : text[..500];
     }
 
+    /// <summary>대표가 아닌 사람이 이 종류의 문서를 직권으로 다룰 수 있는가.</summary>
+    private enum OverrideRight
+    {
+        None,
+        /// <summary>직권 결재 권한은 있으나 급여명세서라서 「급여」 조회 권한이 더 있어야 한다.</summary>
+        PayrollViewNeeded,
+        Allowed,
+    }
+
+    private const string PayslipDocType = "payslip";
+
+    /// <summary>직권 결재 권한자의 판정 한 자리(20261229 결함 20 · 권한 확인). 상세와 처리가 함께 부르고, 목록은 같은 조건을 조회문에 넣는다.</summary>
+    private async Task<OverrideRight> GetOverrideRightAsync(string tenantId, string employeeId, string docType, CancellationToken ct)
+    {
+        if (!await HasOverridePermissionAsync(tenantId, employeeId, ct)) return OverrideRight.None;
+        return docType != PayslipDocType || await HasPayrollViewAsync(tenantId, employeeId, ct)
+            ? OverrideRight.Allowed
+            : OverrideRight.PayrollViewNeeded;
+    }
+
+    /// <summary>「급여」 조회 권한이 있는가. 메뉴 코드는 <c>PayrollController</c> · 권한 설정과 같은 <c>PAYROLL</c> 이다.</summary>
+    private async Task<bool> HasPayrollViewAsync(string tenantId, string employeeId, CancellationToken ct)
+        => await _db.ExecuteScalarAsync<int>(new CommandDefinition(
+            """
+            SELECT COUNT(*)
+              FROM employees e
+              INNER JOIN users u ON u.user_id = e.user_id AND u.tenant_id = e.tenant_id AND u.is_deleted = 0 AND u.is_active = 1
+              INNER JOIN user_permissions p ON p.tenant_id = e.tenant_id AND p.user_id = e.user_id
+             WHERE e.tenant_id = @TenantId AND e.employee_id = @EmployeeId
+               AND p.menu_code = 'PAYROLL' AND p.can_view = 1
+            """,
+            new { TenantId = tenantId, EmployeeId = employeeId }, cancellationToken: ct)) > 0;
+
     /// <summary>대표가 준 「직권 결재」 권한이 있는가(20261229 결함 20 · 권한 확인).</summary>
     private async Task<bool> HasOverridePermissionAsync(string tenantId, string employeeId, CancellationToken ct)
         => await _db.ExecuteScalarAsync<int>(new CommandDefinition(
@@ -1428,13 +1464,17 @@ public class ApprovalService : IApprovalService
         var isOwner = scope is "all" or "pending" && await IsOwnerEmployeeAsync(tenantId, employeeId, ct);
         // 20261229 결함 20 — 대표와 직권 권한자의 「대기」에는 회사의 대기 문서가 모두 보인다. 옆 메뉴 숫자(GetPendingAsync)는 내 차례만 센다.
         var canOverride = scope == "pending" && (isOwner || await HasOverridePermissionAsync(tenantId, employeeId, ct));
+        // 급여명세서는 「급여」 조회 권한이 있어야 직권 대상이다. 없으면 내 차례인 것만 남긴다.
+        var payslipHidden = canOverride && !isOwner && !await HasPayrollViewAsync(tenantId, employeeId, ct);
 
         // ── 필터1(scope) → WHERE 조건 ──
         // 🔴 completed 는 status='approved' 를 본다. 종전 GetCompletedAsync 는 이걸 안 봐서
         //    반려건과 아직 도는 중인 건까지 "완료" 에 섞였다(실측 확인). 그 결함의 봉합이다.
         var scopeSql = scope switch
         {
-            "pending" => canOverride ? "ad.status = 'pending'" : PendingCondition,
+            "pending" => payslipHidden ? OverridePendingWithoutPayslip
+                : canOverride ? "ad.status = 'pending'"
+                : PendingCondition,
             "completed" => CompletedCondition,
             // 🔴 requester_id 를 OR 로 넣는다. 1차에서 반려되면 내 이력이 없다 —
             //    신청자에게 안 보이면 "왜 안 오는지 모른다" 가 그대로 남는다.
@@ -1512,6 +1552,8 @@ public class ApprovalService : IApprovalService
         """;
 
     private const string PendingCondition = "ad.status = 'pending' AND " + MyTurnExists;
+    private const string OverridePendingWithoutPayslip =
+        "ad.status = 'pending' AND (ad.doc_type <> '" + PayslipDocType + "' OR " + MyTurnExists + ")";
     private const string CompletedCondition = "ad.status = 'approved' AND " + MyHistoryExists;
     private const string RejectedCondition =
         "ad.status = 'rejected' AND (ad.requester_id = @EmployeeId OR " + MyHistoryExists + ")";
