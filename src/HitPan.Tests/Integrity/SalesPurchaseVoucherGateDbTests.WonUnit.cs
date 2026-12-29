@@ -102,6 +102,20 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         Assert.Equal((167m, 17m, 167m, 17m), await w.MoneyAsync(purchase, true, last));
     }
 
+    [Theory(DisplayName = "D9 2번 앞의 반품을 반값에 돌려줬으면 제값인 마지막 반품에 깎아 준 만큼을 몰아주지 않음 — 공급가 333 · 세금 33")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DiscountedFirstReturn_DoesNotPileOnLast(bool purchase)
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(DiscountedFirstReturn_DoesNotPileOnLast));
+        if (w is null) return;
+        var (item, doc, line) = await w.TradedAsync(purchase, 3m, 333m, 999m, 100m);
+        await w.ReturnOneAsync(purchase, doc, item, line, 166.5m);
+        await w.ReturnOneAsync(purchase, doc, item, line, 333m);
+        var last = await w.ReturnOneAsync(purchase, doc, item, line, 333m);   // 남은 것은 499 · 50
+        Assert.Equal((333m, 33m, 333m, 33m), await w.MoneyAsync(purchase, true, last));
+    }
+
     [Theory(DisplayName = "D9 2번 앞의 옛 반품 둘에 세금이 0으로 적혔으면 마지막 반품에 300을 몰아주지 않음 — 제 몫 100")]
     [InlineData(false)]
     [InlineData(true)]
