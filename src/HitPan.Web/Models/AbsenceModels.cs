@@ -69,7 +69,7 @@ public sealed class AbsenceModel
     /// <summary>고칠 수 있는 상태인가. 승인 이후는 못 고친다.</summary>
     public bool CanEdit => Status is "draft" or "pending" or "rejected";
     public bool CanSubmit => Status is "draft" or "rejected";
-    public bool CanApprove => Status is "draft" or "pending";
+    public bool CanApprove => Status is "pending";
     public bool CanCancel => Status is "draft" or "pending" or "approved";
     public bool CanReturn => Status is "approved" or "active";
 }

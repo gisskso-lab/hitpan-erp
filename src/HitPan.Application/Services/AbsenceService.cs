@@ -368,7 +368,7 @@ public sealed class AbsenceService : IAbsenceService
         var created = await _db.ExecuteScalarAsync<int>(new CommandDefinition(
             """
             SELECT COUNT(*) FROM approval_documents
-            WHERE tenant_id = @TenantId AND doc_type = @DocType AND ref_id = @RefId
+            WHERE tenant_id = @TenantId AND doc_type = @DocType AND ref_id = @RefId AND status = 'pending'
             """,
             new { TenantId = tenantId, DocType = DocType, RefId = absenceId },
             cancellationToken: ct)).ConfigureAwait(false);
@@ -416,15 +416,21 @@ public sealed class AbsenceService : IAbsenceService
         using var tx = _db.BeginTransaction();
         try
         {
-            await _db.ExecuteAsync(new CommandDefinition(
+            // 20261229 결함 21 — 결재관리에 올라간 결재 문서를 먼저 닫는다(차례 = 결재 문서 → 휴직 → 사원).
+            await ApprovalLinkHelper.CloseLinkedAsync(_db, tx, tenantId, DocType, absenceId, "approved",
+                actorId, actorName: null, comment: null, includeApproved: false, ct).ConfigureAwait(false);
+
+            var affected = await _db.ExecuteAsync(new CommandDefinition(
                 """
                 UPDATE employee_leave_of_absence
                 SET status = @Status, approved_by = @ActorId, approved_at = NOW(6),
                     reject_reason = NULL, updated_at = NOW(6)
-                WHERE tenant_id = @TenantId AND absence_id = @AbsenceId
+                WHERE tenant_id = @TenantId AND absence_id = @AbsenceId AND status = 'pending'
                 """,
                 new { Status = nextStatus, ActorId = actorId, TenantId = tenantId, AbsenceId = absenceId },
                 transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+            if (affected == 0)
+                throw new InvalidOperationException("결재를 기다리는 휴직만 승인할 수 있습니다.");
 
             if (started)
             {
@@ -446,26 +452,41 @@ public sealed class AbsenceService : IAbsenceService
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
 
-        await _db.ExecuteAsync(new CommandDefinition(
-            """
-            UPDATE employee_leave_of_absence
-            SET status = 'rejected', approved_by = @ActorId, approved_at = NOW(6),
-                reject_reason = @Reason, updated_at = NOW(6)
-            WHERE tenant_id = @TenantId AND absence_id = @AbsenceId
-              AND status IN ('draft', 'pending')
-            """,
-            new
-            {
-                ActorId = actorId,
-                // 🔴 단계3 P0-2 와 같은 사고를 막는다. 길다고 500 을 터뜨리지 않는다.
-                Reason = TruncateRejectReason(reason),
-                TenantId = tenantId,
-                AbsenceId = absenceId
-            },
-            cancellationToken: ct)).ConfigureAwait(false);
+        // 20261229 결함 21 — 결재 문서와 휴직을 한 거래로 함께 반려한다(차례 = 결재 문서 → 휴직).
+        using var tx = _db.BeginTransaction();
+        try
+        {
+            await ApprovalLinkHelper.CloseLinkedAsync(_db, tx, tenantId, DocType, absenceId, "rejected",
+                actorId, actorName: null, reason, includeApproved: false, ct).ConfigureAwait(false);
 
-        // 봉합 (2026-08-13, 20260813검2): 반려는 draft·pending 만 다루므로 사원 상태를
-        //   건드릴 일이 거의 없지만, 승인 뒤 되돌아온 건이 섞일 수 있어 함께 정리한다.
+            var affected = await _db.ExecuteAsync(new CommandDefinition(
+                """
+                UPDATE employee_leave_of_absence
+                SET status = 'rejected', approved_by = @ActorId, approved_at = NOW(6),
+                    reject_reason = @Reason, updated_at = NOW(6)
+                WHERE tenant_id = @TenantId AND absence_id = @AbsenceId AND status = 'pending'
+                """,
+                new
+                {
+                    ActorId = actorId,
+                    // 🔴 단계3 P0-2 와 같은 사고를 막는다. 길다고 500 을 터뜨리지 않는다.
+                    Reason = TruncateRejectReason(reason),
+                    TenantId = tenantId,
+                    AbsenceId = absenceId
+                },
+                transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+            if (affected == 0)
+                throw new InvalidOperationException("결재를 기다리는 휴직만 반려할 수 있습니다.");
+
+            tx.Commit();
+        }
+        catch
+        {
+            tx.Rollback();
+            throw;
+        }
+
+        // 봉합 (2026-08-13, 20260813검2): 승인 뒤 되돌아온 건이 섞일 수 있어 사원 상태를 함께 정리한다.
         //   살아 있는 휴직이 있으면 그대로 둔다.
         var target = await _db.QueryFirstOrDefaultAsync<string>(new CommandDefinition(
             """
@@ -495,20 +516,37 @@ public sealed class AbsenceService : IAbsenceService
             new { TenantId = tenantId, AbsenceId = absenceId },
             cancellationToken: ct)).ConfigureAwait(false);
 
-        var affected = await _db.ExecuteAsync(new CommandDefinition(
-            """
-            UPDATE employee_leave_of_absence
-            SET status = 'cancelled', updated_at = NOW(6)
-            WHERE tenant_id = @TenantId AND absence_id = @AbsenceId
-              AND status IN ('draft', 'pending', 'approved')
-            """,
-            new { TenantId = tenantId, AbsenceId = absenceId },
-            cancellationToken: ct)).ConfigureAwait(false);
-
-        if (affected == 0)
+        // 20261229 결함 21 — 거둔 휴직의 결재도 함께 「취소」로 닫는다. 승인된 결재도 닫아야 다시 올릴 때 옛 승인이 남지 않는다.
+        using (var tx = _db.BeginTransaction())
         {
-            throw new InvalidOperationException(
-                "취소할 수 없습니다. 이미 휴직이 시작됐거나 복직 처리된 건입니다.");
+            try
+            {
+                await ApprovalLinkHelper.CloseLinkedAsync(_db, tx, tenantId, DocType, absenceId, "cancelled",
+                    actorId, actorName: null, comment: "휴직 취소", includeApproved: true, ct).ConfigureAwait(false);
+
+                var affected = await _db.ExecuteAsync(new CommandDefinition(
+                    """
+                    UPDATE employee_leave_of_absence
+                    SET status = 'cancelled', updated_at = NOW(6)
+                    WHERE tenant_id = @TenantId AND absence_id = @AbsenceId
+                      AND status IN ('draft', 'pending', 'approved')
+                    """,
+                    new { TenantId = tenantId, AbsenceId = absenceId },
+                    transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+
+                if (affected == 0)
+                {
+                    throw new InvalidOperationException(
+                        "취소할 수 없습니다. 이미 휴직이 시작됐거나 복직 처리된 건입니다.");
+                }
+
+                tx.Commit();
+            }
+            catch
+            {
+                tx.Rollback();
+                throw;
+            }
         }
 
         // 🔴 봉합 (2026-08-13, 20260813검2): 승인된 건을 취소하면 휴직은 '취소' 가 되는데

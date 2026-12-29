@@ -130,12 +130,21 @@ else
                 <MudTd>@context.CurrentSeq / @context.TotalLines</MudTd>
                 @if (_scope == "pending")
                 {
-                    @* 처리 버튼은 내 차례일 때만 낸다 — 다른 필터에선 누를 수 없는 버튼이 된다. *@
+                    @* 처리 버튼은 내 차례일 때만 낸다 — 다른 필터에선 누를 수 없는 버튼이 된다.
+                       20261229 결함 20 — 남의 차례는 누구 차례인지 보이고, 직권으로 처리할 수 있는 사람에게만 [직권 승인]을 낸다. *@
                     <MudTd>
-                        <MudButtonGroup Variant="Variant.Outlined" Size="Size.Small">
-                            <MudButton Color="Color.Primary" OnClick="@(() => ProcessAsync(context.ApprovalId, "approved"))">승인</MudButton>
-                            <MudButton Color="Color.Error" OnClick="@(() => OpenRejectDialog(context.ApprovalId))">반려</MudButton>
-                        </MudButtonGroup>
+                        @if (context.IsMyTurn || context.CanOverride)
+                        {
+                            <MudButtonGroup Variant="Variant.Outlined" Size="Size.Small">
+                                <MudButton Color="Color.Primary" Disabled="@_processing"
+                                           OnClick="@(() => ApproveAsync(context))">@(context.IsMyTurn ? "승인" : "직권 승인")</MudButton>
+                                <MudButton Color="Color.Error" Disabled="@_processing" OnClick="@(() => OpenRejectDialog(context))">반려</MudButton>
+                            </MudButtonGroup>
+                        }
+                        @if (!context.IsMyTurn)
+                        {
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">지금 차례: @(context.CurrentApproverName ?? "결재자 없음")</MudText>
+                        }
                     </MudTd>
                 }
             </RowTemplate>
@@ -187,13 +196,37 @@ else
                 <MudText Class="mb-3">@_detail.Document.Memo</MudText>
             }
 
+            @if (!string.IsNullOrEmpty(_detail.Notice))
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">@_detail.Notice</MudAlert>
+            }
+
+            @* 20261229 결함 18 — 결재자가 무엇을 승인하는지 여기서 읽는다. 줄바꿈을 그대로 보인다. *@
+            @if (_detail.Contents.Count > 0)
+            {
+                <MudText Typo="Typo.subtitle2" Class="mb-1">내용</MudText>
+                <MudSimpleTable Dense="true" Elevation="0" Class="mb-3">
+                    <tbody>
+                        @foreach (var c in _detail.Contents)
+                        {
+                            <tr>
+                                <td style="width:140px;vertical-align:top;color:var(--mud-palette-text-secondary)">@c.Name</td>
+                                <td style="white-space:pre-wrap;word-break:break-word">@c.Value</td>
+                            </tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+            }
+
             <MudText Typo="Typo.subtitle2" Class="mb-2">결재 이력</MudText>
             <MudTimeline TimelinePosition="TimelinePosition.Start">
                 @foreach (var h in _detail.History)
                 {
+                    @* 다시 올린 문서면 그 전의 이력을 「지난 결재」로 나눠 보인다. *@
+                    var past = h.ActedAt < _detail.Document.RequestedAt;
                     <MudTimelineItem Color="@(h.Action == "approved" ? Color.Success : Color.Error)" Size="Size.Small">
                         <ItemContent>
-                            <MudText Typo="Typo.body2"><b>@h.ApproverName</b> — @h.ActionLabel @(h.IsDelegated ? "(위임)" : "")</MudText>
+                            <MudText Typo="Typo.body2"><b>@h.ApproverName</b> — @h.ActionLabel @(h.IsDelegated && h.Comment?.Contains("직권결재") != true ? "(위임)" : "") @(past ? "(지난 결재)" : "")</MudText>
                             @if (!string.IsNullOrWhiteSpace(h.Comment)) { <MudText Typo="Typo.caption">@h.Comment</MudText> }
                             <MudText Typo="Typo.caption" Color="Color.Secondary">@h.ActedAt.ToString("yyyy-MM-dd HH:mm")</MudText>
                         </ItemContent>
@@ -202,6 +235,10 @@ else
             </MudTimeline>
         </DialogContent>
         <DialogActions>
+            @if (_detail.CanResubmit)
+            {
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@_resubmitting" OnClick="ResubmitAsync">다시 올리기</MudButton>
+            }
             <MudButton OnClick="@(() => _showDetail = false)">닫기</MudButton>
         </DialogActions>
     </MudDialog>
@@ -237,13 +274,15 @@ else
     private bool _newDraftOpen;
     private bool _showDetail;
     private bool _showReject;
-    private string _rejectApprovalId = "";
+    private bool _resubmitting;
+    private bool _processing;
+    private ApprovalDocumentModel? _rejectTarget;
     private string _rejectComment = "";
 
     /// <summary>필터1 이 무엇을 보여주는지 한 줄로 알린다.</summary>
     private string ScopeHint => _scope switch
     {
-        "pending"   => "내가 처리해야 할 결재",
+        "pending"   => _items.Any(i => !i.IsMyTurn) ? "회사에서 기다리는 결재" : "내가 처리해야 할 결재",
         "completed" => "내가 결재한 승인 완료 문서",
         "rejected"  => "반려된 문서",
         "sent"      => "내가 올린 결재",
@@ -314,15 +353,57 @@ else
     {
         if (args.Item is null) return;
         _detail = await ApprovalSvc.GetDetailAsync(args.Item.ApprovalId);
+        if (_detail is null)
+        {
+            Snackbar.Add("결재 문서를 열지 못했습니다. 신청자와 결재자, 대표만 볼 수 있습니다.", Severity.Warning);
+            return;
+        }
         _showDetail = true;
     }
 
-    private async Task ProcessAsync(string approvalId, string action, string? comment = null)
+    /// <summary>취소된 결재를 첫 결재자부터 다시 올린다(20261229 결함 18).</summary>
+    private async Task ResubmitAsync()
+    {
+        if (_detail is null || _resubmitting) return;
+        _resubmitting = true;
+        var error = await ApprovalSvc.ResubmitAsync(_detail.Document.ApprovalId);
+        _resubmitting = false;
+        if (error is not null) { Snackbar.Add(error, Severity.Error); return; }
+
+        Snackbar.Add("결재를 다시 올렸습니다.", Severity.Success);
+        _showDetail = false;
+        await LoadAsync();
+    }
+
+    /// <summary>남의 차례면 누구 차례인지 알리고 한 번 더 묻는다(20261229 결함 20).</summary>
+    private async Task ApproveAsync(ApprovalDocumentModel doc)
+    {
+        if (!doc.IsMyTurn)
+        {
+            var go = await DialogService.ShowMessageBoxAsync("직권 승인",
+                (doc.CurrentApproverName is { } who ? $"{who}님 차례입니다. " : "지금 차례의 결재자가 없습니다. ")
+                + (doc.OverrideFinishes ? "대신 승인하고 결재를 끝낼까요?" : "대신 승인하고 다음 차례로 넘길까요?"),
+                yesText: "직권 승인", cancelText: "취소");
+            if (go != true) return;
+        }
+        await ProcessAsync(doc, "approved");
+    }
+
+    private async Task ProcessAsync(ApprovalDocumentModel doc, string action, string? comment = null)
+    {
+        if (_processing) return;
+        _processing = true;
+        try { await ProcessOnceAsync(doc, action, comment); }
+        finally { _processing = false; }
+    }
+
+    private async Task ProcessOnceAsync(ApprovalDocumentModel doc, string action, string? comment)
     {
         // 🔴 20260826작6 W3 — 본문까지 읽는 ProcessDetailedAsync 를 쓴다.
         //    종전 ProcessAsync(bool) 은 응답을 버려서 "1단 승인" 과 "최종 승인" 을 구분 못 했다.
-        var res = await ApprovalSvc.ProcessDetailedAsync(approvalId, action, comment);
-        if (!res.Ok) { Snackbar.Add("처리 실패", Severity.Error); return; }
+        var res = await ApprovalSvc.ProcessDetailedAsync(doc.ApprovalId, action, comment,
+            byOverride: !doc.IsMyTurn, expectedSeq: doc.CurrentSeq, expectedRequestedAt: doc.RequestedAt);
+        if (!res.Ok) { Snackbar.Add(res.Error ?? "처리하지 못했습니다. 잠시 뒤 다시 시도해 주세요.", Severity.Error); return; }
 
         Snackbar.Add(action == "approved" ? "승인 완료" : "반려 완료", Severity.Success);
         await LoadAsync();
@@ -370,9 +451,9 @@ else
     /// <summary>결재 문서타입 — 급여명세서. 서버 <c>PdfRenderService.PayslipDocType</c> 과 같은 값이다.</summary>
     private const string PayslipDocType = "payslip";
 
-    private void OpenRejectDialog(string approvalId)
+    private void OpenRejectDialog(ApprovalDocumentModel doc)
     {
-        _rejectApprovalId = approvalId;
+        _rejectTarget = doc;
         _rejectComment = "";
         _showReject = true;
     }
@@ -381,6 +462,7 @@ else
     {
         if (string.IsNullOrWhiteSpace(_rejectComment)) { Snackbar.Add("반려 사유를 입력해주세요.", Severity.Warning); return; }
         _showReject = false;
-        await ProcessAsync(_rejectApprovalId, "rejected", _rejectComment);
+        if (_rejectTarget is null) return;
+        await ProcessAsync(_rejectTarget, "rejected", _rejectComment);
     }
 }

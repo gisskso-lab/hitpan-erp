@@ -34,6 +34,7 @@ public interface IResignationService
     Task WithdrawAsync(string resignationId, string tenantId, string actorId, CancellationToken ct = default);
 
     /// <summary>수리 — 회사가 실제 퇴사일을 정해 확정한다.</summary>
-    Task AcceptAsync(string resignationId, AcceptResignationRequest request,
+    /// <returns>로그인 계정까지 닫았으면 true. 계정이 없는 사원이면 false(퇴사는 된 것이다).</returns>
+    Task<bool> AcceptAsync(string resignationId, AcceptResignationRequest request,
         string tenantId, string actorId, CancellationToken ct = default);
 }

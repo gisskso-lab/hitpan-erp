@@ -21,7 +21,14 @@ public interface IFinanceService
     // 헌법 #19 정합 — limit 추가 시그니처 (5/26 진범 #4·#7 봉합)
     Task<List<ExpenseDto>> GetExpensesAsync(string tenantId, DateTime? from, DateTime? to, int limit, CancellationToken ct = default);
     Task<string> CreateExpenseAsync(CreateExpenseRequest req, string tenantId, string userId, CancellationToken ct = default);
-    Task ApproveExpenseAsync(string expenseId, string tenantId, string action, CancellationToken ct = default);
+    Task ApproveExpenseAsync(string expenseId, string tenantId, string action, CancellationToken ct = default,
+        string? actorEmployeeId = null, string? actorName = null, string? reason = null);
+
+    /// <summary>결재는 끝났는데 업무에 안 이어진 옛 자료 목록.</summary>
+    Task<ApprovalGapReport> GetApprovalGapsAsync(string tenantId, CancellationToken ct = default);
+
+    /// <summary>승인됐는데 장부에 없는 경비 한 건을 회계장부에 적는다.</summary>
+    Task PostApprovedExpenseAsync(string expenseId, string tenantId, string? actorEmployeeId, CancellationToken ct = default);
 
     // 손익현황
     Task<List<ProfitSummaryDto>> GetProfitAsync(string tenantId, int year, CancellationToken ct = default);

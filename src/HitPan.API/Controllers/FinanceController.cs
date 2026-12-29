@@ -107,7 +107,8 @@ public class FinanceController : ControllerBase
     {
         var tid = HttpContext.Items["TenantId"]?.ToString();
         if (string.IsNullOrEmpty(tid)) return Forbid();
-        await _svc.ApproveExpenseAsync(id, tid, req.Action, ct);
+        await _svc.ApproveExpenseAsync(id, tid, req.Action, ct,
+            HttpContext.Items["EmployeeId"]?.ToString(), HttpContext.Items["UserName"]?.ToString(), req.Reason);
         return Ok(new { message = req.Action == "approved" ? "승인됨" : "반려됨" });
     }
 
@@ -121,6 +122,27 @@ public class FinanceController : ControllerBase
         var tid = HttpContext.Items["TenantId"]?.ToString();
         if (string.IsNullOrEmpty(tid)) return Forbid();
         return Ok(await _svc.CheckIntegrityAsync(tid, ct));
+    }
+
+    /// <summary>결재는 끝났는데 업무에 안 이어진 옛 자료 목록(20261229 결함 17)</summary>
+    [HttpGet("approval-gaps")]
+    [RequirePermission("ACCOUNTING", "view")]
+    public async Task<IActionResult> GetApprovalGaps(CancellationToken ct)
+    {
+        var tid = HttpContext.Items["TenantId"]?.ToString();
+        if (string.IsNullOrEmpty(tid)) return Forbid();
+        return Ok(await _svc.GetApprovalGapsAsync(tid, ct));
+    }
+
+    /// <summary>승인됐는데 장부에 없는 경비 한 건을 장부에 반영</summary>
+    [HttpPost("expenses/{id}/post-journal")]
+    [RequirePermission("ACCOUNTING", "update")]
+    public async Task<IActionResult> PostExpenseJournal(string id, CancellationToken ct)
+    {
+        var tid = HttpContext.Items["TenantId"]?.ToString();
+        if (string.IsNullOrEmpty(tid)) return Forbid();
+        await _svc.PostApprovedExpenseAsync(id, tid, HttpContext.Items["EmployeeId"]?.ToString(), ct);
+        return Ok(new { message = "장부에 반영했습니다." });
     }
 
     // ── 손익현황 ──

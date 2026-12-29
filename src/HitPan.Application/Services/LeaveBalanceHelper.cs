@@ -53,16 +53,10 @@ public static class LeaveBalanceHelper
     /// 같은 상태로 닫아 양방향 일관을 유지한다(유령 pending 제거). status='pending' 가드로 멱등 — 다른 경로가
     /// 이미 닫았거나 결재선 미설정(문서 없음)이면 0행(무해). 호출자 트랜잭션에 합류.
     /// </summary>
-    public static async Task CloseLinkedApprovalAsync(
-        IDbConnection db, IDbTransaction tx, string tenantId, string requestId, string status, CancellationToken ct = default)
-    {
-        await db.ExecuteAsync(new CommandDefinition(
-            """
-            UPDATE approval_documents
-            SET status = @Status, completed_at = NOW(6), updated_at = NOW(6)
-            WHERE tenant_id = @TenantId AND doc_type = 'leave' AND ref_id = @RequestId AND status = 'pending'
-            """,
-            new { Status = status, TenantId = tenantId, RequestId = requestId },
-            transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
-    }
+    /// <remarks>20261229 결함 21 — 몸은 모든 문서가 함께 쓰는 <see cref="ApprovalLinkHelper.CloseLinkedAsync"/> 다. 결재 이력도 거기서 남긴다.</remarks>
+    public static Task CloseLinkedApprovalAsync(
+        IDbConnection db, IDbTransaction tx, string tenantId, string requestId, string status, CancellationToken ct = default,
+        string? actorEmployeeId = null, string? comment = null)
+        => ApprovalLinkHelper.CloseLinkedAsync(db, tx, tenantId, "leave", requestId, status,
+            actorEmployeeId, actorName: null, comment, includeApproved: false, ct);
 }

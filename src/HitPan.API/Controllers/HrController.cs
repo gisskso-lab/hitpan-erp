@@ -159,7 +159,9 @@ public class HrController : ControllerBase
     {
         var tid = HttpContext.Items["TenantId"]?.ToString();
         if (string.IsNullOrEmpty(tid)) return Forbid();
-        var ok = await _svc.ApproveOvertimeAsync(id, tid, req.Action, ct);
+        // 20261229 결함 21 — 누가 처리했는지 초과근무와 결재 이력에 함께 남긴다.
+        var ok = await _svc.ApproveOvertimeAsync(id, tid, req.Action, ct,
+            HttpContext.Items["EmployeeId"]?.ToString(), HttpContext.Items["UserName"]?.ToString());
         return ok ? Ok() : BadRequest(new { error = "이미 처리되었거나 대상을 찾을 수 없습니다." });
     }
 

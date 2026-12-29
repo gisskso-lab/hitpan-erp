@@ -107,3 +107,38 @@ else if (_report is not null)
         </RowTemplate>
     </MudTable>
 }
+
+@* 20261229 결함 17 — 결재는 끝났는데 업무에 안 이어진 옛 자료. 자동으로 고치지 않고, 사람이 눌러야 장부에 적힌다. *@
+@if (_gaps is { Expenses.Count: > 0 })
+{
+    <MudPaper Class="pa-3 mt-3" Elevation="1">
+        <MudText Typo="Typo.subtitle1">승인됐는데 회계장부에 없는 경비 @(_gaps.Expenses.Count)건</MudText>
+        <MudTable T="ApprovalGapExpenseModel" Items="_gaps.Expenses" Dense="true" Hover="true" Elevation="0" Breakpoint="Breakpoint.Sm">
+            <HeaderContent>
+                <MudTh>쓴 날</MudTh><MudTh>사원</MudTh><MudTh>분류</MudTh><MudTh>내용</MudTh>
+                <MudTh Style="text-align:right">금액</MudTh><MudTh Style="width:140px"></MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="쓴 날">@context.ExpenseDate.ToString("yyyy-MM-dd")</MudTd>
+                <MudTd DataLabel="사원">@context.EmployeeName</MudTd>
+                <MudTd DataLabel="분류">@context.Category</MudTd>
+                <MudTd DataLabel="내용">@context.Description</MudTd>
+                <MudTd DataLabel="금액" Style="text-align:right">@context.Amount.ToString("N0")원</MudTd>
+                <MudTd>
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" Disabled="@_posting"
+                               OnClick="@(() => PostExpenseAsync(context))">장부에 반영</MudButton>
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+    </MudPaper>
+}
+@if (_gaps is { Payslips.Count: > 0 })
+{
+    <MudPaper Class="pa-3 mt-3" Elevation="1">
+        <MudText Typo="Typo.subtitle1">결재가 반려됐는데 지급완료인 급여 @(_gaps.Payslips.Count)건</MudText>
+        @foreach (var p in _gaps.Payslips)
+        {
+            <MudText Typo="Typo.body2">@(p.PayYear)년 @(p.PayMonth)월 · @p.EmployeeName</MudText>
+        }
+    </MudPaper>
+}

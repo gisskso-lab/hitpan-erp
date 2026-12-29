@@ -77,6 +77,11 @@ public class ApprovalDocumentModel
     public DateTime? CompletedAt { get; set; }
     public string? Memo { get; set; }
     public string? CurrentApproverName { get; set; }
+
+    // 20261229 결함 20 — 「대기」 목록에서만 온다.
+    public bool IsMyTurn { get; set; }
+    public bool CanOverride { get; set; }
+    public bool OverrideFinishes { get; set; }
 }
 
 public class ApprovalHistoryModel
@@ -98,6 +103,18 @@ public class ApprovalDetailModel
     public ApprovalDocumentModel Document { get; set; } = new();
     public List<ApprovalHistoryModel> History { get; set; } = new();
     public List<ApprovalLineModel> Lines { get; set; } = new();
+
+    /// <summary>업무 문서의 내용(20261229 결함 18).</summary>
+    public List<ApprovalContentModel> Contents { get; set; } = new();
+    /// <summary>업무 문서가 이미 처리됐을 때의 안내.</summary>
+    public string? Notice { get; set; }
+    public bool CanResubmit { get; set; }
+}
+
+public class ApprovalContentModel
+{
+    public string Name { get; set; } = string.Empty;
+    public string Value { get; set; } = string.Empty;
 }
 
 // ── 월마감 ──
@@ -335,6 +352,8 @@ public class ApprovalDocTypeModel
 public class ProcessApprovalResultModel
 {
     public bool Ok { get; set; }
+    /// <summary>실패했을 때 서버가 알려 준 까닭(20261229 결함 18).</summary>
+    public string? Error { get; set; }
     public bool IsFinalApproved { get; set; }
     public string DocType { get; set; } = string.Empty;
     public string RefId { get; set; } = string.Empty;

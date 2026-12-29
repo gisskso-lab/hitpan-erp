@@ -28,5 +28,11 @@ public interface IApprovalService
     List<ApprovalDocTypeDto> GetFilterDocTypes();
 
     Task<ApprovalDetailDto?> GetDetailAsync(string approvalId, string tenantId, CancellationToken ct = default);
+
+    /// <summary>상세 창용. 볼 수 있는 사람이 아니면 null(없는 문서와 같은 답).</summary>
+    Task<ApprovalDetailDto?> GetDetailForViewerAsync(string approvalId, string tenantId, string viewerEmployeeId, CancellationToken ct = default);
+
+    /// <summary>취소된 결재를 다시 올린다. 신청자 본인이나 대표만, 업무 문서가 아직 대기일 때만.</summary>
+    Task ResubmitAsync(string approvalId, string tenantId, string actorEmployeeId, CancellationToken ct = default);
     Task<ProcessApprovalResult> ProcessAsync(string approvalId, ProcessApprovalRequest request, string tenantId, string employeeId, string employeeName, CancellationToken ct = default);
 }

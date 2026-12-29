@@ -52,6 +52,7 @@ public partial class PermissionPage : ComponentBase
         ("PAYMENT", "지급"),
         ("ACCOUNTING", "회계"),
         ("APPROVAL", "결재"),
+        ("APPROVAL_OVERRIDE", "직권 결재"),
         ("HR", "인사"),
         ("HR_PROXY", "근태 대리입력"),
         // 작(2026-08-24) 작2 [3][4] — 백엔드 MenuList 와 같은 코드여야 한다(CI 정합 검사).
@@ -102,7 +103,9 @@ public partial class PermissionPage : ComponentBase
         //   → 갈래 3 반영(10/5): PermissionPage.razor 표에서 세 줄을 빼고 한 줄 MudSelect(UsersLevelOf·SetUsersLevel).
         "USERS_ACCOUNT", "USERS_SEAT",
         // 20261227 DC-753 · DF-E-048-⑵ · DF-E-044-— — 서버가 강제한다(BomController = BOM · ItemController · ItemSpecController = ITEM).
-        "BOM", "ITEM"
+        "BOM", "ITEM",
+        // 20261229 결함 20 — 서버가 강제한다(ApprovalController 직권 주소 + ApprovalService).
+        "APPROVAL_OVERRIDE"
     };
 
     /// <summary>화면에 보여줄 메뉴 — 실제로 먹는 것만.</summary>

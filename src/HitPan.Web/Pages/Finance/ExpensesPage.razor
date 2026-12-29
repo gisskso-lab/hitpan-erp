@@ -122,9 +122,9 @@
 
     private async Task ProcessAsync(string id, string action)
     {
-        var ok = await FinSvc.ProcessExpenseAsync(id, action);
+        var (ok, message) = await FinSvc.ProcessExpenseDetailedAsync(id, action);
         if (ok) { Snackbar.Add(action == "approved" ? "승인됨" : "반려됨", Severity.Success); _items = await FinSvc.GetExpensesAsync(); StateHasChanged(); }
-        else Snackbar.Add("처리 실패", Severity.Error);
+        else Snackbar.Add(message ?? "처리 실패", Severity.Error);
     }
 
     private async Task SaveAsync()
