@@ -140,6 +140,27 @@ public sealed class ApprovalLinkOrderTests
         Assert.Empty(db.Writes);
     }
 
+    [Theory(DisplayName = "결함 18 손으로 만드는 결재 — 업무 문서와 이어지는 종류는 거절, 이어지지 않는 종류는 전처럼 만듦")]
+    [InlineData("leave", false)]
+    [InlineData("absence", false)]
+    [InlineData("overtime", false)]
+    [InlineData("resignation", false)]
+    [InlineData("payslip", false)]
+    [InlineData("expense", false)]
+    [InlineData("report_daily", false)]
+    [InlineData("PaySlip ", false)]
+    [InlineData("labor_contract", true)]
+    public async Task CreateByHand_LinkedTypes_Refused(string docType, bool passes)
+    {
+        var db = new ScriptDb(sql => sql.Contains("FROM approval_doc_lines", StringComparison.Ordinal)
+            ? Row(("LineId", "L"), ("DocType", docType), ("SeqNo", 1), ("ApproverId", "BOSS"), ("ApproverName", "부장")) : null);
+        var ex = await Record.ExceptionAsync(() => new ApprovalService(db, Mock.Of<IAuditService>())
+            .CreateApprovalAsync(new CreateApprovalRequest { DocType = docType, RefId = "R", Title = "t" }, "T", "E", "직원"));
+        Assert.Equal(passes, ex is null);
+        Assert.Equal(passes ? 1 : 0, db.Writes.Count(w => w.Sql.Contains("INSERT INTO approval_documents", StringComparison.Ordinal)));
+        if (!passes) Assert.IsType<InvalidOperationException>(ex);
+    }
+
     // ── 결함 20 ─────────────────────────────────────────────────────
 
     [Fact(DisplayName = "결함 20 대표 직권 — 자리마다 이력 한 줄씩 적고 결재를 끝까지 마친 뒤 업무 문서에 반영")]

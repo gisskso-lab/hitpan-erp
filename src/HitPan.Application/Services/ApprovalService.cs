@@ -485,6 +485,12 @@ public class ApprovalService : IApprovalService
 
     public async Task<string> CreateApprovalAsync(CreateApprovalRequest request, string tenantId, string userId, string userName, CancellationToken ct = default)
     {
+        // 20261229 결함 18 — 업무 문서와 이어지는 종류는 업무 화면이 문서를 올릴 때 결재를 만든다(ApprovalTriggerHelper). 손으로는 만들지 않는다.
+        //   DB 는 대소문자와 끝 빈칸을 가리지 않으므로 맞춰서 본다.
+        request.DocType ??= string.Empty;
+        if (ApprovalLinkHelper.HasSource(request.DocType.Trim().ToLowerInvariant()))
+            throw new InvalidOperationException("이 종류의 결재는 해당 업무 화면에서 신청해 주세요. 신청하면 결재가 함께 올라갑니다.");
+
         await EnsureOpenAsync(ct);
 
         // 결재라인 조회

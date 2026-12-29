@@ -115,6 +115,26 @@ public sealed partial class ApprovalLinkDbTests
         Assert.True((await ProcessAsync(db, w, payslip, w.Owner, "approved")).IsFinalApproved);
     }
 
+    // ── 결함 18 손으로 만드는 결재 ──────────────────────────────────
+
+    [Fact(DisplayName = "결함 18 손으로 만드는 결재 — 업무 문서와 이어지는 종류는 거절되고 아무것도 안 남으며, 업무 화면이 올리는 길과 이어지지 않는 종류는 됨")]
+    public async Task CreateByHand_LinkedTypes_LeaveNothing()
+    {
+        await using var db = await OpenAsync(nameof(CreateByHand_LinkedTypes_LeaveNothing));
+        if (db is null) return;
+        var w = await NewWorldAsync(db, "expense", "payslip", "labor_contract");
+        var id = await InsertExpenseRequestAsync(db, w, 11_000m);
+        Task<string> ByHandAsync(string docType, string refId) => Approval(db).CreateApprovalAsync(
+            new CreateApprovalRequest { DocType = docType, RefId = refId, Title = "손으로" }, w.T, w.Other, "다른직원");
+
+        foreach (var docType in new[] { "expense", "payslip", "PAYSLIP" })
+            await Assert.ThrowsAsync<InvalidOperationException>(() => ByHandAsync(docType, id));
+        Assert.Equal(0, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM approval_documents WHERE tenant_id = @T", new { w.T }));
+
+        Assert.Equal("pending", await ApprovalStatusAsync(db, await SubmitAsync(db, w, "expense", id, 11_000m)));
+        Assert.Equal("pending", await ApprovalStatusAsync(db, await ByHandAsync("labor_contract", Guid.NewGuid().ToString())));
+    }
+
     // ── 결함 18 낡은 화면 ───────────────────────────────────────────
 
     [Fact(DisplayName = "결함 18 열어 둔 화면으로 승인 — 그 사이 반려되고 고쳐 다시 올라왔으면 거절, 새 목록으로는 됨")]
