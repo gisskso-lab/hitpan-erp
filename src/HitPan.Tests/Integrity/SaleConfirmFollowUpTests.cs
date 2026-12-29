@@ -138,6 +138,29 @@ public sealed partial class SaleConfirmFollowUpTests
         Assert.Contains("원 계산서가 없습니다", CreditNoteText.Confirm(detail));
     }
 
+    [Fact(DisplayName = "D9 1번 계산서 취소 확인 글 — 홈택스에서 이미 발행했으면 취소하지 말라고 알리고, 마이너스 계산서에는 또 내라고 하지 않음")]
+    public void CancelConfirmText()
+    {
+        var plain = TaxInvoiceCancelText.Confirm("세-1", isCreditNote: false);
+        Assert.StartsWith("세-1 계산서를 취소하시겠습니까?", plain);
+        Assert.EndsWith("홈택스에서 이미 발행했다면 취소하지 말고 마이너스 계산서를 내세요.", plain);
+
+        var note = TaxInvoiceCancelText.Confirm("세-2", isCreditNote: true);
+        Assert.EndsWith("홈택스에서 이미 발행했다면 취소하지 마세요.", note);
+        Assert.DoesNotContain("내세요", note);
+    }
+
+    [Fact(DisplayName = "D9 1번 발행이력 화면 이음(글자만 봄) — 작성일이 발행일 앞에 있고, 취소 확인 창이 그 글을 부름")]
+    public void HistoryPage_Wiring()
+    {
+        var dir = AppContext.BaseDirectory;
+        while (dir is not null && !System.IO.Directory.Exists(System.IO.Path.Combine(dir, "src", "HitPan.Web"))) dir = System.IO.Directory.GetParent(dir)?.FullName;
+        var page = System.IO.File.ReadAllText(System.IO.Path.Combine(dir!, "src", "HitPan.Web", "Pages", "Sales", "TaxInvoiceHistoryPage.razor"));
+        Assert.Matches(@"<MudTh>작성일</MudTh>\s*<MudTh>발행일</MudTh>", page);
+        Assert.Matches(@"@context\.WrittenDate[\s\S]{0,60}?@context\.IssuedAt", page);
+        Assert.Contains("TaxInvoiceCancelText.Confirm(item.ApprovalNumber, item.IsCreditNote)", page);
+    }
+
     [Fact(DisplayName = "결함 34 화면 서비스 — 반품 번호와 받은 열쇠를 그대로 보내고, 거절되면 서버의 글을 보여 줌")]
     public async Task IssueCreditNote_SendsKey()
     {

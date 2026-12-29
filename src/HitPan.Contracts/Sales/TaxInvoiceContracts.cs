@@ -92,4 +92,7 @@ public sealed record TaxInvoiceListItem(
     decimal AmountTotal,
     decimal VatTotal,
     string Status,
-    string EtaxStatus);
+    string EtaxStatus,
+    // D9 1번 — 작성일(거래명세서 · 반품 날짜)과, 마이너스 계산서인지 가르는 값. 이 record 는 SELECT 칸의 차례와 형이 같아야 읽힌다.
+    DateTime WrittenDate,
+    string SourceType);

@@ -473,7 +473,7 @@ public class DocumentController : ControllerBase
     ///
     /// 품목·거래처·합계는 <b>거래명세서가 정본</b>이다. <c>tax_invoice_items</c> 는
     /// 발행이 채우지 않으므로(설계 §13 D-3) 읽지 않는다 — 읽으면 품목 0줄이 된다.
-    /// 그 위에 발행된 계산서의 머리값(승인번호·작성일자)만 덮는다.
+    /// 그 위에 발행된 계산서의 번호만 덮는다. 작성일자는 거래명세서 날짜다(D9 1번).
     /// </remarks>
     private async Task<DocumentDto> LoadTaxInvoiceDocumentAsync(string id, string tenantId, TenantInfo tenantInfo)
     {
@@ -495,8 +495,8 @@ public class DocumentController : ControllerBase
 
         if (head is not null)
         {
+            // D9 1번 — 작성일은 거래명세서 날짜 그대로 둔다. 발행한 날로 덮지 않는다.
             doc.Header.DocNo = head.InvoiceNo;
-            doc.Header.OrderDate = head.IssuedAt;
         }
 
         return doc;

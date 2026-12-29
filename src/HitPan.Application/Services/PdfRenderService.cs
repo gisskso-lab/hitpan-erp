@@ -1257,7 +1257,7 @@ public sealed class PdfRenderService : IPdfRenderService
             if (inv is not null)
             {
                 if (!string.IsNullOrWhiteSpace(inv.InvoiceNo)) snap.DocNo = inv.InvoiceNo;
-                snap.DocDate = inv.IssuedAt;
+                // D9 1번 — 작성일은 거래명세서 날짜 그대로 둔다. 발행한 날로 덮지 않는다.
                 snap.AmendmentReason = inv.AmendmentReason;
                 snap.HometaxApprovalNo = inv.HometaxApprovalNo;
                 if (!string.IsNullOrWhiteSpace(inv.Remark1)) snap.Remark = inv.Remark1;
