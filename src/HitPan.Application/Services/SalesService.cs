@@ -1612,10 +1612,9 @@ public class SalesService : ISalesService
 
         // 계산서 줄을 잠그고 읽는다 — 보는 사이에 국세청으로 나가지 않게.
         var invoices = (await _db.QueryAsync<LiveInvoiceRow>(Cmd(
-            """
+            $"""
             SELECT invoice_id AS InvoiceId, issued_at AS IssuedAt, source_type AS SourceType,
-                   (etax_status = 'issued' OR etax_issued_at IS NOT NULL OR etax_confirmed_at IS NOT NULL
-                    OR COALESCE(hometax_approval_no, '') <> '') AS Sent
+                   {TaxInvoiceCancelStep.SentCondition} AS Sent
               FROM tax_invoices
              WHERE tenant_id=@Tid AND delivery_id=@Did AND status='issued' AND COALESCE(source_type, '') <> 'sales_return'
                FOR UPDATE
