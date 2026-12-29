@@ -39,7 +39,7 @@ public class PurchaseService : IPurchaseService
         var poRepo = _unitOfWork.Repository<PurchaseOrder>();
         var poItemRepo = _unitOfWork.Repository<PurchaseOrderItem>();
 
-        var now = DateTime.UtcNow;
+        var now = BusinessDate.Now;
         var date = request.PoDate == default ? now.Date : request.PoDate.Date;
         // WO-11: 한글 prefix 통일 (발주서 = 발-)
         var prefix = $"발-{date:yyyyMMdd}-";
@@ -107,7 +107,7 @@ public class PurchaseService : IPurchaseService
         var receiptRepo = _unitOfWork.Repository<PurchaseReceipt>();
         var receiptItemRepo = _unitOfWork.Repository<PurchaseReceiptItem>();
 
-        var now = DateTime.UtcNow;
+        var now = BusinessDate.Now;
         var date = request.ReceiptDate == default ? now.Date : request.ReceiptDate.Date;
         // WO-11: 한글 prefix 통일 (매입처리 = 매-)
         var prefix = $"매-{date:yyyyMMdd}-";

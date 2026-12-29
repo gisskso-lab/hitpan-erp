@@ -155,7 +155,7 @@ public class QuotationService : IQuotationService
         await ItemTenantGuard.EnsureItemsBelongToTenantAsync(
             _db, tenantId, request.Items.Select(x => x.ItemId), null, ct);
 
-        var quoteDate = request.QuoteDate == default ? DateTime.UtcNow.Date : request.QuoteDate.Date;
+        var quoteDate = request.QuoteDate == default ? BusinessDate.Today : request.QuoteDate.Date;
         var quoteId = Guid.NewGuid().ToString();
         var quoteNo = await GenerateQuoteNoAsync(tenantId, quoteDate, ct);
         var totalAmount = request.Items.Sum(x => x.Amount);
@@ -212,7 +212,7 @@ public class QuotationService : IQuotationService
         await ItemTenantGuard.EnsureItemsBelongToTenantAsync(
             _db, tenantId, request.Items.Select(x => x.ItemId), null, ct);
 
-        var quoteDate = request.QuoteDate == default ? DateTime.UtcNow.Date : request.QuoteDate.Date;
+        var quoteDate = request.QuoteDate == default ? BusinessDate.Today : request.QuoteDate.Date;
         var totalAmount = request.Items.Sum(x => x.Amount);
         var vatAmount = request.Items.Sum(x => x.VatAmount);
         var normalizedStatus = NormalizeStatus(request.Status);

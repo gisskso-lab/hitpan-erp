@@ -1,5 +1,6 @@
 using System.Data;
 using Dapper;
+using HitPan.Application.Common;
 using HitPan.Application.DTOs.Stock;
 using HitPan.Application.Interfaces;
 using HitPan.Domain.Entities;
@@ -63,7 +64,7 @@ public class StockService : IStockService
             throw new InvalidOperationException("조회 기간이 올바르지 않습니다.");
         }
 
-        var currentYm = DateTime.UtcNow.ToString("yyyy-MM");
+        var currentYm = BusinessDate.Today.ToString("yyyy-MM");
         var fromYm = fromDate.ToString("yyyy-MM");
         var toYm = toDate.ToString("yyyy-MM");
         var ledgerType = request.LedgerType.ToLowerInvariant();
@@ -343,7 +344,7 @@ public class StockService : IStockService
         if (availableQty < req.Qty)
             throw new InvalidOperationException($"출발 창고 가용 수량 부족 (가용: {availableQty}, 요청: {req.Qty})");
 
-        var now = DateTime.UtcNow;
+        var now = BusinessDate.Now;
         var ym = now.ToString("yyyy-MM");
 
         // ── 트랜잭션 감싸기 (재고 정합성 보장 — 중간 실패 시 전체 롤백) ──
