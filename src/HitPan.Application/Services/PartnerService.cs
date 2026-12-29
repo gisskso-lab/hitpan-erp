@@ -71,7 +71,15 @@ public sealed class PartnerService : IPartnerService
                                   p.spec,
                                   p.unit,
                                   p.special_price AS SpecialPrice,
-                                  p.std_price AS StdPrice,
+                                  -- D9 4번: 매출처 · 겸용의 완제품 할인은 판매단가가 밑값이다. 판매단가가 0이어도 저장한 표준단가(원가)로 내려가지 않는다.
+                                  CASE WHEN IFNULL(p.price_type, 'fixed') <> 'discount' THEN IFNULL(p.std_price, 0)
+                                       WHEN LOWER(IFNULL(pt.partner_type, '')) <> 'supplier'
+                                        AND EXISTS (SELECT 1 FROM bom_headers bh
+                                                     WHERE bh.tenant_id = p.tenant_id AND bh.product_item_id = p.item_id)
+                                       THEN IFNULL(i.sale_price, 0)
+                                       ELSE COALESCE(NULLIF(i.std_price, 0), p.std_price, 0) END AS StdPrice,
+                                  EXISTS (SELECT 1 FROM bom_headers bh
+                                           WHERE bh.tenant_id = p.tenant_id AND bh.product_item_id = p.item_id) AS IsBomProduct,
                                   IFNULL(p.price_type, 'fixed') AS PriceType,
                                   p.discount_rate AS DiscountRate,
                                   p.vs_ratio AS VsRatio,
@@ -815,7 +823,8 @@ public sealed class PartnerService : IPartnerService
     /// 🔴 <b>할인율 모드</b>: <c>partner_special_prices.price_type='discount'</c> 면
     /// <c>special_price</c> 가 0 이고 할인율만 있다(<c>PartnerService.UpsertSpecialPriceAsync</c> 참고).
     /// 그대로 주면 화면에 <b>0원</b>이 뜨므로 여기서 <b>표준단가 × (1 - 할인율/100)</b> 로 환산한다.
-    /// ⚠️ 표준단가가 없으면 환산할 밑값이 없다 ⇒ <c>NULL</c> 로 둔다(0 으로 만들지 않는다).
+    /// D9 4번: 판매 화면의 완제품(BOM 이 있는 품목)은 표준단가 칸이 BOM 원가라 <b>판매단가</b>를 밑값으로 쓴다.
+    /// ⚠️ 밑값이 없으면(0 포함) <c>NULL</c> 로 둔다. 다른 단가로 내려가지 않는다.
     /// </para>
     /// </remarks>
     public async Task<PriceHintDto?> GetPriceHintAsync(
@@ -855,12 +864,21 @@ public sealed class PartnerService : IPartnerService
                LIMIT 1)
               """;
 
+        // D9 4번 — 할인의 밑값. 업체 특별단가와 상품 특별단가가 같이 쓴다.
+        //   BOM 을 지워도 줄은 꺼지기만 하고 상품에 적힌 원가는 남으므로 is_active 는 보지 않는다.
+        string DiscountBase(string item) => isPurchase
+            ? $"NULLIF({item}.std_price, 0)"
+            : $"""
+               NULLIF(CASE WHEN EXISTS (SELECT 1 FROM bom_headers bh
+                                         WHERE bh.tenant_id = {item}.tenant_id AND bh.product_item_id = {item}.item_id)
+                           THEN {item}.sale_price ELSE {item}.std_price END, 0)
+               """;
+
         var sql = $"""
                    (SELECT 'partner' AS Kind,
                            CASE
                              WHEN IFNULL(psp.price_type, 'fixed') = 'discount'
-                               THEN CASE WHEN i.std_price IS NULL OR i.std_price = 0 THEN NULL
-                                         ELSE i.std_price * (1 - IFNULL(psp.discount_rate, 0) / 100) END
+                               THEN {DiscountBase("i")} * (1 - IFNULL(psp.discount_rate, 0) / 100)
                              ELSE psp.special_price
                            END AS Price,
                            NULL AS PriceDate
@@ -882,8 +900,7 @@ public sealed class PartnerService : IPartnerService
                    (SELECT 'item' AS Kind,
                            CASE
                              WHEN IFNULL(isp.price_type, 'fixed') = 'discount'
-                               THEN CASE WHEN i2.std_price IS NULL OR i2.std_price = 0 THEN NULL
-                                         ELSE i2.std_price * (1 - IFNULL(isp.discount_rate, 0) / 100) END
+                               THEN {DiscountBase("i2")} * (1 - IFNULL(isp.discount_rate, 0) / 100)
                              ELSE isp.unit_price
                            END AS Price,
                            NULL AS PriceDate
