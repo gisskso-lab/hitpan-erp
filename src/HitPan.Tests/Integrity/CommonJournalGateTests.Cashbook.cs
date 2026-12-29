@@ -135,6 +135,94 @@ public sealed partial class CommonJournalGateTests
         Assert.Equal("OK", await TwiceAsync(svc, t));
     }
 
+    // ── 카드로 낸 지급 ↔ 출납장 카드 출금 (CTO 판정 6) ─────────────────────
+
+    private static Task<string> PayAsync(MySqlConnection db, string t, string partner, decimal amount, string method = "card")
+        => new CollectionService(db, Mock.Of<IAuditService>()).CreatePaymentAsync(
+            new CreatePaymentRequest { PartnerId = partner, PaymentDate = Day, Amount = amount, PaymentMethod = method, PaymentType = "purchase" }, t, "u");
+
+    [Fact(DisplayName = "결함 48 카드로 낸 지급이 있으면 출납장 카드 출금을 묻는다 — [같은 돈]은 분개 +0, [다른 돈]은 +1, 지운 지급은 안 묻는다")]
+    public async Task Cashbook_CardPayment_AsksFirst()
+    {
+        await using var db = await OpenAsync(nameof(Cashbook_CardPayment_AsksFirst));
+        if (db is null) return;
+        var t = await NewTenantAsync(db);
+        var partner = await SeedPartnerAsync(db, t, 0m);
+        var svc = Finance(db);
+        var payment = await PayAsync(db, t, partner, 50_000m);
+        var before = await EntryCountAsync(db, t);
+
+        var asked = await svc.CreateCashbookAsync(Cash("expense", 50_000m, "card"), t, "u");
+        Assert.Null(asked.Id);
+        var candidate = Assert.Single(asked.Candidates);
+        Assert.Equal(("payment", payment, 50_000m, "시험 거래처"), (candidate.DocType, candidate.DocId, candidate.Amount, candidate.PartnerName));
+
+        var same = Cash("expense", 50_000m, "card");
+        (same.SameDocType, same.SameDocId) = ("payment", payment);
+        var id = (await svc.CreateCashbookAsync(same, t, "u")).Id!;
+        Assert.Equal(before, await EntryCountAsync(db, t));
+        Assert.Equal(("payment", payment), await db.QuerySingleAsync<(string, string)>(
+            "SELECT ref_doc_type, ref_doc_id FROM cashbook WHERE cashbook_id=@id", new { id }));
+
+        await PayAsync(db, t, partner, 60_000m);
+        before = await EntryCountAsync(db, t);
+        var different = Cash("expense", 60_000m, "card");
+        different.DifferentMoney = true;
+        Assert.NotNull((await svc.CreateCashbookAsync(different, t, "u")).Id);
+        Assert.Equal(before + 1, await EntryCountAsync(db, t));
+        Assert.Equal("OK", await TwiceAsync(svc, t));   // 이은 줄도 [다른 돈]도 다시 묻지 않는다
+
+        var gone = await PayAsync(db, t, partner, 70_000m);
+        await new CollectionService(db, Mock.Of<IAuditService>()).DeletePaymentAsync(gone, t);
+        Assert.NotNull((await svc.CreateCashbookAsync(Cash("expense", 70_000m, "card"), t, "u")).Id);
+    }
+
+    [Fact(DisplayName = "결함 48 카드 출금은 계좌이체 지급 · 급여를 묻지 않고, 카드 지급은 다른 수단 · 방향 · 금액 · 날짜를 묻지 않는다 — 카드 경비는 지금처럼 묻는다")]
+    public async Task Cashbook_CardPayment_AsksNothingElse()
+    {
+        await using var db = await OpenAsync(nameof(Cashbook_CardPayment_AsksNothingElse));
+        if (db is null) return;
+        var t = await NewTenantAsync(db);
+        var partner = await SeedPartnerAsync(db, t, 0m);
+        var svc = Finance(db);
+
+        // 같은 날 같은 금액이 보통예금에서 나갔어도 카드로 낸 지급이 아니면 안 묻는다
+        await PayAsync(db, t, partner, 40_000m, "bank_transfer");
+        await InTxAsync(db, tx => AutoJournalHelper.RecordPayrollAsync(db, tx, t, Guid.NewGuid().ToString(), Day, 40_000m, 0m, "bank_transfer", null, null, default));
+        Assert.Equal(2, await db.ExecuteScalarAsync<int>(
+            "SELECT COUNT(*) FROM journal_lines WHERE tenant_id=@t AND account_code='10300' AND credit_amount=40000", new { t }));
+        Assert.NotNull((await svc.CreateCashbookAsync(Cash("expense", 40_000m, "card"), t, "u")).Id);
+
+        await PayAsync(db, t, partner, 50_000m);
+        foreach (var other in new[] { Cash("expense", 50_000m), Cash("income", 50_000m, "card"), Cash("expense", 50_001m, "card"), Cash("expense", 50_000m, "card", Day.AddDays(1)) })
+            Assert.NotNull((await svc.CreateCashbookAsync(other, t, "u")).Id);
+
+        var expense = await InsertExpenseAsync(db, t, "식대", 30_000, 0, "card");
+        await InTxAsync(db, tx => ExpenseJournalPoster.PostExpenseAsync(db, tx, t, ExpenseSource.Finance, expense, "u", default));
+        var candidate = Assert.Single((await svc.CreateCashbookAsync(Cash("expense", 30_000m, "card"), t, "u")).Candidates);
+        Assert.Equal(("expense", expense), (candidate.DocType, candidate.DocId));
+    }
+
+    [Fact(DisplayName = "결함 48 출납장 카드 출금을 먼저 적고 카드 지급을 나중에 넣으면 정합성 검사가 알리고, 나중 것이 계좌이체면 안 알린다")]
+    public async Task Cashbook_CardPayment_Integrity()
+    {
+        await using var db = await OpenAsync(nameof(Cashbook_CardPayment_Integrity));
+        if (db is null) return;
+        var t = await NewTenantAsync(db);
+        var partner = await SeedPartnerAsync(db, t, 0m);
+        var svc = Finance(db);
+
+        await svc.CreateCashbookAsync(Cash("expense", 40_000m, "card"), t, "u");
+        await PayAsync(db, t, partner, 40_000m, "bank_transfer");
+        Assert.Equal("OK", await TwiceAsync(svc, t));
+
+        var first = (await svc.CreateCashbookAsync(Cash("expense", 50_000m, "card"), t, "u")).Id!;
+        await PayAsync(db, t, partner, 50_000m);
+        Assert.Equal("WARN", await TwiceAsync(svc, t));
+        await svc.DeleteCashbookAsync(first, t);
+        Assert.Equal("OK", await TwiceAsync(svc, t));
+    }
+
     private static async Task<string> TwiceAsync(FinanceService svc, string t)
         => (await svc.CheckIntegrityAsync(t)).Items.Single(i => i.CheckName == "현금출납장에 두 번 적힌 돈").Status;
 
@@ -152,6 +240,25 @@ public sealed partial class CommonJournalGateTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => svc.DeleteCashbookAsync(id, t));
         Assert.Single(await svc.GetCashbookAsync(t, null, null));
         Assert.Equal(1, await EntryCountAsync(db, t));
+    }
+
+    [Fact(DisplayName = "결함 52 같은 계정코드를 다시 · 동시에 등록하면 하나만 들어가고 나머지는 「이미 있는 계정코드」 — 다른 회사는 됨")]
+    public async Task Account_Duplicate_Refused()
+    {
+        await using var db = await OpenAsync(nameof(Account_Duplicate_Refused));
+        if (db is null) return;
+        var t = await NewTenantAsync(db);
+        static CreateAccountRequest Req(string code) => new() { AccountCode = code, AccountName = "시험 계정", AccountType = "expense" };
+
+        await Finance(db).CreateAccountAsync(t, Req("99901"));
+        Assert.Equal("이미 있는 계정코드입니다.", (await Assert.ThrowsAsync<InvalidOperationException>(() => Finance(db).CreateAccountAsync(t, Req("99901")))).Message);
+        await Finance(db).CreateAccountAsync(await NewTenantAsync(db), Req("99901"));
+
+        await using var other = new MySqlConnection(_fx.DbConnString());
+        await other.OpenAsync();
+        var errors = await Task.WhenAll(new[] { db, other }.Select(c => Record.ExceptionAsync(() => Finance(c).CreateAccountAsync(t, Req("99902")))));
+        Assert.Equal("이미 있는 계정코드입니다.", Assert.Single(errors, e => e is not null)!.Message);
+        Assert.Equal(2, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM accounts WHERE tenant_id=@t AND account_code LIKE '999%'", new { t }));
     }
 
     [Fact(DisplayName = "결함 54 기간을 좁혀도 잔액은 앞 돈까지 셈한 값이다")]

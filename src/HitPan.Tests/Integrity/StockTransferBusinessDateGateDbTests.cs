@@ -123,6 +123,15 @@ public sealed class StockTransferBusinessDateGateDbTests
               PRIMARY KEY (ledger_id)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
             """);
+        // 결함 60 — 이송이 월마감을 본다
+        Exec(db, """
+            CREATE TEMPORARY TABLE monthly_closing (
+              tenant_id varchar(36) NOT NULL,
+              `year_month` char(6) NOT NULL,
+              status varchar(20) NOT NULL DEFAULT 'open',
+              PRIMARY KEY (tenant_id, `year_month`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+            """);
         return db;
     }
 

@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Reflection;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -12,6 +14,7 @@ using HitPan.Application.Services;
 using HitPan.Web.Models;
 using HitPan.Web.Services;
 using Moq;
+using MySqlConnector;
 using Xunit;
 
 namespace HitPan.Tests.Integrity;
@@ -75,6 +78,27 @@ public sealed class CashbookScreenGateTests
         var row = Assert.Single(db.WritesTo("INSERT INTO cashbook"));
         Assert.Equal((refType, refId), ((string?)row["RefType"], (string?)row["RefId"]));
         Assert.Equal(entries, db.WritesTo("INSERT INTO journal_entries").Count);
+    }
+
+    [Theory(DisplayName = "결함 48 같은 돈 찾기 — 출납장 카드 출금일 때만 카드로 낸 지급도 본다")]
+    [InlineData("expense", "card", 1, "25300")]
+    [InlineData("income", "card", 0, "10300")]
+    [InlineData("expense", "cash", 0, "10100")]
+    [InlineData("expense", "bank_transfer", 0, "10300")]
+    public async Task SameMoney_LooksAtCardPayments_OnlyForCardExpense(string type, string method, int cardOut, string account)
+    {
+        var asked = new List<IReadOnlyDictionary<string, object?>>();
+        var db = new ScriptedConnection((sql, args) =>
+        {
+            if (!sql.Contains("AS DocType")) return null;
+            Assert.Contains("pm.payment_method = 'card'", sql);
+            asked.Add(args);
+            return new("DocType,DocId,TxDate,PartnerName,Description,Amount", new object?[] { "payment", "P1", Day, "가나상사", null, 900m });
+        });
+
+        Assert.Equal("P1", Assert.Single((await Service(db).CreateCashbookAsync(Request(type, method), "t", "u")).Candidates).DocId);
+        var values = Assert.Single(asked);
+        Assert.Equal((cardOut, account), (Convert.ToInt32(values["CardOut"]), (string)values["Account"]!));
     }
 
     [Theory(DisplayName = "결함 48 마감한 달 — [같은 돈]도 등록 못 하고, 삭제도 통째로 되돌아간다")]
@@ -164,6 +188,21 @@ public sealed class CashbookScreenGateTests
         Assert.Equal((false, reason), await svc.UpdateDetailedAsync("10100", new UpdateAccountModel()));
         Assert.Equal((false, reason), await svc.DeleteDetailedAsync("10100"));
         Assert.Equal((true, null), await new AccountService(Http(HttpStatusCode.OK, "{}")).DeleteDetailedAsync("1"));
+    }
+
+    [Fact(DisplayName = "결함 52 이미 있는 계정코드 — DB 가 겹친다고 답하면 까닭을 알리고, 다른 DB 오류는 그대로 낸다")]
+    public async Task CreateAccount_Duplicate_ShowsReason()
+    {
+        static MySqlException Error(MySqlErrorCode code) => (MySqlException)typeof(MySqlException)
+            .GetConstructor(BindingFlags.Instance | BindingFlags.NonPublic, null, new[] { typeof(MySqlErrorCode), typeof(string) }, null)!
+            .Invoke(new object[] { code, "x" });
+        static Task<string> Create(Func<string, int> write) => Service(new ScriptedConnection((_, _) => null, write))
+            .CreateAccountAsync("t", new CreateAccountRequest { AccountCode = "81100", AccountName = "식대" });
+
+        Assert.Equal("이미 있는 계정코드입니다.", (await Assert.ThrowsAsync<InvalidOperationException>(
+            () => Create(_ => throw Error(MySqlErrorCode.DuplicateKeyEntry)))).Message);
+        await Assert.ThrowsAsync<MySqlException>(() => Create(_ => throw Error(MySqlErrorCode.LockWaitTimeout)));
+        Assert.Equal("81100", await Create(_ => 1));
     }
 
     // ── 화면 글자 ────────────────────────────────────────────────────

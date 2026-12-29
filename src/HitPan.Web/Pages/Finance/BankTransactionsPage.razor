@@ -144,8 +144,8 @@
         if (string.IsNullOrWhiteSpace(_edit.AccountNo)) { Snackbar.Add("계좌번호를 입력하세요.", Severity.Warning); return; }
         if (_edit.Amount <= 0) { Snackbar.Add("금액을 입력하세요.", Severity.Warning); return; }
         _edit.TxDate = _editTxDate ?? DateTime.Today;
-        var ok = await FinSvc.CreateBankTxAsync(_edit);
-        Snackbar.Add(ok ? "등록됨" : "등록 실패", ok ? Severity.Success : Severity.Error);
+        var (ok, message) = await FinSvc.CreateBankTxAsync(_edit);
+        Snackbar.Add(ok ? "등록됨" : message ?? "등록 실패", ok ? Severity.Success : Severity.Error);
         if (ok) { _dlg = false; await LoadAsync(); }
     }
 

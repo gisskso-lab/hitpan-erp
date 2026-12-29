@@ -284,7 +284,8 @@
             }
             else
             {
-                Snackbar.Add("이송 처리에 실패했습니다.", Severity.Error);
+                // 20261230 결함 60 — 마감된 달 · 수량 부족처럼 서버가 알려 준 까닭을 그대로 보인다.
+                Snackbar.Add(ApiErrorText.Extract(await resp.Content.ReadAsStringAsync(), (int)resp.StatusCode), Severity.Error);
             }
         }
         catch (Exception ex)

@@ -125,8 +125,8 @@
         _edit.PaymentDate = _editPaymentDate ?? DateTime.Today;
         if (_edit.InstallmentMonths > 0)
             _edit.InstallmentAmount = Math.Round(_edit.TotalAmount / _edit.InstallmentMonths, 0);
-        var ok = await FinSvc.CreateCardPaymentAsync(_edit);
-        Snackbar.Add(ok ? "등록됨" : "등록 실패", ok ? Severity.Success : Severity.Error);
+        var (ok, message) = await FinSvc.CreateCardPaymentAsync(_edit);
+        Snackbar.Add(ok ? "등록됨" : message ?? "등록 실패", ok ? Severity.Success : Severity.Error);
         if (ok) { _dlg = false; await LoadAsync(); }
     }
 }

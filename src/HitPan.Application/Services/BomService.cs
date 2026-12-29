@@ -570,6 +570,9 @@ public class BomService : IBomService
         using var tx = _db.BeginTransaction();
         try
         {
+            // 20261230 결함 60 — 자재 단가가 모두 0이면 분개가 없어 분개 쪽 검사에 안 걸린다. 재고를 적기 전에 막는다.
+            await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tx, tenantId, workDate, ct).ConfigureAwait(false);
+
             // 봉합 (2026-06-22, 11차 전수조사 BOM-RUN P0): stock_ledger UNIQUE 키
             //   (tenant, source_type='bom_production', source_id, item_id, move_type) 에서 종전엔 source_id 로
             //   dto.BomId(BOM 정의 ID, 생산 회차 불변)를 써, 같은 BOM 을 두 번째 생산하면 1차와 동일 키로
@@ -840,6 +843,9 @@ public class BomService : IBomService
         using var tx = _db.BeginTransaction();
         try
         {
+            // 20261230 결함 60 — 생산과 같다. 재고를 적기 전에 막는다.
+            await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tx, tenantId, workDate, ct).ConfigureAwait(false);
+
             // 봉합 (2026-06-22, 11차 전수조사 BOM-RUN P0): AssembleAsync 와 동일 — 종전 source_id=dto.BomId
             //   (회차 불변)라 같은 BOM 두 번째 해체부터 stock_ledger UNIQUE 위반→전체 롤백. 해체 회차마다
             //   고유 source_id 부여(완제품 OUT·자재 IN 공유). bom_disassemble 타입도 같은 회차 ID 로 묶인다.
