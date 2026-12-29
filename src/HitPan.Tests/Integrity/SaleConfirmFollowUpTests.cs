@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using HitPan.API.Controllers;
 using HitPan.Application.DTOs.Sales;
 using HitPan.Application.Interfaces;
+using HitPan.Contracts.Sales;
 using HitPan.Web.Models;
 using HitPan.Web.Services;
 using Microsoft.AspNetCore.Http;
@@ -151,6 +152,21 @@ public sealed partial class SaleConfirmFollowUpTests
         Assert.Equal((false, "이미 마이너스 계산서(세-9)가 발행된 반품입니다."), (no.Success, no.ErrorMessage));
 
         static TaxInvoiceApiService Service(Reply reply) => new(new HttpClient(reply) { BaseAddress = new Uri("http://localhost/") });
+    }
+
+    [Fact(DisplayName = "결함 34 원 계산서 취소가 거절되면 충돌(409)과 마이너스 계산서 번호가 든 글을 돌려줌")]
+    public async Task CancelInvoice_CreditNoteAlive_Conflict()
+    {
+        const string text = "마이너스 계산서 세-9이(가) 살아 있습니다. 먼저 취소하세요.";
+        var tax = new Mock<ITaxInvoiceService>();
+        tax.Setup(x => x.CancelAsync("I", It.IsAny<CancelTaxInvoiceRequest>(), "T", "U", It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new HitPan.Application.Services.TaxInvoiceException("credit_note_alive", text));
+        var context = new ControllerContext { HttpContext = new DefaultHttpContext() };
+        context.HttpContext.Items["TenantId"] = "T";
+        context.HttpContext.Items["UserId"] = "U";
+
+        var result = await new TaxInvoiceController(tax.Object) { ControllerContext = context }.Cancel("I", new("시험"), default);
+        Assert.Equal(text, Assert.IsType<TaxInvoiceErrorResponse>(Assert.IsType<ConflictObjectResult>(result).Value).Message);
     }
 
     private sealed class Reply(string body, HttpStatusCode status = HttpStatusCode.OK) : HttpMessageHandler
