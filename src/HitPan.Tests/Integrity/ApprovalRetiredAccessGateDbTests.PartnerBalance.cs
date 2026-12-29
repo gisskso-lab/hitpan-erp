@@ -9,7 +9,7 @@ namespace HitPan.Tests.Integrity;
 /// 줄 수와 다른 칸은 누구에게나 같다. 틀은 G-7 과 같다(진짜 파이프라인 · 실물 권한 서비스와 업체 서비스 · 격리 DB).
 /// </summary>
 /// <remarks>
-/// <b>되돌리면 빨강</b> — 세 조회문 가운데 하나라도 <c>CASE</c> 를 빼면 권한 0 이 · 늘 가리면 대표와 「수금」 보기가 · 문을 닫으면 200 이.
+/// <b>되돌리면 빨강</b> — 세 조회문 가운데 하나라도 <c>canSeeBalance</c> 확인을 빼면 권한 0 이 · 늘 가리면 대표와 「수금」 보기가 · 문을 닫으면 200 이.
 /// </remarks>
 public sealed partial class ApprovalRetiredAccessGateDbTests
 {
@@ -24,14 +24,15 @@ public sealed partial class ApprovalRetiredAccessGateDbTests
         var collector = await NewPersonAsync(db, "g11_collect", parent: false, withEmployee: false, "COLLECTION");
         var accountant = await NewPersonAsync(db, "g11_account", parent: false, withEmployee: false, "ACCOUNTING");
 
-        // 잔액 = 거래처 잔액 표(1,000,000) + 이전 프로그램 이월 미수(234,567) · 둘째 업체는 진짜 0원
+        // 잔액 = 확정 명세서(1,000,000 · 결함 55 부터 저장값이 아니라 전표에서 읽는다) + 이전 프로그램 이월 미수(234,567) · 둘째 업체는 진짜 0원
         var debtor = Guid.NewGuid().ToString();
         var clean = Guid.NewGuid().ToString();
         await db.ExecuteAsync(@"
             INSERT INTO partners (partner_id, tenant_id, partner_code, partner_name, partner_type, is_active, created_at, updated_at)
             VALUES (@D, @T, 'G11-1', '가잔액업체', 'customer', 1, NOW(6), NOW(6)),
                    (@C, @T, 'G11-2', '나영원업체', 'customer', 1, NOW(6), NOW(6));
-            INSERT INTO partner_balance (balance_id, tenant_id, partner_id, total_sales) VALUES (UUID(), @T, @D, 1000000);
+            INSERT INTO sales_deliveries (delivery_id, tenant_id, delivery_no, partner_id, delivery_date, source_type, status, total_amount, vat_amount, created_at, updated_at)
+            VALUES (UUID(), @T, 'G11-D', @D, '2026-12-05', 'direct', 'confirmed', 910000, 90000, NOW(6), NOW(6));
             INSERT INTO partner_legacy_balances (balance_id, tenant_id, partner_id, base_date, balance_amount, source_type, source_id)
             VALUES (UUID(), @T, @D, '2026-12-01', 234567, 'migration', CONCAT('g11-', @D))",
             new { D = debtor, C = clean, T = _tenantA });
