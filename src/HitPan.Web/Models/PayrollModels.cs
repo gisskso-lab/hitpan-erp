@@ -64,6 +64,9 @@ public sealed class PayrollSlipModel
     public bool CanPay => Status is "confirmed" && PayBlock is null;
     public bool CanCancel => Status is "draft" or "confirmed" or "paid";
 
+    /// <summary>[명세서 받기]를 그리나. 받을 수 있는지(본인 · 급여 담당 · 결재)는 서버가 다시 본다(결함 67).</summary>
+    public bool CanDownload => Status is "confirmed" or "paid";
+
     /// <summary>휴직이 걸린 달인가. 화면이 표시해 담당자가 지나치지 않게 한다.</summary>
     public bool HasAbsence => !string.IsNullOrWhiteSpace(AbsenceId);
 }
