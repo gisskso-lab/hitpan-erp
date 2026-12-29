@@ -1,3 +1,4 @@
+using HitPan.API.Authorization;
 using HitPan.Application.DTOs.Purchase;
 using HitPan.Application.Interfaces;
 using HitPan.Contracts.Idempotency;
@@ -8,7 +9,8 @@ namespace HitPan.API.Controllers;
 
 [ApiController]
 [Route("api/purchase")]
-[Authorize(Policy = "PurchaseOnly")]
+// 20261229 결함 3 — 권한 확인은 함수마다 붙인 표식이 한다. 새 함수에도 반드시 붙인다(전수표 시험이 본다).
+[Authorize(Policy = "TenantOnly")]
 public class PurchaseController : ControllerBase
 {
     private readonly IPurchaseService _purchaseService;
@@ -19,6 +21,7 @@ public class PurchaseController : ControllerBase
     }
 
     [HttpGet("orders")]
+    [RequirePermission("PURCHASE_ORDER", "view")]
     public async Task<IActionResult> GetOrders(
         [FromQuery] DateTime? from,
         [FromQuery] DateTime? to,
@@ -33,6 +36,7 @@ public class PurchaseController : ControllerBase
     }
 
     [HttpPost("orders")]
+    [RequirePermission("PURCHASE_ORDER", "create")]
     public async Task<IActionResult> CreateOrder([FromBody] CreatePurchaseOrderRequest request, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -43,6 +47,7 @@ public class PurchaseController : ControllerBase
     }
 
     [HttpGet("orders/{id}")]
+    [RequirePermission("PURCHASE_ORDER", "view")]
     public async Task<IActionResult> GetOrder(string id, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -55,6 +60,7 @@ public class PurchaseController : ControllerBase
 
     // 20261229 결함 30 — 임시저장 발주서를 고쳐 저장한다. 번호는 그대로다.
     [HttpPut("orders/{id}")]
+    [RequirePermission("PURCHASE_ORDER", "update")]
     public async Task<IActionResult> UpdateOrder(string id, [FromBody] UpdatePurchaseOrderRequest request, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -71,6 +77,7 @@ public class PurchaseController : ControllerBase
     }
 
     [HttpDelete("orders/{id}")]
+    [RequirePermission("PURCHASE_ORDER", "delete")]
     public async Task<IActionResult> DeleteOrder(string id, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -94,6 +101,7 @@ public class PurchaseController : ControllerBase
     ///   뒤에 두면 "reasons" 가 id 로 잡혀 상세 조회로 새어 404 가 난다.
     /// </remarks>
     [HttpGet("returns/reasons")]
+    [RequirePermission("PURCHASE", "view")]
     public async Task<IActionResult> GetPurchaseReturnReasons(CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -104,6 +112,7 @@ public class PurchaseController : ControllerBase
     }
 
     [HttpGet("returns/{id}")]
+    [RequirePermission("PURCHASE", "view")]
     public async Task<IActionResult> GetReturn(string id, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -115,6 +124,7 @@ public class PurchaseController : ControllerBase
     }
 
     [HttpPost("orders/{id}/convert-to-receipt")]
+    [RequirePermission("PURCHASE", "create")]
     public async Task<IActionResult> ConvertOrderToReceipt(string id, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -132,6 +142,7 @@ public class PurchaseController : ControllerBase
     }
 
     [HttpGet("receipts")]
+    [RequirePermission("PURCHASE", "view")]
     public async Task<IActionResult> GetReceipts(
         [FromQuery] DateTime? from,
         [FromQuery] DateTime? to,
@@ -150,6 +161,7 @@ public class PurchaseController : ControllerBase
     }
 
     [HttpGet("returns")]
+    [RequirePermission("PURCHASE", "view")]
     public async Task<IActionResult> GetReturns([FromQuery] string? from, [FromQuery] string? to, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -161,6 +173,7 @@ public class PurchaseController : ControllerBase
     }
 
     [HttpPost("returns/{id}/confirm")]
+    [RequirePermission("PURCHASE", "update")]
     public async Task<IActionResult> ConfirmReturn(string id, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -179,6 +192,7 @@ public class PurchaseController : ControllerBase
 
     // 매입반품 취소 — confirmed → canceled (15차 적대검증 15-P1 봉합). confirm 대칭.
     [HttpPost("returns/{id}/cancel")]
+    [RequirePermission("PURCHASE", "delete")]
     public async Task<IActionResult> CancelReturn(string id, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -200,6 +214,7 @@ public class PurchaseController : ControllerBase
     }
 
     [HttpDelete("returns/{id}")]
+    [RequirePermission("PURCHASE", "delete")]
     public async Task<IActionResult> DeleteReturn(string id, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -217,6 +232,7 @@ public class PurchaseController : ControllerBase
 
     // P0 #1 — 매입반품 신규 작성 (receipt_id 없이도 가능)
     [HttpPost("returns")]
+    [RequirePermission("PURCHASE", "create")]
     public async Task<IActionResult> CreateReturn([FromBody] CreatePurchaseReturnRequest request, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -234,6 +250,7 @@ public class PurchaseController : ControllerBase
 
     // P0 #1 — draft 상태 매입반품 수정
     [HttpPut("returns/{id}")]
+    [RequirePermission("PURCHASE", "update")]
     public async Task<IActionResult> UpdateReturn(string id, [FromBody] UpdatePurchaseReturnRequest request, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -250,6 +267,7 @@ public class PurchaseController : ControllerBase
     }
 
     [HttpPost("receipts/{id}/convert-to-return")]
+    [RequirePermission("PURCHASE", "create")]
     public async Task<IActionResult> ConvertReceiptToReturn(string id, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -266,6 +284,7 @@ public class PurchaseController : ControllerBase
     }
 
     [HttpPost("receipts")]
+    [RequirePermission("PURCHASE", "create")]
     public async Task<IActionResult> CreateReceipt([FromBody] CreateReceiptRequest request, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -276,6 +295,7 @@ public class PurchaseController : ControllerBase
     }
 
     [HttpGet("receipts/{id}")]
+    [RequirePermission("PURCHASE", "view")]
     public async Task<IActionResult> GetReceipt(string id, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -288,6 +308,7 @@ public class PurchaseController : ControllerBase
 
     // 20261229 결함 30 — 임시저장 매입명세서를 고쳐 저장한다. 번호는 그대로다.
     [HttpPut("receipts/{id}")]
+    [RequirePermission("PURCHASE", "update")]
     public async Task<IActionResult> UpdateReceipt(string id, [FromBody] UpdateReceiptRequest request, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -304,6 +325,7 @@ public class PurchaseController : ControllerBase
     }
 
     [HttpDelete("receipts/{id}")]
+    [RequirePermission("PURCHASE", "delete")]
     public async Task<IActionResult> DeleteReceipt(string id, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -321,6 +343,7 @@ public class PurchaseController : ControllerBase
 
     [HttpPost("receipts/{id}/confirm")]
     [IdempotencyKey]
+    [RequirePermission("PURCHASE", "update")]
     public async Task<IActionResult> ConfirmReceipt(string id, [FromBody] ConfirmReceiptRequest request, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();

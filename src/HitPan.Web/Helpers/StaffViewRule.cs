@@ -61,6 +61,8 @@ public static class StaffViewRule
             ? "전 직원의 근태 · 초과근무 · 연차와 사원 목록을 봅니다. 자기 출퇴근과 초과근무 · 경비 신청은 이 칸 없이도 할 수 있습니다."
         : string.Equals(menuCode, "APPROVAL_OVERRIDE", StringComparison.OrdinalIgnoreCase)
             ? "「수정」을 켜야 대신 결재할 수 있습니다(「결재」 조회도 함께). 급여명세서는 「급여」 조회까지 켜야 합니다."
+        : string.Equals(menuCode, "PURCHASE", StringComparison.OrdinalIgnoreCase) // 결함 3
+            ? "수정 = 고침 · 확정, 삭제 = 지우기 · 반품 취소"
             : null;
 
     /// <summary>하루 보기 연차 칸의 안내(결함 2). 대표는 전부 보므로 없다.</summary>

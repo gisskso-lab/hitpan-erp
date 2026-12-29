@@ -1,4 +1,5 @@
 @using HitPan.Web.Models
+@using HitPan.Web.Services
 @namespace HitPan.Web.Components.Purchase
 
 <div class="purchase-return-list">
@@ -7,9 +8,12 @@
             <MudDatePicker Label="시작일" Date="_startDate" DateChanged="OnStartDateChangedAsync" />
             <MudDatePicker Label="종료일" Date="_endDate" DateChanged="OnEndDateChangedAsync" />
             <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@(() => LoadAsync())">조회</MudButton>
+            @if (IsSalesReturn || _purchase.Actions.Delete)
+            {
             <MudButton Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.Delete" OnClick="BulkDeleteAsync" Disabled="@(!_selectedRows.Any())">
                 선택 삭제
             </MudButton>
+            }
             <MudSpacer />
             <MudText Typo="Typo.caption" Style="color:#888">행을 <b>더블클릭</b>하면 작성창에 불러옵니다</MudText>
         </MudStack>
@@ -97,16 +101,26 @@
                                        Title="반품확정"
                                        OnClick="@(() => ConfirmOneAsync(context))" />
                     }
+                    @if (IsSalesReturn || _purchase.Actions.Delete)
+                    {
                     <MudIconButton Icon="@Icons.Material.Filled.Delete"
                                    Color="Color.Error"
                                    Size="Size.Small"
                                    Disabled="@(!string.Equals(context.Status, "draft", StringComparison.OrdinalIgnoreCase))"
                                    OnClick="@(() => DeleteOneAsync(context))" />
+                    }
                 </div>
             </MudTd>
         </RowTemplate>
         <NoRecordsContent>
+            @if (_denied)
+            {
+                <MudText Typo="Typo.body2" Class="pa-4">@AccountLinkApi.NoPurchaseViewText</MudText>
+            }
+            else
+            {
             <MudText Typo="Typo.body2" Class="pa-4">조회된 @(IsSalesReturn ? "매출반품" : "매입반품")이 없습니다.</MudText>
+            }
         </NoRecordsContent>
     </MudTable>
     }

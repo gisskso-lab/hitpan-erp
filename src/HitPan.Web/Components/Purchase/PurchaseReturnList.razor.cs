@@ -1,6 +1,8 @@
 using HitPan.Web.Models;
 using HitPan.Web.Services;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.Extensions.Logging;
 using MudBlazor;
 
 namespace HitPan.Web.Components.Purchase;
@@ -24,6 +26,12 @@ public partial class PurchaseReturnList : ComponentBase
     [Inject] private DeliveryService DeliveryService { get; set; } = default!;
     [Inject] private ISnackbar Snackbar { get; set; } = default!;
     [Inject] private IDialogService DialogService { get; set; } = default!;
+    // 20261229 결함 3 — 단추를 그릴 판정(막는 것은 서버). 이 목록은 창으로 열려 AuthorizeView 를 쓸 수 없어 값만 읽는다.
+    [Inject] private AuthenticationStateProvider AuthState { get; set; } = default!;
+    [Inject] private ILogger<AccountLinkApi> LinkLog { get; set; } = default!;
+    [Inject] private HttpClient Http { get; set; } = default!;
+    private MenuAccessModel _purchase = new();
+    private bool _denied; // 볼 권한이 없음(0건과 다르다)
 
     [CascadingParameter]
     private IMudDialogInstance? MudDialog { get; set; }
@@ -37,6 +45,7 @@ public partial class PurchaseReturnList : ComponentBase
 
     protected override async Task OnInitializedAsync()
     {
+        _purchase = (await new AccountLinkApi(Http, LinkLog).GetMenuAccessAsync(AuthState, "PURCHASE"))[0];
         await LoadAsync();
     }
 
@@ -65,6 +74,7 @@ public partial class PurchaseReturnList : ComponentBase
             var loaded = await DeliveryService.GetPurchaseReturnListAsync(_startDate, _endDate);
             _rows = loaded.Data;
             _loadFailed = loaded.ShowFailure;
+            _denied = loaded.Denied;
         }
         _loading = false;
         foreach (var row in _rows)

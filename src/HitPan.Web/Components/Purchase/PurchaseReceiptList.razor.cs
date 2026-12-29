@@ -2,6 +2,8 @@ using System.Net.Http.Json;
 using HitPan.Web.Models;
 using HitPan.Web.Services;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.Extensions.Logging;
 using MudBlazor;
 
 namespace HitPan.Web.Components.Purchase;
@@ -65,6 +67,11 @@ public partial class PurchaseReceiptList : ComponentBase
     [Inject]
     private HttpClient Http { get; set; } = default!;
 
+    // 20261229 결함 3 — 단추를 그릴 판정(막는 것은 서버). 이 목록은 창으로 열려 AuthorizeView 를 쓸 수 없어 값만 읽는다.
+    [Inject] private AuthenticationStateProvider AuthState { get; set; } = default!;
+    [Inject] private ILogger<AccountLinkApi> LinkLog { get; set; } = default!;
+    private MenuAccessModel _purchase = new();
+
     /// <summary>
     /// 다이얼로그 호스트 — 행 클릭 시 선택 ID를 결과로 Close한다.
     /// 페이지에 직접 임베드될 때는 null이므로 OnOrderSelected 콜백도 병행한다.
@@ -90,6 +97,7 @@ public partial class PurchaseReceiptList : ComponentBase
     /// <returns>비동기 초기화</returns>
     protected override async Task OnInitializedAsync()
     {
+        _purchase = (await new AccountLinkApi(Http, LinkLog).GetMenuAccessAsync(AuthState, "PURCHASE"))[0];
         await LoadAsync(CancellationToken.None);
     }
 

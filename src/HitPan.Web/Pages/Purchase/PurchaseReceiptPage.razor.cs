@@ -84,8 +84,14 @@ public partial class PurchaseReceiptPage : ComponentBase
     /// 초기 진입 시 신규 매입명세 초안을 구성한다.
     /// </summary>
     /// <returns>초기화 작업</returns>
+    // 20261229 결함 3 — 단추를 그릴 판정(막는 것은 서버).
+    private MenuAccessModel _purchase = new();
+
     protected override async Task OnInitializedAsync()
     {
+        _purchase = (await new AccountLinkApi(Http, LinkLog).GetMenuAccessAsync(AuthState, "PURCHASE"))[0];
+        if (!_purchase.CanOpen) return;
+
         _itemCache = await ItemsApi.GetListAsync() ?? new();
         _draft = new DeliveryDraftModel
         {

@@ -5,6 +5,9 @@
 @using HitPan.Web.Services
 @inject AnnualLeaveService LeaveSvc
 @inject ISnackbar Snackbar
+@inject HttpClient Http
+@inject AuthenticationStateProvider AuthState
+@inject ILogger<AccountLinkApi> LinkLog
 
 <PageTitle>연차 부여</PageTitle>
 <PageHeader Title="연차 부여" Subtitle="자동 계산 → 확인·수정 → 확정" />
@@ -92,7 +95,7 @@
                             }
                         </MudTd>
                         <MudTd>
-                            @if (!context.IsConfirmed)
+                            @if (!context.IsConfirmed && _actions.Update)
                             {
                                 <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary"
                                            Disabled="@_saving" OnClick="@(() => ConfirmAsync(context))">
@@ -214,11 +217,14 @@
                             }
                         </MudTd>
                         <MudTd>
+                            @if (_actions.Update)
+                            {
                             <MudButton Size="Size.Small" Variant="Variant.Outlined"
                                        Disabled="@(_saving || context.EditValue == context.PolicyValue)"
                                        OnClick="@(() => OpenPolicyEditor(context))">
                                 고치기
                             </MudButton>
+                            }
                         </MudTd>
                     </RowTemplate>
                 </MudTable>
@@ -264,6 +270,9 @@
     private bool _loading = true;
     private bool _saving;
 
+    // 20261229 권한 확인 — 확정 · 기준값 고치기 단추는 「연차 부여」 수정이 있을 때만 그린다(막는 것은 서버).
+    private MenuActionsModel _actions = new();
+
     private bool _policyEditing;
     private LaborPolicyModel? _policyTarget;
     private DateTime? _policyEffectiveFrom = DateTime.Today;
@@ -271,6 +280,7 @@
 
     protected override async Task OnInitializedAsync()
     {
+        _actions = await new AccountLinkApi(Http, LinkLog).GetMenuActionsAsync(AuthState, "ANNUAL_LEAVE_GRANT").ConfigureAwait(false);
         await LoadAsync().ConfigureAwait(false);
         await LoadSideAsync().ConfigureAwait(false);
     }
