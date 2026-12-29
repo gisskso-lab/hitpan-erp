@@ -53,6 +53,11 @@ public sealed class BillsCardsBankService : IBillsCardsBankService
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
 
+        // 20261230 결함 60 — 어음 · 카드결제 · 은행거래는 분개를 안 만들어 분개 쪽 검사에 안 걸린다. 쓰는 거래 안에서 마감을 본다.
+        //   도중에 멈추면 커밋되지 않은 거래는 Dispose 가 되돌린다.
+        using var tx = _db.BeginTransaction();
+        await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tx, tenantId, req.IssueDate, ct).ConfigureAwait(false);
+
         var billId = Guid.NewGuid().ToString();
         const string sql = """
             INSERT INTO bills (bill_id, tenant_id, bill_type, bill_no, bank_name, issue_place,
@@ -65,13 +70,29 @@ public sealed class BillsCardsBankService : IBillsCardsBankService
             BillId = billId, TenantId = tenantId,
             req.BillType, req.BillNo, req.BankName, req.IssuePlace,
             req.PartnerId, req.IssueDate, req.MaturityDate, req.Amount, req.Remark
-        }, cancellationToken: ct)).ConfigureAwait(false);
+        }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+        tx.Commit();
         return billId;
     }
 
     public async Task UpdateBillStatusAsync(string tenantId, string billId, UpdateBillStatusRequest req, CancellationToken ct = default)
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
+
+        // 20261230 결함 60 — 새로 적는 할인일 · 결제일과, 그 값으로 덮이는 옛 날짜를 둘 다 본다. 덮지 않는 날짜는 안 본다
+        //   (9월에 할인한 어음을 9월 마감 뒤 12월에 결제하는 것은 된다).
+        using var tx = _db.BeginTransaction();
+        var old = await _db.QueryFirstOrDefaultAsync<(DateTime? Discount, DateTime? Settled)>(new CommandDefinition(
+            "SELECT discount_date AS Discount, settled_date AS Settled FROM bills WHERE bill_id = @BillId AND tenant_id = @TenantId FOR UPDATE",
+            new { BillId = billId, TenantId = tenantId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+        foreach (var (next, before) in new[] { (req.DiscountDate, old.Discount), (req.SettledDate, old.Settled) })
+        {
+            if (next is null) continue;
+            await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tx, tenantId, next.Value, ct).ConfigureAwait(false);
+            if (before is not null)
+                await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tx, tenantId, before.Value, ct).ConfigureAwait(false);
+        }
+
         const string sql = """
             UPDATE bills SET status = @Status,
                 discount_date = COALESCE(@DiscountDate, discount_date),
@@ -82,7 +103,8 @@ public sealed class BillsCardsBankService : IBillsCardsBankService
         {
             BillId = billId, TenantId = tenantId,
             req.Status, req.DiscountDate, req.SettledDate
-        }, cancellationToken: ct)).ConfigureAwait(false);
+        }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+        tx.Commit();
     }
 
     // ═══ Card Payments ═══════════════════════════════════════
@@ -147,6 +169,7 @@ public sealed class BillsCardsBankService : IBillsCardsBankService
         try
         {
             tx = _db.BeginTransaction();
+            await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tx, tenantId, req.PaymentDate, ct).ConfigureAwait(false);   // 결함 60
 
             const string headSql = """
                 INSERT INTO card_payments (card_payment_id, tenant_id, card_no, card_company, holder_name,
@@ -221,6 +244,9 @@ public sealed class BillsCardsBankService : IBillsCardsBankService
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
 
+        using var tx = _db.BeginTransaction();
+        await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tx, tenantId, req.TxDate, ct).ConfigureAwait(false);   // 결함 60
+
         var id = Guid.NewGuid().ToString();
         const string sql = """
             INSERT INTO bank_transactions (bank_tx_id, tenant_id, account_no, bank_name, tx_date, tx_type,
@@ -233,7 +259,8 @@ public sealed class BillsCardsBankService : IBillsCardsBankService
             Id = id, TenantId = tenantId,
             req.AccountNo, req.BankName, req.TxDate, req.TxType,
             req.Amount, req.BalanceAfter, req.PartnerId, req.Description, req.Remark
-        }, cancellationToken: ct)).ConfigureAwait(false);
+        }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+        tx.Commit();
         return id;
     }
 

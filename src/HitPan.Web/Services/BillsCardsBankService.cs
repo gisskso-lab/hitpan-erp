@@ -5,6 +5,23 @@ namespace HitPan.Web.Services;
 
 public sealed class BillsCardsBankService(HttpClient http)
 {
+    /// <summary>20261230 결함 60 — 안 되면 서버가 알려 준 까닭(마감된 기간 등)을 함께 돌려준다.</summary>
+    private static async Task<(bool Ok, string? Message)> SendAsync(string what, Func<Task<HttpResponseMessage>> send, CancellationToken ct)
+    {
+        try
+        {
+            using var res = await send().ConfigureAwait(false);
+            return res.IsSuccessStatusCode
+                ? (true, null)
+                : (false, ApiErrorText.Extract(await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false), (int)res.StatusCode));
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[{what}] {ex.Message}");
+            return (false, ApiErrorText.ServerUnreachableText);
+        }
+    }
+
     // ─── Bills ───────────────────────────────────────────
     public async Task<List<BillModel>> ListBillsAsync(string? type, string? status, DateTime? from, DateTime? to, CancellationToken ct = default)
     {
@@ -21,25 +38,11 @@ public sealed class BillsCardsBankService(HttpClient http)
         catch (Exception ex) { Console.Error.WriteLine($"[Bills.List] {ex.Message}"); return new(); }
     }
 
-    public async Task<bool> CreateBillAsync(CreateBillModel req, CancellationToken ct = default)
-    {
-        try
-        {
-            using var res = await http.PostAsJsonAsync("api/finance/bills", req, ct).ConfigureAwait(false);
-            return res.IsSuccessStatusCode;
-        }
-        catch (Exception ex) { Console.Error.WriteLine($"[Bills.Create] {ex.Message}"); return false; }
-    }
+    public Task<(bool Ok, string? Message)> CreateBillAsync(CreateBillModel req, CancellationToken ct = default)
+        => SendAsync("Bills.Create", () => http.PostAsJsonAsync("api/finance/bills", req, ct), ct);
 
-    public async Task<bool> UpdateBillStatusAsync(string billId, UpdateBillStatusModel req, CancellationToken ct = default)
-    {
-        try
-        {
-            using var res = await http.PutAsJsonAsync($"api/finance/bills/{billId}/status", req, ct).ConfigureAwait(false);
-            return res.IsSuccessStatusCode;
-        }
-        catch (Exception ex) { Console.Error.WriteLine($"[Bills.UpdateStatus] {ex.Message}"); return false; }
-    }
+    public Task<(bool Ok, string? Message)> UpdateBillStatusAsync(string billId, UpdateBillStatusModel req, CancellationToken ct = default)
+        => SendAsync("Bills.UpdateStatus", () => http.PutAsJsonAsync($"api/finance/bills/{billId}/status", req, ct), ct);
 
     // ─── Card Payments ──────────────────────────────────
     public async Task<List<CardPaymentModel>> ListCardPaymentsAsync(DateTime? from, DateTime? to, CancellationToken ct = default)
@@ -64,15 +67,8 @@ public sealed class BillsCardsBankService(HttpClient http)
         catch (Exception ex) { Console.Error.WriteLine($"[Cards.Get] {ex.Message}"); return null; }
     }
 
-    public async Task<bool> CreateCardPaymentAsync(CreateCardPaymentModel req, CancellationToken ct = default)
-    {
-        try
-        {
-            using var res = await http.PostAsJsonAsync("api/finance/card-payments", req, ct).ConfigureAwait(false);
-            return res.IsSuccessStatusCode;
-        }
-        catch (Exception ex) { Console.Error.WriteLine($"[Cards.Create] {ex.Message}"); return false; }
-    }
+    public Task<(bool Ok, string? Message)> CreateCardPaymentAsync(CreateCardPaymentModel req, CancellationToken ct = default)
+        => SendAsync("Cards.Create", () => http.PostAsJsonAsync("api/finance/card-payments", req, ct), ct);
 
     // ─── Bank Tx ────────────────────────────────────────
     // 헌법 #19·#25 정합 — default from=Today-30, to=Today, limit=500 (5/27 P1-4 봉합)
@@ -95,13 +91,6 @@ public sealed class BillsCardsBankService(HttpClient http)
         catch (Exception ex) { Console.Error.WriteLine($"[Bank.List] {ex.Message}"); return new(); }
     }
 
-    public async Task<bool> CreateBankTxAsync(CreateBankTxModel req, CancellationToken ct = default)
-    {
-        try
-        {
-            using var res = await http.PostAsJsonAsync("api/finance/bank-transactions", req, ct).ConfigureAwait(false);
-            return res.IsSuccessStatusCode;
-        }
-        catch (Exception ex) { Console.Error.WriteLine($"[Bank.Create] {ex.Message}"); return false; }
-    }
+    public Task<(bool Ok, string? Message)> CreateBankTxAsync(CreateBankTxModel req, CancellationToken ct = default)
+        => SendAsync("Bank.Create", () => http.PostAsJsonAsync("api/finance/bank-transactions", req, ct), ct);
 }
