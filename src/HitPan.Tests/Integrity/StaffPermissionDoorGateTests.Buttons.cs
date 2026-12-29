@@ -85,4 +85,101 @@ public sealed partial class StaffPermissionDoorGateTests
                 ? throw new HttpRequestException("시험 — 끊김")
                 : Task.FromResult(new HttpResponseMessage((System.Net.HttpStatusCode)status) { Content = new StringContent(body) });
     }
+
+    // ══ 결함 10 — 화면 문 ══
+
+    private static string WebText(params string[] parts) =>
+        File.ReadAllText(Path.Combine(new[] { RepoRoot(), "src", "HitPan.Web" }.Concat(parts).ToArray())).Replace("\r\n", "\n");
+
+    [Fact(DisplayName = "결함 10 🔴 권한 없는 화면 — 로그인한 분은 안내 한 장(왼쪽 메뉴 그대로) · 로그인 안 한 분만 로그인 화면으로")]
+    public void 권한없는_화면은_안내()
+    {
+        var app = WebText("App.razor");
+        var ask = app.IndexOf("authState.User.Identity?.IsAuthenticated == true", StringComparison.Ordinal);
+        var view = app.IndexOf("<HitPan.Web.Components.Common.NoPermissionView />", StringComparison.Ordinal);
+        var redirect = app.IndexOf("<RedirectToLogin />", StringComparison.Ordinal);
+        Assert.True(ask > 0 && ask < view && view < redirect, "로그인 여부를 먼저 묻고, 로그인한 분에게는 안내를 그려야 한다.");
+        Assert.Contains("else", app[view..redirect], StringComparison.Ordinal);
+
+        var text = WebText("Components", "Common", "NoPermissionView.razor");
+        Assert.Contains("이 화면을 볼 권한이 없습니다.", text, StringComparison.Ordinal);
+        Assert.Contains("필요하면 대표님께 권한을 요청하세요.", text, StringComparison.Ordinal);
+    }
+
+    [Theory(DisplayName = "결함 10 🔴 사원관리를 여는 사람 — 대표와 「인사」 조회 · 권한을 못 읽으면 「없음」이 아니라 다시 시도")]
+    [InlineData(true, null, true)]
+    [InlineData(false, "{\"viewMenus\":[\"HR\"]}", true)]
+    [InlineData(false, "{\"viewMenus\":[]}", false)]
+    [InlineData(false, "{\"viewMenus\":[\"ANNUAL_LEAVE_GRANT\"]}", false)]
+    [InlineData(false, "{\"viewMenus\":null}", null)]
+    [InlineData(false, null, null)]
+    public void 사원관리를_여는_사람(bool isOwner, string? json, bool? expected)
+    {
+        var web = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
+        var me = json is null ? null : System.Text.Json.JsonSerializer.Deserialize<HitPan.Web.Services.UsersLevelModel>(json, web);
+        Assert.Equal(expected, HitPan.Web.Helpers.StaffViewRule.CanOpenEmployeePage(isOwner, me));
+    }
+
+    [Fact(DisplayName = "결함 10 🔴 사원관리 — 역할로 막지 않음 · 대표 전용 읽기는 대표일 때만 · 대표 전용 단추는 모두 대표 조건 안")]
+    public void 사원관리_대표전용_자리()
+    {
+        var page = WebText("Pages", "Settings", "EmployeePage.razor");
+        Assert.Contains("\n@attribute [Authorize]\n", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("\n@attribute [Authorize(Roles", page, StringComparison.Ordinal);
+        Assert.Contains("else if (_canOpen == false)\n{\n    <NoPermissionView />", page, StringComparison.Ordinal);
+
+        // 대표 전용 단추 — 그 단추를 감싼 블록 가운데 「대표」 조건이 있어야 한다(블록 = 여는 줄의 중괄호 짝).
+        foreach (var click in new[]
+                 {
+                     "StartCreateMode", "SaveAsync", "CancelEdit", "ResignAsync", "SavePermissionsAsync", "ToggleLeaveForm", "CreateLeaveAsync",
+                     "ApproveLeaveAsync", "RejectLeaveAsync", "@(() => SaveAnnualLeaveAsync(context))", "@(() => SelectEmployeeAsync(context.EmployeeId))"
+                 })
+        {
+            var at = page.IndexOf("OnClick=\"" + click + "\"", StringComparison.Ordinal);
+            Assert.True(at > 0, $"{click} 단추를 찾지 못했다.");
+            Assert.True(EnclosingConditions(page, at).Contains("_isOwner"), $"{click} 단추가 대표 조건 밖에 있다.");
+        }
+
+        // 계정 만들기 — 대표가 아닌 분의 갈래가 먼저 갈려 나간다.
+        var notOwner = page.IndexOf("else if (!_isOwner)", StringComparison.Ordinal);
+        var create = page.IndexOf("OpenCreateAccountAsync(context)", StringComparison.Ordinal);
+        Assert.True(notOwner > 0 && notOwner < create, "계정 만들기 앞에서 대표가 아닌 분을 갈라야 한다.");
+
+        var code = WebText("Pages", "Settings", "EmployeePage.razor.cs");
+        var reload = code[code.IndexOf("private async Task ReloadAllAsync()", StringComparison.Ordinal)..];
+        var stop = reload.IndexOf("if (!_isOwner) return;", StringComparison.Ordinal);
+        Assert.True(stop > 0 && stop > reload.IndexOf("EmployeeSvc.GetListAsync", StringComparison.Ordinal));
+        Assert.True(stop < reload.IndexOf("PermSvc.GetAllAsync", StringComparison.Ordinal), "권한 목록은 대표일 때만 읽는다.");
+        Assert.True(stop < reload.IndexOf("SelectEmployeeAsync(target)", StringComparison.Ordinal), "한 사람 상세는 대표일 때만 읽는다.");
+    }
+
+    /// <summary>글자 자리를 감싼 <c>@if</c> · <c>else if</c> 조건들(중괄호 짝을 세어 안쪽부터).</summary>
+    private static HashSet<string> EnclosingConditions(string razor, int at)
+    {
+        var found = new HashSet<string>(StringComparer.Ordinal);
+        var depth = 0;
+        for (var i = at; i >= 0; i--)
+        {
+            if (razor[i] == '}') depth++;
+            else if (razor[i] == '{' && depth > 0) depth--;
+            else if (razor[i] == '{')
+            {
+                var head = System.Text.RegularExpressions.Regex.Match(razor[..i], @"if \((?<c>[^\n]+)\)\s*$");
+                if (head.Success) found.Add(head.Groups["c"].Value);
+            }
+        }
+        return found;
+    }
+
+    [Fact(DisplayName = "결함 10 🔴 대표만 보는 화면 열하나 — 대표의 역할 이름 셋을 모두 받음(대표에게 「권한 없음」이 뜨지 않게)")]
+    public void 대표_화면은_대표를_받는다()
+    {
+        var pages = Directory.EnumerateFiles(Path.Combine(RepoRoot(), "src", "HitPan.Web", "Pages"), "*.razor", SearchOption.AllDirectories)
+            .Select(f => (Name: Path.GetFileName(f), Roles: System.Text.RegularExpressions.Regex.Match(File.ReadAllText(f),
+                @"(?m)^@attribute \[Authorize\(Roles = ""(?<r>[^""]+)""").Groups["r"].Value))
+            .Where(p => p.Roles.Length > 0).ToList();
+        Assert.Equal(11, pages.Count);
+        Assert.All(pages, p => Assert.Equal(new[] { "TenantAdmin", "system_admin", "tenant_admin" },
+            p.Roles.Split(',').OrderBy(x => x, StringComparer.Ordinal)));
+    }
 }

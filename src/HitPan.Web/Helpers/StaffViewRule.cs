@@ -1,8 +1,17 @@
+using HitPan.Web.Services;
+
 namespace HitPan.Web.Helpers;
 
 /// <summary>20261229 DC-773 — 직원 화면 표시 규칙(순수 C# · 시험이 실제로 부른다). 막는 일은 서버가 한다.</summary>
 public static class StaffViewRule
 {
+    /// <summary>
+    /// 사원관리를 보여 줄까(결함 10). 대표 또는 「인사」 조회 — 서버 <c>EmployeeController.GetList</c> 의 문과 같다.
+    /// <c>null</c> = 권한을 못 읽음(「없음」과 다르다 — 다시 시도를 보인다).
+    /// </summary>
+    public static bool? CanOpenEmployeePage(bool isOwner, UsersLevelModel? me) =>
+        isOwner ? true : UsersLevelModel.CanViewOrUnknown(me, "HR");
+
     /// <summary>하루 보기 연차 칸의 안내(결함 2). 대표는 전부 보므로 없다.</summary>
     public static string? LeaveNote(bool isOwner) =>
         isOwner ? null : "「인사」 조회 권한이 없으면 내 연차만 보입니다.";

@@ -36,6 +36,9 @@
 //   ⑬ 20261227 상품마스터 · BOM 권한 줄(DC-753 · G-15) — 시험 3 더함(기대 키 25 → 28 · 판정기 50 → 53): K35-S3-13 owner-item-bom ·
 //      staff-item-view · staff-item-update. 직원 = 준비 직원(prep) 그대로 · 권한 한 줄만 넣고 끝에 지운다 · 상품 하나는 prep 이 대표로 만든다.
 //      판정은 순수 함수 MENU_JUDGE(자체시험 K-C33a)로만. 새 계정 0.
+//   ⑭ 20261229 화면 문(결함 10) — 시험 2 더함(기대 키 28 → 30 · 판정기 53 → 55): K35-S3-14 staff-no-permission · staff-employees-view.
+//      직원 = 준비 직원(prep) 그대로. 권한 0 으로 열한 주소를 차례로 연 뒤 「인사」 조회 한 줄만 넣고 끝에 지운다.
+//      판정은 순수 함수 DOOR_JUDGE(자체시험 K-C34a)로만. 새 계정 0.
 'use strict';
 
 const crypto = require('crypto');
@@ -121,6 +124,12 @@ const NO_BOM_VIEW = 'BOM을 볼 권한이 없습니다';
 const NO_ITEM_VIEW = '상품 정보를 볼 권한이 없습니다';
 const BOM_EMPTY = '등록된 BOM이 없습니다';
 const BOM_BTN = 'BOM 보기';
+// 20261229 (⑭ · 결함 10) — 제품 글자는 따로 적어 잠금(NoPermissionView.razor · EmployeePage.razor)
+const NO_PERMISSION = '이 화면을 볼 권한이 없습니다';
+const EMPLOYEES_PATH = '/employees';
+const DOOR_PATHS = ['/settings/user-info', '/company', '/settings/email', '/print-settings', '/settings/form-templates',
+  '/settings/auto-logout', '/data/backup', '/data/reset', '/data/logs', '/users/permissions', EMPLOYEES_PATH]; // 대표 화면 아홉(주소 열) + 사원관리
+const OWNER_BUTTONS = ['추가', '저장', '취소', '퇴사 처리', '권한 저장', '계정 만들기', '승인', '반려', '연차신청서 작성', '권한 설정'];
 const HOLD_MS = 20000; // 장면 G 줄 둘 — 알림 열어 둠 · 문서 요청 늦춤(안전망 15초보다 길게)
 // 새 기기 꼴 — 지문 재료(device-fingerprint.js _envSeed = 화면 크기 · 언어 · 시간대 · UA 숫자 뺀 글자)가 앞 장면들과 다른 창(측정 M D1 그대로 · 새 기기=참 실측)
 const D1_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36 HitPanCiNewDevice/1';
@@ -427,8 +436,13 @@ const KEY = {
   ownerItemBom: key('K35-S3-13', 'S3', 'owner-item-bom'),
   staffItemView: key('K35-S3-13', 'S3', 'staff-item-view'),
   staffItemUpdate: key('K35-S3-13', 'S3', 'staff-item-update'),
+  // 20261229 (⑭ · 결함 10) — judge.js EXPECT_S3_ROWS 와 같은 줄
+  staffNoPermission: key('K35-S3-14', 'S3', 'staff-no-permission'),
+  staffEmployeesView: key('K35-S3-14', 'S3', 'staff-employees-view'),
 };
 const WHAT = {
+  staffNoPermission: '권한 0 직원 · 대표 화면 주소 열 + 사원관리를 차례로 엶 → 열한 주소 모두 「이 화면을 볼 권한이 없습니다」 · 주소 그대로 · 왼쪽 메뉴 그대로 · 403 0 · 흰 띠 0',
+  staffEmployeesView: '「인사」 조회만 켠 직원 · /employees → 사원 줄 1 이상 · 안내 글 0 · 대표 전용 단추 0 · 403 0 · 흰 띠 0',
   ownerItemBom: '대표 · /items → 상품 줄 · [BOM 보기] 보임 · 재고 알림 부름 1 이상 · 403 0 / /bom → 표 보임 · 권한 글 0 · 403 0',
   staffItemView: '「상품마스터」 조회만 켠 직원 · /items → 상품 줄 보임 · [BOM 보기] 0 · 재고 알림 부름 0 · 403 알림 0 / /bom → 권한 글 보임 · 「등록된 BOM이 없습니다」 0 · 목록 부름 0 · 403 0',
   staffItemUpdate: '「상품마스터」 수정만 켠 직원 · /items/{id} → 권한 글 · 목록으로 돌아감 · 저장 요청 0 · 상품 값 그대로 · 403 0',
@@ -1112,6 +1126,12 @@ const MENU_JUDGE = Object.freeze({
   staffView: (o) => menuClean(o.items) && o.items.rows >= 1 && o.items.bomBtn === 0 && o.items.alertReq === 0
     && menuClean(o.bom) && o.bom.denied === 1 && o.bom.empty === 0 && o.bom.listReq === 0,
   staffUpdate: (o) => menuClean(o) && o.path === ITEMS_PATH && o.notice >= 1 && o.saveReq === 0 && o.price === ITEM_PRICE,
+});
+// 20261229 (⑭ · 결함 10) — 화면 문 판정(순수 · 자체시험 K-C34a). 못 봄(null)은 늘 거짓.
+const DOOR_JUDGE = Object.freeze({
+  noPermission: (o) => menuClean(o) && Array.isArray(o.screens) && o.screens.length === DOOR_PATHS.length
+    && o.screens.every((s, i) => s.want === DOOR_PATHS[i] && s.path === s.want && s.notice === 1 && s.menu === true),
+  employeesView: (o) => menuClean(o) && o.path === EMPLOYEES_PATH && o.notice === 0 && o.rows >= 1 && o.ownerButtons === 0,
 });
 
 // 문서 이동 기록(끝이 「대기」 인 것은 5초까지 기다림 — requestfinished 뒤 응답 읽기가 비동기)
@@ -2405,6 +2425,87 @@ async function sceneCompanyPlan(st, kb) {
   }
 }
 
+// ── 20261229 (⑭ · 결함 10) 화면 문 — 권한 0 이면 안내 한 장 · 「인사」 조회면 사원관리 목록 ──
+async function doorLook(page) {
+  return K.withTimeout(page.evaluate(({ text, names }) => {
+    const vis = (e) => e.getClientRects().length > 0;
+    const main = document.querySelector('main.hitpan-content');
+    return {
+      notice: main && String(main.innerText || '').includes(text) ? 1 : 0,
+      menu: Array.from(document.querySelectorAll('.hitpan-sidebar-aside a')).some(vis),
+      rows: Array.from(document.querySelectorAll('main.hitpan-content tbody tr')).filter(vis).length,
+      ownerButtons: Array.from(document.querySelectorAll('main.hitpan-content button, main.hitpan-content a.mud-button-root'))
+        .filter((e) => vis(e) && names.includes(String(e.innerText || '').trim())).length,
+    };
+  }, { text: NO_PERMISSION, names: OWNER_BUTTONS }), K.EVAL_MS, '화면 문 보기');
+}
+async function sceneStaffDoors(st) {
+  const step = { now: '준비 확인' };
+  let kb = null;
+  let where = null;
+  try {
+    if (!st.prepOk) throw new K.KitStepError(`준비 실패 — ${st.prepWhy}`);
+    const mine = `tenant_id = '${idOk(st.tid, '회사 번호')}' AND user_id = '${idOk(st.freshUid, '새 직원 번호')}'`;
+    if (dbCount(`SELECT COUNT(*) FROM user_permissions WHERE ${mine} AND can_view = 1;`) !== 0) throw new K.KitStepError('못 만듦 — 준비 직원에게 조회 권한이 남아 있음');
+    where = `${mine} AND menu_code = 'HR'`;
+    step.now = '브라우저 열기 · 화면 로그인';
+    kb = await openCtx(st, 'S3DOOR');
+    await loginScreen(kb, ID.fresh, st.freshPw);
+    if (kb.login.seen === 0 || kb.login.terms !== false) throw new K.KitStepError(`로그인 상태 이상(로그인 응답 ${kb.login.seen}회 · status=${kb.login.status})`);
+    await DC.closeBriefing(kb.page, kb.br, 3000);
+    gtReset(kb);
+    const screens = [];
+    for (const want of DOOR_PATHS) {
+      step.now = `화면 열기 ${want}`;
+      if (screens.length === 0) await kb.page.goto(`${K.BASE}${want}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+      else await kb.page.evaluate((p) => window.Blazor.navigateTo(p), want); // 앱 안 이동(다시 내려받기 0)
+      await kb.page.waitForFunction(({ p, text }) => window.location.pathname === p
+        && String((document.querySelector('main.hitpan-content') || {}).innerText || '').includes(text), { p: want, text: NO_PERMISSION }, { timeout: screens.length === 0 ? 60000 : 10000 })
+        .catch((e) => console.log(`K 닫힌문 권한 안내 못 봄 ${want} ${L.errorName(e)}`));
+      await K.sleep(700); // 안내가 떴다가 다른 곳으로 보내는지까지
+      const v = await doorLook(kb.page);
+      screens.push({ want, path: pathOnly(kb.page.url()), notice: v.notice, menu: v.menu });
+    }
+    const sn = snackTally(await seenSnacks(kb.page));
+    const o = { screens, band: await errBand(kb.page), f403n: kb.gt.f403n, h403: kb.gt.h403, forbidSeen: sn.forbidSeen, seenErr: sn.seenErr };
+    const pass = DOOR_JUDGE.noPermission(o);
+    rec(st, 'staffNoPermission', { pass, got: pass ? o : { ...o, dx: diag(kb) } });
+  } catch (e) {
+    dev(st, 'staffNoPermission', step, e);
+  }
+  const step2 = { now: '앞 장면 확인' };
+  try {
+    if (!kb || !kb.tok.access) throw new K.KitStepError(`로그인 세션 없음 — 앞 장면이 섰다(${step.now})`);
+    step2.now = '「인사」 조회만 켬(시험 DB 권한 한 줄)';
+    const put = dbCount(`INSERT INTO user_permissions (perm_id, tenant_id, user_id, menu_code, can_view) VALUES (UUID(), '${st.tid}', '${st.freshUid}', 'HR', 1); SELECT ROW_COUNT();`);
+    if (put !== 1) throw new K.KitStepError(`못 만듦 — 권한 넣은 행 ${put}`);
+    step2.now = '사원관리 열기';
+    gtReset(kb);
+    await kb.page.goto(`${K.BASE}${EMPLOYEES_PATH}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    await kb.page.locator('main.hitpan-content tbody tr').first().waitFor({ state: 'visible', timeout: 60000 });
+    await K.sleep(3000); // 목록 뒤에 이어 부르는 요청 몫
+    const v = await doorLook(kb.page);
+    const sn = snackTally(await seenSnacks(kb.page));
+    const o = {
+      path: pathOnly(kb.page.url()), notice: v.notice, rows: v.rows, ownerButtons: v.ownerButtons,
+      band: await errBand(kb.page), f403n: kb.gt.f403n, h403: kb.gt.h403, forbidSeen: sn.forbidSeen, seenErr: sn.seenErr,
+    };
+    const pass = DOOR_JUDGE.employeesView(o);
+    rec(st, 'staffEmployeesView', { pass, got: pass ? o : { ...o, dx: diag(kb) } });
+  } catch (e) {
+    dev(st, 'staffEmployeesView', step2, e);
+  } finally {
+    if (kb) await closeKb(st, kb);
+    if (where) {
+      try {
+        console.log(`K 닫힌문 장면 staff-doors 권한 행 지움 ${dbCount(`DELETE FROM user_permissions WHERE ${where}; SELECT ROW_COUNT();`)}`);
+      } catch (e) {
+        console.log(`K 닫힌문 인사 권한 행 지우기 실패 ${e instanceof K.KitStepError ? L.sanitize(e.message, 120) : L.errorName(e)}`);
+      }
+    }
+  }
+}
+
 // ── 20261227 (⑬ · G-15) 상품 · BOM 화면 — 권한 줄대로 부르고 그리나 ──
 async function menuOpen(kb, p, ready) {
   gtReset(kb);
@@ -2825,7 +2926,7 @@ async function main() {
       KEY.termsFirst, KEY.termsSlow, KEY.relogin, KEY.loginDirect, KEY.dialog, KEY.owner, KEY.owner503, KEY.sales,
       // ⬛ [낡은 줄 · HQA 보류 고침 전]   KEY.ownerJson], `단언 전 실패 — ${pre}`); // 🔴 갈래 B2 — 새 키 owner-json
       KEY.ownerJson, KEY.termsSlowProg, KEY.stopAfterLogin, KEY.backRestore, KEY.companyPlan, KEY.companyPlan503, KEY.termsGate, KEY.termsGateOpen, KEY.termsLogout, KEY.termsSaveFail,
-      KEY.ownerItemBom, KEY.staffItemView, KEY.staffItemUpdate], `단언 전 실패 — ${pre}`); // 🔴 갈래 B2 — 새 키 owner-json · 🔴 HQA 보류 고침 — 새 키 셋
+      KEY.ownerItemBom, KEY.staffItemView, KEY.staffItemUpdate, KEY.staffNoPermission, KEY.staffEmployeesView], `단언 전 실패 — ${pre}`); // 🔴 갈래 B2 — 새 키 owner-json · 🔴 HQA 보류 고침 — 새 키 셋
   } else {
     await sceneHome(st);
     await sceneUpdate(st);
@@ -2838,6 +2939,7 @@ async function main() {
     await sceneSales(st);
     await sceneApprovalView(st); // 🔴 B2 고침 1 ⑦ — 기록만(키 아님) · 맨 끝(권한 행 넣고 지움)
     await sceneStaffMenus(st); // 20261227 (⑬ · G-15) — prep 직원 · 권한 한 줄 넣고 지움
+    await sceneStaffDoors(st); // 20261229 (⑭ · 결함 10) — prep 직원 · 권한 0 → 「인사」 조회 한 줄 넣고 지움
     // 🔴 HQA 보류 고침 · 길 B(⑪) — prep 직원(relogin-home 과 같은 직원)을 쓰는 마지막 장면 · 치우기 전 · 새 계정 0(계정 자리 5 한도 · §8-12)
     await sceneBackRestore(st);
     // 🔴 §8-12 (가) 만든 몸이 치운다 — 여기서부터 prep 직원을 쓰는 장면 0(장면 끝마다 화면 세션 로그아웃 · API 세션도 닫힘).
@@ -2918,3 +3020,5 @@ module.exports.SHELL_INIT = SHELL_INIT;
 // ⬛ [낡은 줄 · 20261227] module.exports.PATHS = Object.freeze({ HOME_PATH, UPDATE_PATH, WELCOME_PATH, TERMS_PATH, BIZ_PATH, CHAT_PATH, LOGIN_PATH }); // 자체시험 K-C32b
 module.exports.PATHS = Object.freeze({ HOME_PATH, UPDATE_PATH, WELCOME_PATH, TERMS_PATH, BIZ_PATH, CHAT_PATH, LOGIN_PATH, ITEMS_PATH, BOM_PATH }); // 자체시험 K-C32b
 module.exports.MENU_JUDGE = MENU_JUDGE; // 20261227 (⑬ · 자체시험 K-C33a)
+module.exports.DOOR_JUDGE = DOOR_JUDGE; // 20261229 (⑭ · 자체시험 K-C34a)
+module.exports.DOOR_PATHS = Object.freeze([...DOOR_PATHS]);

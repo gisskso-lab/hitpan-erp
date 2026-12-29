@@ -119,6 +119,7 @@
 //   기준 상한을 **두 장면** 다 잼 · back 정상 꼴 수를 PM 실측(누름 37 255 / 뒤로 가기 30 500)으로 맞춤 · 착지 12초 꼴 참(고침 4 거짓 빨강 구멍) ·
 //   누름 기준 불성립 칸(fallClickTooLate 60 000) · 착지 25초 불성립. K-C30b 「늦은 물러남(누름 +42초)」 는 이제 **기준 상한**(fallRefMs 42 500)이 두 장면 다 받는다 · 깜빡임 · 머묾
 // 20261227 (DC-753 · G-15) — 새 1(K-C33a) · 바뀐 칸 K-C22k 50 → 53 · K-C32b 주소 7 → 9
+// 20261229 (결함 10) — 새 1(K-C34a) · 바뀐 칸 K-C22k 53 → 55
 // 가짜 값은 SELFTEST_ 머리 + 16진(+ 비번 꼴 기호)만 — 자격증명 모양 0.
 'use strict';
 
@@ -1429,6 +1430,8 @@ const c16Timers = () => (typeof process.getActiveResourcesInfo === 'function' ? 
       fG('K35-S3-12', 'S3', 'terms-gate', 'chromium'), fG('K35-S3-12', 'S3', 'terms-gate-open', 'chromium'), fG('K35-S3-12', 'S3', 'terms-logout', 'chromium'), fG('K35-S3-12', 'S3', 'terms-save-fail', 'chromium'),
       // 20261227 (DC-753 · G-15 — 작업지시서 §8 표에서 따로 적는다)
       fG('K35-S3-13', 'S3', 'owner-item-bom', 'chromium'), fG('K35-S3-13', 'S3', 'staff-item-view', 'chromium'), fG('K35-S3-13', 'S3', 'staff-item-update', 'chromium'),
+      // 20261229 (결함 10 — 개발명세서 표에서 따로 적는다)
+      fG('K35-S3-14', 'S3', 'staff-no-permission', 'chromium'), fG('K35-S3-14', 'S3', 'staff-employees-view', 'chromium'),
     ];
     const F_G_N = fGRows().length;
     // 🔴 K 연결 1차 — 판정기를 부르는 칸은 사본 폴더(K 본문 꼴 1개 기본)에서 돈다 · 실물 폴더의 K 본문 수에 묶이지 않게(§5-1).
@@ -1966,8 +1969,10 @@ const c16Timers = () => (typeof process.getActiveResourcesInfo === 'function' ? 
       // DF-E-323-⑷ (12-25) — terms-gate · terms-gate-open · terms-logout · terms-save-fail 4 더해 50(판정기 · 이 목록 · 이 숫자 세 곳을 같은 커밋에서)
       // ⬛ [낡은 줄 · 20261227] const ok = theirs.length === 50 && mine.length === 50 && new Set(theirs).size === 50 && mine.every((k, i) => k === theirs[i]);
       // 20261227 (DC-753 · G-15) — owner-item-bom · staff-item-view · staff-item-update 3 더해 53(판정기 · 이 목록 · 이 숫자 세 곳을 같은 커밋에서)
-      const ok = theirs.length === 53 && mine.length === 53 && new Set(theirs).size === 53 && mine.every((k, i) => k === theirs[i]);
-      check('K-C22k G 기대 키 수 53 고정(상품 · BOM 화면 시험 3 · 약관 문 시험 4 · G 16 · N4 2 · 쿨타임 시험 6 · 쿨타임 N4 1 · W-S-03 시험 7 · 로그인 경합 갈래 T 시험 8 · 갈래 B2 시험 1 · HQA 보류 고침 시험 3 · 회사 정보 시험 2) · 판정기 목록 = 따로 적은 목록', ok, `판정기 ${theirs.length} · 따로 ${mine.length}`);
+      // ⬛ [낡은 줄 · 20261229 결함 10] const ok = theirs.length === 53 && mine.length === 53 && new Set(theirs).size === 53 && mine.every((k, i) => k === theirs[i]);
+      // 20261229 (결함 10) — staff-no-permission · staff-employees-view 2 더해 55(판정기 · 이 목록 · 이 숫자 세 곳을 같은 커밋에서)
+      const ok = theirs.length === 55 && mine.length === 55 && new Set(theirs).size === 55 && mine.every((k, i) => k === theirs[i]);
+      check('K-C22k G 기대 키 수 55 고정(화면 문 시험 2 · 상품 · BOM 화면 시험 3 · 약관 문 시험 4 · G 16 · N4 2 · 쿨타임 시험 6 · 쿨타임 N4 1 · W-S-03 시험 7 · 로그인 경합 갈래 T 시험 8 · 갈래 B2 시험 1 · HQA 보류 고침 시험 3 · 회사 정보 시험 2) · 판정기 목록 = 따로 적은 목록', ok, `판정기 ${theirs.length} · 따로 ${mine.length}`);
     }
     // ── 🔴 K 연결 2차(PM 결정 4V-1 ②③④) ──
     { // K-C24g 줄바꿈 든 이름(NUL 로만 나눔) → 문서 아님 = 돈다 · 껍데기도 같음
@@ -3184,6 +3189,28 @@ const c16Timers = () => (typeof process.getActiveResourcesInfo === 'function' ? 
         why = `양성 ${pos} · 반례 참 ${bad}(반례 ${nO.length}/${nV.length}/${nU.length})`;
       }
       check('K-C33a 상품 · BOM 화면 판정 — 양성 3 · 반례 51 전부 거짓', ok, why);
+    }
+    { // K-C34a 화면 문 판정 둘(20261229 · 결함 10) — 양성 2 · 칸 하나씩 바꾼 반례 전부 거짓 · 여는 주소 11 이 전부 / 로 시작
+      const W = b2Kit();
+      const J = W.DOOR_JUDGE;
+      let ok = false;
+      let why = W.loadErr || 'DOOR_JUDGE 없음';
+      if (J && Array.isArray(W.DOOR_PATHS)) {
+        const clean = { f403n: 0, h403: 0, forbidSeen: 0, seenErr: 0, band: false };
+        const dirty = [{ f403n: 1 }, { h403: 1 }, { forbidSeen: 1 }, { forbidSeen: null }, { seenErr: 1 }, { band: true }, { band: null }];
+        const screens = W.DOOR_PATHS.map((p) => ({ want: p, path: p, notice: 1, menu: true }));
+        const np = { ...clean, screens };
+        const one = (x) => ({ ...np, screens: screens.map((s, i) => (i === 5 ? { ...s, ...x } : s)) });
+        const nN = [...dirty.map((x) => ({ ...np, ...x })), one({ path: '/' }), one({ path: '/login' }), one({ notice: 0 }), one({ menu: false }), { ...np, screens: screens.slice(1) }, { ...np, screens: null }];
+        const ev = { ...clean, path: '/employees', notice: 0, rows: 1, ownerButtons: 0 };
+        const nE = [...dirty, { path: '/' }, { notice: 1 }, { rows: 0 }, { ownerButtons: 1 }].map((x) => ({ ...ev, ...x }));
+        const pos = J.noPermission(np) === true && J.employeesView(ev) === true;
+        const bad = nN.filter((x) => J.noPermission(x)).length + nE.filter((x) => J.employeesView(x)).length;
+        const paths = W.DOOR_PATHS.length === 11 && new Set(W.DOOR_PATHS).size === 11 && W.DOOR_PATHS.every((p) => /^\/(?!\/)/.test(p));
+        ok = pos && bad === 0 && nN.length + nE.length === 24 && paths;
+        why = `양성 ${pos} · 반례 참 ${bad}(반례 ${nN.length}/${nE.length}) · 주소 ${W.DOOR_PATHS.length}`;
+      }
+      check('K-C34a 화면 문 판정 — 양성 2 · 반례 24 전부 거짓 · 여는 주소 11', ok, why);
     }
     { // K-C29e 뜬 알림 초기 스크립트 — 가짜 문서 · MutationObserver 대역으로 실제로 돌림(찍기 사이에 사라진 알림까지 · 같은 요소 두 번 0 · 두 번 걸어도 1벌)
       const W = b2Kit();

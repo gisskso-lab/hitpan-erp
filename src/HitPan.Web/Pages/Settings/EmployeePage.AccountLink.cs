@@ -27,9 +27,26 @@ public partial class EmployeePage
     /// <summary>결함 10 · 15 — 대표인가(로그인 정보). 대표만 되는 단추와 대표만 부를 수 있는 읽기를 이것으로 가른다.</summary>
     private bool _isOwner;
 
-    private async Task LoadOwnerAsync() =>
+    /// <summary>결함 10 — 권한을 물어봤나. 묻기 전에는 진행 막대만 그린다.</summary>
+    private bool _accessReady;
+
+    /// <summary>이 화면을 볼 수 있나. <c>null</c> = 못 읽음(다시 시도).</summary>
+    private bool? _canOpen;
+
+    /// <summary>「연차 부여」 탭을 그릴까 — 대표 또는 그 권한의 조회.</summary>
+    private bool _canGrantLeave;
+
+    private async Task LoadAccessAsync()
+    {
         _isOwner = HitPan.Web.Helpers.AccountTypeHelper.IsTenantAdmin(
             (await AuthState.GetAuthenticationStateAsync().ConfigureAwait(false)).User);
+        var me = _isOwner ? null : await new AccountLinkApi(Http, LinkLog).GetMyLevelAsync().ConfigureAwait(false);
+        _canOpen = HitPan.Web.Helpers.StaffViewRule.CanOpenEmployeePage(_isOwner, me);
+        _canGrantLeave = _isOwner || UsersLevelModel.CanViewOrUnknown(me, "ANNUAL_LEAVE_GRANT") == true;
+        _accessReady = true;
+    }
+
+    private Task RetryAccessAsync() => OnInitializedAsync();
 
     private AccountLinkApi? _linkApi;
     private AccountSeatApi? _seatApi;

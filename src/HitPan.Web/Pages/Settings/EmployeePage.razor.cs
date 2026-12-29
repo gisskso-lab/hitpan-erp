@@ -198,7 +198,8 @@ public partial class EmployeePage : ComponentBase
         try
         {
             _loading = true;
-            await LoadOwnerAsync().ConfigureAwait(false);
+            await LoadAccessAsync().ConfigureAwait(false);
+            if (_canOpen != true) return;   // 결함 10 — 권한이 없으면 안내만 그리고 아무것도 부르지 않는다
             await ReloadAllAsync().ConfigureAwait(false);
             // 20261005작5 §5-4 — 「직원 계정 관리」 단계([계정 만들기]·[직원계정 화면으로] 노출). EmployeePage.AccountLink.cs
             await LoadAccountLinkLevelAsync().ConfigureAwait(false);
@@ -247,6 +248,8 @@ public partial class EmployeePage : ComponentBase
         //   ⚠️ 인자를 안 넘기면 늘 재직자만 와서 **스위치를 켜도 아무 일이 안 일어난다.**
         //     서버·DTO 를 다 뚫어놓고 이 한 줄을 안 바꾸면 사용자 눈엔 안 고쳐진 것이다.
         _employees = await EmployeeSvc.GetListAsync(_includeResigned).ConfigureAwait(false);
+        // 결함 10 — 아래 넷(선택지 · 권한 목록 · 한 사람 상세)은 대표가 고칠 때만 쓴다. 「인사」 조회 직원은 목록까지만.
+        if (!_isOwner) return;
         // 봉합 (2026-06-22, 10차 P1-1): 부서 선택지 로드 (읽기 전용 마스터).
         _departments = await EmployeeSvc.GetDepartmentsAsync().ConfigureAwait(false);
         // 작(2026-08-13) 단계4: 직급 선택지 로드.
