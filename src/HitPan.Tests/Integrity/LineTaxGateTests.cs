@@ -78,4 +78,17 @@ public sealed class LineTaxGateTests : IClassFixture<LegacyBalanceMatchDbFixture
             new[] { new LineTaxInput("A", 10_000m, 0m, 20_000m, 2_000m), new LineTaxInput(" ", 7_000m, 700m) }, default);
         Assert.Equal(new[] { 1_000m, 700m }, vat);
     }
+
+    [Theory(DisplayName = "결함 49 판매 · 매입 서비스에 세율을 직접 적은 자리가 없음 — 셈은 LineTax 하나만")]
+    [InlineData("SalesService.cs")]
+    [InlineData("PurchaseService.cs")]
+    public void VoucherServices_HaveNoOwnVatRate(string file)
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "src", "HitPan.sln"))) dir = dir.Parent;
+        Assert.NotNull(dir);
+        var code = File.ReadAllText(Path.Combine(dir!.FullName, "src", "HitPan.Application", "Services", file));
+        Assert.DoesNotContain("0.1m", code);
+        Assert.DoesNotContain("1.1m", code);
+    }
 }

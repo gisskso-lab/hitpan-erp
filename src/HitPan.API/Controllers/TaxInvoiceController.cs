@@ -51,6 +51,10 @@ public sealed class TaxInvoiceController : ControllerBase
                 _                        => BadRequest(new TaxInvoiceErrorResponse(ex.ErrorCode, ex.Message))
             };
         }
+        catch (Exception ex) when (BusyDocument.IsDeadlock(ex))
+        {
+            return BadRequest(new TaxInvoiceErrorResponse("busy", BusyDocument.Message));
+        }
     }
 
     /// <summary>마이너스 계산서(매출반품) 발행 — 20260828작13. Idempotency-Key 헤더 필수.</summary>
@@ -143,6 +147,7 @@ public sealed class TaxInvoiceController : ControllerBase
             {
                 "not_found"        => NotFound(new TaxInvoiceErrorResponse(ex.ErrorCode, ex.Message)),
                 "already_canceled" => Conflict(new TaxInvoiceErrorResponse(ex.ErrorCode, ex.Message)),
+                "already_sent"     => Conflict(new TaxInvoiceErrorResponse(ex.ErrorCode, ex.Message)),
                 "credit_note_alive" => Conflict(new TaxInvoiceErrorResponse(ex.ErrorCode, ex.Message)),
                 _                  => BadRequest(new TaxInvoiceErrorResponse(ex.ErrorCode, ex.Message))
             };
