@@ -1,4 +1,5 @@
 using MySqlConnector;
+using HitPan.Application.Services;
 using Xunit;
 
 namespace HitPan.Tests.Integrity;
@@ -135,9 +136,15 @@ public sealed class SalesChainLinkGateTests
 
         var body = Slice(src, "public async Task UpdateDeliveryAsync", "public async Task DeleteDeliveryAsync");
 
-        // 사전에서 못 찾으면 null 이 그대로 들어간다 — TryGetValue 로 조회하고 억지로 채우지 않는다
-        Assert.Contains("keepOrderItemIds.TryGetValue", body);
+        // 이음은 DocumentLineLink 가 셈한 대로만 넣는다(20261229 결함 33). 어느 줄인지 모르면 null 이 그대로 들어간다.
+        Assert.Contains("DocumentLineLink.Resolve(", body);
         Assert.Contains("OrderItemId = keptOrderItemId", body);
+        var added = DocumentLineLink.Resolve(
+            new[] { new DocumentLineLink.OldLine("L1", "i1", "S1") },
+            new[] { new DocumentLineLink.NewLine("L1", "i1"), new DocumentLineLink.NewLine(null, "i2"), new DocumentLineLink.NewLine(null, "i1") });
+        Assert.Equal("S1", added[0].SourceLineId);
+        Assert.Null(added[1].SourceLineId);
+        Assert.Null(added[2].SourceLineId);
 
         // 🔴 NULL 하드코딩이 사라졌다
         Assert.DoesNotContain("@TenantId, NULL, @ItemId", body);

@@ -962,13 +962,13 @@ public class SalesService : ISalesService
         CancellationToken ct = default)
     {
         const string assertSql = """
-                                 SELECT status
+                                 SELECT status AS Status, delivery_date AS DeliveryDate
                                  FROM sales_deliveries
                                  WHERE delivery_id = @DeliveryId
                                    AND tenant_id = @TenantId
                                  """;
 
-        var status = await _db.QueryFirstOrDefaultAsync<string>(
+        var (status, oldDate) = await _db.QueryFirstOrDefaultAsync<(string? Status, DateTime DeliveryDate)>(
             new CommandDefinition(assertSql, new { DeliveryId = deliveryId, TenantId = tenantId }, cancellationToken: ct));
 
         if (status is null)
@@ -994,6 +994,15 @@ public class SalesService : ISalesService
         // 🔴 W-G1-51 후1 E6 — 트랜잭션 · 머리 UPDATE 전에 본다(회사 값 = JWT 에서 온 인자).
         await ItemTenantGuard.EnsureItemsBelongToTenantAsync(
             _db, tenantId, dto.Items.Select(x => x.ItemId), null, ct);
+
+        // 20261229 결함 60 — 마감한 달의 전표는 고칠 수 없고, 마감한 달로 옮길 수도 없다.
+        await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tenantId, oldDate, ct);
+        await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tenantId, dto.OrderDate, ct);
+
+        // 20261229 결함 49 — 화면이 보낸 세금을 품목의 세금 구분에 맞춘다. 전표 합은 아래에서 이 줄들로 셈한다.
+        var lineVats = await LineTaxNormalizer.NormalizeVatAsync(
+            _db, null, tenantId, dto.Items.Select(x => new LineTaxInput(x.ItemId, x.Amount, x.VatAmount)).ToList(), ct);
+        for (var i = 0; i < dto.Items.Count; i++) dto.Items[i].VatAmount = lineVats[i];
 
         // 폐기 (2026-08-25, 20260825작1, 사장님 결재): 1+1 자동 2배 제거 — 생성 경로(:112)와 동일 사유.
         //   두 경로를 함께 뺀다. 한쪽만 빼면 "만들 때와 고칠 때 수량이 달라지는" 더 나쁜 상태가 된다.
@@ -1075,17 +1084,21 @@ public class SalesService : ISalesService
             //      **화면은 받은 적 없는 값을 되돌려줄 수 없다.**
             //      작7 이 delivery_item_id 로 똑같이 겪은 사고다 — 한 계층 위에서 반복됐다.
             //      ⇒ 그래서 **서버가 보존한다.** 화면에 의존하지 않는다.
-            var keepOrderItemIds = (await _db.QueryAsync<(string DeliveryItemId, string? OrderItemId)>(
+            // 20261229 결함 33 — 이음을 되살리는 셈은 DocumentLineLink 가 한다. 수주 이음이 없는 줄도 읽어야
+            //   「그 품목이 옛 전표에 한 줄뿐인가」를 바르게 센다.
+            var oldLines = (await _db.QueryAsync<(string DeliveryItemId, string ItemId, string? OrderItemId)>(
                 new CommandDefinition(
                     """
-                    SELECT delivery_item_id, order_item_id
+                    SELECT delivery_item_id AS DeliveryItemId, item_id AS ItemId, order_item_id AS OrderItemId
                       FROM sales_delivery_items
                      WHERE delivery_id = @DeliveryId AND tenant_id = @TenantId
-                       AND order_item_id IS NOT NULL
                     """,
                     new { DeliveryId = deliveryId, TenantId = tenantId },
                     transaction: tx, cancellationToken: ct)))
-                .ToDictionary(r => r.DeliveryItemId, r => r.OrderItemId);
+                .Select(r => new DocumentLineLink.OldLine(r.DeliveryItemId, r.ItemId, r.OrderItemId))
+                .ToList();
+            var lineLinks = DocumentLineLink.Resolve(
+                oldLines, dto.Items.Select(x => new DocumentLineLink.NewLine(x.DeliveryItemId, x.ItemId)).ToList());
 
             await _db.ExecuteAsync(new CommandDefinition(
                 "DELETE FROM sales_delivery_items WHERE delivery_id = @DeliveryId AND tenant_id = @TenantId",
@@ -1099,17 +1112,16 @@ public class SalesService : ISalesService
             var itemDefaultWarehouses = await LoadItemDefaultWarehousesAsync(
                 tenantId, dto.Items.Select(x => x.ItemId ?? string.Empty), ct, tx);
 
-            foreach (var item in dto.Items)
+            for (var i = 0; i < dto.Items.Count; i++)
             {
+                var item = dto.Items[i];
                 // 🔴 W1 — 원래 이 줄이 물고 있던 수주라인을 되붙인다.
                 //   화면이 보내온 delivery_item_id 로 되짚는다(그 값은 DTO 에 있다 — 작7 이 뚫어놨다).
                 //   ⚠️ 새로 추가된 줄은 delivery_item_id 가 없거나 사전에 없던 값이다 ⇒ NULL 이 정상.
                 //      여기서 억지로 채우면 없던 사슬을 지어내는 것이라 더 나쁘다.
-                string? keptOrderItemId = null;
-                if (!string.IsNullOrWhiteSpace(item.DeliveryItemId))
-                {
-                    keepOrderItemIds.TryGetValue(item.DeliveryItemId!, out keptOrderItemId);
-                }
+                // 20261229 결함 33 — 줄 번호가 안 왔어도 그 품목이 옛 줄 · 새 줄에 하나씩이면 같은 줄로 본다.
+                //   줄 번호는 그대로 다시 쓴다. 새로 지으면 화면을 다시 열지 않고 한 번 더 저장할 때 또 끊긴다.
+                var (keptLineId, keptOrderItemId) = lineLinks[i];
 
                 await _db.ExecuteAsync(new CommandDefinition(
                     """
@@ -1122,7 +1134,7 @@ public class SalesService : ISalesService
                     """,
                     new
                     {
-                        DeliveryItemId = Guid.NewGuid().ToString(),
+                        DeliveryItemId = keptLineId ?? Guid.NewGuid().ToString(),
                         DeliveryId = deliveryId,
                         TenantId = tenantId,
                         OrderItemId = keptOrderItemId,

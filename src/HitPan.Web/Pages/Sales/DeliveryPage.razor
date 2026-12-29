@@ -705,19 +705,7 @@
                     Memo = _draft.Memo,
                     Items = _draft.Lines
                         .Where(x => !x.IsPlaceholder)
-                        .Select(x => new DeliveryItemDto
-                        {
-                            ItemId = x.ItemId,
-                            ItemName = x.ItemName,
-                            Spec = x.Spec,
-                            Unit = x.Unit,
-                            Qty = x.Qty,
-                            UnitPrice = x.UnitPrice,
-                            Amount = x.Amount,
-                            VatAmount = x.VatAmount,
-                            Memo = x.Note,
-                            RowNo = x.RowNo
-                        }).ToList()
+                        .Select(x => x.ToUpdateItem()).ToList()
                 };
 
                 // ⬛ [낡은 줄 · 20261225 고침] var ok = await DeliveryService.UpdateAsync(_draft.Id, req); — 막힌 까닭이 화면에 안 갔다(DF-E-200-⑵).
@@ -1125,6 +1113,8 @@
         ClearOpenedSalesReturnForPrint();
         _draft.DocumentNumber = null;
         _draft.SalesDate = DateTime.Today;
+        // 20261229 결함 33 — 복사본은 새 전표라 원본의 줄 번호를 갖지 않는다.
+        foreach (var line in _draft.Lines) line.DeliveryItemId = null;
         _isNew = true;
         _hasUnsavedChanges = true;
         RefreshWorkflow();
@@ -1414,20 +1404,7 @@
         var lines = detail.Items.Count > 0
             ? detail.Items
                 .OrderBy(x => x.RowNo)
-                .Select((x, i) => new DeliveryLineModel
-                {
-                    ItemId = x.ItemId,
-                    No = x.RowNo > 0 ? x.RowNo : i + 1,
-                    IsPlaceholder = false,
-                    ItemName = x.ItemName,
-                    Spec = x.Spec ?? "",
-                    Unit = string.IsNullOrEmpty(x.Unit) ? "EA" : x.Unit!,
-                    Quantity = x.Qty,
-                    UnitPrice = x.UnitPrice,
-                    Note = x.Memo ?? "",
-                    Warehouse = "",
-                    LineAssignee = ""
-                }).ToList()
+                .Select((x, i) => DeliveryLineModel.FromDetail(x, x.RowNo > 0 ? x.RowNo : i + 1)).ToList()
             : new List<DeliveryLineModel> { new() { No = 1, IsPlaceholder = true } };
 
         for (var i = 0; i < lines.Count; i++)
