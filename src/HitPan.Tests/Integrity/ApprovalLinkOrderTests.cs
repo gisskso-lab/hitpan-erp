@@ -48,6 +48,23 @@ public sealed class ApprovalLinkOrderTests
         Assert.Equal((0, 1), (db.Commits, db.Rollbacks));
     }
 
+    [Theory(DisplayName = "결함 17 회계 화면에서 이미 승인된 옛 경비 — 그 달이 마감이어도 결재는 닫히고 새 분개는 없음")]
+    [InlineData("SELECT status FROM hr_expense_requests")]
+    [InlineData("SELECT approval_status FROM expenses")]
+    public async Task ExpenseAlreadyApproved_ClosedMonth_Closes(string sourceSql)
+    {
+        // 지출일은 문장이 「대기」를 묻지 않을 때만 돌려준다. 이미 승인된 경비라 「대기」로 물으면 줄이 없다.
+        var db = new ScriptDb(
+            sql => sql.Contains("FROM monthly_closing", StringComparison.Ordinal) ? Row(("status", "closed"))
+                : sql.Contains(sourceSql, StringComparison.Ordinal) ? Row(("status", "approved"))
+                : sql.Contains("SELECT request_date", StringComparison.Ordinal) && sql.Contains("status = 'pending'", StringComparison.Ordinal) ? null
+                : ExpenseDoc(seq: 2)(sql),
+            sql => sql.Contains("UPDATE hr_expense_requests", StringComparison.Ordinal) || sql.Contains("UPDATE expenses", StringComparison.Ordinal) ? 0 : 1);
+        await Approve(db, "BOSS");
+        Assert.DoesNotContain(db.Writes, w => w.Sql.Contains("journal", StringComparison.Ordinal));
+        Assert.Equal((1, 0), (db.Commits, db.Rollbacks));
+    }
+
     [Theory(DisplayName = "결함 17 업무 문서가 이미 처리돼 있을 때 — 결과가 같으면 저장, 다르면 되돌림")]
     [InlineData("approved", "approved", true)]
     [InlineData("rejected", "approved", false)]

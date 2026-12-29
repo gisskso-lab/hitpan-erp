@@ -1325,13 +1325,16 @@ public class ApprovalService : IApprovalService
             new { TenantId = tenantId, EmployeeId = employeeId }, cancellationToken: ct)) > 0;
 
     /// <summary>경비를 지출한 달이 마감됐으면 예외. 승인 거래 안에서 부른다(20261229 결함 17).</summary>
+    /// <remarks>
+    /// 아직 「대기」인 경비만 본다. 회계 화면에서 이미 승인된 옛 경비는 이번 승인이 장부에 아무것도 안 적고 결재만 닫으므로 마감과 상관없다.
+    /// </remarks>
     private async Task EnsureExpenseMonthOpenAsync(IDbTransaction tx, string tenantId, string expenseId, CancellationToken ct)
     {
         var spentOn = await _db.QueryFirstOrDefaultAsync<DateTime?>(new CommandDefinition(
             """
-            SELECT request_date FROM hr_expense_requests WHERE tenant_id = @TenantId AND request_id = @Id
+            SELECT request_date FROM hr_expense_requests WHERE tenant_id = @TenantId AND request_id = @Id AND status = 'pending'
             UNION ALL
-            SELECT expense_date FROM expenses WHERE tenant_id = @TenantId AND expense_id = @Id AND is_active = 1
+            SELECT expense_date FROM expenses WHERE tenant_id = @TenantId AND expense_id = @Id AND is_active = 1 AND approval_status = 'pending'
             """,
             new { TenantId = tenantId, Id = expenseId }, transaction: tx, cancellationToken: ct));
         if (spentOn is { } date)
