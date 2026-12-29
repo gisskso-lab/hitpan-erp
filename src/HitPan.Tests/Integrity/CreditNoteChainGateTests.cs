@@ -86,7 +86,12 @@ public class CreditNoteChainGateTests
     [Fact(DisplayName = "P0 — 계산서 취소는 자기 분개가 실재할 때만 역분개한다")]
     public void Cancel_Reverses_Only_When_Own_Entry_Exists()
     {
-        var body = MethodBody(Service(), "public async Task<CancelTaxInvoiceResponse> CancelAsync");
+        // 20261229 결함 32 — 거래 안쪽을 매출취소와 같이 쓰는 함수로 옮겼다. 두 곳 모두 그 함수를 부른다.
+        Assert.Contains("TaxInvoiceCancelStep.CancelInTxAsync(",
+            MethodBody(Service(), "public async Task<CancelTaxInvoiceResponse> CancelAsync"));
+        Assert.Contains("TaxInvoiceCancelStep.CancelInTxAsync(",
+            MethodBody(Read("src", "HitPan.Application", "Services", "SalesService.cs"), "public async Task CancelConfirmedDeliveryAsync"));
+        var body = MethodBody(Read("src", "HitPan.Application", "Services", "TaxInvoiceCancelStep.cs"), "public static async Task CancelInTxAsync");
 
         // 가드가 있어야 한다
         Assert.Contains("hasOwnEntry", body);
@@ -94,7 +99,7 @@ public class CreditNoteChainGateTests
 
         // 🔴 무조건 역분개로 되돌아가면 안 된다
         Assert.DoesNotContain(
-            "if (invoiceRow.AmountTotal != 0m || invoiceRow.VatTotal != 0m)", body);
+            "if (invoice.AmountTotal != 0m || invoice.VatTotal != 0m)", body);
     }
 
     [Fact(DisplayName = "마이너스 계산서가 음수 금액으로 발행된다")]

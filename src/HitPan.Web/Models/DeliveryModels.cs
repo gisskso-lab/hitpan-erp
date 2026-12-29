@@ -64,6 +64,53 @@ public sealed class DeliveryLineModel
         // Computed fields are derived from quantity and unit price.
     }
 
+    /// <summary>품목을 고른다. 다른 품목으로 바뀌면 옛 줄 번호와 창고를 비운다(20261229 결함 33).</summary>
+    /// <remarks>줄 번호가 남으면 새 품목이 옛 품목의 수주 줄에 붙고, 창고가 남으면 새 품목이 옛 품목의 창고에서 나간다.</remarks>
+    public void ChangeItem(string itemId)
+    {
+        if (!string.IsNullOrEmpty(ItemId) && !string.Equals(ItemId, itemId, StringComparison.OrdinalIgnoreCase))
+        {
+            DeliveryItemId = null;
+            Warehouse = string.Empty;
+        }
+
+        ItemId = itemId;
+    }
+
+    /// <summary>서버가 준 거래명세서 줄을 화면 줄로 옮긴다. 줄 번호와 창고도 담는다(20261229 결함 33).</summary>
+    public static DeliveryLineModel FromDetail(DeliveryItemDto x, int no) => new()
+    {
+        ItemId = x.ItemId,
+        DeliveryItemId = x.DeliveryItemId,
+        No = no,
+        IsPlaceholder = false,
+        ItemName = x.ItemName,
+        Spec = x.Spec ?? "",
+        Unit = string.IsNullOrEmpty(x.Unit) ? "EA" : x.Unit!,
+        Quantity = x.Qty,
+        UnitPrice = x.UnitPrice,
+        Note = x.Memo ?? "",
+        Warehouse = x.WarehouseId ?? "",
+        LineAssignee = ""
+    };
+
+    /// <summary>「고쳐 저장」에 실을 줄. 줄 번호와 창고를 되돌려 보내야 수주 이음과 창고가 지켜진다(20261229 결함 33).</summary>
+    public DeliveryItemDto ToUpdateItem() => new()
+    {
+        DeliveryItemId = DeliveryItemId,
+        ItemId = ItemId,
+        ItemName = ItemName,
+        Spec = Spec,
+        Unit = Unit,
+        Qty = Qty,
+        UnitPrice = UnitPrice,
+        Amount = Amount,
+        VatAmount = VatAmount,
+        WarehouseId = string.IsNullOrWhiteSpace(Warehouse) ? null : Warehouse,
+        Memo = Note,
+        RowNo = RowNo
+    };
+
     public DeliveryLineModel CloneForRow()
     {
         return new DeliveryLineModel

@@ -159,8 +159,15 @@ public class SalesController : ControllerBase
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
         if (string.IsNullOrEmpty(tenantId)) return Forbid();
 
-        await _salesService.ConfirmDeliveryAsync(id, request, ct);
-        return Ok(new { id, status = "confirmed" });
+        try
+        {
+            await _salesService.ConfirmDeliveryAsync(id, request, ct);
+            return Ok(new { id, status = "confirmed" });
+        }
+        catch (Exception ex) when (BusyDocument.IsDeadlock(ex))
+        {
+            return BadRequest(new { message = BusyDocument.Message });
+        }
     }
 
     /// <summary>거래명세서 일괄 확정 — 프론트 SalesListDialog "계산서 발행" 버튼의 백엔드 엔드포인트.</summary>
@@ -184,7 +191,7 @@ public class SalesController : ControllerBase
             }
             catch (Exception ex)
             {
-                failed.Add(new BulkConfirmFailureItem { Id = id, Reason = ex.Message });
+                failed.Add(new BulkConfirmFailureItem { Id = id, Reason = BusyDocument.IsDeadlock(ex) ? BusyDocument.Message : ex.Message });
             }
         }
 
@@ -252,8 +259,20 @@ public class SalesController : ControllerBase
             return Forbid();
         }
 
-        await _salesService.DeleteDeliveryAsync(id, tenantId, ct);
-        return Ok();
+        // 20261229 결함 32 — 지울 수 없는 까닭(수금 · 반품 · 계산서 · 마감)을 화면에 돌려준다.
+        try
+        {
+            await _salesService.DeleteDeliveryAsync(id, tenantId, ct);
+            return Ok();
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+        catch (MySqlConnector.MySqlException ex) when (ex.Number == BusyDocument.DeadlockNumber)
+        {
+            return BadRequest(new { message = BusyDocument.Message });
+        }
     }
 
     /// <summary>
@@ -278,6 +297,10 @@ public class SalesController : ControllerBase
         catch (InvalidOperationException ex)
         {
             return BadRequest(new { message = ex.Message });
+        }
+        catch (MySqlConnector.MySqlException ex) when (ex.Number == BusyDocument.DeadlockNumber)
+        {
+            return BadRequest(new { message = BusyDocument.Message });
         }
     }
 
@@ -446,6 +469,10 @@ public class SalesController : ControllerBase
         catch (InvalidOperationException ex)
         {
             return BadRequest(new { message = ex.Message });
+        }
+        catch (MySqlConnector.MySqlException ex) when (ex.Number == BusyDocument.DeadlockNumber)
+        {
+            return BadRequest(new { message = BusyDocument.Message });
         }
         // 20260825작10: 확정과 대칭 — 한쪽만 고치면 되돌릴 때 또 "서버 오류"만 뜬다.
         catch (MySqlConnector.MySqlException ex) when (ex.Number is 1054 or 1146)

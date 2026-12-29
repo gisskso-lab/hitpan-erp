@@ -83,7 +83,7 @@
         if (ItemCache is null) return;
         var item = ItemCache.FirstOrDefault(i => i.ItemName == itemName);
         if (item is null) return;
-        line.ItemId = item.ItemId;
+        line.ChangeItem(item.ItemId);
         line.Spec = item.Spec ?? "";
         line.Unit = item.Unit;
         line.UnitPrice = item.PurchasePrice;

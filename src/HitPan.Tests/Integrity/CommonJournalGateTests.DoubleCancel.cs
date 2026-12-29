@@ -252,6 +252,9 @@ public sealed partial class CommonJournalGateTests
         private DataTable Answer(string sql, DbParameterCollection ps)
         {
             bool Has(string s) => sql.Contains(s, StringComparison.Ordinal);
+            // 20261229 결함 32 — 매출취소가 이 명세서에 붙은 반품이 있는지 먼저 본다. 여기서는 없는 것으로 답한다.
+            if (Has("SELECT return_no FROM sales_returns") && Has("AND delivery_id=@Did AND is_deleted=0"))
+                return new DataTable { Columns = { "none" } };
             if (Has("SELECT return_no") || Has("SELECT delivery_id, delivery_no"))
                 return Table(("return_no", "R-1"), ("delivery_no", "D-1"), ("partner_id", "P"), ("return_date", Day), ("delivery_date", Day),
                     ("status", status), ("total_amount", 1_000m), ("vat_amount", 100m));
