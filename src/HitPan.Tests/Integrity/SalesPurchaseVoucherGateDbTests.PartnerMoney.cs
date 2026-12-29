@@ -55,6 +55,9 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         await w.AssertReceivableAsync(opening, 9_900m, "반품 저장만");
         await w.Sales.ConfirmSalesReturnAsync(ret, w.T, "u");
         await w.AssertReceivableAsync(opening, 7_920m, "반품 18 확정");
+        await w.Db.ExecuteAsync("UPDATE sales_deliveries SET status = 'invoiced' WHERE delivery_id = @first", new { first });
+        await w.AssertReceivableAsync(opening, 7_920m, "계산서까지 발행한 명세서");
+        await w.Db.ExecuteAsync("UPDATE sales_deliveries SET status = 'confirmed' WHERE delivery_id = @first", new { first });
         await w.Sales.CancelSalesReturnAsync(ret, w.T, "u");
         await w.AssertReceivableAsync(opening, 9_900m, "반품 취소");
         ret = await w.CreateSalesReturnAsync(first, (item, line, 18m, false));
@@ -113,6 +116,10 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         await w.AssertPayableAsync(opening, 7_920m, "지급 삭제");
         await w.Money.CreatePaymentAsync(w.Pay(3_000m, null), w.T, "u");
         await w.AssertPayableAsync(opening, 4_920m, "전표 안 고른 지급 3,000", unassigned: -3_000m);
+        var other = w.Pay(500m, null);
+        other.PaymentType = "payment";
+        await w.Money.CreatePaymentAsync(other, w.T, "u");
+        await w.AssertPayableAsync(opening, 4_420m, "종류가 다른 지급 500", unassigned: -3_500m);
     }
 
     [Fact(DisplayName = "결함 55 Receivable_다받은뒤_반품 — 목록 0줄, 업체 합 −2,200")]
