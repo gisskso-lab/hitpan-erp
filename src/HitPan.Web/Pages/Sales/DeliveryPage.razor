@@ -7,6 +7,7 @@
 @using HitPan.Web.Services
 @namespace HitPan.Web.Pages.Delivery
 @inject DeliveryService DeliveryService
+@inject SettingsService SettingsSvc
 @inject TaxInvoiceApiService TaxInvoiceApi
 @inject DocumentService DocService
 @inject HitPan.Web.Services.DocumentPrintPreview PrintPreview
@@ -181,6 +182,7 @@
 
     protected override async Task OnInitializedAsync()
     {
+        await SettingsSvc.LoadVatRoundingAsync();   // 화면의 세금 셈을 회사 설정에 맞춘다(20261230 D9 2번)
         var state = await AuthStateProvider.GetAuthenticationStateAsync();
         _user = state.User;
         _canBulkDelete = HitPanRoleHelper.IsInHitPanRole(_user, "TenantAdmin")
@@ -277,7 +279,7 @@
                     // 🔴 줄 단위 사슬 링크 — 어느 판매 줄에서 왔는지. 원단가 추적의 근거다.
                     //   20260825작7 에서 "컬럼·FK·DTO 는 다 있는데 화면에 값이 안 와서 못 채우던" 자리다.
                     DeliveryItemId = it.DeliveryItemId
-                });
+                }.WithSaved(-it.Amount, -it.VatAmount));
             }
 
             Snackbar.Add($"거래명세서 {src.DeliveryNo} 의 반품 전표입니다. 반품하지 않을 품목은 줄을 지우세요.",
@@ -1168,8 +1170,9 @@
         _summary.TodayReceipt = _summary.CashAmount + _summary.CardAmount;
         _summary.ClaimAmount = _summary.TotalAmount;
         _summary.PrevReceivable = 0;
-        _summary.CashAmount = decimal.Round(_summary.TotalAmount * 0.5m, 2, MidpointRounding.AwayFromZero);
-        _summary.CardAmount = decimal.Round(_summary.TotalAmount - _summary.CashAmount, 2, MidpointRounding.AwayFromZero);
+        // 현금 쪽을 원 단위로 두고 나머지를 카드로 — 둘을 더하면 늘 총액이다(20261230 D9 2번).
+        _summary.CashAmount = HitPan.Contracts.LineTax.WonSupply(_summary.TotalAmount * 0.5m);
+        _summary.CardAmount = _summary.TotalAmount - _summary.CashAmount;
     }
 
     private void MarkDirty()
@@ -1617,7 +1620,7 @@
                 UnitPrice = it.UnitPrice,
                 TaxType = LineTaxType.OfReturn(detail.Status, it.SupplyAmount, it.VatAmount, hasSource: !string.IsNullOrEmpty(detail.DeliveryId)),   // 돌려줄 세금은 원 거래 · 저장된 반품을 따른다
                 Warehouse = it.WarehouseId ?? string.Empty
-            });
+            }.WithSaved(-Math.Abs(it.SupplyAmount), -Math.Abs(it.VatAmount)));
         }
 
         _isNew = false;

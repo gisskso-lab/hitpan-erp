@@ -3,6 +3,7 @@ using Dapper;
 using HitPan.Application.DTOs.Sales;
 using HitPan.Application.Interfaces;
 using HitPan.Application.Services;
+using HitPan.Contracts;
 
 namespace HitPan.API.Services;
 
@@ -72,6 +73,7 @@ public sealed class DeliveryBatchService : IDeliveryBatchService
                 nextSeq++;
 
                 var deliveryId = Guid.NewGuid().ToString();
+                foreach (var x in request.Items) x.SupplyAmount = LineTax.WonSupply(x.SupplyAmount);   // 20261230 D9 2번 — 공급가도 줄마다 원 단위
                 var supply = request.Items.Sum(x => x.SupplyAmount);
 
                 // 20261229 결함 49 — 면세 · 영세 품목의 세금을 0으로 바로잡아 줄과 전표 합에 같이 쓴다.

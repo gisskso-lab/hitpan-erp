@@ -279,6 +279,7 @@ public sealed class AuthService : IAuthService
         await _storage.DeleteAsync(AuthStorageKeys.AccessToken);
         await _storage.DeleteAsync(AuthStorageKeys.RefreshToken);
         await _storage.DeleteAsync(AuthStorageKeys.UserDisplayName);
+        VatRounding.Set(null);   // 다음에 로그인하는 회사가 앞 회사의 끝전 설정으로 셈하지 않게(20261230 D9 2번)
         // 🔴 20260929작3 절F4 — 같은 탭에서 다시 로그인해도 업데이트 안내가 다시 뜨게 한다.
         await ForgetUpdatePromptShownAsync();
         await _authState.NotifySessionChangedAsync();

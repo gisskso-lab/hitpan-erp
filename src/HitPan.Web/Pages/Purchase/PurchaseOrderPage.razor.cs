@@ -55,8 +55,11 @@ public partial class PurchaseOrderPage : ComponentBase
     private MenuAccessModel _order = new();
     private MenuAccessModel _purchase = new();
 
+    [Inject] private SettingsService SettingsSvc { get; set; } = default!;
+
     protected override async Task OnInitializedAsync()
     {
+        await SettingsSvc.LoadVatRoundingAsync();   // 화면의 세금 셈을 회사 설정에 맞춘다(20261230 D9 2번)
         var access = await new AccountLinkApi(Http, LinkLog).GetMenuAccessAsync(AuthState, "PURCHASE_ORDER", "PURCHASE");
         (_order, _purchase) = (access[0], access[1]);
         if (!_order.CanOpen) return;
@@ -605,7 +608,7 @@ public partial class PurchaseOrderPage : ComponentBase
                 TaxType = LineTaxType.OfVoucher(detail.Status, it.VatAmount),
                 Warehouse = it.WarehouseId ?? string.Empty,
                 IsPlaceholder = false
-            });
+            }.WithSaved(it.SupplyAmount, it.VatAmount));
         }
         lines.Add(new DeliveryLineModel { No = no, IsPlaceholder = true });
 

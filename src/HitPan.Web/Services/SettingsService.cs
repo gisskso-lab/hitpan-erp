@@ -170,6 +170,12 @@ public sealed class SettingsService(HttpClient http, ILogger<SettingsService> lo
         }
     }
 
+    /// <summary>회사의 부가세 끝전 설정을 읽어 전표 화면의 세금 셈에 쓴다(20261230 D9 2번). 못 읽으면 <c>null</c>.</summary>
+    public Task<string?> LoadVatRoundingAsync(CancellationToken ct = default) => VatRounding.LoadAsync(http, logger, ct);
+
+    /// <summary>부가세 끝전 설정 한 칸만 저장한다.</summary>
+    public Task<bool> SaveVatRoundingAsync(string mode, CancellationToken ct = default) => VatRounding.SaveAsync(http, logger, mode, ct);
+
     /// <summary>
     /// 사업장 기본정보를 tenants 테이블에 반영한다.
     /// </summary>

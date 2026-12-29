@@ -52,11 +52,14 @@ public partial class QuotationPage : ComponentBase
     // 워크플로 스텝이다.
     private IReadOnlyList<DeliveryWorkflowStepModel> _workflowSteps = Array.Empty<DeliveryWorkflowStepModel>();
 
+    [Inject] private SettingsService SettingsSvc { get; set; } = default!;
+
     /// <summary>
     /// 페이지 초기 데이터를 준비한다.
     /// </summary>
     protected override async Task OnInitializedAsync()
     {
+        await SettingsSvc.LoadVatRoundingAsync();   // 화면의 세금 셈을 회사 설정에 맞춘다(20261230 D9 2번)
         var state = await AuthStateProvider.GetAuthenticationStateAsync();
         var managerName = state.User.FindFirst("name")?.Value
                           ?? state.User.FindFirst(ClaimTypes.Name)?.Value
