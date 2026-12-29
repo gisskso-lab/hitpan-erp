@@ -132,6 +132,9 @@ public class PurchaseReturnDetailDto
     public decimal VatAmount { get; set; }
     public string Status { get; set; } = string.Empty;
     public string? Memo { get; set; }
+    /// <summary>반품 사유 — 화면이 고쳐 저장할 때 되돌려 보낸다(20261229).</summary>
+    public string? ReturnReason { get; set; }
+    public string? ReturnReasonMemo { get; set; }
     public List<PurchaseReturnDetailItemDto> Items { get; set; } = new();
 }
 

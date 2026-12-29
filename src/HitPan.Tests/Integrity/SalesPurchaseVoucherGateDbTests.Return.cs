@@ -162,6 +162,21 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         Assert.Equal(0m, await w.ReturnVatAsync(free));
     }
 
+    [Fact(DisplayName = "결함 29 저장한 매입반품을 다시 열면 적어 둔 사유가 함께 온다 — 고쳐 저장할 때 지워지지 않게")]
+    public async Task ReturnDetail_CarriesReason()
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(ReturnDetail_CarriesReason));
+        if (w is null) return;
+        var item = await w.ItemAsync(stock: 100m);
+        var body = w.ReturnBody(null, (item, 2m, w.Main));
+        body.ReturnReason = "색상 다름";
+        body.ReturnReasonMemo = "두 개 모두";
+        var id = (await w.Purchase.CreatePurchaseReturnAsync(body, w.T)).ReturnId;
+
+        var detail = await w.Purchase.GetReturnDetailAsync(id, w.T);
+        Assert.Equal(("색상 다름", "두 개 모두"), (detail!.ReturnReason, detail.ReturnReasonMemo));
+    }
+
     private sealed partial class World
     {
         public async Task<string> ConfirmedReceiptAsync(string item, decimal qty, string warehouse)

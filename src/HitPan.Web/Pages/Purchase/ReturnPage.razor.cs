@@ -161,6 +161,13 @@ public partial class ReturnPage : ComponentBase
         ClearLoadedReturn(); // 🔴 W-G1-51 갈래 E 고침1 — 복사본 = 새 id · 저장 전 새 전표(G7)
         _draft.DocumentNumber = null;
         _draft.SalesDate = DateTime.Today;
+        // 20261229 결함 39 — 복사본은 새 전표라 원 판매 줄 번호와 파손 표시를 갖지 않는다.
+        foreach (var line in _draft.Lines)
+        {
+            line.DeliveryItemId = null;
+            line.IsLoss = false;
+        }
+
         _isNew = true;
         _hasUnsavedChanges = true;
         _status = "Draft";
@@ -206,7 +213,11 @@ public partial class ReturnPage : ComponentBase
                 qty = l.Quantity,
                 unitPrice = l.UnitPrice,
                 supplyAmount = l.Amount,
-                vatAmount = l.VatAmount
+                vatAmount = l.VatAmount,
+                // 20261229 결함 39 — 판매반품을 고쳐 저장해도 원 판매 줄 이음과 파손 표시가 남는다(매입반품 문은 이 두 칸을 안 읽는다).
+                deliveryItemId = l.DeliveryItemId,
+                isLoss = _returnType == "sales_return"
+                         && ReturnLineRule.IsLoss(_loadedLines.Contains(l), l.IsLoss, _loadedReturnReason, ReasonToSave)
             })
             .ToList();
 
@@ -224,10 +235,11 @@ public partial class ReturnPage : ComponentBase
         {
             // 20261229 결함 37 — 어느 매입의 반품인지 보낸다. 서버가 산 수량 · 남은 반품 수량을 이것으로 본다.
             receiptId = _returnType == "sales_return" ? null : _sourceReceiptId,
+            deliveryId = _returnType == "sales_return" ? _sourceDeliveryId : null,
             partnerId = partner.PartnerId,
             returnDate = _draft.SalesDate,
             memo = _draft.Memo,
-            returnReason = _returnReason,
+            returnReason = ReasonToSave,
             returnReasonMemo = _returnReasonMemo,
             items
         };
@@ -261,6 +273,7 @@ public partial class ReturnPage : ComponentBase
                     _draft.DocumentNumber = created.ReturnNo;
                     _isNew = false;
                     BindLoadedReturn(created.ReturnId, isSalesReturn);
+                    RememberLoadedLines(ReasonToSave);
                 }
                 Snackbar.Add($"{docLabel}을 저장했습니다.", Severity.Success);
             }
@@ -274,6 +287,7 @@ public partial class ReturnPage : ComponentBase
                     Snackbar.Add($"{docLabel} 수정 불가 — {ApiErrorText.Extract(body, (int)resp.StatusCode)}", Severity.Error);
                     return;
                 }
+                RememberLoadedLines(ReasonToSave);
                 Snackbar.Add($"{docLabel}을 수정했습니다.", Severity.Success);
             }
 
@@ -311,6 +325,8 @@ public partial class ReturnPage : ComponentBase
                 Lines = new List<DeliveryLineModel> { new() { No = 1, IsPlaceholder = true } }
             };
             ClearLoadedReturn(); // 🔴 W-G1-51 갈래 E 고침1 — 새 전표로 초기화(G7)
+            _returnReason = null;
+            _returnReasonMemo = null;
             _isNew = true;
             RecalculateSummary();
             RefreshWorkflow();
@@ -378,6 +394,8 @@ public partial class ReturnPage : ComponentBase
             Lines = new List<DeliveryLineModel> { new() { No = 1, IsPlaceholder = true } }
         };
         ClearLoadedReturn(); // 🔴 W-G1-51 갈래 E 고침1 — 삭제 뒤 새 전표로 초기화(G7)
+        _returnReason = null;
+        _returnReasonMemo = null;
         _isNew = true;
         _selectedLine = null;
         _hasUnsavedChanges = false;
@@ -429,6 +447,32 @@ public partial class ReturnPage : ComponentBase
     /// <summary>[매입에서 불러오기]로 고른 매입 번호(20261229 결함 37). 새 전표 · 복사 · 업체 바꿈이면 비운다.</summary>
     private string? _sourceReceiptId;
 
+    /// <summary>연 판매반품의 원 거래명세서 번호(20261229 결함 39). 고쳐 저장할 때 되돌려 보낸다.</summary>
+    private string? _sourceDeliveryId;
+
+    /// <summary>연 반품의 저장돼 있던 사유와 줄 — 파손 표시를 지킬 때 쓴다(20261229 결함 39).</summary>
+    private string? _loadedReturnReason;
+    private readonly HashSet<DeliveryLineModel> _loadedLines = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>저장할 사유 — 판매반품은 화면의 말을 저장 코드로 되돌린다.</summary>
+    private string? ReasonToSave =>
+        _returnType == "sales_return" ? ReturnLineRule.ReasonCode(_returnReason) : _returnReason;
+
+    /// <summary>지금 화면의 줄을 「저장돼 있는 줄」로 기억한다 — 파손 표시도 저장한 값으로 맞춘다.</summary>
+    private void RememberLoadedLines(string? reason)
+    {
+        if (_draft is null) return;
+        if (_returnType == "sales_return")
+        {
+            foreach (var l in _draft.Lines.Where(l => !l.IsPlaceholder))
+                l.IsLoss = ReturnLineRule.IsLoss(_loadedLines.Contains(l), l.IsLoss, _loadedReturnReason, reason);
+        }
+
+        _loadedReturnReason = reason;
+        _loadedLines.Clear();
+        _loadedLines.UnionWith(_draft.Lines.Where(l => !l.IsPlaceholder));
+    }
+
     /// <summary>붙잡은 전표가 지금 화면의 전표인가(서수 비교).</summary>
     private bool IsLoadedReturnOnScreen =>
         !string.IsNullOrWhiteSpace(_loadedReturnId)
@@ -451,6 +495,9 @@ public partial class ReturnPage : ComponentBase
         _loadedReturnId = null;
         _loadedReturnIsSales = false;
         _sourceReceiptId = null;
+        _sourceDeliveryId = null;
+        _loadedReturnReason = null;
+        _loadedLines.Clear();
     }
 
     private async Task PrintAsync()
@@ -641,8 +688,10 @@ public partial class ReturnPage : ComponentBase
     /// <summary>서버에서 반품 단건을 읽어 편집 화면에 주입한다. 14차 P0 봉합(B안): 매출/매입 분기.</summary>
     private async Task LoadReturnAsync(string returnId, bool isSalesReturn = false)
     {
+        // 20261229 결함 39 — 판매반품은 전용 읽기로 사유 · 원 거래명세서 · 줄 이음 · 파손까지 담는다.
+        var sales = isSalesReturn ? await DeliveryService.GetSalesReturnDetailForSalesAsync(returnId) : null;
         var detail = isSalesReturn
-            ? await DeliveryService.GetSalesReturnDetailAsync(returnId)
+            ? AsReturnDetail(sales)
             : await DeliveryService.GetPurchaseReturnDetailAsync(returnId);
         if (detail is null)
         {
@@ -671,6 +720,16 @@ public partial class ReturnPage : ComponentBase
                 IsPlaceholder = false
             });
         }
+
+        if (sales is not null)
+        {
+            for (var i = 0; i < sales.Items.Count; i++)
+            {
+                lines[i].DeliveryItemId = sales.Items[i].DeliveryItemId;
+                lines[i].IsLoss = sales.Items[i].IsLoss;
+            }
+        }
+
         lines.Add(new DeliveryLineModel { No = no, IsPlaceholder = true });
 
         _draft = new DeliveryDraftModel
@@ -688,7 +747,14 @@ public partial class ReturnPage : ComponentBase
         };
         // 🔴 W-G1-51 갈래 E 고침1 — 켬(읽기 성공 · _draft 를 그 전표로 바꿔 넣은 뒤에만).
         //   종 = 읽어 온 목록 종(isSalesReturn) · id = 서버가 돌려준 ReturnId. 실패하면 위에서 빠져 종전 값 유지.
+        ClearLoadedReturn();
         BindLoadedReturn(detail.ReturnId, isSalesReturn);
+        _sourceDeliveryId = sales?.DeliveryId;
+        // 앞에 열었던 전표의 사유가 남아 다른 전표에 저장되지 않게 늘 새로 채운다.
+        _returnReason = isSalesReturn ? ReturnLineRule.ReasonLabel(detail.ReturnReason) : detail.ReturnReason;
+        _returnReasonMemo = detail.ReturnReasonMemo;
+        _loadedReturnReason = detail.ReturnReason;
+        _loadedLines.UnionWith(lines.Where(l => !l.IsPlaceholder));
         _status = string.Equals(detail.Status, "confirmed", StringComparison.OrdinalIgnoreCase)
             ? "Confirmed" : "Draft";
         _isNew = false;
@@ -707,6 +773,35 @@ public partial class ReturnPage : ComponentBase
         Snackbar.Add($"[{detail.ReturnNo}] 불러왔습니다.", Severity.Info);
         await InvokeAsync(StateHasChanged);
     }
+
+    /// <summary>판매반품 상세를 이 화면이 함께 쓰는 모양으로 옮긴다.</summary>
+    private static PurchaseReturnDetailModel? AsReturnDetail(SalesReturnDetailModel? s) => s is null ? null : new()
+    {
+        ReturnId = s.ReturnId,
+        ReturnNo = s.ReturnNo,
+        ReturnDate = s.ReturnDate,
+        PartnerId = s.PartnerId,
+        PartnerName = s.PartnerName,
+        TotalAmount = s.TotalAmount,
+        VatAmount = s.VatAmount,
+        Status = s.Status,
+        Memo = s.Memo,
+        ReturnReason = s.ReturnReason,
+        ReturnReasonMemo = s.ReturnReasonMemo,
+        Items = s.Items.Select(it => new PurchaseReturnDetailItem
+        {
+            ReturnItemId = it.ReturnItemId,
+            ItemId = it.ItemId,
+            ItemName = it.ItemName,
+            Spec = it.Spec,
+            Unit = it.Unit,
+            WarehouseId = it.WarehouseId,
+            Qty = it.Qty,
+            UnitPrice = it.UnitPrice,
+            SupplyAmount = it.SupplyAmount,
+            VatAmount = it.VatAmount
+        }).ToList()
+    };
 
     /// <summary>삭제 연타 차단 (20260825작4) — 같은 문서에 삭제 요청이 두 번 간다.</summary>
     private bool _isDeleting;
