@@ -6,8 +6,14 @@ internal static class BusyDocument
     public const int DeadlockNumber = 1213;
     public const string Message = "다른 전표를 처리하는 중입니다. 잠시 뒤 다시 눌러 주세요.";
 
-    /// <summary>교착인가. 확정은 원장을 EF 로 적어 같은 오류가 한 겹 싸여 올 수 있다.</summary>
+    /// <summary>교착인가. 확정은 원장을 EF 로 적어 같은 오류가 여러 겹 싸여 올 수 있으므로 안쪽 오류를 끝까지 본다.</summary>
     public static bool IsDeadlock(Exception ex)
-        => ex is MySqlConnector.MySqlException { Number: DeadlockNumber }
-           || ex.InnerException is MySqlConnector.MySqlException { Number: DeadlockNumber };
+    {
+        for (Exception? cur = ex; cur is not null; cur = cur.InnerException)
+        {
+            if (cur is MySqlConnector.MySqlException { Number: DeadlockNumber }) return true;
+        }
+
+        return false;
+    }
 }

@@ -2300,7 +2300,9 @@ public class PurchaseService : IPurchaseService
                    r.total_amount AS TotalAmount,
                    r.vat_amount   AS VatAmount,
                    r.status       AS Status,
-                   r.memo         AS Memo
+                   r.memo         AS Memo,
+                   r.return_reason      AS ReturnReason,
+                   r.return_reason_memo AS ReturnReasonMemo
               FROM purchase_returns r
               LEFT JOIN partners p
                 ON p.partner_id = r.partner_id

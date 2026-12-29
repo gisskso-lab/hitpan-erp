@@ -685,6 +685,9 @@ public sealed class PurchaseReturnDetailModel
     public decimal VatAmount { get; set; }
     public string Status { get; set; } = string.Empty;
     public string? Memo { get; set; }
+    // 20261229 결함 39 · 29 — 안 받으면 고쳐 저장할 때 적어 둔 사유가 지워진다.
+    public string? ReturnReason { get; set; }
+    public string? ReturnReasonMemo { get; set; }
     public List<PurchaseReturnDetailItem> Items { get; set; } = new();
 }
 

@@ -421,8 +421,12 @@ public partial class SalesReturnPage : ComponentBase
             RecalculateSummary();
             RefreshWorkflow();
         }
-        // P0 #1 — 신규 작성 모드는 클라이언트 reset만으로 충분. 기존 문서 편집 시
-        // GetReturnDetail API로 재로드(이미 페이지 진입 시 로드되므로 cancel은 reset만).
+        else
+        {
+            // 20261229 결함 29 — 저장된 전표는 다시 읽어 되돌린다(못 읽으면 고친 표시가 남아 확정이 막힌다).
+            await LoadReturnAsync(_draft.Id);
+            return;
+        }
 
         _hasUnsavedChanges = false;
         if (TabService.ActiveTabId is { } tabId) TabService.SetTabDirty(tabId, false);
@@ -796,9 +800,9 @@ public partial class SalesReturnPage : ComponentBase
             Snackbar.Add("저장된 반품 문서를 먼저 선택해주세요.", Severity.Warning);
             return;
         }
-        if (_status != "Draft")
+        if (ReturnConfirmGuard.BlockText(_status, _hasUnsavedChanges) is { } blocked)
         {
-            Snackbar.Add("draft 상태만 확정할 수 있습니다.", Severity.Warning);
+            Snackbar.Add(blocked, Severity.Warning);
             return;
         }
 

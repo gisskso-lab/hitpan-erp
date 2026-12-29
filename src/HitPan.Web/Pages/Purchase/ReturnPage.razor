@@ -41,7 +41,7 @@
                         Margin="Margin.Dense" Placeholder="거래처 검색" />
                 </MudItem>
                 <MudItem xs="12" md="3">
-                    <MudSelect T="string" @bind-Value="_returnType" Label="반품유형" Variant="Variant.Text" Margin="Margin.Dense">
+                    <MudSelect T="string" Value="_returnType" ValueChanged="OnReturnTypeChangedAsync" Label="반품유형" Variant="Variant.Text" Margin="Margin.Dense">
                         <MudSelectItem Value="@("purchase_return")">매입반품</MudSelectItem>
                         <MudSelectItem Value="@("sales_return")">판매반품</MudSelectItem>
                     </MudSelect>
@@ -55,6 +55,8 @@
 
         <MudToolBar Dense="true" Style="overflow-x:auto;flex-wrap:nowrap" Class="pa-1 gap-1">
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Add" OnClick="AddNewAsync">추가</MudButton>
+            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.PlaylistRemove"
+                       OnClick="RemoveCheckedLinesAsync" Disabled="@(_status != "Draft")">줄 지우기</MudButton>
             @* 🔴 20260825작18 — 사장님 오더 "반품처리에 매입자료 불러오기 버튼 생성".
                  사장님 결재로 **새 화면을 만들지 않는다** — 매입처리의 매입목록을 그대로 연다.
                  담당자가 이미 아는 화면이라 배울 것이 없다. *@
@@ -101,11 +103,14 @@
                                 Density="_draft.Density"
                                 Summary="_summary"
                                 Status="_status"
+                                IsSalesReturn="IsSalesReturnLines"
                                 ItemCache="_itemCache"
                                 OnChanged="OnGridChangedAsync"
                                 SelectedLineChanged="OnSelectedLineChangedAsync"
-                                @bind-ReturnReason="_returnReason"
-                                @bind-ReturnReasonMemo="_returnReasonMemo" />
+                                ReturnReason="@_returnReason"
+                                ReturnReasonChanged="OnReturnReasonChanged"
+                                ReturnReasonMemo="@_returnReasonMemo"
+                                ReturnReasonMemoChanged="OnReturnReasonMemoChanged" />
         </div>
 
         <MudPaper Class="pa-3 mt-2">

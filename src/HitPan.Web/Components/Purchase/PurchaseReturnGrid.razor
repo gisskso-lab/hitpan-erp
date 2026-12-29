@@ -24,7 +24,8 @@
                              Placeholder="직접 입력하거나 이전에 쓴 사유 선택" />
         </MudItem>
         <MudItem xs="12" md="8">
-            <MudTextField T="string" @bind-Value="ReturnReasonMemo" Label="반품 사유 상세 (자유 입력)" Margin="Margin.Dense" Variant="Variant.Outlined" MaxLength="500" />
+            @* 20261229 — 적은 글을 화면에 알린다. 종전에는 이 칸에만 남아 저장되지 않았다. *@
+            <MudTextField T="string" Value="@ReturnReasonMemo" ValueChanged="@(v => ReturnReasonMemoChanged.InvokeAsync(v))" Label="반품 사유 상세 (자유 입력)" Margin="Margin.Dense" Variant="Variant.Outlined" MaxLength="500" />
         </MudItem>
     </MudGrid>
 </MudPaper>
@@ -54,7 +55,17 @@
         </MudTd>
         <MudTd><MudTextField T="string" Value="context.Unit" ValueChanged="@(v => { context.Unit = v; NotifyChanged(); })" Margin="Margin.Dense" /></MudTd>
         <MudTd><MudNumericField T="decimal" Value="context.Qty" ValueChanged="@(v => { context.Qty = v; RecalcLine(context); })" Margin="Margin.Dense" /></MudTd>
-        <MudTd><PriceHintCell Value="context.UnitPrice" ValueChanged="@(v => { context.UnitPrice = v; RecalcLine(context); })" ItemId="@context.ItemId" PartnerId="@PartnerId" IsPurchase="true" /></MudTd>
+        <MudTd>
+            @* 20261229 결함 38 — 판매반품이면 판매 쪽 단가를 보인다. *@
+            @if (IsSalesReturn)
+            {
+                <PriceHintCell Value="context.UnitPrice" ValueChanged="@(v => { context.UnitPrice = v; RecalcLine(context); })" ItemId="@context.ItemId" PartnerId="@PartnerId" IsPurchase="false" />
+            }
+            else
+            {
+                <PriceHintCell Value="context.UnitPrice" ValueChanged="@(v => { context.UnitPrice = v; RecalcLine(context); })" ItemId="@context.ItemId" PartnerId="@PartnerId" IsPurchase="true" />
+            }
+        </MudTd>
         <MudTd Class="text-right">@context.Amount.ToString("N0")</MudTd>
         <MudTd Class="text-right">@context.VatAmount.ToString("N0")</MudTd>
         <MudTd><MudTextField T="string" Value="context.Note" ValueChanged="@(v => { context.Note = v; NotifyChanged(); })" Margin="Margin.Dense" Placeholder="품목별 반품 사유" /></MudTd>
@@ -73,6 +84,9 @@
     [Parameter] public EventCallback<DeliveryLineModel?> SelectedLineChanged { get; set; }
     [Parameter] public List<ItemListModel>? ItemCache { get; set; }
 
+    /// <summary>판매반품 줄인가 — 단가 · 참고 단가 · 사유 목록을 판매 쪽에서 가져온다(20261229 결함 38).</summary>
+    [Parameter] public bool IsSalesReturn { get; set; }
+
     [Parameter] public string? ReturnReason { get; set; }
     [Parameter] public EventCallback<string?> ReturnReasonChanged { get; set; }
     [Parameter] public string? ReturnReasonMemo { get; set; }
@@ -80,6 +94,20 @@
 
     // ── 20260825작16 — 반품사유 자율 입력 (사장님 지시) ──
     private List<string>? _reasonCache;
+    private bool _reasonCacheIsSales;
+
+    protected override void OnParametersSet()
+    {
+        // 유형이 바뀌면 사유 목록을 다시 읽고, 줄이 지워지면 「모두 고름」 표시를 다시 센다.
+        if (_reasonCacheIsSales != IsSalesReturn)
+        {
+            _reasonCache = null;
+            _reasonCacheIsSales = IsSalesReturn;
+        }
+
+        var real = Lines.Where(x => !x.IsPlaceholder).ToList();
+        _allSelected = real.Count > 0 && real.All(x => x.IsSelected);
+    }
 
     /// <summary>
     /// 이전에 쓴 사유를 모아온다. 실패해도 화면은 살아 있어야 한다 —
@@ -91,7 +119,10 @@
         {
             try
             {
-                _reasonCache = await Http.GetFromJsonAsync<List<string>>("api/purchase/returns/reasons", ct) ?? new();
+                _reasonCache = IsSalesReturn
+                    ? (await Http.GetFromJsonAsync<List<string>>("api/sales/returns/reasons", ct) ?? new())
+                        .Select(r => ReturnLineRule.ReasonLabel(r) ?? r).Distinct().ToList()
+                    : await Http.GetFromJsonAsync<List<string>>("api/purchase/returns/reasons", ct) ?? new();
             }
             catch (Exception ex)
             {
@@ -129,7 +160,7 @@
     /// </summary>
     /// <remarks>
     /// 🔴 <b>업체특별단가가 있으면 그 값이 이긴다</b> (20260820작4 · 설계2 C안 · 사장님 확정).
-    ///   없으면 종전대로 매입단가로 채운다 — <b>기존 동작을 없애지 않는다</b>(헌법 #1).
+    ///   없으면 매입반품은 매입단가, 판매반품은 판매단가로 채운다(20261229 결함 38).
     /// ⚠️ 자동 적용에 끼는 축은 <b>업체특별단가 하나뿐</b>이다(설계2 §4-4).
     /// ⚠️ 채운 값을 <b>잠그지 않는다.</b> 사람이 지우고 다시 칠 수 있다(게이트 G-4b).
     /// </remarks>
@@ -138,12 +169,12 @@
         if (ItemCache is null) return;
         var item = ItemCache.FirstOrDefault(i => i.ItemName == itemName);
         if (item is null) return;
-        line.ItemId = item.ItemId;
+        line.ChangeItem(item.ItemId);   // 다른 품목으로 바꾸면 옛 판매 줄 이음과 창고를 비운다
         line.Spec = item.Spec ?? "";
         line.Unit = item.Unit;
-        line.UnitPrice = item.PurchasePrice;
+        line.UnitPrice = ReturnLineRule.UnitPrice(IsSalesReturn, item);
 
-        var hint = await HintService.GetAsync(PartnerId, item.ItemId, isPurchase: true);
+        var hint = await HintService.GetAsync(PartnerId, item.ItemId, isPurchase: !IsSalesReturn);
         if (hint?.PartnerSpecialPrice is { } sp)
         {
             line.UnitPrice = sp;

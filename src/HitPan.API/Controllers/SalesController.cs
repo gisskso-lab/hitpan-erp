@@ -89,6 +89,10 @@ public class SalesController : ControllerBase
             await _salesService.UpdateOrderAsync(id, request, tenantId, ct);
             return NoContent();
         }
+        catch (Exception ex) when (BusyDocument.IsDeadlock(ex))
+        {
+            return BadRequest(new { message = BusyDocument.Message });
+        }
         catch (InvalidOperationException ex)
         {
             // "찾을 수 없습니다"는 404, 그 외(draft 아님·품목 0)는 400.
@@ -368,6 +372,10 @@ public class SalesController : ControllerBase
             var (returnId, returnNo) = await _salesService.CreateSalesReturnAsync(request, tenantId, ct);
             return Ok(new { returnId, returnNo });
         }
+        catch (Exception ex) when (BusyDocument.IsDeadlock(ex))
+        {
+            return BadRequest(new { message = BusyDocument.Message });
+        }
         catch (InvalidOperationException ex)
         {
             return BadRequest(new { message = ex.Message });
@@ -393,6 +401,10 @@ public class SalesController : ControllerBase
         {
             await _salesService.UpdateSalesReturnAsync(id, request, tenantId, ct);
             return Ok();
+        }
+        catch (Exception ex) when (BusyDocument.IsDeadlock(ex))
+        {
+            return BadRequest(new { message = BusyDocument.Message });
         }
         // 20260825작12 — 생성과 대칭. 한쪽만 달면 "새로 만들면 되는데 고치면 500" 이 된다.
         catch (MySqlConnector.MySqlException ex) when (ex.Number is 1054 or 1146)
@@ -420,6 +432,10 @@ public class SalesController : ControllerBase
         {
             await _salesService.ConfirmSalesReturnAsync(id, tenantId, employeeId, ct);
             return Ok();
+        }
+        catch (Exception ex) when (BusyDocument.IsDeadlock(ex))
+        {
+            return BadRequest(new { message = BusyDocument.Message });
         }
         catch (InvalidOperationException ex)
         {

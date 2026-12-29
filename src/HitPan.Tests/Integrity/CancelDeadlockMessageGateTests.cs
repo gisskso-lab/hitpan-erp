@@ -24,6 +24,11 @@ public sealed class CancelDeadlockMessageGateTests
     [InlineData("purchase_return")]
     [InlineData("delivery_confirm")]
     [InlineData("receipt_confirm")]
+    [InlineData("delivery_confirm_deep")]
+    [InlineData("sales_return_create")]
+    [InlineData("sales_return_update")]
+    [InlineData("sales_return_confirm")]
+    [InlineData("order_update")]
     public async Task Deadlock_ReturnsPlainMessage(string kind)
     {
         var deadlock = Deadlock();
@@ -31,10 +36,15 @@ public sealed class CancelDeadlockMessageGateTests
         sales.Setup(x => x.CancelConfirmedDeliveryAsync("D", "T", null, It.IsAny<CancellationToken>())).ThrowsAsync(deadlock);
         sales.Setup(x => x.DeleteDeliveryAsync("D", "T", It.IsAny<CancellationToken>())).ThrowsAsync(deadlock);
         sales.Setup(x => x.CancelSalesReturnAsync("D", "T", null, It.IsAny<CancellationToken>())).ThrowsAsync(deadlock);
+        sales.Setup(x => x.CreateSalesReturnAsync(It.IsAny<HitPan.Application.DTOs.Sales.CreateSalesReturnRequest>(), "T", It.IsAny<CancellationToken>())).ThrowsAsync(deadlock);
+        sales.Setup(x => x.UpdateSalesReturnAsync("D", It.IsAny<HitPan.Application.DTOs.Sales.UpdateSalesReturnRequest>(), "T", It.IsAny<CancellationToken>())).ThrowsAsync(deadlock);
+        sales.Setup(x => x.ConfirmSalesReturnAsync("D", "T", null, It.IsAny<CancellationToken>())).ThrowsAsync(deadlock);
+        sales.Setup(x => x.UpdateOrderAsync("D", It.IsAny<HitPan.Application.DTOs.Sales.UpdateSalesOrderRequest>(), "T", It.IsAny<CancellationToken>())).ThrowsAsync(deadlock);
         var purchase = new Mock<IPurchaseService>();
         purchase.Setup(x => x.CancelPurchaseReturnAsync("D", "T", null, It.IsAny<CancellationToken>())).ThrowsAsync(deadlock);
-        // 확정은 원장을 EF 로 적어 같은 오류가 한 겹 싸여 온다.
-        var wrapped = new Microsoft.EntityFrameworkCore.DbUpdateException("save", deadlock);
+        // 확정은 원장을 EF 로 적어 같은 오류가 한 겹 싸여 온다. 그 바깥에 한 겹이 더 붙기도 한다.
+        Exception wrapped = new Microsoft.EntityFrameworkCore.DbUpdateException("save", deadlock);
+        if (kind == "delivery_confirm_deep") wrapped = new InvalidOperationException("transient", wrapped);
         sales.Setup(x => x.ConfirmDeliveryAsync("D", It.IsAny<HitPan.Application.DTOs.Sales.ConfirmDeliveryRequest>(), It.IsAny<CancellationToken>())).ThrowsAsync(wrapped);
         purchase.Setup(x => x.ConfirmReceiptAsync("D", It.IsAny<HitPan.Application.DTOs.Purchase.ConfirmReceiptRequest>(), It.IsAny<CancellationToken>())).ThrowsAsync(wrapped);
         var context = new ControllerContext { HttpContext = new DefaultHttpContext() };
@@ -47,7 +57,11 @@ public sealed class CancelDeadlockMessageGateTests
             "delivery" => await salesApi.CancelConfirmedDelivery("D", default),
             "delivery_delete" => await salesApi.DeleteDelivery("D", default),
             "sales_return" => await salesApi.CancelSalesReturn("D", default),
-            "delivery_confirm" => await salesApi.ConfirmDelivery("D", new(), default),
+            "sales_return_create" => await salesApi.CreateSalesReturn(new(), default),
+            "sales_return_update" => await salesApi.UpdateSalesReturn("D", new(), default),
+            "sales_return_confirm" => await salesApi.ConfirmSalesReturn("D", default),
+            "order_update" => await salesApi.UpdateOrder("D", new(), default),
+            "delivery_confirm" or "delivery_confirm_deep" => await salesApi.ConfirmDelivery("D", new(), default),
             "receipt_confirm" => await purchaseApi.ConfirmReceipt("D", new(), default),
             _ => await purchaseApi.CancelReturn("D", default),
         };

@@ -2057,7 +2057,9 @@ public class SalesService : ISalesService
         using var tx = _db.BeginTransaction();
         try
         {
-            await _db.ExecuteAsync(new CommandDefinition(updateSql,
+            // 20261229 — 머리가 안 바뀌었으면(그 사이 명세서가 확정돼 수주가 움직였으면) 줄도 건드리지 않는다.
+            //   전에는 줄을 지우고 나간 수량 0으로 다시 넣었다. 이 UPDATE 는 확정과 같은 자리(수주 머리)에서 한 줄로 선다.
+            var headerUpdated = await _db.ExecuteAsync(new CommandDefinition(updateSql,
                 new
                 {
                     OrderId = orderId,
@@ -2069,6 +2071,17 @@ public class SalesService : ISalesService
                     VatAmount = vatAmount
                 },
                 transaction: tx, cancellationToken: ct));
+            if (headerUpdated != 1) throw new InvalidOperationException(PurchaseService.DraftTakenMessage);
+
+            // 20261229 — 줄 번호를 물려준다. 새로 지으면 이미 만든 명세서가 가리키던 수주 줄이 사라져, 나간 수량이 오르지 않는다.
+            var oldLines = (await _db.QueryAsync<(string LineId, string ItemId)>(new CommandDefinition(
+                    "SELECT order_item_id AS LineId, item_id AS ItemId FROM sales_order_items WHERE order_id = @OrderId AND tenant_id = @TenantId",
+                    new { OrderId = orderId, TenantId = tenantId },
+                    transaction: tx, cancellationToken: ct)))
+                .Select(r => new DocumentLineLink.OldLine(r.LineId, r.ItemId, null))
+                .ToList();
+            var lineLinks = DocumentLineLink.Resolve(
+                oldLines, request.Items.Select(x => new DocumentLineLink.NewLine(null, x.ItemId)).ToList());
 
             // 기존 라인 전체 삭제 후 재INSERT (UpdateDeliveryAsync 라인 처리 패턴).
             await _db.ExecuteAsync(new CommandDefinition(
@@ -2076,8 +2089,9 @@ public class SalesService : ISalesService
                 new { OrderId = orderId, TenantId = tenantId },
                 transaction: tx, cancellationToken: ct));
 
-            foreach (var item in request.Items)
+            for (var i = 0; i < request.Items.Count; i++)
             {
+                var item = request.Items[i];
                 await _db.ExecuteAsync(new CommandDefinition(
                     """
                     INSERT INTO sales_order_items
@@ -2089,7 +2103,7 @@ public class SalesService : ISalesService
                     """,
                     new
                     {
-                        OrderItemId = Guid.NewGuid().ToString(),
+                        OrderItemId = lineLinks[i].LineId ?? Guid.NewGuid().ToString(),
                         OrderId = orderId,
                         TenantId = tenantId,
                         ItemId = item.ItemId,
@@ -2530,120 +2544,88 @@ public class SalesService : ISalesService
         //   ⚠️ 철자 주의 — sales_returns 는 'canceled'(l 하나)로 저장한다(:2508).
         //      같은 파일의 sales_deliveries 는 'cancelled'(l 둘)라 옆줄을 보고 복사하면
         //      이 검사가 영원히 안 걸린다. 막는 척하면서 아무것도 안 막는다.
-        if (!string.IsNullOrWhiteSpace(request.DeliveryId))
-        {
-            // 판매수량(품목별) — 원 거래명세서가 실제로 나간 양
-            var soldRows = await _db.QueryAsync<(string ItemId, decimal Qty)>(new CommandDefinition(
-                """
-                SELECT sdi.item_id AS ItemId, COALESCE(SUM(sdi.qty),0) AS Qty
-                  FROM sales_delivery_items sdi
-                 WHERE sdi.delivery_id=@Did AND sdi.tenant_id=@Tid
-                 GROUP BY sdi.item_id
-                """,
-                new { Did = request.DeliveryId, Tid = tenantId }, cancellationToken: ct));
-
-            // 기반품수량(품목별) — 취소·삭제분은 다시 반품할 수 있어야 하므로 뺀다
-            var returnedRows = await _db.QueryAsync<(string ItemId, decimal Qty)>(new CommandDefinition(
-                """
-                SELECT sri.item_id AS ItemId, COALESCE(SUM(sri.qty),0) AS Qty
-                  FROM sales_return_items sri
-                  JOIN sales_returns sr ON sr.return_id = sri.return_id AND sr.tenant_id = sri.tenant_id
-                 WHERE sr.delivery_id=@Did AND sr.tenant_id=@Tid
-                   AND sr.is_deleted=0 AND sr.status <> 'canceled'
-                 GROUP BY sri.item_id
-                """,
-                new { Did = request.DeliveryId, Tid = tenantId }, cancellationToken: ct));
-
-            var sold = soldRows.ToDictionary(r => r.ItemId, r => r.Qty);
-            var returned = returnedRows.ToDictionary(r => r.ItemId, r => r.Qty);
-
-            foreach (var line in request.Items)
-            {
-                if (string.IsNullOrWhiteSpace(line.ItemId)) continue;
-
-                var soldQty = sold.TryGetValue(line.ItemId, out var s) ? s : 0m;
-                var doneQty = returned.TryGetValue(line.ItemId, out var d) ? d : 0m;
-                var remain = soldQty - doneQty;
-
-                if (line.Qty > remain)
-                {
-                    // 🔴 작8 교훈: 막는 것 ≠ 알려주는 것.
-                    //   얼마가 남았는지 말해주지 않으면 담당자는 몇 번이고 다시 시도한다.
-                    var itemName = await _db.QueryFirstOrDefaultAsync<string?>(new CommandDefinition(
-                        "SELECT item_name FROM items WHERE item_id=@Iid AND tenant_id=@Tid",
-                        new { Iid = line.ItemId, Tid = tenantId }, cancellationToken: ct)) ?? line.ItemId;
-
-                    throw new InvalidOperationException(
-                        remain <= 0
-                            ? $"[{itemName}] 은(는) 이미 전량 반품되었습니다(판매 {soldQty:0.##} · 반품 {doneQty:0.##})."
-                            : $"[{itemName}] 반품 가능 수량을 넘었습니다. 판매 {soldQty:0.##} · 기반품 {doneQty:0.##} · 잔량 {remain:0.##} (요청 {line.Qty:0.##})");
-                }
-            }
-        }
+        //   20261229 결함 39 — 이 검사는 EnsureWithinDeliveryQtyAsync 로 옮겨 저장 · 수정 · 확정이 같이 쓴다.
 
         // 20260827작9 W2-b — 채번 일자는 업무일(KST). 종전 DateTime.UtcNow 는 KST 09시 이전에
         //   전날 날짜로 채번해 전표 일자와 번호의 날짜가 하루 어긋났다. 매입은 이미 BusinessDate(작18 W4).
         var returnDate = request.ReturnDate == default ? BusinessDate.Today : request.ReturnDate.Date;
-
-        // 🔴 20260827작9 W1 — prefix 를 '반-' 으로 바꾼다(사장님 지시: "반품전표 : 반-(전표번호)").
-        //   종전 '매출반품-20260827-001' 은 25자인데 sales_returns.return_no 는 varchar(20) 이고
-        //   이 배포는 STRICT_TRANS_TABLES 라(ApprovalService.cs:118) ERROR 1406 으로 저장이 터졌다.
-        //   '반-20260827-001' = 18자. 매입 '매반-'(19자)과 나란하다.
-        // 🔴 W2 — COUNT+1 → MAX+1. DocumentNumberHelper 주석이 COUNT+1 을 "진범"으로 지목했다
-        //   (4/28 자동사슬 174건 중 71건 원장누락). 소프트삭제 시 COUNT 가 줄어 이미 쓴 번호를
-        //   재발급하는 것이 더 큰 위험이다 — 사장님: "사슬동작중 중복생성 절대금지".
-        var prefix = $"반-{returnDate:yyyyMMdd}-";
-        var returnNo = await DocumentNumberHelper.NextNumberAsync(
-            _db, tenantId, "sales_returns", "return_no", prefix, ct);
-        var returnId = Guid.NewGuid().ToString();
-
-        decimal totalAmount = 0, totalVat = 0;
-        foreach (var it in request.Items) { totalAmount += it.SupplyAmount; totalVat += it.VatAmount; }
-
-        await _db.ExecuteAsync(new CommandDefinition(
-            @"INSERT INTO sales_returns (return_id, tenant_id, return_no, delivery_id, partner_id,
-                return_date, status, total_amount, vat_amount, memo,
-                return_reason, return_reason_memo, created_at, created_by, updated_at, is_deleted)
-              VALUES (@ReturnId, @Tid, @ReturnNo, @DeliveryId, @PartnerId,
-                @ReturnDate, 'draft', @Total, @Vat, @Memo,
-                @ReturnReason, @ReturnReasonMemo, NOW(6), @CreatedBy, NOW(6), 0)",
-            new
-            {
-                ReturnId = returnId, Tid = tenantId, ReturnNo = returnNo,
-                DeliveryId = request.DeliveryId, PartnerId = request.PartnerId,
-                ReturnDate = returnDate, Total = totalAmount, Vat = totalVat, Memo = request.Memo,
-                // sales_returns.return_reason 는 NOT NULL DEFAULT 'customer_return'(매입반품과 달리 NOT NULL).
-                // 화면이 사유를 안 보내면 NULL→1048(500)이 나므로 DDL DEFAULT 와 동일 값으로 폴백(14차 P1 봉합).
-                ReturnReason = request.ReturnReason ?? "customer_return", ReturnReasonMemo = request.ReturnReasonMemo
-                ,
-                // 20260825작5: 전표 작성자 기록 (created_by = user_id 체계, 사장님 결재).
-                CreatedBy = _currentTenant.UserId
-            }, cancellationToken: ct));
-
-        // 🔴 20260825작12 — 쓰는 자리도 막는다. 작10 은 읽는 자리만 막았다.
-        //   컬럼이 없는 DB 에서는 is_loss 를 빼고 넣는다(기본 0 = 정상품과 같다).
-        //   로스 기능을 끄는 게 아니다 — 컬럼이 생기면 그대로 저장된다(헌법 #20).
+        await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tenantId, returnDate, ct);        // 결함 60
+        await NormalizeSalesReturnVatAsync(tenantId, request.DeliveryId, request.Items, ct);    // 결함 49
         var hasLoss = await HasSalesReturnLossColumnAsync(ct).ConfigureAwait(false);
-        var lossCol = hasLoss ? ", is_loss" : "";
-        var lossVal = hasLoss ? ", @IsLoss" : "";
-        foreach (var it in request.Items)
+
+        // 20261229 결함 39 — 머리와 줄을 한 거래로 묶는다. 원 거래명세서를 먼저 잠그고 상태와 남은 수량을 본다.
+        using var tx = _db.BeginTransaction();
+        try
         {
+            await LockReturnSourceAsync(_db, tx, tenantId, request.DeliveryId, "FOR UPDATE", ct);
+            await EnsureWithinDeliveryQtyAsync(_db, tx, tenantId, request.DeliveryId,
+                request.Items.Select(x => (x.ItemId, x.DeliveryItemId, x.Qty)), selfReturnId: null, ct);
+
+            // 🔴 20260827작9 W1 — prefix 를 '반-' 으로 바꾼다(사장님 지시: "반품전표 : 반-(전표번호)").
+            //   종전 '매출반품-20260827-001' 은 25자인데 sales_returns.return_no 는 varchar(20) 이고
+            //   이 배포는 STRICT_TRANS_TABLES 라(ApprovalService.cs:118) ERROR 1406 으로 저장이 터졌다.
+            //   '반-20260827-001' = 18자. 매입 '매반-'(19자)과 나란하다.
+            // 🔴 W2 — COUNT+1 → MAX+1. DocumentNumberHelper 주석이 COUNT+1 을 "진범"으로 지목했다
+            //   (4/28 자동사슬 174건 중 71건 원장누락). 소프트삭제 시 COUNT 가 줄어 이미 쓴 번호를
+            //   재발급하는 것이 더 큰 위험이다 — 사장님: "사슬동작중 중복생성 절대금지".
+            var prefix = $"반-{returnDate:yyyyMMdd}-";
+            var returnNo = await DocumentNumberHelper.NextNumberAsync(
+                _db, tenantId, "sales_returns", "return_no", prefix, ct, tx);
+            var returnId = Guid.NewGuid().ToString();
+
+            decimal totalAmount = 0, totalVat = 0;
+            foreach (var it in request.Items) { totalAmount += it.SupplyAmount; totalVat += it.VatAmount; }
+
             await _db.ExecuteAsync(new CommandDefinition(
-                $@"INSERT INTO sales_return_items (return_item_id, return_id, tenant_id, delivery_item_id,
-                    item_id, qty, unit_price, original_unit_price, supply_amount, vat_amount, warehouse_id{lossCol})
-                  VALUES (UUID(), @ReturnId, @Tid, @DeliveryItemId, @ItemId, @Qty, @Price, @OrigPrice, @Supply, @Vat, @Wh{lossVal})",
+                @"INSERT INTO sales_returns (return_id, tenant_id, return_no, delivery_id, partner_id,
+                    return_date, status, total_amount, vat_amount, memo,
+                    return_reason, return_reason_memo, created_at, created_by, updated_at, is_deleted)
+                  VALUES (@ReturnId, @Tid, @ReturnNo, @DeliveryId, @PartnerId,
+                    @ReturnDate, 'draft', @Total, @Vat, @Memo,
+                    @ReturnReason, @ReturnReasonMemo, NOW(6), @CreatedBy, NOW(6), 0)",
                 new
                 {
-                    ReturnId = returnId, Tid = tenantId, DeliveryItemId = it.DeliveryItemId,
-                    ItemId = it.ItemId, Qty = it.Qty, Price = it.UnitPrice,
-                    OrigPrice = it.OriginalUnitPrice ?? it.UnitPrice,
-                    Supply = it.SupplyAmount, Vat = it.VatAmount, Wh = it.WarehouseId,
-                    // 20260825작6: 파손 로스 여부 — 확정 시 재고 반영을 가른다.
-                    IsLoss = it.IsLoss
-                }, cancellationToken: ct));
-        }
+                    ReturnId = returnId, Tid = tenantId, ReturnNo = returnNo,
+                    DeliveryId = request.DeliveryId, PartnerId = request.PartnerId,
+                    ReturnDate = returnDate, Total = totalAmount, Vat = totalVat, Memo = request.Memo,
+                    // sales_returns.return_reason 는 NOT NULL DEFAULT 'customer_return'(매입반품과 달리 NOT NULL).
+                    // 화면이 사유를 안 보내면 NULL→1048(500)이 나므로 DDL DEFAULT 와 동일 값으로 폴백(14차 P1 봉합).
+                    ReturnReason = request.ReturnReason ?? "customer_return", ReturnReasonMemo = request.ReturnReasonMemo
+                    ,
+                    // 20260825작5: 전표 작성자 기록 (created_by = user_id 체계, 사장님 결재).
+                    CreatedBy = _currentTenant.UserId
+                }, transaction: tx, cancellationToken: ct));
 
-        return (returnId, returnNo);
+            // 🔴 20260825작12 — 쓰는 자리도 막는다. 작10 은 읽는 자리만 막았다.
+            //   컬럼이 없는 DB 에서는 is_loss 를 빼고 넣는다(기본 0 = 정상품과 같다).
+            //   로스 기능을 끄는 게 아니다 — 컬럼이 생기면 그대로 저장된다(헌법 #20).
+            var lossCol = hasLoss ? ", is_loss" : "";
+            var lossVal = hasLoss ? ", @IsLoss" : "";
+            foreach (var it in request.Items)
+            {
+                await _db.ExecuteAsync(new CommandDefinition(
+                    $@"INSERT INTO sales_return_items (return_item_id, return_id, tenant_id, delivery_item_id,
+                        item_id, qty, unit_price, original_unit_price, supply_amount, vat_amount, warehouse_id{lossCol})
+                      VALUES (UUID(), @ReturnId, @Tid, @DeliveryItemId, @ItemId, @Qty, @Price, @OrigPrice, @Supply, @Vat, @Wh{lossVal})",
+                    new
+                    {
+                        ReturnId = returnId, Tid = tenantId, DeliveryItemId = it.DeliveryItemId,
+                        ItemId = it.ItemId, Qty = it.Qty, Price = it.UnitPrice,
+                        OrigPrice = it.OriginalUnitPrice ?? it.UnitPrice,
+                        Supply = it.SupplyAmount, Vat = it.VatAmount, Wh = it.WarehouseId,
+                        // 20260825작6: 파손 로스 여부 — 확정 시 재고 반영을 가른다.
+                        IsLoss = it.IsLoss
+                    }, transaction: tx, cancellationToken: ct));
+            }
+
+            tx.Commit();
+            return (returnId, returnNo);
+        }
+        catch (Exception)
+        {
+            try { tx.Rollback(); } catch (Exception rbex) { Console.Error.WriteLine($"[SalesService] rollback failed: {rbex.Message}"); }
+            throw;
+        }
     }
 
     public async Task UpdateSalesReturnAsync(
@@ -2660,7 +2642,7 @@ public class SalesService : ISalesService
         }
 
         var current = await _db.QueryFirstOrDefaultAsync<dynamic>(new CommandDefinition(
-            "SELECT return_id, status FROM sales_returns WHERE return_id=@Id AND tenant_id=@Tid AND is_deleted=0",
+            "SELECT return_id, status, delivery_id, return_date FROM sales_returns WHERE return_id=@Id AND tenant_id=@Tid AND is_deleted=0",
             new { Id = returnId, Tid = tenantId }, cancellationToken: ct))
             ?? throw new InvalidOperationException("반품 문서를 찾을 수 없습니다.");
 
@@ -2668,63 +2650,198 @@ public class SalesService : ISalesService
         if (!string.Equals(status, "draft", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException($"draft 상태만 수정 가능합니다. (현재: {status})");
 
-        // 🔴 W-G1-51 후1 E13 — 이 길은 트랜잭션 없이 머리 UPDATE → 줄 DELETE → INSERT 라
-        //   반드시 머리 UPDATE 앞에서 본다(거절되면 머리 · 기존 줄 그대로).
+        // 🔴 W-G1-51 후1 E13 — 머리 UPDATE 앞에서 본다(거절되면 머리 · 기존 줄 그대로).
+        //   20261229 결함 39 부터 머리 UPDATE → 줄 DELETE → INSERT 는 한 거래다.
         await ItemTenantGuard.EnsureItemsBelongToTenantAsync(
             _db, tenantId, request.Items.Select(x => x.ItemId), null, ct);
 
         var returnDate = request.ReturnDate == default ? BusinessDate.Today : request.ReturnDate.Date;
+        await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tenantId, (DateTime)current.return_date, ct);   // 결함 60 — 옛 날짜
+        await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tenantId, returnDate, ct);                      // 새 날짜
+        // 화면이 원 거래명세서를 안 보내면 전표에 적힌 것을 본다.
+        var deliveryId = string.IsNullOrWhiteSpace(request.DeliveryId) ? (string?)current.delivery_id : request.DeliveryId;
+        await NormalizeSalesReturnVatAsync(tenantId, deliveryId, request.Items, ct);   // 결함 49
+        var hasLossU = await HasSalesReturnLossColumnAsync(ct).ConfigureAwait(false);
         decimal totalAmount = 0, totalVat = 0;
         foreach (var it in request.Items) { totalAmount += it.SupplyAmount; totalVat += it.VatAmount; }
 
-        await _db.ExecuteAsync(new CommandDefinition(
-            // 20260825작7: delivery_id 를 함께 갱신한다.
-            //   종전엔 이 SET 에 delivery_id 가 없어서, 불러온 반품확인서를 한 번만 더 고쳐 저장하면
-            //   원 거래명세서 연결이 조용히 끊겼다(생성은 넣는데 수정이 안 넣던 비대칭).
-            //   COALESCE 로 감싼 이유 — 화면이 값을 안 보내는 옛 경로에서 기존 링크를 지워버리면 안 된다.
-            //   화면이 링크를 지우려면 빈 문자열이 아니라 별도 해제 동작을 두는 게 맞다(헌법 #1).
-            @"UPDATE sales_returns
-              SET partner_id=@PartnerId, return_date=@ReturnDate,
-                  delivery_id=COALESCE(@DeliveryId, delivery_id),
-                  total_amount=@Total, vat_amount=@Vat, memo=@Memo,
-                  return_reason=@ReturnReason, return_reason_memo=@ReturnReasonMemo, updated_at=NOW(6)
-              WHERE return_id=@Id AND tenant_id=@Tid AND status='draft'",
-            new
-            {
-                Id = returnId, Tid = tenantId, PartnerId = request.PartnerId, ReturnDate = returnDate,
-                DeliveryId = string.IsNullOrWhiteSpace(request.DeliveryId) ? null : request.DeliveryId,
-                Total = totalAmount, Vat = totalVat, Memo = request.Memo,
-                // sales_returns.return_reason 는 NOT NULL DEFAULT 'customer_return'(매입반품과 달리 NOT NULL).
-                // 화면이 사유를 안 보내면 NULL→1048(500)이 나므로 DDL DEFAULT 와 동일 값으로 폴백(14차 P1 봉합).
-                ReturnReason = request.ReturnReason ?? "customer_return", ReturnReasonMemo = request.ReturnReasonMemo
-            }, cancellationToken: ct));
-
-        await _db.ExecuteAsync(new CommandDefinition(
-            "DELETE FROM sales_return_items WHERE return_id=@Id AND tenant_id=@Tid",
-            new { Id = returnId, Tid = tenantId }, cancellationToken: ct));
-
-        // 🔴 20260825작12 — 생성과 **대칭**으로 막는다.
-        //   작7 의 교훈: 생성은 넣고 수정은 안 넣으면 두 번째 저장에서 조용히 어긋난다.
-        //   여기서도 한쪽만 막으면 "새로 만들면 되는데 고치면 500" 이 된다.
-        var hasLossU = await HasSalesReturnLossColumnAsync(ct).ConfigureAwait(false);
-        var lossColU = hasLossU ? ", is_loss" : "";
-        var lossValU = hasLossU ? ", @IsLoss" : "";
-        foreach (var it in request.Items)
+        using var tx = _db.BeginTransaction();
+        try
         {
-            await _db.ExecuteAsync(new CommandDefinition(
-                $@"INSERT INTO sales_return_items (return_item_id, return_id, tenant_id, delivery_item_id,
-                    item_id, qty, unit_price, original_unit_price, supply_amount, vat_amount, warehouse_id{lossColU})
-                  VALUES (UUID(), @ReturnId, @Tid, @DeliveryItemId, @ItemId, @Qty, @Price, @OrigPrice, @Supply, @Vat, @Wh{lossValU})",
+            // 결함 39 — 잠그는 차례는 저장 · 확정과 같게 「원 거래명세서 → 반품 머리」다.
+            await LockReturnSourceAsync(_db, tx, tenantId, deliveryId, "FOR UPDATE", ct);
+            var headerUpdated = await _db.ExecuteAsync(new CommandDefinition(
+                // 20260825작7: delivery_id 를 함께 갱신한다.
+                //   종전엔 이 SET 에 delivery_id 가 없어서, 불러온 반품확인서를 한 번만 더 고쳐 저장하면
+                //   원 거래명세서 연결이 조용히 끊겼다(생성은 넣는데 수정이 안 넣던 비대칭).
+                //   COALESCE 로 감싼 이유 — 화면이 값을 안 보내는 옛 경로에서 기존 링크를 지워버리면 안 된다.
+                //   화면이 링크를 지우려면 빈 문자열이 아니라 별도 해제 동작을 두는 게 맞다(헌법 #1).
+                @"UPDATE sales_returns
+                  SET partner_id=@PartnerId, return_date=@ReturnDate,
+                      delivery_id=COALESCE(@DeliveryId, delivery_id),
+                      total_amount=@Total, vat_amount=@Vat, memo=@Memo,
+                      return_reason=@ReturnReason, return_reason_memo=@ReturnReasonMemo, updated_at=NOW(6)
+                  WHERE return_id=@Id AND tenant_id=@Tid AND status='draft'",
                 new
                 {
-                    ReturnId = returnId, Tid = tenantId, DeliveryItemId = it.DeliveryItemId,
-                    ItemId = it.ItemId, Qty = it.Qty, Price = it.UnitPrice,
-                    OrigPrice = it.OriginalUnitPrice ?? it.UnitPrice,
-                    Supply = it.SupplyAmount, Vat = it.VatAmount, Wh = it.WarehouseId,
-                    // 20260825작6: 파손 로스 여부 — 확정 시 재고 반영을 가른다.
-                    IsLoss = it.IsLoss
-                }, cancellationToken: ct));
+                    Id = returnId, Tid = tenantId, PartnerId = request.PartnerId, ReturnDate = returnDate,
+                    DeliveryId = string.IsNullOrWhiteSpace(deliveryId) ? null : deliveryId,
+                    Total = totalAmount, Vat = totalVat, Memo = request.Memo,
+                    // sales_returns.return_reason 는 NOT NULL DEFAULT 'customer_return'(매입반품과 달리 NOT NULL).
+                    // 화면이 사유를 안 보내면 NULL→1048(500)이 나므로 DDL DEFAULT 와 동일 값으로 폴백(14차 P1 봉합).
+                    ReturnReason = request.ReturnReason ?? "customer_return", ReturnReasonMemo = request.ReturnReasonMemo
+                }, transaction: tx, cancellationToken: ct));
+            if (headerUpdated != 1) throw new InvalidOperationException(PurchaseService.DraftTakenMessage);
+
+            await EnsureWithinDeliveryQtyAsync(_db, tx, tenantId, deliveryId,
+                request.Items.Select(x => (x.ItemId, x.DeliveryItemId, x.Qty)), returnId, ct);
+
+            await _db.ExecuteAsync(new CommandDefinition(
+                "DELETE FROM sales_return_items WHERE return_id=@Id AND tenant_id=@Tid",
+                new { Id = returnId, Tid = tenantId }, transaction: tx, cancellationToken: ct));
+
+            // 🔴 20260825작12 — 생성과 **대칭**으로 막는다.
+            //   작7 의 교훈: 생성은 넣고 수정은 안 넣으면 두 번째 저장에서 조용히 어긋난다.
+            //   여기서도 한쪽만 막으면 "새로 만들면 되는데 고치면 500" 이 된다.
+            var lossColU = hasLossU ? ", is_loss" : "";
+            var lossValU = hasLossU ? ", @IsLoss" : "";
+            foreach (var it in request.Items)
+            {
+                await _db.ExecuteAsync(new CommandDefinition(
+                    $@"INSERT INTO sales_return_items (return_item_id, return_id, tenant_id, delivery_item_id,
+                        item_id, qty, unit_price, original_unit_price, supply_amount, vat_amount, warehouse_id{lossColU})
+                      VALUES (UUID(), @ReturnId, @Tid, @DeliveryItemId, @ItemId, @Qty, @Price, @OrigPrice, @Supply, @Vat, @Wh{lossValU})",
+                    new
+                    {
+                        ReturnId = returnId, Tid = tenantId, DeliveryItemId = it.DeliveryItemId,
+                        ItemId = it.ItemId, Qty = it.Qty, Price = it.UnitPrice,
+                        OrigPrice = it.OriginalUnitPrice ?? it.UnitPrice,
+                        Supply = it.SupplyAmount, Vat = it.VatAmount, Wh = it.WarehouseId,
+                        // 20260825작6: 파손 로스 여부 — 확정 시 재고 반영을 가른다.
+                        IsLoss = it.IsLoss
+                    }, transaction: tx, cancellationToken: ct));
+            }
+
+            tx.Commit();
         }
+        catch (Exception)
+        {
+            try { tx.Rollback(); } catch (Exception rbex) { Console.Error.WriteLine($"[SalesService] rollback failed: {rbex.Message}"); }
+            throw;
+        }
+    }
+
+    /// <summary>반품의 원 거래명세서를 잠그고 「확정」인지 본다(20261229 결함 39). 취소됐거나 확정 전이면 거절한다. 원 거래명세서가 없는 반품은 지나간다.</summary>
+    /// <remarks>
+    /// 거래의 첫 문장으로 부른다. 매출취소도 거래명세서 머리를 먼저 쥐므로 둘 가운데 늦은 쪽이 바뀐 상태를 보고 멈춘다.
+    /// 저장 · 수정은 <c>FOR UPDATE</c> 로 한 사람씩 남은 수량을 센다. 확정은 <c>LOCK IN SHARE MODE</c> 면 된다 —
+    /// 매출취소가 잔액을 다시 셀 때 같은 업체의 명세서를 함께 잠가 읽으므로, 확정이 혼자 쥐면 창고 재고를 두고 서로를 기다릴 수 있다.
+    /// </remarks>
+    private static async Task LockReturnSourceAsync(
+        IDbConnection conn, IDbTransaction? tx, string tenantId, string? deliveryId, string lockClause, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(deliveryId)) return;
+        var status = await conn.ExecuteScalarAsync<string?>(new CommandDefinition(
+            $"SELECT status FROM sales_deliveries WHERE delivery_id=@Did AND tenant_id=@Tid AND is_deleted=0 {lockClause}",
+            new { Did = deliveryId, Tid = tenantId }, transaction: tx, cancellationToken: ct));
+        if (!string.Equals(status, "confirmed", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("원 거래명세서가 확정 상태가 아니어서 반품할 수 없습니다. 거래명세서가 취소되었거나 아직 확정 전인지 확인해 주세요.");
+    }
+
+    /// <summary>
+    /// 이 거래명세서에서 더 반품할 수 있는 수량을 넘는지 본다(20261229 결함 39). 저장 · 수정 · 확정이 같이 쓴다.
+    /// </summary>
+    /// <remarks>
+    /// 품목마다 「판 수량 − 취소 안 된 다른 반품 수량」을 합쳐서 보고(대표 결재 6), 판매 줄과 이어진 반품 줄은 그 줄의 수량으로 한 번 더 본다.
+    /// 같은 품목 두 줄을 한 줄씩 따로 보면 6 + 5 가 10 을 지나간다.
+    /// </remarks>
+    private static async Task EnsureWithinDeliveryQtyAsync(
+        IDbConnection conn, IDbTransaction? tx, string tenantId, string? deliveryId,
+        IEnumerable<(string ItemId, string? DeliveryItemId, decimal Qty)> lines, string? selfReturnId, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(deliveryId)) return;
+
+        var arg = new { Did = deliveryId, Tid = tenantId, Self = selfReturnId ?? string.Empty };
+        var sold = (await conn.QueryAsync<ReturnQtyRow>(new CommandDefinition(
+            """
+            SELECT delivery_item_id AS LineId, COALESCE(item_id, '') AS ItemId, qty AS Qty
+              FROM sales_delivery_items
+             WHERE delivery_id=@Did AND tenant_id=@Tid
+            """, arg, transaction: tx, cancellationToken: ct))).ToList();
+        // ⚠️ 철자 — sales_returns 는 'canceled'(l 하나)다. sales_deliveries 의 'cancelled' 와 다르다.
+        var returned = (await conn.QueryAsync<ReturnQtyRow>(new CommandDefinition(
+            """
+            SELECT sri.delivery_item_id AS LineId, sri.item_id AS ItemId, sri.qty AS Qty
+              FROM sales_return_items sri
+              JOIN sales_returns sr ON sr.return_id = sri.return_id AND sr.tenant_id = sri.tenant_id
+             WHERE sr.delivery_id=@Did AND sr.tenant_id=@Tid
+               AND sr.is_deleted=0 AND sr.status <> 'canceled' AND sr.return_id <> @Self
+            """, arg, transaction: tx, cancellationToken: ct))).ToList();
+        var wanted = lines.Where(x => !string.IsNullOrWhiteSpace(x.ItemId))
+            .Select(x => new ReturnQtyRow { ItemId = x.ItemId.Trim(), LineId = x.DeliveryItemId, Qty = x.Qty }).ToList();
+
+        static bool Same(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+        foreach (var group in wanted.GroupBy(x => x.ItemId, StringComparer.OrdinalIgnoreCase))
+        {
+            await ThrowIfOverAsync(group.Key, x => Same(x.ItemId, group.Key));
+        }
+
+        foreach (var line in sold.Where(s => wanted.Any(x => Same(x.LineId, s.LineId) && Same(x.ItemId, s.ItemId))))
+        {
+            await ThrowIfOverAsync(line.ItemId, x => Same(x.LineId, line.LineId) && Same(x.ItemId, line.ItemId));
+        }
+
+        async Task ThrowIfOverAsync(string itemId, Func<ReturnQtyRow, bool> match)
+        {
+            var soldQty = sold.Where(match).Sum(x => x.Qty);
+            var doneQty = returned.Where(match).Sum(x => x.Qty);
+            var askQty = wanted.Where(match).Sum(x => x.Qty);
+            var remain = soldQty - doneQty;
+            if (askQty <= remain) return;
+
+            // 🔴 작8 교훈: 막는 것 ≠ 알려주는 것. 얼마가 남았는지 말해 준다.
+            var itemName = await conn.QueryFirstOrDefaultAsync<string?>(new CommandDefinition(
+                "SELECT item_name FROM items WHERE item_id=@Iid AND tenant_id=@Tid",
+                new { Iid = itemId, Tid = tenantId }, transaction: tx, cancellationToken: ct)) ?? itemId;
+            throw new InvalidOperationException(
+                remain <= 0
+                    ? $"[{itemName}] 은(는) 이미 전량 반품되었습니다(판매 {soldQty:0.##} · 반품 {doneQty:0.##})."
+                    : $"[{itemName}] 반품 가능 수량을 넘었습니다. 판매 {soldQty:0.##} · 기반품 {doneQty:0.##} · 잔량 {remain:0.##} (요청 {askQty:0.##})");
+        }
+    }
+
+    private sealed class ReturnQtyRow
+    {
+        public string? LineId { get; init; }
+        public string ItemId { get; init; } = string.Empty;
+        public decimal Qty { get; init; }
+    }
+
+    /// <summary>판매반품 줄의 세금을 바로잡는다(20261229 결함 49). 원 거래명세서의 그 줄(없으면 같은 품목 합)이 낸 비율, 원 거래가 없으면 품목의 세금 구분을 따른다.</summary>
+    private async Task NormalizeSalesReturnVatAsync(
+        string tenantId, string? deliveryId, List<CreateSalesReturnItemRequest> items, CancellationToken ct)
+    {
+        var rows = new List<(string LineId, string ItemId, decimal Supply, decimal Vat)>();
+        if (!string.IsNullOrWhiteSpace(deliveryId))
+        {
+            rows = (await _db.QueryAsync<(string, string, decimal, decimal)>(new CommandDefinition(
+                """
+                SELECT delivery_item_id, item_id, supply_amount, vat_amount FROM sales_delivery_items
+                 WHERE delivery_id=@Did AND tenant_id=@Tid AND item_id IS NOT NULL
+                """,
+                new { Did = deliveryId, Tid = tenantId }, cancellationToken: ct))).ToList();
+        }
+
+        var vats = await LineTaxNormalizer.NormalizeVatAsync(_db, null, tenantId, items.Select(x =>
+        {
+            var sameItem = rows.Where(r => string.Equals(r.ItemId, x.ItemId, StringComparison.OrdinalIgnoreCase)).ToList();
+            var origin = sameItem.Where(r => string.Equals(r.LineId, x.DeliveryItemId, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (origin.Count == 0) origin = sameItem;
+            return origin.Count == 0
+                ? new LineTaxInput(x.ItemId, x.SupplyAmount, x.VatAmount)
+                : new LineTaxInput(x.ItemId, x.SupplyAmount, x.VatAmount, origin.Sum(r => r.Supply), origin.Sum(r => r.Vat));
+        }).ToList(), ct);
+        for (var i = 0; i < items.Count; i++) items[i].VatAmount = vats[i];
     }
 
     /// <summary>
@@ -2822,8 +2939,10 @@ public class SalesService : ISalesService
     // 매입반품 ConfirmPurchaseReturnAsync의 거울 — move_type out→in, RecordPurchaseReturn→RecordSalesDeliveryCancel.
     public async Task ConfirmSalesReturnAsync(string returnId, string tenantId, string? employeeId, CancellationToken ct = default)
     {
+        const string headerSql =
+            "SELECT return_id, delivery_id, partner_id, return_date, status, return_no, total_amount, vat_amount FROM sales_returns WHERE return_id=@Id AND tenant_id=@Tid AND is_deleted=0";
         var header = await _db.QueryFirstOrDefaultAsync<dynamic>(new CommandDefinition(
-            "SELECT return_id, partner_id, return_date, status, return_no, total_amount, vat_amount FROM sales_returns WHERE return_id=@Id AND tenant_id=@Tid AND is_deleted=0",
+            headerSql,
             new { Id = returnId, Tid = tenantId }, cancellationToken: ct))
             ?? throw new InvalidOperationException("반품 문서를 찾을 수 없습니다.");
 
@@ -2867,21 +2986,42 @@ public class SalesService : ISalesService
         //      마이그가 늦게 도착한 DB 에서도 반품확정 자체는 되게 한다(헌법 #20 — 흐름은 안 끊는다).
         var hasLossColumn = await HasSalesReturnLossColumnAsync(ct).ConfigureAwait(false);
         var lossSelect = hasLossColumn ? "is_loss" : "0 AS is_loss";
-        var items = (await _db.QueryAsync<dynamic>(new CommandDefinition(
-            // 20260825작6: is_loss 를 함께 읽는다 — 파손품은 재고에 넣지 않는다.
-            $"SELECT item_id, qty, unit_price, supply_amount, warehouse_id, {lossSelect} FROM sales_return_items WHERE return_id=@Id AND tenant_id=@Tid",
-            new { Id = returnId, Tid = tenantId }, cancellationToken: ct))).ToList();
-
-        var returnNo = (string)header.return_no;
-        var partnerId = (string)header.partner_id;
-        var totalAmount = (decimal)header.total_amount;
-        var vatAmount = (decimal)header.vat_amount;
+        string returnNo;
+        decimal totalAmount, vatAmount;
 
         using var tx = await _unitOfWork.BeginTransactionAsync(ct);
         try
         {
             var conn = _unitOfWork.GetDbConnection();
             var dbTx = tx.DbTransaction;
+
+            // 0) 20261229 결함 39 — 원 거래명세서를 먼저 잠가 「확정」인지 보고, 이어서 이 반품을 「임시저장 → 확정」으로 바꿔 차지한다.
+            //    매출취소가 끼어들면 둘 가운데 늦은 쪽이 멈춘다. 고쳐 저장 · 삭제 · 두 번째 확정도 여기서 한 줄로 선다.
+            var sourceId = (string?)header.delivery_id;
+            await LockReturnSourceAsync(conn, dbTx, tenantId, sourceId, "LOCK IN SHARE MODE", ct);
+            var claimed = await conn.ExecuteAsync(new CommandDefinition(
+                "UPDATE sales_returns SET status='confirmed', updated_at=NOW(6) WHERE return_id=@Id AND tenant_id=@Tid AND status='draft' AND is_deleted=0",
+                new { Id = returnId, Tid = tenantId }, transaction: dbTx, cancellationToken: ct));
+            if (claimed == 0) throw new InvalidOperationException(PurchaseService.DraftTakenMessage);
+
+            //    머리와 줄은 차지한 뒤에 다시 읽는다. 그 사이 원 거래명세서가 바뀌었으면 잠근 것과 다르므로 멈춘다.
+            header = await conn.QueryFirstAsync<dynamic>(new CommandDefinition(
+                headerSql, new { Id = returnId, Tid = tenantId }, transaction: dbTx, cancellationToken: ct));
+            if (!string.Equals(sourceId ?? "", (string?)header.delivery_id ?? "", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException(PurchaseService.DraftTakenMessage);
+            var items = (await conn.QueryAsync<dynamic>(new CommandDefinition(
+                // 20260825작6: is_loss 를 함께 읽는다 — 파손품은 재고에 넣지 않는다.
+                $"SELECT item_id, delivery_item_id, qty, unit_price, supply_amount, warehouse_id, {lossSelect} FROM sales_return_items WHERE return_id=@Id AND tenant_id=@Tid",
+                new { Id = returnId, Tid = tenantId }, transaction: dbTx, cancellationToken: ct))).ToList();
+            rd = (DateTime)header.return_date;
+            var partnerId = (string)header.partner_id;
+            returnNo = (string)header.return_no;
+            totalAmount = (decimal)header.total_amount;
+            vatAmount = (decimal)header.vat_amount;
+
+            await ApprovalTriggerHelper.EnsureNotClosedAsync(conn, dbTx!, tenantId, rd, ct);
+            await EnsureWithinDeliveryQtyAsync(conn, dbTx, tenantId, sourceId,
+                items.Select(x => ((string)x.item_id, (string?)x.delivery_item_id, (decimal)x.qty)), returnId, ct);
 
             // 기본창고 폴백 — 매입반품·판매·BOM과 동일(wh_code MAIN 우선, 헌법 #12 대칭).
             var returnDefaultWh = await conn.ExecuteScalarAsync<string?>(new CommandDefinition(
@@ -2913,6 +3053,7 @@ public class SalesService : ISalesService
                     Supply = g.Sum(x => (decimal)x.supply_amount),
                     UnitPrice = (decimal)g.First().unit_price
                 })
+                .OrderBy(g => g.ItemId, StringComparer.Ordinal)   // 창고 재고는 늘 같은 차례로 잠근다
                 .ToList();
 
             // 1) 재고원장 Reverse IN INSERT (매출 OUT의 역행 — 반품 입고로 재고 증가)
@@ -2975,11 +3116,7 @@ public class SalesService : ISalesService
                     conn, dbTx!, tenantId, returnId, returnNo, rd, partnerId, totalAmount, vatAmount, employeeId, ct);
             }
 
-            // 6) 상태 전환
-            await conn.ExecuteAsync(new CommandDefinition(
-                "UPDATE sales_returns SET status='confirmed', updated_at=NOW(6) WHERE return_id=@Id AND tenant_id=@Tid",
-                new { Id = returnId, Tid = tenantId }, transaction: dbTx, cancellationToken: ct));
-
+            // 6) 상태 전환은 0단계에서 이미 했다.
             await tx.CommitAsync(ct);
             await _audit.LogAsync("confirm", "sales_return", returnId, ct: ct);
         }
@@ -3061,6 +3198,7 @@ public class SalesService : ISalesService
                 new { Id = returnId, Tid = tenantId }, transaction: dbTx, cancellationToken: ct));
             if (claimed == 0)
                 throw new InvalidOperationException("확정된(confirmed) 반품만 취소할 수 있습니다.");
+            await ApprovalTriggerHelper.EnsureNotClosedAsync(conn, dbTx!, tenantId, rd, ct);   // 결함 60 — 그 사이 마감됐을 수 있다
 
             // 기본창고 폴백 — 확정과 동일(wh_code MAIN 우선, 헌법 #12 대칭).
             var returnDefaultWh = await conn.ExecuteScalarAsync<string?>(new CommandDefinition(
@@ -3089,6 +3227,7 @@ public class SalesService : ISalesService
                     Supply = g.Sum(x => (decimal)x.supply_amount),
                     UnitPrice = (decimal)g.First().unit_price
                 })
+                .OrderBy(g => g.ItemId, StringComparer.Ordinal)   // 창고 재고는 늘 같은 차례로 잠근다
                 .ToList();
 
             // 1) 재고원장 Reverse OUT INSERT (확정 IN 되돌림 — 반품 취소로 재고 다시 감소)
@@ -3173,19 +3312,27 @@ public class SalesService : ISalesService
     // 매출반품 draft 삭제 — confirmed 상태는 별도 취소 경로 필요(매입반품 대칭).
     public async Task DeleteSalesReturnAsync(string returnId, string tenantId, CancellationToken ct = default)
     {
-        var status = await _db.QueryFirstOrDefaultAsync<string?>(new CommandDefinition(
-            "SELECT status FROM sales_returns WHERE return_id=@Id AND tenant_id=@Tid AND is_deleted=0",
-            new { Id = returnId, Tid = tenantId }, cancellationToken: ct))
+        var row = await _db.QueryFirstOrDefaultAsync<(string? Status, DateTime ReturnDate)>(new CommandDefinition(
+            "SELECT status, return_date FROM sales_returns WHERE return_id=@Id AND tenant_id=@Tid AND is_deleted=0",
+            new { Id = returnId, Tid = tenantId }, cancellationToken: ct));
+        var status = row.Status
             ?? throw new InvalidOperationException("반품 문서를 찾을 수 없습니다.");
 
         if (status != "draft")
             throw new InvalidOperationException("draft 상태만 삭제할 수 있습니다. 확정된 반품은 취소 처리가 필요합니다.");
+        await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tenantId, row.ReturnDate, ct);   // 결함 60
 
         using var tx = await _unitOfWork.BeginTransactionAsync(ct);
         try
         {
             var conn = _unitOfWork.GetDbConnection();
             var dbTx = tx.DbTransaction;
+
+            // 20261229 — 읽은 뒤에 확정됐으면 지우지 않는다. 머리를 먼저 잠근다.
+            var now = await conn.ExecuteScalarAsync<string?>(new CommandDefinition(
+                "SELECT status FROM sales_returns WHERE return_id=@Id AND tenant_id=@Tid AND is_deleted=0 FOR UPDATE",
+                new { Id = returnId, Tid = tenantId }, transaction: dbTx, cancellationToken: ct));
+            if (now != "draft") throw new InvalidOperationException(PurchaseService.DraftTakenMessage);
 
             await conn.ExecuteAsync(new CommandDefinition(
                 "DELETE FROM sales_return_items WHERE return_id=@Id AND tenant_id=@Tid",
