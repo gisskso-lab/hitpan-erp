@@ -66,8 +66,7 @@ public sealed class ResignationService(HttpClient http, ILogger<ResignationServi
             using var r = await http.PostAsJsonAsync(
                 $"api/resignations/{Uri.EscapeDataString(id)}/accept",
                 new { actualDate, comment }, ct);
-            if (r.IsSuccessStatusCode) return (true, null);
-            return (false, await ReadMessageAsync(r, ct));
+            return (r.IsSuccessStatusCode, await ReadMessageAsync(r, ct));
         }
         catch (Exception ex) { logger.LogWarning(ex, "사직서 수리 실패 id={Id}", id); return (false, "수리에 실패했습니다."); }
     }

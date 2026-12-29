@@ -88,6 +88,9 @@ else
                         {
                             <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning"
                                        OnClick="@(() => WithdrawAsync(context))">철회</MudButton>
+                            @* 20261229 결함 25 — 왜 아직 수리할 수 없는지 보인다. *@
+                            <MudButton Size="Size.Small" Variant="Variant.Filled" Disabled="true">수리·퇴사처리</MudButton>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">결재가 끝난 뒤에 수리할 수 있습니다.</MudText>
                         }
                         else if (context.Status == "approved")
                         {
@@ -296,7 +299,7 @@ else
         var (ok, msg) = await ResignSvc.AcceptAsync(_acceptTarget.ResignationId, _acceptDate.Value, null);
         if (ok)
         {
-            Snackbar.Add("수리하고 퇴사 처리했습니다.", Severity.Success);
+            Snackbar.Add(msg ?? "수리하고 퇴사 처리했습니다.", Severity.Success);
             _acceptOpen = false;
             await LoadAsync();
         }
