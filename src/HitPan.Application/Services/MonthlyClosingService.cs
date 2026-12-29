@@ -55,37 +55,35 @@ public class MonthlyClosingService : IMonthlyClosingService
             """,
             new { TenantId = tenantId }, cancellationToken: ct))).ToDictionary(x => x.YearMonth);
 
+        // 월 집계의 지금 값 — 열두 달을 한 번에 읽는다.
+        var summaries = (await _db.QueryAsync<(string Ym, decimal Sales, decimal Purchase, decimal Receipt, decimal Payment)>(new CommandDefinition(
+            """
+            SELECT `year_month` AS Ym, total_sales AS Sales, total_purchase AS Purchase, total_receipt AS Receipt, total_payment AS Payment
+            FROM monthly_summary
+            WHERE tenant_id = @TenantId AND `year_month` IN @Months
+            """,
+            new { TenantId = tenantId, Months = months }, cancellationToken: ct))).ToDictionary(x => x.Ym);
+
         // 12개월 채워서 반환
         var result = new List<MonthlyClosingDto>();
         foreach (var ym in months)
         {
-            if (existing.TryGetValue(ym, out var dto))
-            {
-                dto.YearMonthLabel = FormatYm(ym);
-                dto.StatusLabel = StatusLabels.GetValueOrDefault(dto.Status, dto.Status);
-                result.Add(dto);
-            }
-            else
-            {
-                // 마감 정보 없음 = 미마감 (open)
-                // monthly_summary에서 금액 가져오기
-                var summary = await _db.QueryFirstOrDefaultAsync<(decimal Sales, decimal Purchase, decimal Receipt, decimal Payment)>(
-                    new CommandDefinition(
-                        "SELECT COALESCE(total_sales,0) AS Sales, COALESCE(total_purchase,0) AS Purchase, COALESCE(total_receipt,0) AS Receipt, COALESCE(total_payment,0) AS Payment FROM monthly_summary WHERE tenant_id = @TenantId AND `year_month` = @Ym",
-                        new { TenantId = tenantId, Ym = ym }, cancellationToken: ct));
+            if (!existing.TryGetValue(ym, out var dto))
+                dto = new MonthlyClosingDto { YearMonth = ym, Status = "open" };   // 마감 정보 없음 = 미마감
 
-                result.Add(new MonthlyClosingDto
-                {
-                    YearMonth = ym,
-                    YearMonthLabel = FormatYm(ym),
-                    Status = "open",
-                    StatusLabel = "미마감",
-                    SalesAmount = summary.Sales,
-                    PurchaseAmount = summary.Purchase,
-                    ReceiptAmount = summary.Receipt,
-                    PaymentAmount = summary.Payment
-                });
+            // 결함 62 — 마감한 달만 마감 때 저장한 값을 보인다. 다시 연 달은 그 뒤에 고친 전표까지 든 지금 값을 보인다.
+            if (dto.Status != "closed")
+            {
+                var current = summaries.GetValueOrDefault(ym);
+                dto.SalesAmount = current.Sales;
+                dto.PurchaseAmount = current.Purchase;
+                dto.ReceiptAmount = current.Receipt;
+                dto.PaymentAmount = current.Payment;
             }
+
+            dto.YearMonthLabel = FormatYm(ym);
+            dto.StatusLabel = StatusLabels.GetValueOrDefault(dto.Status, dto.Status);
+            result.Add(dto);
         }
         return result;
     }
