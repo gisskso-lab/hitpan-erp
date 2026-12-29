@@ -213,6 +213,56 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
 
     private static Task<InvalidOperationException> Rejects(Func<Task> act) => Assert.ThrowsAsync<InvalidOperationException>(act);
 
+    [Fact(DisplayName = "판매반품의 거래처가 원 거래명세서와 다르면 저장 · 고쳐 저장 · 확정 모두 거절(전표 · 장부 그대로) — 같은 거래처면 세 가지 모두 됨")]
+    public async Task SalesReturn_OtherPartner_Rejected()
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(SalesReturn_OtherPartner_Rejected));
+        if (w is null) return;
+        const string text = "원 거래명세서의 거래처와 다릅니다";
+        var other = await w.OtherPartnerAsync();
+        var (item, delivery, line) = await w.SoldAsync(10m);
+
+        var create = w.SalesReturnBody(delivery, (item, line, 2m, false));
+        create.PartnerId = other;
+        Assert.Contains(text, (await Rejects(() => w.Sales.CreateSalesReturnAsync(create, w.T))).Message);
+        Assert.Equal(0L, await w.SalesReturnCountAsync());
+
+        // 화면이 원 거래명세서를 안 보내도 전표에 적힌 것과 견준다.
+        var id = await w.CreateSalesReturnAsync(delivery, (item, line, 2m, false));
+        foreach (var sent in new[] { delivery, null })
+        {
+            var update = w.SalesReturnUpdateBody(sent, (item, line, 1m, false));
+            update.PartnerId = other;
+            Assert.Contains(text, (await Rejects(() => w.Sales.UpdateSalesReturnAsync(id, update, w.T))).Message);
+        }
+        Assert.Equal((1L, 2m), await w.SalesReturnLinesAsync(id));
+
+        // 검사가 없던 때 저장된 반품
+        await w.Db.ExecuteAsync("UPDATE sales_returns SET partner_id = @P WHERE return_id = @Id", new { P = other, Id = id });
+        var before = await w.FootprintAsync();
+        Assert.Contains(text, (await Rejects(() => w.Sales.ConfirmSalesReturnAsync(id, w.T, "u"))).Message);
+        Assert.Equal(before, await w.FootprintAsync());
+        Assert.Equal("draft", await w.SalesReturnStatusAsync(id));
+
+        await w.UpdateSalesReturnAsync(id, delivery, (item, line, 1m, false));   // 거래처를 바로잡으면
+        await w.Sales.ConfirmSalesReturnAsync(id, w.T, "u");
+        Assert.Equal("confirmed", await w.SalesReturnStatusAsync(id));
+    }
+
+    [Fact(DisplayName = "원 거래명세서 없는 판매반품은 어느 거래처든 저장 · 고쳐 저장 · 확정이 됨")]
+    public async Task SalesReturn_NoSource_AnyPartner()
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(SalesReturn_NoSource_AnyPartner));
+        if (w is null) return;
+        var item = await w.ItemAsync(stock: 10m);
+        var id = await w.CreateSalesReturnAsync(null, (item, null, 2m, false));
+        var update = w.SalesReturnUpdateBody(null, (item, null, 1m, false));
+        update.PartnerId = await w.OtherPartnerAsync();
+        await w.Sales.UpdateSalesReturnAsync(id, update, w.T);
+        await w.Sales.ConfirmSalesReturnAsync(id, w.T, "u");
+        Assert.Equal(11m, await w.StockOfAsync(item, w.Main));
+    }
+
     private sealed partial class World
     {
         /// <summary>창고 100 개에서 그만큼 팔아 확정한 거래명세서.</summary>
@@ -222,6 +272,16 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
             var (delivery, line) = await DeliveryAsync(null, null, item, qty, Main);
             await ConfirmDeliveryAsync(delivery);
             return (item, delivery, line);
+        }
+
+        public async Task<string> OtherPartnerAsync()
+        {
+            var id = Guid.NewGuid().ToString();
+            await Db.ExecuteAsync("""
+                INSERT INTO partners (partner_id, tenant_id, partner_code, partner_name, partner_type, is_active, created_at, updated_at)
+                VALUES (@Id, @T, 'D3-2', '다른 거래처', 'both', 1, NOW(6), NOW(6))
+                """, new { Id = id, T });
+            return id;
         }
 
         public CreateSalesReturnRequest SalesReturnBody(string? delivery, params (string Item, string? Line, decimal Qty, bool Loss)[] lines) => new()
