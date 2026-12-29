@@ -340,7 +340,7 @@ public sealed class StockWarehouseIntegrityGateTests
             CREATE TEMPORARY TABLE employees (
               employee_id varchar(36) NOT NULL PRIMARY KEY,
               tenant_id varchar(36) NOT NULL,
-              employee_name varchar(100) NULL
+              emp_name varchar(50) NULL
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
             """);
 
