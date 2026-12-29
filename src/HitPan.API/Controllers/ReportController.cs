@@ -10,10 +10,12 @@ namespace HitPan.API.Controllers;
 public class ReportController : ControllerBase
 {
     private readonly IReportService _reportService;
+    private readonly IStockStatusQuery _stockStatus;
 
-    public ReportController(IReportService reportService)
+    public ReportController(IReportService reportService, IStockStatusQuery stockStatus)
     {
         _reportService = reportService;
+        _stockStatus = stockStatus;
     }
 
     /// <summary>
@@ -329,13 +331,16 @@ public class ReportController : ControllerBase
     }
 
     /// <summary>
-    /// 재고현황을 조회한다. (전체 현재고 / 안전재고 미달 / 창고별)
+    /// 재고현황 7종을 조회한다. 기간(from · to)은 기간별에서만, 해(year)는 년간월별에서만 쓴다.
     /// </summary>
     [HttpGet("stock-status")]
     [Authorize(Policy = "TenantOnly")]
     public async Task<IActionResult> GetStockStatus(
         [FromQuery] string view = "current",
         [FromQuery] string? keyword = null,
+        [FromQuery] DateTime? from = null,
+        [FromQuery] DateTime? to = null,
+        [FromQuery] int? year = null,
         CancellationToken ct = default)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -344,10 +349,8 @@ public class ReportController : ControllerBase
             return Forbid();
         }
 
-        // P1-8 봉합(2026-06-20): 재고현황은 '현재 시점 스냅샷'이라 기간/거래처 필터는 개념상
-        // 성립하지 않는다(현재고에 과거 기간을 거는 건 무의미). 대신 다른 현황과 일관되게
-        // 품목 키워드 필터를 더해 실제 사용성을 높인다.
-        var rows = await _reportService.GetStockStatusAsync(view, tenantId, keyword, ct)
+        // 결함 88: 유형마다 제 칸을 가진 새 조회를 부른다. 옛 GetStockStatusAsync 는 남겨 두되 여기서 안 부른다.
+        var rows = await _stockStatus.GetAsync(view, tenantId, keyword, from, to, year, ct)
             .ConfigureAwait(false);
         return Ok(rows);
     }

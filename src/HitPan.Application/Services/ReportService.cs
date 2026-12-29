@@ -2600,6 +2600,7 @@ public class ReportService : IReportService
     public async Task<List<ReportRow>> GetStockStatusAsync(
         string viewType, string tenantId, string? keyword, CancellationToken ct)
     {
+        // ⬛ [낡음 · 결함 88 · 20261229] 재고현황 화면은 이제 StockStatusQuery 를 부른다. 이 함수를 부르는 곳은 없다.
         // 사장님 결재 2026-04-29: 재고현황 7종 풀스택.
         // 기존 컬럼 오타 수정 (safety_stock → safe_stock).
         // current/warehouse/safety/optimal/dead-stock/loss-rate/monthly-io 7종.
