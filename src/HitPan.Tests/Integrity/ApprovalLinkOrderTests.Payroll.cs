@@ -121,6 +121,25 @@ public sealed partial class ApprovalLinkOrderTests
         Assert.All(db.Writes.Take(2), w => Assert.True(w.InTx));
     }
 
+    [Fact(DisplayName = "결함 68 취소한 명세를 되살려 저장 — 머리 · 옛 줄 지우기 · 새 줄이 한 거래, 합계 = 줄, 활동 기록은 「되살림」")]
+    public async Task PayrollRevive_RewritesLines()
+    {
+        var audit = new Moq.Mock<HitPan.Application.Interfaces.IAuditService>();
+        var db = new ScriptDb(sql => sql.Contains("SELECT slip_id FROM payroll_slips", StringComparison.Ordinal)
+            ? Row(("id", "OLD")) : Payroll("cancelled")(sql));
+        Assert.Equal("OLD", await new PayrollService(db, audit.Object).SaveSlipAsync("T", "E", PayrollRequest(null)));
+
+        db.AssertOrder("UPDATE payroll_slips", "DELETE FROM payroll_slip_lines", "INSERT INTO payroll_slip_lines");
+        Assert.All(db.Writes, w => Assert.True(w.InTx && (string?)w.Ps["SlipId"] == "OLD"));
+        Assert.DoesNotContain(db.Writes, w => w.Sql.Contains("INSERT INTO payroll_slips", StringComparison.Ordinal));
+        decimal Sum(string type) => db.Writes.Where(w => w.Ps.TryGetValue("LineType", out var t) && (string?)t == type).Sum(w => (decimal)w.Ps["Amount"]!);
+        var head = db.Writes[0].Ps;
+        Assert.Equal((3_100_000m, 280_000m, 2_820_000m), ((decimal)head["TotalPayment"]!, (decimal)head["TotalDeduct"]!, (decimal)head["NetPayment"]!));
+        Assert.Equal((3_100_000m, 280_000m), (Sum("payment"), Sum("deduct")));
+        Assert.Equal((1, 0), (db.Commits, db.Rollbacks));
+        Assert.Equal("revive", Assert.Single(audit.Invocations).Arguments[0]);
+    }
+
     // ── 도우미 ──────────────────────────────────────────────────────
 
     private static SavePayrollSlipRequest PayrollRequest(string? slipId) => new()

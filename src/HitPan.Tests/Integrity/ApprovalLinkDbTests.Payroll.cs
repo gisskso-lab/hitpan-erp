@@ -158,7 +158,7 @@ public sealed partial class ApprovalLinkDbTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => svc.MarkPaidAsync(w.T, w.Owner, id, Day));
 
         // 옛 판에서 이미 다시 확정까지 해 둔 자료: 승인이 확정보다 먼저다.
-        await db.ExecuteAsync("UPDATE approval_documents SET status = 'approved', completed_at = '2026-01-01' WHERE approval_id = @Id", new { Id = approval });
+        await db.ExecuteAsync("UPDATE approval_documents SET status = 'approved', completed_at = '2000-01-01' WHERE approval_id = @Id", new { Id = approval });
         await Assert.ThrowsAsync<InvalidOperationException>(() => svc.MarkPaidAsync(w.T, w.Owner, id, Day));
         Assert.Equal(PayrollPayBlock.Missing, (await svc.GetSlipsAsync(w.T, 2026, 11, w.Emp)).Single().PayBlock);
     }
@@ -195,6 +195,23 @@ public sealed partial class ApprovalLinkDbTests
         Assert.Equal(1, await EntriesAsync(db, w, "payroll"));
         Assert.Equal(1, await Both(s => s.CancelSlipAsync(w.T, w.Owner, id)));
         Assert.Equal(1, await EntriesAsync(db, w, "payroll_cancel"));
+    }
+
+    [Fact(DisplayName = "결함 68 300만으로 취소한 명세를 310만으로 되살리면 줄 · 머리가 같고, 결재 없이 다시 지급해도 그 금액이 장부에 적힘")]
+    public async Task RevivedSlip_LinesMatchHead()
+    {
+        await using var db = await OpenAsync(nameof(RevivedSlip_LinesMatchHead));
+        if (db is null) return;
+        var w = await NewWorldAsync(db);
+        var svc = new PayrollService(db);
+        var id = await ConfirmedSlipAsync(db, w, 3_000_000m);
+        await svc.CancelSlipAsync(w.T, w.Owner, id);
+
+        Assert.Equal(id, await PaidSlipAsync(db, w));
+        var slip = (await svc.GetSlipAsync(w.T, id))!;
+        Assert.Equal((3_100_000m, 280_000m, 2_820_000m), (slip.TotalPayment, slip.TotalDeduct, slip.NetPayment));
+        Assert.Equal(new[] { 280_000m, 3_100_000m }, slip.Lines.Select(l => l.Amount).Order());
+        Assert.Equal(3_100_000m, await BalanceAsync(db, w, "80100"));
     }
 
     [Fact(DisplayName = "DB-154 자료가 있는 옛 모양 회사 — 두 번 돌려도 자료가 그대로고 새 유일 조건만 남음")]

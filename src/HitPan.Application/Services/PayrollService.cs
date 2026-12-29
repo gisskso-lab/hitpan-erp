@@ -369,6 +369,7 @@ public sealed class PayrollService : IPayrollService
 
         var isNew = string.IsNullOrWhiteSpace(request.SlipId);
         var slipId = isNew ? Guid.NewGuid().ToString() : request.SlipId!;
+        var done = isNew ? "create" : "update";
 
         // 이 달에 걸린 휴직이 있으면 이어 둔다(어느 명세가 휴직분인지 나중에 알아야 한다).
         var absenceId = await _db.QueryFirstOrDefaultAsync<string>(new CommandDefinition(
@@ -444,7 +445,7 @@ public sealed class PayrollService : IPayrollService
 
                 if (cancelledId is not null)
                 {
-                    await _db.ExecuteAsync(new CommandDefinition(
+                    var revived = await _db.ExecuteAsync(new CommandDefinition(
                         """
                         UPDATE payroll_slips
                            SET status        = 'draft',
@@ -458,6 +459,7 @@ public sealed class PayrollService : IPayrollService
                                confirmed_at  = NULL,
                                updated_at    = NOW(6)
                          WHERE tenant_id = @TenantId AND slip_id = @SlipId
+                           AND status = 'cancelled' AND void_key = ''
                         """,
                         new
                         {
@@ -468,29 +470,34 @@ public sealed class PayrollService : IPayrollService
                         },
                         transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
 
-                    tx.Commit();
-                    if (_audit is not null)
-                        await _audit.LogAsync("revive", "payroll_slip", cancelledId, ct: ct).ConfigureAwait(false);
-                    return cancelledId;
-                }
+                    if (revived == 0)
+                        throw new InvalidOperationException("다른 사람이 먼저 고친 명세입니다. 다시 열어 확인해 주세요.");
 
-                await _db.ExecuteAsync(new CommandDefinition(
-                    """
-                    INSERT INTO payroll_slips
-                      (slip_id, tenant_id, employee_id, pay_year, pay_month, pay_date,
-                       total_payment, total_deduct, net_payment, status, absence_id, memo, created_by)
-                    VALUES
-                      (@SlipId, @TenantId, @EmpId, @Year, @Month, @PayDate,
-                       @TotalPayment, @TotalDeduct, @NetPayment, 'draft', @AbsenceId, @Memo, @ActorId)
-                    """,
-                    new
-                    {
-                        SlipId = slipId, TenantId = tenantId, EmpId = request.EmployeeId,
-                        Year = request.PayYear, Month = request.PayMonth, PayDate = request.PayDate?.Date,
-                        TotalPayment = totalPayment, TotalDeduct = totalDeduct, NetPayment = netPayment,
-                        AbsenceId = absenceId, Memo = request.Memo, ActorId = actorId
-                    },
-                    transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+                    // 20261229 결함 68 — 여기서 끝내지 않고 아래에서 줄도 새로 적는다. 머리만 고치면 합계와 항목이 어긋난다.
+                    slipId = cancelledId;
+                    done = "revive";
+                    await DeleteLinesAsync(tx, tenantId, slipId, ct).ConfigureAwait(false);
+                }
+                else
+                {
+                    await _db.ExecuteAsync(new CommandDefinition(
+                        """
+                        INSERT INTO payroll_slips
+                          (slip_id, tenant_id, employee_id, pay_year, pay_month, pay_date,
+                           total_payment, total_deduct, net_payment, status, absence_id, memo, created_by)
+                        VALUES
+                          (@SlipId, @TenantId, @EmpId, @Year, @Month, @PayDate,
+                           @TotalPayment, @TotalDeduct, @NetPayment, 'draft', @AbsenceId, @Memo, @ActorId)
+                        """,
+                        new
+                        {
+                            SlipId = slipId, TenantId = tenantId, EmpId = request.EmployeeId,
+                            Year = request.PayYear, Month = request.PayMonth, PayDate = request.PayDate?.Date,
+                            TotalPayment = totalPayment, TotalDeduct = totalDeduct, NetPayment = netPayment,
+                            AbsenceId = absenceId, Memo = request.Memo, ActorId = actorId
+                        },
+                        transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+                }
             }
             else
             {
@@ -545,10 +552,7 @@ public sealed class PayrollService : IPayrollService
                     transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
 
                 // 줄은 통째로 다시 쓴다. 항목이 늘고 줄고 이름이 바뀌므로 맞춰 지우는 것보다 안전하다.
-                await _db.ExecuteAsync(new CommandDefinition(
-                    "DELETE FROM payroll_slip_lines WHERE tenant_id=@TenantId AND slip_id=@SlipId",
-                    new { TenantId = tenantId, SlipId = slipId },
-                    transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+                await DeleteLinesAsync(tx, tenantId, slipId, ct).ConfigureAwait(false);
             }
 
             var order = 0;
@@ -591,12 +595,19 @@ public sealed class PayrollService : IPayrollService
             // 급여는 돈이다. 누가 언제 얼마로 만들었는지 남아야 한다.
             var json = $"{{\"pay\":\"{request.PayYear}-{request.PayMonth:00}\","
                        + $"\"net\":{netPayment}}}";
-            await _audit.LogAsync(isNew ? "create" : "update", "payroll_slip", slipId,
+            await _audit.LogAsync(done, "payroll_slip", slipId,
                 afterJson: json, ct: ct).ConfigureAwait(false);
         }
 
         return slipId;
     }
+
+    /// <summary>항목 줄을 모두 지운다. 급여 줄은 원장이 아니라 다시 적어도 된다.</summary>
+    private Task DeleteLinesAsync(IDbTransaction tx, string tenantId, string slipId, CancellationToken ct)
+        => _db.ExecuteAsync(new CommandDefinition(
+            "DELETE FROM payroll_slip_lines WHERE tenant_id=@TenantId AND slip_id=@SlipId",
+            new { TenantId = tenantId, SlipId = slipId },
+            transaction: tx, cancellationToken: ct));
 
     public async Task ConfirmSlipAsync(string tenantId, string actorId, string slipId,
         CancellationToken ct = default)
