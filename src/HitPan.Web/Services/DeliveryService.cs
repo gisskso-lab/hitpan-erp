@@ -217,7 +217,8 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
         return new DeliverySaveResult(false, null, ApiErrorText.Extract(errBody, (int)resp.StatusCode));
     }
 
-    public async Task ConfirmAsync(DeliveryDraftModel draft, CancellationToken ct = default)
+    /// <summary>거래명세서를 확정한다. 창고에서 모자라게 된 품목의 알림 글을 돌려준다(20261229 결함 42).</summary>
+    public async Task<List<string>> ConfirmAsync(DeliveryDraftModel draft, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(draft.Id))
         {
@@ -234,6 +235,17 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
             var body = await resp.Content.ReadAsStringAsync(ct);
             var reason = string.IsNullOrWhiteSpace(body) ? $"HTTP {(int)resp.StatusCode}" : body;
             throw new InvalidOperationException($"거래명세서 확정 실패 ({(int)resp.StatusCode}): {reason}");
+        }
+
+        try
+        {
+            return (await resp.Content.ReadFromJsonAsync<ConfirmDeliveryResponse>(JsonOptions, ct))?.Warnings ?? new();
+        }
+        catch (JsonException ex)
+        {
+            // 확정은 이미 됐다. 알림 글을 못 읽었다고 실패로 보이면 안 된다.
+            logger.LogWarning(ex, "확정 응답의 알림 글을 읽지 못했습니다");
+            return new();
         }
     }
 

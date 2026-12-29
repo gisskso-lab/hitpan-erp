@@ -485,6 +485,7 @@ public class DocumentController : ControllerBase
             SELECT invoice_no AS InvoiceNo, issued_at AS IssuedAt
             FROM tax_invoices
             WHERE delivery_id = @Id AND tenant_id = @TenantId AND status = 'issued'
+              AND COALESCE(source_type, '') <> 'sales_return'   -- 결함 34: 반품의 마이너스 계산서 번호로 나가지 않게
             ORDER BY issued_at DESC
             LIMIT 1
             """;

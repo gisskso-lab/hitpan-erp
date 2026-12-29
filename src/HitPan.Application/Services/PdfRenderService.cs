@@ -1241,6 +1241,7 @@ public sealed class PdfRenderService : IPdfRenderService
                    t.remark1 AS Remark1
             FROM tax_invoices t
             WHERE t.tenant_id = @TenantId AND t.delivery_id = @Id AND t.status = 'issued'
+              AND COALESCE(t.source_type, '') <> 'sales_return'   -- 결함 34: 반품의 마이너스 계산서 번호로 찍히지 않게
             ORDER BY t.issued_at DESC
             LIMIT 1
             """;
@@ -1269,6 +1270,7 @@ public sealed class PdfRenderService : IPdfRenderService
                 const string canceledSql = """
                     SELECT 1 FROM tax_invoices
                     WHERE tenant_id = @TenantId AND delivery_id = @Id AND status = 'canceled'
+                      AND COALESCE(source_type, '') <> 'sales_return'
                     LIMIT 1
                     """;
                 var canceled = await _db.QueryFirstOrDefaultAsync<int?>(

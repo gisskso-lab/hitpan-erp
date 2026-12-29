@@ -1693,6 +1693,7 @@ public class SalesService : ISalesService
                                   AND ec.tenant_id = o.tenant_id
                            WHERE o.tenant_id = @TenantId
                              AND o.is_auto = 0
+                             AND o.is_deleted = 0
                              AND (@From IS NULL OR o.order_date >= @From)
                              AND (@To IS NULL OR o.order_date <= @To)
                              AND (@Status IS NULL OR o.status = @Status)
@@ -2169,6 +2170,33 @@ public class SalesService : ISalesService
         await _audit.LogAsync("delete", "sales_order", orderId, ct: ct);
     }
 
+    /// <summary>
+    /// 이 거래명세서를 확정하면 창고에서 모자라게 되는 품목(20261229 결함 42). 확정하기 전에 부른다.
+    /// </summary>
+    /// <remarks>같은 품목이라도 창고마다 따로 센다. 지금 수량은 창고 재고에서 읽는다 — 원장은 같은 품목 두 창고를 한 창고로 모아 적기 때문이다.</remarks>
+    public async Task<List<WarehouseShortageDto>> GetWarehouseShortagesAsync(
+        string deliveryId, string tenantId, CancellationToken ct = default)
+    {
+        const string sql = $"""
+            SELECT i.item_name AS ItemName,
+                   {StockQty.WarehouseLabel} AS WarehouseName,
+                   need.qty - COALESCE(q.qty, 0) AS ShortQty,
+                   COALESCE(total.qty, 0) - COALESCE(q.qty, 0) AS OtherQty
+              FROM (SELECT item_id, warehouse_id, SUM(qty) AS qty
+                      FROM sales_delivery_items
+                     WHERE delivery_id = @DeliveryId AND tenant_id = @TenantId
+                     GROUP BY item_id, warehouse_id) need
+              JOIN items i ON i.item_id = need.item_id AND i.tenant_id = @TenantId
+              LEFT JOIN ({StockQty.NowByItemWarehouse}) q ON q.item_id = need.item_id AND q.warehouse_id = need.warehouse_id
+              LEFT JOIN ({StockQty.NowByItem}) total ON total.item_id = need.item_id
+              LEFT JOIN warehouses w ON w.warehouse_id = need.warehouse_id AND w.tenant_id = @TenantId
+             WHERE need.qty > COALESCE(q.qty, 0)
+             ORDER BY i.item_name, WarehouseName
+            """;
+        return (await _db.QueryAsync<WarehouseShortageDto>(new CommandDefinition(
+            sql, new { DeliveryId = deliveryId, TenantId = tenantId }, cancellationToken: ct))).ToList();
+    }
+
     // ─────────────────────────────────────────────────────────────────────
     // 자동발주 후보 조회 — 거래명세서 확정 직후 안전재고 위반 품목 추출.
     // 사장님 지시 (2026-04-26): 판매 반영 시 재고가 안전재고 이하/0 이면
@@ -2511,6 +2539,19 @@ public class SalesService : ISalesService
             """,
             new { Id = returnId, Tid = tenantId }, cancellationToken: ct));
         head.Items = items.ToList();
+
+        // 20261229 결함 34 — 확정된 반품이면 마이너스 계산서와 원 계산서의 번호를 함께 알려 준다.
+        if (string.Equals(head.Status, "confirmed", StringComparison.OrdinalIgnoreCase))
+        {
+            head.CreditNoteNo = await TaxInvoiceCancelStep.FindLiveCreditNoteNoOfReturnAsync(_db, null, tenantId, returnId, ct);
+            head.SourceInvoiceNo = await _db.QueryFirstOrDefaultAsync<string?>(new CommandDefinition(
+                """
+                SELECT invoice_no FROM tax_invoices
+                 WHERE tenant_id = @Tid AND delivery_id = @Did AND status = 'issued' AND COALESCE(source_type, '') <> 'sales_return'
+                 ORDER BY invoice_no LIMIT 1
+                """,
+                new { Tid = tenantId, Did = head.DeliveryId }, cancellationToken: ct));
+        }
         return head;
     }
 
@@ -2557,7 +2598,7 @@ public class SalesService : ISalesService
         using var tx = _db.BeginTransaction();
         try
         {
-            await LockReturnSourceAsync(_db, tx, tenantId, request.DeliveryId, "FOR UPDATE", ct);
+            await LockReturnSourceAsync(_db, tx, tenantId, request.DeliveryId, request.PartnerId, "FOR UPDATE", ct);
             await EnsureWithinDeliveryQtyAsync(_db, tx, tenantId, request.DeliveryId,
                 request.Items.Select(x => (x.ItemId, x.DeliveryItemId, x.Qty)), selfReturnId: null, ct);
 
@@ -2669,7 +2710,7 @@ public class SalesService : ISalesService
         try
         {
             // 결함 39 — 잠그는 차례는 저장 · 확정과 같게 「원 거래명세서 → 반품 머리」다.
-            await LockReturnSourceAsync(_db, tx, tenantId, deliveryId, "FOR UPDATE", ct);
+            await LockReturnSourceAsync(_db, tx, tenantId, deliveryId, request.PartnerId, "FOR UPDATE", ct);
             var headerUpdated = await _db.ExecuteAsync(new CommandDefinition(
                 // 20260825작7: delivery_id 를 함께 갱신한다.
                 //   종전엔 이 SET 에 delivery_id 가 없어서, 불러온 반품확인서를 한 번만 더 고쳐 저장하면
@@ -2731,21 +2772,23 @@ public class SalesService : ISalesService
         }
     }
 
-    /// <summary>반품의 원 거래명세서를 잠그고 「확정」인지 본다(20261229 결함 39). 취소됐거나 확정 전이면 거절한다. 원 거래명세서가 없는 반품은 지나간다.</summary>
+    /// <summary>반품의 원 거래명세서를 잠그고 「확정」인지, 거래처가 반품과 같은지 본다(20261229 결함 39). 취소됐거나 확정 전이거나 거래처가 다르면 거절한다. 원 거래명세서가 없는 반품은 지나간다.</summary>
     /// <remarks>
     /// 거래의 첫 문장으로 부른다. 매출취소도 거래명세서 머리를 먼저 쥐므로 둘 가운데 늦은 쪽이 바뀐 상태를 보고 멈춘다.
     /// 저장 · 수정은 <c>FOR UPDATE</c> 로 한 사람씩 남은 수량을 센다. 확정은 <c>LOCK IN SHARE MODE</c> 면 된다 —
     /// 매출취소가 잔액을 다시 셀 때 같은 업체의 명세서를 함께 잠가 읽으므로, 확정이 혼자 쥐면 창고 재고를 두고 서로를 기다릴 수 있다.
     /// </remarks>
     private static async Task LockReturnSourceAsync(
-        IDbConnection conn, IDbTransaction? tx, string tenantId, string? deliveryId, string lockClause, CancellationToken ct)
+        IDbConnection conn, IDbTransaction? tx, string tenantId, string? deliveryId, string? returnPartnerId, string lockClause, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(deliveryId)) return;
-        var status = await conn.ExecuteScalarAsync<string?>(new CommandDefinition(
-            $"SELECT status FROM sales_deliveries WHERE delivery_id=@Did AND tenant_id=@Tid AND is_deleted=0 {lockClause}",
+        var (status, partnerId) = await conn.QueryFirstOrDefaultAsync<(string? Status, string? PartnerId)>(new CommandDefinition(
+            $"SELECT status AS Status, partner_id AS PartnerId FROM sales_deliveries WHERE delivery_id=@Did AND tenant_id=@Tid AND is_deleted=0 {lockClause}",
             new { Did = deliveryId, Tid = tenantId }, transaction: tx, cancellationToken: ct));
         if (!string.Equals(status, "confirmed", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("원 거래명세서가 확정 상태가 아니어서 반품할 수 없습니다. 거래명세서가 취소되었거나 아직 확정 전인지 확인해 주세요.");
+        if (!string.Equals(partnerId, returnPartnerId, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("원 거래명세서의 거래처와 다릅니다. 거래처를 확인하세요.");
     }
 
     /// <summary>
@@ -2998,16 +3041,18 @@ public class SalesService : ISalesService
             // 0) 20261229 결함 39 — 원 거래명세서를 먼저 잠가 「확정」인지 보고, 이어서 이 반품을 「임시저장 → 확정」으로 바꿔 차지한다.
             //    매출취소가 끼어들면 둘 가운데 늦은 쪽이 멈춘다. 고쳐 저장 · 삭제 · 두 번째 확정도 여기서 한 줄로 선다.
             var sourceId = (string?)header.delivery_id;
-            await LockReturnSourceAsync(conn, dbTx, tenantId, sourceId, "LOCK IN SHARE MODE", ct);
+            var checkedPartnerId = (string?)header.partner_id;
+            await LockReturnSourceAsync(conn, dbTx, tenantId, sourceId, checkedPartnerId, "LOCK IN SHARE MODE", ct);
             var claimed = await conn.ExecuteAsync(new CommandDefinition(
                 "UPDATE sales_returns SET status='confirmed', updated_at=NOW(6) WHERE return_id=@Id AND tenant_id=@Tid AND status='draft' AND is_deleted=0",
                 new { Id = returnId, Tid = tenantId }, transaction: dbTx, cancellationToken: ct));
             if (claimed == 0) throw new InvalidOperationException(PurchaseService.DraftTakenMessage);
 
-            //    머리와 줄은 차지한 뒤에 다시 읽는다. 그 사이 원 거래명세서가 바뀌었으면 잠근 것과 다르므로 멈춘다.
+            //    머리와 줄은 차지한 뒤에 다시 읽는다. 그 사이 원 거래명세서나 거래처가 바뀌었으면 위에서 본 것과 다르므로 멈춘다.
             header = await conn.QueryFirstAsync<dynamic>(new CommandDefinition(
                 headerSql, new { Id = returnId, Tid = tenantId }, transaction: dbTx, cancellationToken: ct));
-            if (!string.Equals(sourceId ?? "", (string?)header.delivery_id ?? "", StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(sourceId ?? "", (string?)header.delivery_id ?? "", StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(checkedPartnerId ?? "", (string?)header.partner_id ?? "", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException(PurchaseService.DraftTakenMessage);
             var items = (await conn.QueryAsync<dynamic>(new CommandDefinition(
                 // 20260825작6: is_loss 를 함께 읽는다 — 파손품은 재고에 넣지 않는다.
@@ -3199,6 +3244,11 @@ public class SalesService : ISalesService
             if (claimed == 0)
                 throw new InvalidOperationException("확정된(confirmed) 반품만 취소할 수 있습니다.");
             await ApprovalTriggerHelper.EnsureNotClosedAsync(conn, dbTx!, tenantId, rd, ct);   // 결함 60 — 그 사이 마감됐을 수 있다
+
+            // 20261229 결함 34 — 마이너스 계산서만 남지 않게 한다. 발행도 이 반품 줄을 잠그므로 위에서 차지한 뒤에 보면 겹쳐도 놓치지 않는다.
+            var creditNoteNo = await TaxInvoiceCancelStep.FindLiveCreditNoteNoOfReturnAsync(conn, dbTx, tenantId, returnId, ct);
+            if (creditNoteNo is not null)
+                throw new InvalidOperationException($"마이너스 계산서 {creditNoteNo}이(가) 살아 있습니다. 마이너스 계산서를 먼저 취소하세요.");
 
             // 기본창고 폴백 — 확정과 동일(wh_code MAIN 우선, 헌법 #12 대칭).
             var returnDefaultWh = await conn.ExecuteScalarAsync<string?>(new CommandDefinition(

@@ -464,6 +464,14 @@ public sealed class BulkConfirmApiResponse
 {
     public List<string> Success { get; set; } = new();
     public List<BulkConfirmFailedItem> Failed { get; set; } = new();
+    /// <summary>확정은 됐지만 창고에서 모자라게 된 품목의 알림 글(20261229 결함 42).</summary>
+    public List<string> Warnings { get; set; } = new();
+}
+
+/// <summary>거래명세서 한 장을 확정한 응답.</summary>
+public sealed class ConfirmDeliveryResponse
+{
+    public List<string>? Warnings { get; set; }
 }
 
 public sealed class BulkConfirmFailedItem
@@ -726,6 +734,10 @@ public sealed class SalesReturnDetailModel
     public string? Memo { get; set; }
     public string? ReturnReason { get; set; }
     public string? ReturnReasonMemo { get; set; }
+    /// <summary>이 반품에 살아 있는 마이너스 계산서 번호(20261229 결함 34). 없으면 null.</summary>
+    public string? CreditNoteNo { get; set; }
+    /// <summary>원 거래명세서에 살아 있는 계산서 번호. 없으면 null.</summary>
+    public string? SourceInvoiceNo { get; set; }
     public List<SalesReturnDetailItem> Items { get; set; } = new();
 }
 

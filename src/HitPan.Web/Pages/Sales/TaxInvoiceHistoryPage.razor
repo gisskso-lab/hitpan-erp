@@ -193,7 +193,7 @@
             else
             {
                 var msg = await resp.Content.ReadAsStringAsync();
-                Snackbar.Add($"취소 실패: {msg}", Severity.Error);
+                Snackbar.Add($"취소 실패: {ApiErrorText.Extract(msg, (int)resp.StatusCode)}", Severity.Error);
             }
         }
         catch (Exception ex)

@@ -86,6 +86,10 @@ public sealed class TaxInvoiceController : ControllerBase
                 _                      => BadRequest(new TaxInvoiceErrorResponse(ex.ErrorCode, ex.Message))
             };
         }
+        catch (Exception ex) when (BusyDocument.IsDeadlock(ex))
+        {
+            return BadRequest(new TaxInvoiceErrorResponse("busy", BusyDocument.Message));
+        }
     }
 
     /// <summary>계산서 단건 조회</summary>
@@ -139,8 +143,13 @@ public sealed class TaxInvoiceController : ControllerBase
             {
                 "not_found"        => NotFound(new TaxInvoiceErrorResponse(ex.ErrorCode, ex.Message)),
                 "already_canceled" => Conflict(new TaxInvoiceErrorResponse(ex.ErrorCode, ex.Message)),
+                "credit_note_alive" => Conflict(new TaxInvoiceErrorResponse(ex.ErrorCode, ex.Message)),
                 _                  => BadRequest(new TaxInvoiceErrorResponse(ex.ErrorCode, ex.Message))
             };
+        }
+        catch (Exception ex) when (BusyDocument.IsDeadlock(ex))
+        {
+            return BadRequest(new TaxInvoiceErrorResponse("busy", BusyDocument.Message));
         }
     }
 }

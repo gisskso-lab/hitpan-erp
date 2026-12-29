@@ -145,6 +145,20 @@ public class SalesOrderDetailItemDto
 /// 거래명세서 확정 직후 안전재고 위반 후보 (사장님 지시 2026-04-26).
 /// 프론트에서 "자동발주 하시겠습니까?" 다이얼로그를 띄울 때 사용.
 /// </summary>
+public class WarehouseShortageDto
+{
+    public string ItemName { get; set; } = string.Empty;
+    public string WarehouseName { get; set; } = string.Empty;
+    /// <summary>확정하면 그 창고에서 모자라게 되는 수량.</summary>
+    public decimal ShortQty { get; set; }
+    /// <summary>다른 창고들에 있는 수량.</summary>
+    public decimal OtherQty { get; set; }
+
+    /// <summary>화면에 그대로 보이는 글.</summary>
+    public string Message => $"{WarehouseName}에 {ItemName} {ShortQty:#,0.###}개가 모자랍니다."
+        + (OtherQty > 0m ? " 다른 창고에서 옮기세요." : string.Empty);
+}
+
 public class AutoOrderCandidateDto
 {
     public string ItemId { get; set; } = string.Empty;
