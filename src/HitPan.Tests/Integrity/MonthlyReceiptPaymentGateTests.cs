@@ -199,6 +199,26 @@ public sealed class MonthlyReceiptPaymentTests
         Assert.Equal((1, 0), (db.Commits, db.Rollbacks));
     }
 
+    [Theory(DisplayName = "결함 63 수금 · 지급 등록은 월 집계를 더한 뒤에 거래 안의 마감 검사를 한다")]
+    [InlineData("collection")]
+    [InlineData("payment")]
+    public async Task Create_AddsSummaryBeforeClosedCheck(string kind)
+    {
+        // 마감은 이 집계 줄이 풀리기를 기다려 금액을 읽는다. 검사가 앞이면 검사를 지난 돈이 마감 금액에서 빠질 수 있다.
+        ScriptedConnection? db = null;
+        var addedWhenChecked = new List<int>();
+        db = new ScriptedConnection((sql, _) =>
+        {
+            if (sql.Contains("FROM monthly_closing") && sql.Contains("LOCK IN SHARE MODE"))
+                addedWhenChecked.Add(db!.WritesTo("INSERT INTO monthly_summary ").Count);
+            return null;
+        });
+
+        await RunAsync(db, kind, delete: false);
+
+        Assert.Equal(1, Assert.Single(addedWhenChecked));
+    }
+
     [Theory(DisplayName = "결함 61 이미 지운 수금 · 지급을 또 지우면 집계를 건드리지 않는다")]
     [InlineData("collection")]
     [InlineData("payment")]

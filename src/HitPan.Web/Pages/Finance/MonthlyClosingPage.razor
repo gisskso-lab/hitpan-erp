@@ -177,8 +177,10 @@ else
         _showClose = false;
         var ym = _closeTarget.YearMonth;
         var (ok, error) = await ClosingSvc.CloseAsync(ym);
-        if (ok) { Snackbar.Add($"{FormatYm(ym)} 마감 완료", Severity.Success); await LoadAsync(); }
+        if (ok) Snackbar.Add($"{FormatYm(ym)} 마감 완료", Severity.Success);
         else Snackbar.Add($"마감하지 못했습니다. {error}", Severity.Error);
+        // 결함 63 — 금액 확정만 실패하면 그 달은 이미 마감돼 있다. 안 됐을 때도 목록을 다시 읽어 지금 상태를 보인다.
+        await LoadAsync();
     }
 
     // 재오픈 다이얼로그

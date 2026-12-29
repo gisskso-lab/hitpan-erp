@@ -173,6 +173,7 @@ public class CollectionService : ICollectionService
                 new { TenantId = tenantId, request.PartnerId, request.Amount }, transaction: tx, cancellationToken: ct));
 
             // 20261229 결함 61 — 월 집계의 수금 칸. 등록은 더하고 삭제는 같은 달에서 뺀다. 마감이 이 값을 저장한다.
+            // 🔴 결함 63 — 이 더하기는 아래 분개보다 앞이어야 한다. 분개의 마감 검사를 지났을 때 이미 집계 줄을 쥐고 있어야 마감이 이 등록을 기다린다.
             await MonthlySummaryGuard.TryApplyAsync(_db, tx, tenantId, request.CollectionDate, "collection", id,
                 MonthlySummaryGuard.SummaryField.TotalReceipt, request.Amount, ct);
 
@@ -357,6 +358,7 @@ public class CollectionService : ICollectionService
                 new { TenantId = tenantId, request.PartnerId, request.Amount }, transaction: tx, cancellationToken: ct));
 
             // 20261229 결함 61 — 월 집계의 지급 칸. 등록은 더하고 삭제는 같은 달에서 뺀다. 마감이 이 값을 저장한다.
+            // 🔴 결함 63 — 이 더하기는 아래 분개보다 앞이어야 한다. 까닭은 수금 등록과 같다.
             await MonthlySummaryGuard.TryApplyAsync(_db, tx, tenantId, request.PaymentDate, "payment", id,
                 MonthlySummaryGuard.SummaryField.TotalPayment, request.Amount, ct);
 
