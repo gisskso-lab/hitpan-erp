@@ -257,6 +257,8 @@ public partial class PurchaseReceiptPage : ComponentBase
         _draft.Id = Guid.NewGuid().ToString();
         _draft.DocumentNumber = null;
         _draft.SalesDate = DateTime.Today;
+        // 20261229 결함 30 — 복사본은 새 전표라 원본의 줄 번호를 갖지 않는다.
+        foreach (var line in _draft.Lines) line.DeliveryItemId = null;
         _isNew = true;
         _hasUnsavedChanges = true;
         _status = "Draft";
@@ -351,6 +353,7 @@ public partial class PurchaseReceiptPage : ComponentBase
                 return new PurchaseReceiptCreateItemJson
                 {
                     PoItemId = null,
+                    ReceiptItemId = x.DeliveryItemId,
                     ItemId = x.ItemId,
                     WarehouseId = warehouseId,
                     Qty = x.Qty,
@@ -363,17 +366,22 @@ public partial class PurchaseReceiptPage : ComponentBase
 
         try
         {
-            using var resp = await Http.PostAsJsonAsync("api/purchase/receipts", request);
-            // 성공 시 Created 이며 본문에 id 가 온다.
+            // 20261229 결함 30 — 불러온 전표는 고쳐 저장(PUT)한다. 늘 새로 저장하면 같은 전표가 두 장이 된다.
+            using var resp = _isNew
+                ? await Http.PostAsJsonAsync("api/purchase/receipts", request)
+                : await Http.PutAsJsonAsync($"api/purchase/receipts/{Uri.EscapeDataString(_draft.Id!)}", request);
             if (resp.IsSuccessStatusCode)
             {
-                var body = await resp.Content.ReadFromJsonAsync<PurchaseReceiptCreateJsonResponse>();
-                if (!string.IsNullOrWhiteSpace(body?.Id))
+                if (_isNew)
                 {
-                    _draft.Id = body.Id;
+                    // 새로 저장했을 때만 본문에 id 가 온다.
+                    var body = await resp.Content.ReadFromJsonAsync<PurchaseReceiptCreateJsonResponse>();
+                    if (!string.IsNullOrWhiteSpace(body?.Id))
+                    {
+                        _draft.Id = body.Id;
+                    }
                 }
 
-                _draft.DocumentNumber ??= $"매-{_receiptDate:yyyyMMdd}-API"; // WO-11 한글 prefix
                 _isNew = false;
                 _hasUnsavedChanges = false;
                 _status = "Draft";
@@ -383,6 +391,8 @@ public partial class PurchaseReceiptPage : ComponentBase
                     TabService.UpdateSubTitle(tabId, _draft.SalesCompany);
                 }
 
+                // 서버가 정한 번호 · 줄 번호 · 세금을 화면에 담는다. 다시 저장해도 이 전표를 고친다.
+                await LoadReceiptAsync(_draft.Id!, announce: false);
                 Snackbar.Add("매입명세서가 서버에 저장되었습니다.", Severity.Success);
                 return;
             }
@@ -391,7 +401,9 @@ public partial class PurchaseReceiptPage : ComponentBase
             //   가짜 채번('매-...-001')·dirty 해제로 미저장을 저장 성공처럼 위장했다. 매입은 확정 시 재고에
             //   반영되는 흐름(헌법 #20)이라 가짜 채번이면 실제 Id 없어 이후 확정도 불가 → 발주보다 위험.
             //   실패는 정직하게 dirty 유지·Error·return. 가짜 채번 제거.
-            Snackbar.Add($"매입명세서 저장 실패 (응답 {(int)resp.StatusCode}). 저장되지 않았습니다. 다시 시도해주세요.", Severity.Error);
+            // 20261229 결함 30 — 고칠 수 없는 까닭(확정됨 · 마감 · 남은 수량)은 서버 글 그대로 보인다.
+            var reason = ApiErrorText.Extract(await resp.Content.ReadAsStringAsync(), (int)resp.StatusCode);
+            Snackbar.Add($"매입명세서 저장 실패 — {reason} 저장되지 않았습니다.", Severity.Error);
             return;
         }
         catch (Exception ex)
@@ -409,7 +421,7 @@ public partial class PurchaseReceiptPage : ComponentBase
         if (!_isNew && _draft is not null && !string.IsNullOrWhiteSpace(_draft.Id))
         {
             // P0 #3 — 서버에서 다시 로드
-            await ReloadReceiptFromServerAsync(_draft.Id);
+            await LoadReceiptAsync(_draft.Id, announce: false);
         }
         else
         {
@@ -437,69 +449,6 @@ public partial class PurchaseReceiptPage : ComponentBase
 
         Snackbar.Add("변경사항을 취소했습니다.", Severity.Info);
         await InvokeAsync(StateHasChanged);
-    }
-
-    // P0 #3 — 매입명세서 단건 상세 조회 후 _draft 복원
-    private async Task ReloadReceiptFromServerAsync(string receiptId)
-    {
-        try
-        {
-            var detail = await Http.GetFromJsonAsync<PurchaseReceiptDetailResponse>($"api/purchase/receipts/{receiptId}");
-            if (detail is null) return;
-
-            _draft = new DeliveryDraftModel
-            {
-                Id = detail.ReceiptId,
-                DocumentNumber = detail.ReceiptNo,
-                DocumentType = "매입",
-                SalesDate = detail.ReceiptDate,
-                PartnerId = detail.PartnerId,
-                SalesCompany = detail.PartnerName,
-                ManagerName = "담당자",
-                Status = detail.Status,
-                Lines = detail.Items.Select((it, idx) => new DeliveryLineModel
-                {
-                    No = idx + 1,
-                    ItemId = it.ItemId,
-                    ItemName = it.ItemName,
-                    Spec = it.Spec ?? string.Empty,
-                    Unit = it.Unit ?? "EA",
-                    Quantity = it.Qty,
-                    UnitPrice = it.UnitPrice
-                }).ToList()
-            };
-            _receiptDate = detail.ReceiptDate;
-            _status = detail.Status;
-            RecalculateSummary();
-            RefreshWorkflow();
-        }
-        catch (Exception ex)
-        {
-            Snackbar.Add($"매입명세서 재로드 실패: {ex.Message}", Severity.Warning);
-        }
-    }
-
-    private class PurchaseReceiptDetailResponse
-    {
-        [JsonPropertyName("receiptId")] public string ReceiptId { get; set; } = string.Empty;
-        [JsonPropertyName("receiptNo")] public string ReceiptNo { get; set; } = string.Empty;
-        [JsonPropertyName("receiptDate")] public DateTime ReceiptDate { get; set; }
-        [JsonPropertyName("partnerId")] public string PartnerId { get; set; } = string.Empty;
-        [JsonPropertyName("partnerName")] public string PartnerName { get; set; } = string.Empty;
-        [JsonPropertyName("status")] public string Status { get; set; } = "Draft";
-        [JsonPropertyName("items")] public List<PurchaseReceiptDetailItem> Items { get; set; } = new();
-    }
-
-    private class PurchaseReceiptDetailItem
-    {
-        [JsonPropertyName("itemId")] public string ItemId { get; set; } = string.Empty;
-        [JsonPropertyName("itemName")] public string ItemName { get; set; } = string.Empty;
-        [JsonPropertyName("spec")] public string? Spec { get; set; }
-        [JsonPropertyName("unit")] public string? Unit { get; set; }
-        [JsonPropertyName("qty")] public decimal Qty { get; set; }
-        [JsonPropertyName("unitPrice")] public decimal UnitPrice { get; set; }
-        [JsonPropertyName("supplyAmount")] public decimal SupplyAmount { get; set; }
-        [JsonPropertyName("vatAmount")] public decimal VatAmount { get; set; }
     }
 
     /// <summary>
@@ -736,7 +685,7 @@ public partial class PurchaseReceiptPage : ComponentBase
     /// 서버에서 매입명세서 단건을 읽어 편집 화면(_draft)에 주입한다.
     /// 확정 전표도 열람용으로 로드하되 그리드는 _status 로 읽기전용 처리된다.
     /// </summary>
-    private async Task LoadReceiptAsync(string receiptId)
+    private async Task LoadReceiptAsync(string receiptId, bool announce = true)
     {
         var detail = await DeliveryService.GetPurchaseReceiptDetailAsync(receiptId);
         if (detail is null)
@@ -756,6 +705,7 @@ public partial class PurchaseReceiptPage : ComponentBase
             {
                 No = no++,
                 ItemId = it.ItemId,
+                DeliveryItemId = it.ReceiptItemId,   // 이 전표의 줄 번호 — 고쳐 저장할 때 되돌려 보낸다
                 ItemName = it.ItemName,
                 Spec = it.Spec ?? string.Empty,
                 Unit = string.IsNullOrWhiteSpace(it.Unit) ? "EA" : it.Unit!,
@@ -798,7 +748,7 @@ public partial class PurchaseReceiptPage : ComponentBase
             TabService.UpdateSubTitle(tabId, _draft.SalesCompany);
         }
 
-        Snackbar.Add($"[{detail.ReceiptNo}] 불러왔습니다.", Severity.Info);
+        if (announce) Snackbar.Add($"[{detail.ReceiptNo}] 불러왔습니다.", Severity.Info);
         await InvokeAsync(StateHasChanged);
     }
 
@@ -880,6 +830,10 @@ public sealed class PurchaseReceiptCreateJsonRequest
 /// </summary>
 public sealed class PurchaseReceiptCreateItemJson
 {
+    // 고쳐 저장할 때만 쓰는 줄 번호(불러올 때 받은 값)
+    [JsonPropertyName("receiptItemId")]
+    public string? ReceiptItemId { get; set; }
+
     // 발주 라인 Id(직접 입고 시 null)
     [JsonPropertyName("poItemId")]
     public string? PoItemId { get; set; }

@@ -97,4 +97,17 @@ public sealed class DocumentLineLinkGateTests
         Assert.NotNull(dir);
         return Path.Combine(new[] { dir!.FullName }.Concat(parts).ToArray());
     }
+
+    [Theory(DisplayName = "결함 30 발주 · 매입 화면 — 불러온 전표는 고쳐 저장(PUT), 번호를 지어내지 않고 줄 번호를 되돌려 보냄")]
+    [InlineData("PurchaseOrderPage.razor.cs", "api/purchase/orders", "PoItemId")]
+    [InlineData("PurchaseReceiptPage.razor.cs", "api/purchase/receipts", "ReceiptItemId")]
+    public void PurchasePages_LoadedDocument_IsPut(string file, string url, string lineId)
+    {
+        var code = SourceText.StripComments(File.ReadAllText(RepoFile("src", "HitPan.Web", "Pages", "Purchase", file)));
+        Assert.Matches($@"_isNew\s*\?\s*await Http\.PostAsJsonAsync\(""{url}"", request\)\s*:\s*await Http\.PutAsJsonAsync\(\$""{url}/\{{Uri\.EscapeDataString\(_draft\.Id!\)\}}"", request\)", code);
+        Assert.DoesNotContain("-API", code);
+        Assert.Contains($"DeliveryItemId = it.{lineId}", code);
+        Assert.Contains($"{lineId} = x.DeliveryItemId", code);
+        Assert.Contains("line.DeliveryItemId = null", code);   // 복사본
+    }
 }

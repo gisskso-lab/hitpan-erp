@@ -116,7 +116,7 @@ public sealed partial class SalesPurchaseVoucherGateDbTests : IClassFixture<Lega
     // ── 받침대 ──────────────────────────────────────────────────────
 
     /// <summary>회사 하나 · 업체 하나 · 창고 둘(기본 · 둘째)과 제품 서비스. 단가는 늘 100원, 세금은 10원.</summary>
-    private sealed class World : IAsyncDisposable
+    private sealed partial class World : IAsyncDisposable
     {
         public required MySqlConnection Db { get; init; }
         public string T { get; } = Guid.NewGuid().ToString();

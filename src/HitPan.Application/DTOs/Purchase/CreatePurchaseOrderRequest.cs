@@ -36,3 +36,24 @@ public class CreatePurchaseOrderItemRequest
 
     public string? WarehouseId { get; set; }
 }
+
+// 20261229 결함 30 — 임시저장 발주서를 고쳐 저장할 때 화면이 보내는 것. 번호 · 만든 사람 · 담당자는 바꾸지 않는다.
+public class UpdatePurchaseOrderRequest
+{
+    [Required]
+    public string PartnerId { get; set; } = string.Empty;
+
+    public DateTime PoDate { get; set; }
+    public DateTime? ExpectedDate { get; set; }
+    public string? Memo { get; set; }
+
+    [Required]
+    [MinLength(1)]
+    public List<UpdatePurchaseOrderItemRequest> Items { get; set; } = new();
+}
+
+public class UpdatePurchaseOrderItemRequest : CreatePurchaseOrderItemRequest
+{
+    // 불러올 때 받은 줄 번호. 새로 더한 줄은 비어 있다.
+    public string? PoItemId { get; set; }
+}

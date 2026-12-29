@@ -6,6 +6,21 @@ public interface IPurchaseService
 {
     Task<string> CreateOrderAsync(CreatePurchaseOrderRequest request, CancellationToken ct = default);
     Task<string> CreateReceiptAsync(CreateReceiptRequest request, CancellationToken ct = default);
+
+    /// <summary>임시저장 발주서를 고친다(20261229 결함 30). 번호 · 만든 사람은 그대로다.</summary>
+    Task UpdatePurchaseOrderAsync(
+        string poId,
+        UpdatePurchaseOrderRequest request,
+        string tenantId,
+        CancellationToken ct = default);
+
+    /// <summary>임시저장 매입명세서를 고친다(20261229 결함 30). 번호 · 만든 사람 · 발주 연결은 그대로다.</summary>
+    Task UpdatePurchaseReceiptAsync(
+        string receiptId,
+        UpdateReceiptRequest request,
+        string tenantId,
+        CancellationToken ct = default);
+
     Task ConfirmReceiptAsync(string receiptId, ConfirmReceiptRequest request, CancellationToken ct = default);
 
     Task<List<PurchaseOrderListDto>> GetOrdersAsync(

@@ -220,6 +220,8 @@ public partial class PurchaseOrderPage : ComponentBase
         _draft.Id = Guid.NewGuid().ToString();
         _draft.DocumentNumber = null;
         _draft.SalesDate = DateTime.Today;
+        // 20261229 결함 30 — 복사본은 새 전표라 원본의 줄 번호를 갖지 않는다.
+        foreach (var line in _draft.Lines) line.DeliveryItemId = null;
         _isNew = true;
         _hasUnsavedChanges = true;
         _status = "Draft";
@@ -247,7 +249,7 @@ public partial class PurchaseOrderPage : ComponentBase
     }
 
     /// <summary>
-    /// 발주를 저장한다. 서버 PurchaseController POST 가 성공하면 Id 를 반영하고, 실패 시 로컬 채번 스텁으로 폴백한다.
+    /// 발주를 저장한다. 새 발주는 POST, 불러온 발주는 PUT 이다(20261229 결함 30).
     /// </summary>
     /// <returns>HTTP 또는 스텁 처리</returns>
     private async Task SaveAsync()
@@ -283,6 +285,7 @@ public partial class PurchaseOrderPage : ComponentBase
             Memo = _draft.Memo,
             Items = lines.Select(static x => new PurchaseOrderCreateItemJson
             {
+                PoItemId = x.DeliveryItemId,
                 ItemId = x.ItemId,
                 OrderedQty = x.Qty,
                 UnitPrice = x.UnitPrice,
@@ -294,17 +297,22 @@ public partial class PurchaseOrderPage : ComponentBase
 
         try
         {
-            using var resp = await Http.PostAsJsonAsync("api/purchase/orders", request);
-            // 성공 시 Created 이며 본문에 id 가 온다.
+            // 20261229 결함 30 — 불러온 전표는 고쳐 저장(PUT)한다. 늘 새로 저장하면 같은 전표가 두 장이 된다.
+            using var resp = _isNew
+                ? await Http.PostAsJsonAsync("api/purchase/orders", request)
+                : await Http.PutAsJsonAsync($"api/purchase/orders/{Uri.EscapeDataString(_draft.Id!)}", request);
             if (resp.IsSuccessStatusCode)
             {
-                var body = await resp.Content.ReadFromJsonAsync<PurchaseOrderCreateJsonResponse>();
-                if (!string.IsNullOrWhiteSpace(body?.Id))
+                if (_isNew)
                 {
-                    _draft.Id = body.Id;
+                    // 새로 저장했을 때만 본문에 id 가 온다.
+                    var body = await resp.Content.ReadFromJsonAsync<PurchaseOrderCreateJsonResponse>();
+                    if (!string.IsNullOrWhiteSpace(body?.Id))
+                    {
+                        _draft.Id = body.Id;
+                    }
                 }
 
-                _draft.DocumentNumber ??= $"발-{_draft.SalesDate:yyyyMMdd}-API"; // WO-11 한글 prefix
                 _isNew = false;
                 _hasUnsavedChanges = false;
                 _status = "Draft";
@@ -314,6 +322,8 @@ public partial class PurchaseOrderPage : ComponentBase
                     TabService.UpdateSubTitle(tabId, _draft.SalesCompany);
                 }
 
+                // 서버가 정한 번호 · 줄 번호 · 세금을 화면에 담는다. 다시 저장해도 이 전표를 고친다.
+                await LoadOrderAsync(_draft.Id!, announce: false);
                 Snackbar.Add("발주서가 서버에 저장되었습니다.", Severity.Success);
                 return;
             }
@@ -323,7 +333,9 @@ public partial class PurchaseOrderPage : ComponentBase
             //   저장 성공처럼 위장했다(헌법 #15 silent·#20 매입흐름·#33 가짜성공 3중 저촉). 탭을 닫으면
             //   입력이 영구 유실됐다. 실패는 정직하게 — dirty 유지(SetTabDirty 안 함)·_status 미변경·Error
             //   표시·return 으로 사용자가 재시도하게 한다. 가짜 채번 제거.
-            Snackbar.Add($"발주서 저장 실패 (응답 {(int)resp.StatusCode}). 저장되지 않았습니다. 다시 시도해주세요.", Severity.Error);
+            // 20261229 결함 30 — 고칠 수 없는 까닭(확정됨 · 마감 · 남은 수량)은 서버 글 그대로 보인다.
+            var reason = ApiErrorText.Extract(await resp.Content.ReadAsStringAsync(), (int)resp.StatusCode);
+            Snackbar.Add($"발주서 저장 실패 — {reason} 저장되지 않았습니다.", Severity.Error);
             return;
         }
         catch (Exception ex)
@@ -342,7 +354,7 @@ public partial class PurchaseOrderPage : ComponentBase
         if (!_isNew && _draft is not null && !string.IsNullOrWhiteSpace(_draft.Id))
         {
             // P0 #2 — 서버에서 다시 로드 (취소 시 편집 내용 폐기 + draft 복원)
-            await ReloadOrderFromServerAsync(_draft.Id);
+            await LoadOrderAsync(_draft.Id, announce: false);
         }
         else
         {
@@ -368,70 +380,6 @@ public partial class PurchaseOrderPage : ComponentBase
 
         Snackbar.Add("변경사항을 취소했습니다.", Severity.Info);
         await InvokeAsync(StateHasChanged);
-    }
-
-    // P0 #2 — 발주서 단건 상세 조회 후 _draft 복원
-    private async Task ReloadOrderFromServerAsync(string poId)
-    {
-        try
-        {
-            var detail = await Http.GetFromJsonAsync<PurchaseOrderDetailResponse>($"api/purchase/orders/{poId}");
-            if (detail is null) return;
-
-            _draft = new DeliveryDraftModel
-            {
-                Id = detail.PoId,
-                DocumentNumber = detail.PoNo,
-                DocumentType = "발주",
-                SalesDate = detail.PoDate,
-                PartnerId = detail.PartnerId,
-                SalesCompany = detail.PartnerName,
-                ManagerName = "담당자",
-                Status = detail.Status,
-                Lines = detail.Items.Select((it, idx) => new DeliveryLineModel
-                {
-                    No = idx + 1,
-                    ItemId = it.ItemId,
-                    ItemName = it.ItemName,
-                    Spec = it.Spec ?? string.Empty,
-                    Unit = it.Unit ?? "EA",
-                    Quantity = it.Qty,
-                    UnitPrice = it.UnitPrice
-                }).ToList()
-            };
-            _deliveryDueDate = detail.ExpectedDate;
-            _status = detail.Status;
-            RecalculateSummary();
-            RefreshWorkflow();
-        }
-        catch (Exception ex)
-        {
-            Snackbar.Add($"발주서 재로드 실패: {ex.Message}", Severity.Warning);
-        }
-    }
-
-    private class PurchaseOrderDetailResponse
-    {
-        [JsonPropertyName("poId")] public string PoId { get; set; } = string.Empty;
-        [JsonPropertyName("poNo")] public string PoNo { get; set; } = string.Empty;
-        [JsonPropertyName("poDate")] public DateTime PoDate { get; set; }
-        [JsonPropertyName("expectedDate")] public DateTime? ExpectedDate { get; set; }
-        [JsonPropertyName("partnerId")] public string PartnerId { get; set; } = string.Empty;
-        [JsonPropertyName("partnerName")] public string PartnerName { get; set; } = string.Empty;
-        [JsonPropertyName("status")] public string Status { get; set; } = "Draft";
-        [JsonPropertyName("items")] public List<PurchaseOrderDetailItem> Items { get; set; } = new();
-    }
-
-    private class PurchaseOrderDetailItem
-    {
-        [JsonPropertyName("itemId")] public string ItemId { get; set; } = string.Empty;
-        [JsonPropertyName("itemName")] public string ItemName { get; set; } = string.Empty;
-        [JsonPropertyName("spec")] public string? Spec { get; set; }
-        [JsonPropertyName("unit")] public string? Unit { get; set; }
-        [JsonPropertyName("qty")] public decimal Qty { get; set; }
-        [JsonPropertyName("unitPrice")] public decimal UnitPrice { get; set; }
-        [JsonPropertyName("supplyAmount")] public decimal SupplyAmount { get; set; }
-        [JsonPropertyName("vatAmount")] public decimal VatAmount { get; set; }
     }
 
     /// <summary>
@@ -621,7 +569,7 @@ public partial class PurchaseOrderPage : ComponentBase
     /// <summary>
     /// 서버에서 발주서 단건을 읽어 편집 화면(_draft)에 주입한다.
     /// </summary>
-    private async Task LoadOrderAsync(string poId)
+    private async Task LoadOrderAsync(string poId, bool announce = true)
     {
         var detail = await DeliveryService.GetPurchaseOrderDetailAsync(poId);
         if (detail is null)
@@ -640,6 +588,7 @@ public partial class PurchaseOrderPage : ComponentBase
             {
                 No = no++,
                 ItemId = it.ItemId,
+                DeliveryItemId = it.PoItemId,   // 이 전표의 줄 번호 — 고쳐 저장할 때 되돌려 보낸다
                 ItemName = it.ItemName,
                 Spec = it.Spec ?? string.Empty,
                 Unit = string.IsNullOrWhiteSpace(it.Unit) ? "EA" : it.Unit!,
@@ -686,7 +635,7 @@ public partial class PurchaseOrderPage : ComponentBase
             TabService.UpdateSubTitle(tabId, _draft.SalesCompany);
         }
 
-        Snackbar.Add($"[{detail.PoNo}] 불러왔습니다.", Severity.Info);
+        if (announce) Snackbar.Add($"[{detail.PoNo}] 불러왔습니다.", Severity.Info);
         await InvokeAsync(StateHasChanged);
     }
 
@@ -769,6 +718,10 @@ public sealed class PurchaseOrderCreateJsonRequest
 /// </summary>
 public sealed class PurchaseOrderCreateItemJson
 {
+    // 고쳐 저장할 때만 쓰는 줄 번호(불러올 때 받은 값)
+    [JsonPropertyName("poItemId")]
+    public string? PoItemId { get; set; }
+
     // 품목 Id
     [JsonPropertyName("itemId")]
     public string ItemId { get; set; } = string.Empty;
