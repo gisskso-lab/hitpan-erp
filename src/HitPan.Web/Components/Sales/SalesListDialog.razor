@@ -389,6 +389,12 @@
                 Snackbar.Add($"{successSet.Count}건 확정 완료", Severity.Success);
             }
 
+            // 20261229 결함 42 — 확정은 됐지만 창고에서 모자라게 된 품목을 알린다. 눌러 닫을 때까지 남는다.
+            if (resp.Warnings.Count > 0)
+            {
+                Snackbar.Add(WarehouseShortageText.Build(resp.Warnings), Severity.Warning, o => o.RequireInteraction = true);
+            }
+
             if (resp.Failed.Count > 0)
             {
                 var first = resp.Failed[0];

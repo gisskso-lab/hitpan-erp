@@ -892,8 +892,9 @@
         _isConfirming = true;
         try
         {
-            await DeliveryService.ConfirmAsync(_draft);
+            var shortages = await DeliveryService.ConfirmAsync(_draft);
             Snackbar.Add("전송(확정)을 완료했습니다.", Severity.Success);
+            ShowWarehouseShortages(shortages);
 
             // 정상 확정 후에도 안전재고 이하/0 자동발주 후보 있으면 다이얼로그.
             if (!string.IsNullOrWhiteSpace(_draft.Id))
@@ -925,6 +926,12 @@
         {
             _isConfirming = false;
         }
+    }
+
+    /// <summary>확정은 됐지만 창고에서 모자라게 된 품목을 알린다(20261229 결함 42).</summary>
+    private void ShowWarehouseShortages(IReadOnlyList<string> warnings)
+    {
+        if (warnings.Count > 0) Snackbar.Add(WarehouseShortageText.Build(warnings), Severity.Warning, o => o.RequireInteraction = true);
     }
 
     /// <summary>
@@ -998,6 +1005,7 @@
         }
 
         var result = await DeliveryService.BulkConfirmAsync(new[] { _draft.Id });
+        ShowWarehouseShortages(result.Warnings);
         if (result.Failed.Count > 0)
         {
             Snackbar.Add($"일부 실패: {result.Failed.Count}건", Severity.Warning);
@@ -1413,9 +1421,10 @@
 
             try
             {
-                await DeliveryService.ConfirmAsync(_draft);
+                var shortages = await DeliveryService.ConfirmAsync(_draft);
                 _draft.Status = "confirmed";
                 RefreshWorkflow();
+                ShowWarehouseShortages(shortages);
             }
             catch (Exception ex)
             {

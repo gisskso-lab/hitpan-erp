@@ -2170,6 +2170,33 @@ public class SalesService : ISalesService
         await _audit.LogAsync("delete", "sales_order", orderId, ct: ct);
     }
 
+    /// <summary>
+    /// 이 거래명세서를 확정하면 창고에서 모자라게 되는 품목(20261229 결함 42). 확정하기 전에 부른다.
+    /// </summary>
+    /// <remarks>같은 품목이라도 창고마다 따로 센다. 지금 수량은 창고 재고에서 읽는다 — 원장은 같은 품목 두 창고를 한 창고로 모아 적기 때문이다.</remarks>
+    public async Task<List<WarehouseShortageDto>> GetWarehouseShortagesAsync(
+        string deliveryId, string tenantId, CancellationToken ct = default)
+    {
+        const string sql = $"""
+            SELECT i.item_name AS ItemName,
+                   {StockQty.WarehouseLabel} AS WarehouseName,
+                   need.qty - COALESCE(q.qty, 0) AS ShortQty,
+                   COALESCE(total.qty, 0) - COALESCE(q.qty, 0) AS OtherQty
+              FROM (SELECT item_id, warehouse_id, SUM(qty) AS qty
+                      FROM sales_delivery_items
+                     WHERE delivery_id = @DeliveryId AND tenant_id = @TenantId
+                     GROUP BY item_id, warehouse_id) need
+              JOIN items i ON i.item_id = need.item_id AND i.tenant_id = @TenantId
+              LEFT JOIN ({StockQty.NowByItemWarehouse}) q ON q.item_id = need.item_id AND q.warehouse_id = need.warehouse_id
+              LEFT JOIN ({StockQty.NowByItem}) total ON total.item_id = need.item_id
+              LEFT JOIN warehouses w ON w.warehouse_id = need.warehouse_id AND w.tenant_id = @TenantId
+             WHERE need.qty > COALESCE(q.qty, 0)
+             ORDER BY i.item_name, WarehouseName
+            """;
+        return (await _db.QueryAsync<WarehouseShortageDto>(new CommandDefinition(
+            sql, new { DeliveryId = deliveryId, TenantId = tenantId }, cancellationToken: ct))).ToList();
+    }
+
     // ─────────────────────────────────────────────────────────────────────
     // 자동발주 후보 조회 — 거래명세서 확정 직후 안전재고 위반 품목 추출.
     // 사장님 지시 (2026-04-26): 판매 반영 시 재고가 안전재고 이하/0 이면

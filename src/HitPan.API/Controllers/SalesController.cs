@@ -165,12 +165,28 @@ public class SalesController : ControllerBase
 
         try
         {
+            var warnings = await ReadWarehouseShortagesAsync(id, tenantId, ct);
             await _salesService.ConfirmDeliveryAsync(id, request, ct);
-            return Ok(new { id, status = "confirmed" });
+            return Ok(new { id, status = "confirmed", warnings });
         }
         catch (Exception ex) when (BusyDocument.IsDeadlock(ex))
         {
             return BadRequest(new { message = BusyDocument.Message });
+        }
+    }
+
+    /// <summary>확정하면 창고에서 모자라게 되는 품목의 알림 글(20261229 결함 42). 읽지 못해도 확정은 그대로 간다.</summary>
+    private async Task<List<string>> ReadWarehouseShortagesAsync(string deliveryId, string tenantId, CancellationToken ct)
+    {
+        try
+        {
+            var shortages = await _salesService.GetWarehouseShortagesAsync(deliveryId, tenantId, ct);
+            return (shortages ?? new()).Select(x => x.Message).ToList();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            System.Diagnostics.Trace.TraceWarning($"[SalesController] 창고 모자람을 읽지 못했습니다. 확정은 계속합니다. 전표={deliveryId} {ex}");
+            return new List<string>();
         }
     }
 
@@ -184,14 +200,17 @@ public class SalesController : ControllerBase
 
         var success = new List<string>();
         var failed = new List<BulkConfirmFailureItem>();
+        var warnings = new List<string>();
         var ids = request?.DeliveryIds ?? new List<string>();
 
         foreach (var id in ids)
         {
             try
             {
+                var shortages = await ReadWarehouseShortagesAsync(id, tenantId, ct);
                 await _salesService.ConfirmDeliveryAsync(id, new ConfirmDeliveryRequest(), ct);
                 success.Add(id);
+                warnings.AddRange(shortages);
             }
             catch (Exception ex)
             {
@@ -199,7 +218,7 @@ public class SalesController : ControllerBase
             }
         }
 
-        return Ok(new { success, failed });
+        return Ok(new { success, failed, warnings });
     }
 
     [HttpGet("deliveries")]

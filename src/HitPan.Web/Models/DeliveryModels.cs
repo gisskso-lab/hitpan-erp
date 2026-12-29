@@ -464,6 +464,14 @@ public sealed class BulkConfirmApiResponse
 {
     public List<string> Success { get; set; } = new();
     public List<BulkConfirmFailedItem> Failed { get; set; } = new();
+    /// <summary>확정은 됐지만 창고에서 모자라게 된 품목의 알림 글(20261229 결함 42).</summary>
+    public List<string> Warnings { get; set; } = new();
+}
+
+/// <summary>거래명세서 한 장을 확정한 응답.</summary>
+public sealed class ConfirmDeliveryResponse
+{
+    public List<string>? Warnings { get; set; }
 }
 
 public sealed class BulkConfirmFailedItem
