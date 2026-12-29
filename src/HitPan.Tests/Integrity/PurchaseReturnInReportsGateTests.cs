@@ -286,9 +286,8 @@ public class PurchaseReturnInReportsGateTests
         //   KPI 가 그 상수를 부르면 상수 정의 안에서 반품 차감을 확인한다(식이 옮겨졌다고 이 게이트가 헛실패·헛통과하지 않게).
         if (body.Contains("{{PayableBalanceSql}}", StringComparison.Ordinal))
         {
-            var def = fin.IndexOf("PayableBalanceSql = ", StringComparison.Ordinal);
-            Assert.True(def >= 0, "PayableBalanceSql 정의가 있어야 한다");
-            body = fin[def..Math.Min(fin.Length, def + 1200)];
+            // 20261230 결함 55 — 그 상수는 공용 식(PartnerMoneyFormula)을 부른다. 글자가 아니라 만들어진 식에서 본다.
+            body = HitPan.Application.Services.FinanceService.PayableBalanceSql;
         }
         Assert.Contains("purchase_returns", body, StringComparison.Ordinal);
     }
@@ -300,7 +299,8 @@ public class PurchaseReturnInReportsGateTests
     [Fact]
     public void 미지급_aging_이_반품분을_빼야_한다()
     {
-        var col = Read("src", "HitPan.Application", "Services", "CollectionService.cs");
+        // 20261230 결함 55 — 식이 PartnerMoneyFormula 로 옮겨 갔다. 지급 화면이 쓰는 상수에서 본다.
+        var col = HitPan.Application.Services.CollectionService.PayableDocSql;
 
         Assert.Contains("purchase_returns", col, StringComparison.Ordinal);
         Assert.Contains("IFNULL(ret.returned, 0)", col, StringComparison.Ordinal);

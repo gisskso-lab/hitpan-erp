@@ -680,6 +680,7 @@ public class PurchaseService : IPurchaseService
                 ct);
 
             // 6) partner_balance 매입 가산 — 트랜잭션 내부에서 처리 (RED-1 보강)
+            //    20261230 결함 56 — 저장값을 바꾸는 곳은 여기 한 곳이고 금액은 공급가 + 부가세다.
             await conn.ExecuteAsync(new CommandDefinition(
                 """
                 INSERT INTO partner_balance
@@ -693,7 +694,7 @@ public class PurchaseService : IPurchaseService
                   last_updated_at = NOW(6)
                 """,
                 new { TenantId = receipt.TenantId, PartnerId = receipt.PartnerId,
-                      Amount = receipt.TotalAmount },
+                      Amount = receipt.TotalAmount + receipt.VatAmount },
                 transaction: dbTx, cancellationToken: ct));
 
             // 7) 전체 커밋
@@ -1893,7 +1894,7 @@ public class PurchaseService : IPurchaseService
                   total_purchase  = total_purchase - @Amount,
                   last_updated_at = NOW(6)
                 """,
-                new { TenantId = tenantId, PartnerId = partnerId, Amount = totalAmount },
+                new { TenantId = tenantId, PartnerId = partnerId, Amount = totalAmount + vatAmount },
                 transaction: dbTx,
                 cancellationToken: ct));
 
@@ -2049,7 +2050,7 @@ public class PurchaseService : IPurchaseService
                   total_purchase  = total_purchase + @Amount,
                   last_updated_at = NOW(6)
                 """,
-                new { TenantId = tenantId, PartnerId = partnerId, Amount = totalAmount },
+                new { TenantId = tenantId, PartnerId = partnerId, Amount = totalAmount + vatAmount },
                 transaction: dbTx, cancellationToken: ct));
 
             // 5) 회계 매입복원 기표 — 확정 역분개의 역(정상 매입분개 방향), 전용 source_type

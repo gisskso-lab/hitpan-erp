@@ -667,6 +667,7 @@ public class SalesService : ISalesService
 
             // 5) partner_balance 매출 가산 — 트랜잭션 내부에서 처리 (RED-1 보강)
             //    이벤트 외부 발행 실패 시에도 partner_balance 정합성 보장.
+            //    20261230 결함 56 — 저장값을 바꾸는 곳은 여기 한 곳이고 금액은 공급가 + 부가세다. 종전에는 커밋 뒤 알림이 한 번 더 더했다.
             await conn.ExecuteAsync(new CommandDefinition(
                 """
                 INSERT INTO partner_balance
@@ -680,7 +681,7 @@ public class SalesService : ISalesService
                   last_updated_at = NOW(6)
                 """,
                 new { TenantId = delivery.TenantId, PartnerId = delivery.PartnerId,
-                      Amount = delivery.TotalAmount },
+                      Amount = delivery.TotalAmount + delivery.VatAmount },
                 transaction: dbTx, cancellationToken: ct));
 
             // 6) 전체 커밋 — EF + Dapper 쓰기가 원자적으로 확정
@@ -821,42 +822,10 @@ public class SalesService : ISalesService
 
         delivery.Items = items;
 
-        const string balanceSql = """
-                                  SELECT COALESCE(receivable_balance, 0)
-                                  FROM v_partner_balance
-                                  WHERE partner_id = @PartnerId
-                                    AND tenant_id = @TenantId
-                                  """;
-
-        delivery.PrevReceivable = await _db.QueryFirstOrDefaultAsync<decimal>(
-            new CommandDefinition(balanceSql, new { delivery.PartnerId, TenantId = tenantId }, cancellationToken: ct));
-
-        // 🔴 20260915작1 갈래 I (§14-6 E 미반영분) — 이월잔액(partner_legacy_balances) 행이 있는 회사는 E 규칙으로 전잔액을 다시 잰다:
-        //   이관 명세서·이관 수금 제외 + 이 거래처 이월잔액(+ 미수 칸) 한 번. 대시보드 미수(FinanceService receivable)와 같은 식을 거래처 하나로.
-        //   이월잔액 행이 없는 회사는 NULL → 위 v_partner_balance 값 그대로(종전 동작 · #1).
-        //   ⚠️ 뷰는 수주 기준 · 이 식은 명세서 기준 — 뷰가 이관 수주를 가를 칸(source_type)이 없어 같은 기준으로 못 뺀다(개발명세서 §5).
-        //   DESCRIBE(#13 · 격리 33306 출하 DDL): sales_deliveries source_type varchar(20)·status·is_deleted · collections source_type varchar(30)·ref_doc_type · partner_legacy_balances balance_amount decimal(15,2).
-        var legacyPrevSql = $$"""
-                              SELECT CASE WHEN {{MdbLegacyPartnerBalance.HasLegacyBalanceSql}} THEN
-                                  COALESCE((SELECT SUM(sd.total_amount + sd.vat_amount) FROM sales_deliveries sd
-                                             WHERE sd.tenant_id = @TenantId AND sd.partner_id = @PartnerId
-                                               AND sd.status IN ('confirmed','invoiced') AND sd.is_deleted = 0
-                                               AND COALESCE(sd.source_type,'') <> 'migration'), 0)
-                                - COALESCE((SELECT SUM(c.amount) FROM collections c
-                                             WHERE c.tenant_id = @TenantId AND c.partner_id = @PartnerId
-                                               AND {{LegacyBalanceMatching.CollectionDocSideWhere("c")}}), 0)
-                                + COALESCE((SELECT r7.remaining_amount FROM ({{LegacyBalanceMatching.ReceivableRemainingSql}}) r7
-                                             WHERE r7.partner_id = @PartnerId), 0)
-                              END
-                              """;
-        // 🔴 20260915작1 3판 R2 (설계 §20 #7) — 위 식을 대시보드 미수(#1)와 같은 조각으로: 명세서 쪽 수금(활성 · M 에 든 것 제외) + 이 거래처 R(P).
-        //   종전 GREATEST(잔액,0) 는 이월 수금(ref_doc_type='legacy_balance')을 못 빼 전잔액이 줄지 않았다. R 은 클램프 없음(설계 §20 합계 클램프 없음).
-        var legacyPrev = await _db.QueryFirstOrDefaultAsync<decimal?>(
-            new CommandDefinition(legacyPrevSql, new { delivery.PartnerId, TenantId = tenantId }, cancellationToken: ct));
-        if (legacyPrev.HasValue)
-        {
-            delivery.PrevReceivable = legacyPrev.Value;
-        }
+        // 20261230 결함 55 — 전미수금은 수금 화면 · 대시보드와 같은 식이다. 종전에는 이월잔액이 없는 회사만 수주 금액을 바닥으로 셈했다.
+        delivery.PrevReceivable = await _db.ExecuteScalarAsync<decimal>(new CommandDefinition(
+            $"SELECT t.amount FROM ({PartnerMoneyFormula.ReceivableByPartnerSql(PartnerMoneyFormula.OnePartner)}) t",
+            new { delivery.PartnerId, TenantId = tenantId }, cancellationToken: ct));
 
         const string todaySql = """
                                 SELECT COALESCE(SUM(d.total_amount + d.vat_amount), 0)
@@ -1393,6 +1362,7 @@ public class SalesService : ISalesService
             //   ⚠️ 매입에는 이 코드가 없다 — 복붙할 원본이 없어 신규 설계다.
             //      (매입채무 ≠ 외상매출금 이므로 매입 코드를 그대로 가져오면 안 된다)
             // 🔴 20260915작1 3판 R2 (설계 §20 #11 · P5) — 재집계를 증분 규칙과 같게:
+            //   (20261230 결함 56 부터 공급가는 모두 공급가 + 부가세다.)
             //   증분 = 확정 시 +공급가(`:677-692` · 이관은 partner_balance 무기록 `MdbMigrationService`) · 반품 확정 −공급가(ref 무관) · 수금 +금액(ref 무관 `CollectionService`).
             //   종전 재집계는 ① 이관 명세서까지 total_sales 에 넣고(이관 이중) ② 수금을 sales_delivery 로만 좁혀 이월 수금(legacy_balance)을 지웠다(이월 수금 소실).
             //   → total_sales = 확정·invoiced 명세서(이관 제외 · 항상) − 확정 반품(DESCRIBE: sales_returns 에 source_type 없음 · 이관은 반품을 안 만든다)
@@ -1400,12 +1370,12 @@ public class SalesService : ISalesService
             await _db.ExecuteAsync(new CommandDefinition(
                 """
                 UPDATE partner_balance pb
-                SET total_sales = COALESCE((SELECT SUM(total_amount) FROM sales_deliveries
+                SET total_sales = COALESCE((SELECT SUM(total_amount + vat_amount) FROM sales_deliveries
                                             WHERE tenant_id=@Tid AND partner_id=@Pid AND status IN ('confirmed','invoiced')
-                                              AND COALESCE(source_type,'') <> 'migration'
+                                              AND COALESCE(source_type,'') <> 'migration' AND is_deleted = 0
                                               AND delivery_id <> @Did), 0)
-                                - COALESCE((SELECT SUM(total_amount) FROM sales_returns
-                                            WHERE tenant_id=@Tid AND partner_id=@Pid AND status='confirmed'), 0),
+                                - COALESCE((SELECT SUM(total_amount + vat_amount) FROM sales_returns
+                                            WHERE tenant_id=@Tid AND partner_id=@Pid AND status='confirmed' AND is_deleted = 0), 0),
                     total_receipt = COALESCE((SELECT SUM(amount) FROM collections
                                               WHERE tenant_id=@Tid AND partner_id=@Pid AND is_active=1
                                                 AND COALESCE(source_type,'') <> 'migration'), 0),
@@ -3208,7 +3178,7 @@ public class SalesService : ISalesService
                   total_sales     = total_sales - @Amount,
                   last_updated_at = NOW(6)
                 """,
-                new { TenantId = tenantId, PartnerId = partnerId, Amount = totalAmount },
+                new { TenantId = tenantId, PartnerId = partnerId, Amount = totalAmount + vatAmount },
                 transaction: dbTx, cancellationToken: ct));
 
             // 5) 회계 역분개 — 매출반품 전용 키(sales_return). 2026-08-28 작12: 종전 sales_delivery_cancel 차용 해소
@@ -3387,7 +3357,7 @@ public class SalesService : ISalesService
                   total_sales     = total_sales + @Amount,
                   last_updated_at = NOW(6)
                 """,
-                new { TenantId = tenantId, PartnerId = partnerId, Amount = totalAmount },
+                new { TenantId = tenantId, PartnerId = partnerId, Amount = totalAmount + vatAmount },
                 transaction: dbTx, cancellationToken: ct));
 
             // 5) 회계 매출복원 기표 — 확정 역분개의 역(정상 매출분개 방향), 전용 source_type

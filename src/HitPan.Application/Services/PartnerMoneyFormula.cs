@@ -1,0 +1,230 @@
+namespace HitPan.Application.Services;
+
+/// <summary>
+/// 20261230 결함 55 — 업체의 받을 돈 · 줄 돈을 셈하는 단 하나의 식. 화면 · 엑셀 · 검사가 모두 여기서 읽는다.
+/// </summary>
+/// <remarks>
+/// <para><c>업체 합 = ⒜ 전표마다 남은 돈 + ⒝ 전표를 안 정한 몫 + ⒞ 이월 남은 돈</c></para>
+/// <list type="bullet">
+/// <item>⒜ 확정 전표(공급가 + 부가세) − 그 전표의 확정 반품 − 그 전표에 붙은 수금 · 지급. 0보다 큰 것만 목록에 나온다.</item>
+/// <item>⒝ 전표를 안 고른 수금 · 지급, 전표에 안 이어진 반품, 다 치른 뒤의 반품. 어느 전표에 붙일지는 사람이 정하므로 나누지 않고 업체 합에서만 뺀다.
+///   업체 합에서 ⒜와 ⒞를 뺀 나머지라 따로 식을 두지 않는다.</item>
+/// <item>⒞ <see cref="LegacyBalanceMatching"/> 의 남은 돈(0 아래로 내려가도 그대로 셈한다).</item>
+/// </list>
+/// <para>반품은 「확정인 것」으로만 고른다. 취소의 철자가 표마다 달라 「취소가 아닌 것」으로 고르면 틀린다. 파라미터는 <c>@TenantId</c>.</para>
+/// </remarks>
+public static class PartnerMoneyFormula
+{
+    /// <summary><see cref="ReceivableByPartnerSql"/> · <see cref="PayableByPartnerSql"/> 를 업체 하나로 좁힌다(<c>@PartnerId</c>).</summary>
+    public const string OnePartner = "= @PartnerId";
+
+    /// <summary>업체 여럿으로 좁힌다(<c>@PartnerIds</c> · Dapper 목록).</summary>
+    public const string ManyPartners = "IN @PartnerIds";
+
+    /// <summary>
+    /// ⒜ 거래명세서마다 합계 · 반품 · 수금 · 남은 돈(0 이하도 나온다). 끝이 WHERE 조건이라 부르는 쪽이 <c>AND …</c> 를 이어 붙인다.
+    /// 이월잔액이 있는 회사의 이관 명세서는 ⒞ 한 줄이 대신하므로 뺀다.
+    /// </summary>
+    public static readonly string ReceivableDocBaseSql = ReceivableDocBase();
+
+    /// <summary><see cref="ReceivableDocBaseSql"/> 를 만든다. <paramref name="oneDoc"/> 면 전표 하나(<c>@RefId</c>)만 읽는다 — 수금 · 반품을 회사 전체로 묶지 않아 빠르다.</summary>
+    public static string ReceivableDocBase(bool oneDoc = false) => $"""
+        SELECT
+          sd.partner_id          AS PartnerId,
+          sd.delivery_id         AS DeliveryId,
+          sd.delivery_no         AS DeliveryNo,
+          sd.delivery_date       AS DeliveryDate,
+          (sd.total_amount + sd.vat_amount) AS TotalWithVat,
+          IFNULL(ret.returned, 0) AS Returned,
+          IFNULL(c.collected, 0) AS Collected,
+          {ReceivableDocOutstanding} AS Outstanding,
+          CASE
+            WHEN DATEDIFF(CURDATE(), sd.delivery_date) <= 30 THEN '0_30'
+            WHEN DATEDIFF(CURDATE(), sd.delivery_date) <= 60 THEN '31_60'
+            WHEN DATEDIFF(CURDATE(), sd.delivery_date) <= 90 THEN '61_90'
+            ELSE '90_plus'
+          END AS AgingBucket
+        FROM sales_deliveries sd
+        LEFT JOIN (
+          SELECT ref_doc_id, SUM(amount) AS collected
+          FROM collections
+          WHERE is_active = 1 AND ref_doc_type = 'sales_delivery' AND tenant_id = @TenantId{(oneDoc ? " AND ref_doc_id = @RefId" : "")}
+          GROUP BY ref_doc_id
+        ) c ON c.ref_doc_id = sd.delivery_id
+        LEFT JOIN (
+          SELECT rt.delivery_id, SUM(rti.supply_amount + rti.vat_amount) AS returned
+          FROM sales_returns rt
+          LEFT JOIN sales_return_items rti ON rti.return_id = rt.return_id AND rti.tenant_id = rt.tenant_id
+          WHERE rt.tenant_id = @TenantId AND rt.is_deleted = 0 AND rt.status = 'confirmed'{(oneDoc ? " AND rt.delivery_id = @RefId" : "")}
+          GROUP BY rt.delivery_id
+        ) ret ON ret.delivery_id = sd.delivery_id
+        WHERE sd.tenant_id = @TenantId{(oneDoc ? " AND sd.delivery_id = @RefId" : "")}
+          AND sd.status IN ('confirmed', 'invoiced')
+          AND sd.is_deleted = 0
+          AND NOT (COALESCE(sd.source_type, '') = 'migration' AND {MdbLegacyPartnerBalance.HasLegacyBalanceSql})
+        """;
+
+    /// <summary><see cref="ReceivableDocBaseSql"/> 의 남은 돈 — WHERE 에서도 같은 글자를 쓴다.</summary>
+    public const string ReceivableDocOutstanding =
+        "((sd.total_amount + sd.vat_amount) - IFNULL(ret.returned, 0) - IFNULL(c.collected, 0))";
+
+    /// <summary>⒜ 매입전표마다. 쓰는 법은 <see cref="ReceivableDocBaseSql"/> 과 같다. 매입 표에는 <c>is_deleted</c> 칸이 없다.</summary>
+    public static readonly string PayableDocBaseSql = PayableDocBase();
+
+    /// <summary><see cref="PayableDocBaseSql"/> 를 만든다. 쓰는 법은 <see cref="ReceivableDocBase"/> 와 같다.</summary>
+    public static string PayableDocBase(bool oneDoc = false) => $"""
+        SELECT
+          pr.partner_id          AS PartnerId,
+          pr.receipt_id          AS ReceiptId,
+          pr.receipt_no          AS ReceiptNo,
+          pr.receipt_date        AS ReceiptDate,
+          (pr.total_amount + pr.vat_amount) AS TotalWithVat,
+          IFNULL(ret.returned, 0) AS Returned,
+          IFNULL(pay.paid, 0)    AS Paid,
+          {PayableDocOutstanding} AS Outstanding,
+          CASE
+            WHEN DATEDIFF(CURDATE(), pr.receipt_date) <= 30 THEN '0_30'
+            WHEN DATEDIFF(CURDATE(), pr.receipt_date) <= 60 THEN '31_60'
+            WHEN DATEDIFF(CURDATE(), pr.receipt_date) <= 90 THEN '61_90'
+            ELSE '90_plus'
+          END AS AgingBucket
+        FROM purchase_receipts pr
+        LEFT JOIN (
+          SELECT ref_order_id, SUM(amount) AS paid
+          FROM payments
+          WHERE is_active = 1 AND payment_type = 'purchase' AND tenant_id = @TenantId{(oneDoc ? " AND ref_order_id = @RefId" : "")}
+          GROUP BY ref_order_id
+        ) pay ON pay.ref_order_id = pr.receipt_id
+        LEFT JOIN (
+          SELECT rt.receipt_id, SUM(rti.supply_amount + rti.vat_amount) AS returned
+          FROM purchase_returns rt
+          LEFT JOIN purchase_return_items rti ON rti.return_id = rt.return_id AND rti.tenant_id = rt.tenant_id
+          WHERE rt.tenant_id = @TenantId AND rt.is_deleted = 0 AND rt.status = 'confirmed'{(oneDoc ? " AND rt.receipt_id = @RefId" : "")}
+          GROUP BY rt.receipt_id
+        ) ret ON ret.receipt_id = pr.receipt_id
+        WHERE pr.tenant_id = @TenantId{(oneDoc ? " AND pr.receipt_id = @RefId" : "")}
+          AND pr.status = 'confirmed'
+          AND NOT (COALESCE(pr.source_type, '') = 'migration' AND {MdbLegacyPartnerBalance.HasLegacyBalanceSql})
+        """;
+
+    /// <summary><see cref="PayableDocBaseSql"/> 의 남은 돈.</summary>
+    public const string PayableDocOutstanding =
+        "((pr.total_amount + pr.vat_amount) - IFNULL(ret.returned, 0) - IFNULL(pay.paid, 0))";
+
+    /// <summary>
+    /// 업체마다 받을 돈. 칸 = <c>partner_id, billed</c>(판매 − 반품), <c>settled</c>(수금), <c>legacy</c>(⒞), <c>amount</c>(⒜ + ⒝ + ⒞).
+    /// 거래가 하나도 없는 업체는 줄이 없다.
+    /// </summary>
+    /// <param name="partnerFilter">비우면 회사 전체, <see cref="OnePartner"/> 나 <see cref="ManyPartners"/> 면 그 업체만.</param>
+    public static string ReceivableByPartnerSql(string partnerFilter = "") => $"""
+        SELECT b.partner_id, SUM(b.billed) AS billed, SUM(b.settled) AS settled, SUM(b.legacy) AS legacy,
+               SUM(b.billed) - SUM(b.settled) + SUM(b.legacy) AS amount
+          FROM (
+            SELECT sd_b.partner_id, SUM(sd_b.total_amount + sd_b.vat_amount) AS billed, 0 AS settled, 0 AS legacy
+              FROM sales_deliveries sd_b
+             WHERE sd_b.tenant_id = @TenantId {Only("sd_b", partnerFilter)}
+               AND sd_b.status IN ('confirmed', 'invoiced') AND sd_b.is_deleted = 0
+               AND NOT (COALESCE(sd_b.source_type, '') = 'migration' AND {MdbLegacyPartnerBalance.HasLegacyBalanceSql})
+             GROUP BY sd_b.partner_id
+            UNION ALL
+            SELECT rt_b.partner_id, -SUM(rti_b.supply_amount + rti_b.vat_amount), 0, 0
+              FROM sales_returns rt_b
+              JOIN sales_return_items rti_b ON rti_b.return_id = rt_b.return_id AND rti_b.tenant_id = rt_b.tenant_id
+             WHERE rt_b.tenant_id = @TenantId {Only("rt_b", partnerFilter)} AND {LegacyBalanceMatching.SalesReturnDocSideWhere("rt_b")}
+             GROUP BY rt_b.partner_id
+            UNION ALL
+            SELECT c_b.partner_id, 0, SUM(c_b.amount), 0
+              FROM collections c_b
+             WHERE c_b.tenant_id = @TenantId {Only("c_b", partnerFilter)} AND {LegacyBalanceMatching.CollectionPartnerSideWhere("c_b")}
+             GROUP BY c_b.partner_id
+            UNION ALL
+            SELECT r_b.partner_id, 0, 0, r_b.remaining_amount
+              FROM ({LegacyBalanceMatching.ReceivableRemainingSql}) r_b
+             WHERE 1 = 1 {Only("r_b", partnerFilter)}
+          ) b
+         GROUP BY b.partner_id
+        """;
+
+    /// <summary>업체마다 줄 돈. 칸과 쓰는 법은 <see cref="ReceivableByPartnerSql"/> 과 같다(<c>billed</c> = 매입 − 반품, <c>settled</c> = 지급).</summary>
+    public static string PayableByPartnerSql(string partnerFilter = "") => $"""
+        SELECT b.partner_id, SUM(b.billed) AS billed, SUM(b.settled) AS settled, SUM(b.legacy) AS legacy,
+               SUM(b.billed) - SUM(b.settled) + SUM(b.legacy) AS amount
+          FROM (
+            SELECT pr_b.partner_id, SUM(pr_b.total_amount + pr_b.vat_amount) AS billed, 0 AS settled, 0 AS legacy
+              FROM purchase_receipts pr_b
+             WHERE pr_b.tenant_id = @TenantId {Only("pr_b", partnerFilter)}
+               AND pr_b.status = 'confirmed'
+               AND NOT (COALESCE(pr_b.source_type, '') = 'migration' AND {MdbLegacyPartnerBalance.HasLegacyBalanceSql})
+             GROUP BY pr_b.partner_id
+            UNION ALL
+            SELECT rt_b.partner_id, -SUM(rti_b.supply_amount + rti_b.vat_amount), 0, 0
+              FROM purchase_returns rt_b
+              JOIN purchase_return_items rti_b ON rti_b.return_id = rt_b.return_id AND rti_b.tenant_id = rt_b.tenant_id
+             WHERE rt_b.tenant_id = @TenantId {Only("rt_b", partnerFilter)} AND {LegacyBalanceMatching.PurchaseReturnDocSideWhere("rt_b")}
+             GROUP BY rt_b.partner_id
+            UNION ALL
+            SELECT p_b.partner_id, 0, SUM(p_b.amount), 0
+              FROM payments p_b
+             WHERE p_b.tenant_id = @TenantId {Only("p_b", partnerFilter)} AND {LegacyBalanceMatching.PaymentPartnerSideWhere("p_b")}
+             GROUP BY p_b.partner_id
+            UNION ALL
+            SELECT r_b.partner_id, 0, 0, r_b.remaining_amount
+              FROM ({LegacyBalanceMatching.PayableRemainingSql}) r_b
+             WHERE 1 = 1 {Only("r_b", partnerFilter)}
+          ) b
+         GROUP BY b.partner_id
+        """;
+
+    /// <summary>
+    /// 20261230 결함 56 — 저장값(<c>partner_balance</c>)이 전표와 다른 업체 수. 정합성 검사가 쓴다.
+    /// </summary>
+    /// <remarks>
+    /// 저장값은 이관 자료를 안 담으므로 여기서도 뺀다(위 식과 다른 점). 셈은 <c>DB-159_partner_balance_recalc.sql</c> 과 같아야 하고,
+    /// 확정 · 취소가 더하고 빼는 값과 같게 반품도 머리의 금액으로 센다.
+    /// </remarks>
+    public const string StoredBalanceMismatchSql = """
+        SELECT COUNT(*) FROM (
+          SELECT x.partner_id
+            FROM (
+              SELECT partner_id, total_sales AS s, total_receipt AS r, total_purchase AS p, total_payment AS y
+                FROM partner_balance WHERE tenant_id = @TenantId
+              UNION ALL
+              SELECT partner_id, -SUM(total_amount + vat_amount), 0, 0, 0
+                FROM sales_deliveries
+               WHERE tenant_id = @TenantId AND status IN ('confirmed', 'invoiced') AND is_deleted = 0
+                 AND COALESCE(source_type, '') <> 'migration'
+               GROUP BY partner_id
+              UNION ALL
+              SELECT partner_id, SUM(total_amount + vat_amount), 0, 0, 0
+                FROM sales_returns
+               WHERE tenant_id = @TenantId AND status = 'confirmed' AND is_deleted = 0
+               GROUP BY partner_id
+              UNION ALL
+              SELECT partner_id, 0, -SUM(amount), 0, 0
+                FROM collections
+               WHERE tenant_id = @TenantId AND is_active = 1 AND COALESCE(source_type, '') <> 'migration'
+               GROUP BY partner_id
+              UNION ALL
+              SELECT partner_id, 0, 0, -SUM(total_amount + vat_amount), 0
+                FROM purchase_receipts
+               WHERE tenant_id = @TenantId AND status = 'confirmed' AND COALESCE(source_type, '') <> 'migration'
+               GROUP BY partner_id
+              UNION ALL
+              SELECT partner_id, 0, 0, SUM(total_amount + vat_amount), 0
+                FROM purchase_returns
+               WHERE tenant_id = @TenantId AND status = 'confirmed' AND is_deleted = 0
+               GROUP BY partner_id
+              UNION ALL
+              SELECT partner_id, 0, 0, 0, -SUM(amount)
+                FROM payments
+               WHERE tenant_id = @TenantId AND is_active = 1 AND COALESCE(source_type, '') <> 'migration'
+               GROUP BY partner_id
+            ) x
+           GROUP BY x.partner_id
+          HAVING SUM(x.s) <> 0 OR SUM(x.r) <> 0 OR SUM(x.p) <> 0 OR SUM(x.y) <> 0
+        ) m
+        """;
+
+    private static string Only(string alias, string partnerFilter)
+        => partnerFilter.Length == 0 ? "" : $"AND {alias}.partner_id {partnerFilter}";
+}

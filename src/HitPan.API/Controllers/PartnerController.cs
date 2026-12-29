@@ -231,6 +231,7 @@ public class PartnerController : ControllerBase
         //   이월잔액 행이 없는 회사는 종전 뷰와 결과가 같다(뷰 식: 확정 명세서 중 연결된 활성 수금이 하나도 없는 것).
         // 🔴 20260915작1 3판 R2 (설계 §20 #8) — 이월 부분 amt = R(P)>0 · 나이 = base_date. 종전 hc 서브쿼리(사람 수금 → 이관 명세서)는
         //   공용 파생표 LegacyBalanceMatching.ReceivableRemainingSql 의 M(갈래 E 호환분) 안에 있고, 이월 수금(legacy_balance)도 함께 빠진다.
+        // 20261230 결함 55 — 명세서 부분은 「수금이 하나도 없는 명세서의 전액」에서 수금 화면과 같은 전표 식(반품과 일부 수금을 뺀 남은 돈)으로 바꿨다.
         var sql = $$"""
             SELECT x.partner_id AS PartnerId, p.partner_name AS PartnerName,
                    SUM(x.cnt) AS OpenInvoices,
@@ -240,15 +241,10 @@ public class PartnerController : ControllerBase
                    SUM(CASE WHEN x.age > 90 THEN x.amt ELSE 0 END) AS Bucket90Plus,
                    SUM(x.amt) AS TotalUnpaid
             FROM (
-                SELECT sd.partner_id, 1 AS cnt, TO_DAYS(CURDATE()) - TO_DAYS(sd.delivery_date) AS age,
-                       sd.total_amount + sd.vat_amount AS amt
-                  FROM sales_deliveries sd
-                 WHERE sd.tenant_id = @TenantId AND sd.status = 'confirmed'
-                   AND NOT EXISTS (SELECT 1 FROM collections c
-                                    WHERE c.tenant_id = sd.tenant_id AND c.ref_doc_type = 'sales_delivery'
-                                      AND c.ref_doc_id = sd.delivery_id AND c.is_active = 1 LIMIT 1)
-                   AND NOT (COALESCE(sd.source_type, '') = 'migration'
-                            AND EXISTS (SELECT 1 FROM partner_legacy_balances plb_x WHERE plb_x.tenant_id = @TenantId))
+                SELECT d8.PartnerId AS partner_id, 1 AS cnt, TO_DAYS(CURDATE()) - TO_DAYS(d8.DeliveryDate) AS age,
+                       d8.Outstanding AS amt
+                  FROM ({{HitPan.Application.Services.PartnerMoneyFormula.ReceivableDocBaseSql}}) d8
+                 WHERE d8.Outstanding > 0
                 UNION ALL
                 SELECT r8.partner_id, 1 AS cnt, TO_DAYS(CURDATE()) - TO_DAYS(r8.base_date) AS age,
                        r8.remaining_amount AS amt

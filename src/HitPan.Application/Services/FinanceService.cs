@@ -877,6 +877,17 @@ public class FinanceService : IFinanceService
             Detail = jeOrphanAcct > 0 ? $"{jeOrphanAcct}건 미등록 계정" : null
         });
 
+        // ③-1 20261230 결함 56 (DC-723 회4) — 업체 잔액 저장값이 전표에서 다시 셈한 값과 다른 업체. 화면의 잔액은 전표에서 바로 읽으므로 틀리지 않는다.
+        var staleBalance = await _db.QueryFirstOrDefaultAsync<int>(new CommandDefinition(
+            PartnerMoneyFormula.StoredBalanceMismatchSql, new { TenantId = tenantId }, cancellationToken: ct));
+        items.Add(new IntegrityItem
+        {
+            Category = "회계",
+            CheckName = "업체 잔액이 전표와 다름",
+            Status = staleBalance == 0 ? "OK" : "WARN",
+            Detail = staleBalance > 0 ? $"업체 {staleBalance}곳" : null
+        });
+
         // ④ 확정인데 기표 안 된 전표 — 재고는 움직였는데 장부에 없는 상태.
         //   🔴 이게 "숫자가 안 맞는" 대표 원인이다. 재고와 회계가 갈린다.
         var unpostedConfirmed = await _db.QueryFirstOrDefaultAsync<int>(new CommandDefinition(
@@ -1033,36 +1044,18 @@ public class FinanceService : IFinanceService
 
     /// <summary>
     /// 🔴 20260915작1 개정 3판 갈래 R2 (설계 §20 #1·#10) — 미수 스칼라 식(파라미터 <c>@TenantId</c>).
-    /// = 명세서 쪽 명세서(이월잔액 회사는 이관 명세서 제외) − 명세서 쪽 수금(<see cref="LegacyBalanceMatching.CollectionDocSideWhere"/> · 활성만)
-    /// + Σ R(<see cref="LegacyBalanceMatching.ReceivableRemainingSql"/> · 클램프 없음).
+    /// 20261230 결함 55 — 업체별 합(<see cref="PartnerMoneyFormula.ReceivableByPartnerSql"/>)을 다 더한 값이다. 확정 판매반품과 전표를 안 고른 수금도 빠진다.
     /// 대시보드 KPI 와 대사표 ⑥(<see cref="MdbReconPosting.ReadBalanceErpAsync"/>)가 <b>이 문자열 하나</b>를 쓴다(복사 식 금지).
-    /// 이월잔액 행이 없는 회사 = 종전 식(단 수금 is_active=1 은 의도된 변경 · R-A5②).
     /// </summary>
-    public static readonly string ReceivableBalanceSql = $$"""
-        (COALESCE((SELECT SUM(sd_k.total_amount + sd_k.vat_amount) FROM sales_deliveries sd_k
-                    WHERE sd_k.tenant_id=@TenantId AND sd_k.status IN ('confirmed','invoiced') AND sd_k.is_deleted=0
-                      AND NOT (COALESCE(sd_k.source_type,'') = 'migration' AND {{MdbLegacyPartnerBalance.HasLegacyBalanceSql}})), 0)
-         - COALESCE((SELECT SUM(c_k.amount) FROM collections c_k
-                    WHERE c_k.tenant_id=@TenantId AND {{LegacyBalanceMatching.CollectionDocSideWhere("c_k")}}), 0)
-         + COALESCE((SELECT SUM(r_k.remaining_amount) FROM ({{LegacyBalanceMatching.ReceivableRemainingSql}}) r_k), 0))
-        """;
+    public static readonly string ReceivableBalanceSql =
+        $"COALESCE((SELECT SUM(t_k.amount) FROM ({PartnerMoneyFormula.ReceivableByPartnerSql()}) t_k), 0)";
 
     /// <summary>
     /// 🔴 20260915작1 개정 3판 갈래 R2 (설계 §20 #2·#10) — 미지급 스칼라 식(파라미터 <c>@TenantId</c>).
-    /// = 명세서 쪽 매입 − 명세서 쪽 반품(<see cref="LegacyBalanceMatching.PurchaseReturnDocSideWhere"/>) − 명세서 쪽 지급(<see cref="LegacyBalanceMatching.PaymentDocSideWhere"/>)
-    /// + Σ R(<see cref="LegacyBalanceMatching.PayableRemainingSql"/>). 🔴 두 번 빼기 금지 — 이월 지급은 <c>payment_type='legacy_balance'</c> 라 명세서 쪽에 안 걸린다.
+    /// 업체별 합(<see cref="PartnerMoneyFormula.PayableByPartnerSql"/>)을 다 더한 값이다(20261230 결함 55).
     /// </summary>
-    public static readonly string PayableBalanceSql = $$"""
-        (COALESCE((SELECT SUM(pr_k.total_amount + pr_k.vat_amount) FROM purchase_receipts pr_k
-                    WHERE pr_k.tenant_id=@TenantId AND pr_k.status='confirmed'
-                      AND NOT (COALESCE(pr_k.source_type,'') = 'migration' AND {{MdbLegacyPartnerBalance.HasLegacyBalanceSql}})), 0)
-         - COALESCE((SELECT SUM(rti_k.supply_amount + rti_k.vat_amount) FROM purchase_returns rt_k
-                      LEFT JOIN purchase_return_items rti_k ON rti_k.return_id=rt_k.return_id AND rti_k.tenant_id=rt_k.tenant_id
-                    WHERE rt_k.tenant_id=@TenantId AND {{LegacyBalanceMatching.PurchaseReturnDocSideWhere("rt_k")}}), 0)
-         - COALESCE((SELECT SUM(p_k.amount) FROM payments p_k
-                    WHERE p_k.tenant_id=@TenantId AND {{LegacyBalanceMatching.PaymentDocSideWhere("p_k")}}), 0)
-         + COALESCE((SELECT SUM(r_k.remaining_amount) FROM ({{LegacyBalanceMatching.PayableRemainingSql}}) r_k), 0))
-        """;
+    public static readonly string PayableBalanceSql =
+        $"COALESCE((SELECT SUM(t_k.amount) FROM ({PartnerMoneyFormula.PayableByPartnerSql()}) t_k), 0)";
 
     // ── 대시보드 캐시 (30초 TTL) — DB 부하 90% 감소 ──
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DashboardSummaryDto Data, DateTime ExpiresAt)> _dashCache = new();

@@ -453,9 +453,9 @@ public sealed class TaxInvoiceMigratedLockGateTests
                    (UUID(), '{Tid}', '{Partner}', '2026-09-15', 100, 'sales_delivery', '{HumanDelivery}', 1, NULL, NULL)
             """);
 
-        // 대조군 — 이월잔액 행 없음: 종전 v_partner_balance(수주 − 입금) 값 = 0
+        // 대조군 — 이월잔액 행 없음: 결함 55 부터 수주가 아니라 명세서 기준. 확정 명세서 4건(이관 2 · 사람 2) 1,100 × 4 − 수금 500 − 100 = 3,800
         var before = await Sales(db).GetDeliveryAsync(HumanDelivery, Tid);
-        Assert.Equal(0m, before!.PrevReceivable);
+        Assert.Equal(3_800m, before!.PrevReceivable);
 
         Exec(db, $"""
             INSERT INTO partner_legacy_balances (balance_id, tenant_id, partner_id, legacy_buy_code, base_date, balance_amount, source_type, source_id, migrated_source_hash)
