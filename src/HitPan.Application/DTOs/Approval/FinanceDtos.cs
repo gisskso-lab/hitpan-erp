@@ -118,10 +118,40 @@ public class IntegrityItem
     public string? Detail { get; set; }
 }
 
+/// <summary>결재는 끝났는데 업무에 안 이어진 옛 자료(20261229 결함 17).</summary>
+public class ApprovalGapReport
+{
+    /// <summary>승인됐는데 회계장부에 없는 경비.</summary>
+    public List<ApprovalGapExpense> Expenses { get; set; } = new();
+
+    /// <summary>결재가 반려됐는데 이미 지급한 급여. 보이기만 한다.</summary>
+    public List<ApprovalGapPayslip> Payslips { get; set; } = new();
+}
+
+public class ApprovalGapExpense
+{
+    public string ExpenseId { get; set; } = string.Empty;
+    public DateTime ExpenseDate { get; set; }
+    public string EmployeeName { get; set; } = string.Empty;
+    public string? Category { get; set; }
+    public string? Description { get; set; }
+    public decimal Amount { get; set; }
+}
+
+public class ApprovalGapPayslip
+{
+    public int PayYear { get; set; }
+    public int PayMonth { get; set; }
+    public string EmployeeName { get; set; } = string.Empty;
+}
+
 /// <summary>경비 승인/반려 요청</summary>
 public class ProcessExpenseRequest
 {
     public string Action { get; set; } = "approved"; // approved, rejected
+
+    /// <summary>반려 사유. 직원이 올린 경비면 신청자에게 보인다.</summary>
+    public string? Reason { get; set; }
 }
 
 // ── 손익현황 ──

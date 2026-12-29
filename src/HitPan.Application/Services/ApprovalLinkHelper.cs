@@ -1,0 +1,219 @@
+using System.Data;
+using Dapper;
+
+namespace HitPan.Application.Services;
+
+/// <summary>업무 문서 하나에 걸린 결재의 상태.</summary>
+public enum ApprovalLinkState
+{
+    /// <summary>결재 문서가 없다(결재를 안 쓰는 회사이거나 아직 안 올렸다).</summary>
+    None,
+    Pending,
+    Approved,
+    Rejected,
+    Cancelled,
+}
+
+/// <summary>반려 · 취소된 결재를 다시 열 때 새로 적는 값.</summary>
+public sealed record ApprovalReopenValues(
+    string TenantId, string DocType, string RefId, string? RefNo, string Title, decimal Amount,
+    string RequesterId, string RequesterName);
+
+/// <summary>
+/// 결재 문서와 업무 문서를 잇는 한 자리(20261229 결함 17 · 18 · 21).
+/// </summary>
+/// <remarks>
+/// 부르는 쪽의 연결 · 거래를 받아 쓴다. 서비스끼리 서로 부르지 않는다.
+/// <b>잠그는 차례는 언제나 「결재 문서 → 업무 문서 → 장부」다.</b> 업무 화면에서 처리할 때도 결재 문서를 먼저 닫는다.
+/// 차례가 갈리면 두 사람이 동시에 누를 때 서로 기다리다 멈춘다.
+/// </remarks>
+public static class ApprovalLinkHelper
+{
+    private const string FromScreen = "업무 화면에서 처리";
+
+    /// <summary>
+    /// 업무 화면이 처리한 결과로 결재 문서를 닫는다. 대기인 것만 닫고, <paramref name="includeApproved"/> 면 승인된 것도 닫는다.
+    /// </summary>
+    /// <param name="toStatus"><c>approved</c> · <c>rejected</c> · <c>cancelled</c></param>
+    /// <returns>닫았으면 true. 결재 문서가 없거나 이미 닫혀 있으면 false(문제가 아니다).</returns>
+    /// <remarks>
+    /// 승인 · 반려는 결재 이력에 한 줄을 남긴다. 취소는 결재 행위가 아니라서 이력 대신 문서 메모에 덧붙인다.
+    /// </remarks>
+    public static async Task<bool> CloseLinkedAsync(
+        IDbConnection db, IDbTransaction tx, string tenantId, string docType, string refId, string toStatus,
+        string? actorEmployeeId, string? actorName, string? comment, bool includeApproved, CancellationToken ct)
+    {
+        if (toStatus is not ("approved" or "rejected" or "cancelled"))
+            throw new ArgumentOutOfRangeException(nameof(toStatus), toStatus, "결재를 닫을 수 없는 상태입니다.");
+
+        var note = string.IsNullOrWhiteSpace(comment) ? FromScreen : $"{FromScreen} — {comment.Trim()}";
+        if (note.Length > 500) note = note[..500];
+        var cancelled = toStatus == "cancelled";
+
+        var closed = await db.ExecuteAsync(new CommandDefinition(
+            """
+            UPDATE approval_documents
+               SET status = @ToStatus, completed_at = NOW(6), updated_at = NOW(6), updated_by = @Actor,
+                   memo = CASE WHEN @Cancelled = 1
+                               THEN LEFT(CONCAT(COALESCE(CONCAT(memo, ' / '), ''), @Note), 500)
+                               ELSE memo END
+             WHERE tenant_id = @TenantId AND doc_type = @DocType AND ref_id = @RefId
+               AND (status = 'pending' OR (@IncludeApproved = 1 AND status = 'approved'))
+            """,
+            new
+            {
+                ToStatus = toStatus, Actor = actorEmployeeId, Cancelled = cancelled ? 1 : 0, Note = note,
+                TenantId = tenantId, DocType = docType, RefId = refId, IncludeApproved = includeApproved ? 1 : 0
+            }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+
+        if (closed == 0) return false;
+        if (cancelled) return true;
+
+        if (string.IsNullOrWhiteSpace(actorName) && !string.IsNullOrWhiteSpace(actorEmployeeId))
+        {
+            actorName = await db.QueryFirstOrDefaultAsync<string?>(new CommandDefinition(
+                "SELECT emp_name FROM employees WHERE tenant_id = @TenantId AND employee_id = @Actor",
+                new { TenantId = tenantId, Actor = actorEmployeeId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+        }
+        if (string.IsNullOrWhiteSpace(actorName)) actorName = "업무 화면";
+        if (actorName.Length > 50) actorName = actorName[..50];
+
+        await db.ExecuteAsync(new CommandDefinition(
+            """
+            INSERT INTO approval_history
+              (history_id, tenant_id, approval_id, seq_no, approver_id, approver_name, is_delegated, original_approver_id, action, comment)
+            SELECT UUID(), d.tenant_id, d.approval_id, d.current_seq, @Actor, @ActorName, 0, NULL, @Action, @Note
+              FROM approval_documents d
+             WHERE d.tenant_id = @TenantId AND d.doc_type = @DocType AND d.ref_id = @RefId
+            """,
+            new
+            {
+                Actor = actorEmployeeId ?? string.Empty, ActorName = actorName, Action = toStatus, Note = note,
+                TenantId = tenantId, DocType = docType, RefId = refId
+            }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+        return true;
+    }
+
+    /// <summary>
+    /// 반려 · 취소된 결재를 <b>같은 문서로</b> 처음 결재자부터 다시 연다. 대기 · 승인이면 아무 일도 안 한다.
+    /// </summary>
+    /// <remarks>
+    /// 새 행을 만들지 않는 까닭: 결재 문서는 업무 문서 하나에 하나뿐이다(<c>uq_tenant_ref</c>).
+    /// 지난 이력은 그대로 두고, 다시 올린 때(<c>requested_at</c>)보다 앞선 이력을 「지난 결재」로 나눠 보인다.
+    /// </remarks>
+    public static async Task<bool> ReopenAsync(
+        IDbConnection db, IDbTransaction? tx, ApprovalReopenValues doc, int lineCount, CancellationToken ct)
+        => await db.ExecuteAsync(new CommandDefinition(
+            """
+            UPDATE approval_documents
+               SET status = 'pending', current_seq = 1, total_lines = @LineCount,
+                   ref_no = @RefNo, title = @Title, amount = @Amount,
+                   requester_id = @RequesterId, requester_name = @RequesterName,
+                   requested_at = NOW(6), completed_at = NULL, updated_at = NOW(6), updated_by = @RequesterId
+             WHERE tenant_id = @TenantId AND doc_type = @DocType AND ref_id = @RefId
+               AND status IN ('rejected', 'cancelled')
+            """,
+            new
+            {
+                doc.TenantId, doc.DocType, doc.RefId, doc.RefNo, doc.Title, doc.Amount,
+                doc.RequesterId, doc.RequesterName, LineCount = lineCount
+            }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false) > 0;
+
+    /// <summary>
+    /// 업무 문서에 걸린 결재의 상태. 급여 지급 · 사직서 수리 · 수정 가능 판정이 모두 이것을 쓴다.
+    /// </summary>
+    /// <remarks>
+    /// 거래 안에서 부르면 그 줄을 잠그고 읽는다(<c>FOR UPDATE</c>). 본 뒤에 결재가 바뀌면 안 되기 때문이다.
+    /// </remarks>
+    public static async Task<ApprovalLinkState> GetStateAsync(
+        IDbConnection db, IDbTransaction? tx, string tenantId, string docType, string refId, CancellationToken ct)
+    {
+        var status = await db.QueryFirstOrDefaultAsync<string?>(new CommandDefinition(
+            "SELECT status FROM approval_documents WHERE tenant_id = @TenantId AND doc_type = @DocType AND ref_id = @RefId"
+            + (tx is null ? string.Empty : " FOR UPDATE"),
+            new { TenantId = tenantId, DocType = docType, RefId = refId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+        return status switch
+        {
+            null => ApprovalLinkState.None,
+            "pending" => ApprovalLinkState.Pending,
+            "approved" => ApprovalLinkState.Approved,
+            "rejected" => ApprovalLinkState.Rejected,
+            "cancelled" => ApprovalLinkState.Cancelled,
+            _ => throw new InvalidOperationException($"알 수 없는 결재 상태입니다: {status}"),
+        };
+    }
+
+    /// <summary>
+    /// 결재관리에서 처리했는데 업무 문서가 이미 처리돼 있을 때 부른다. 결과가 같으면 통과하고, 다르면 예외로 전체를 되돌린다.
+    /// </summary>
+    /// <param name="toStatus">이번 결재의 결과. <c>approved</c> · <c>rejected</c></param>
+    /// <remarks>
+    /// 거뒀거나 사라진 업무 문서는 반려로 정리할 수 있게 둔다. 둘 다 막으면 결재가 영영 대기로 남는다.
+    /// </remarks>
+    public static async Task EnsureSameOutcomeAsync(
+        IDbConnection db, IDbTransaction tx, string tenantId, string docType, string refId, string toStatus, CancellationToken ct)
+    {
+        var now = await GetSourceStateAsync(db, tx, tenantId, docType, refId, ct).ConfigureAwait(false);
+        if (toStatus == "approved" && now == ApprovalLinkState.Approved) return;
+        if (toStatus == "rejected" && now is ApprovalLinkState.Rejected or ApprovalLinkState.Cancelled or ApprovalLinkState.None) return;
+
+        throw new InvalidOperationException(DescribeSource(now) + (toStatus == "approved" ? " 승인할 수 없습니다." : " 반려할 수 없습니다."));
+    }
+
+    /// <summary>업무 문서가 이미 어떻게 됐는지 사용자 말로.</summary>
+    internal static string DescribeSource(ApprovalLinkState state) => state switch
+    {
+        ApprovalLinkState.Approved => "업무 화면에서 이미 승인된 문서입니다.",
+        ApprovalLinkState.Rejected => "업무 화면에서 이미 반려된 문서입니다.",
+        ApprovalLinkState.Cancelled => "신청을 거둔 문서입니다.",
+        ApprovalLinkState.None => "원래 문서를 찾을 수 없습니다.",
+        _ => "아직 처리되지 않은 문서입니다.",
+    };
+
+    /// <summary>
+    /// 업무 문서 자신의 상태를 결재와 같은 말로 읽는다. 거래 안이면 잠그고 읽는다.
+    /// </summary>
+    /// <returns><see cref="ApprovalLinkState.None"/> = 업무 문서가 없거나, 업무 문서와 이어지지 않는 종류다.</returns>
+    internal static async Task<ApprovalLinkState> GetSourceStateAsync(
+        IDbConnection db, IDbTransaction? tx, string tenantId, string docType, string refId, CancellationToken ct)
+    {
+        foreach (var sql in SourceStatusSql(docType))
+        {
+            var status = await db.QueryFirstOrDefaultAsync<string?>(new CommandDefinition(
+                sql + (tx is null ? string.Empty : " FOR UPDATE"),
+                new { TenantId = tenantId, RefId = refId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+            if (status is not null) return ToState(docType, status);
+        }
+        return ApprovalLinkState.None;
+    }
+
+    private static string[] SourceStatusSql(string docType) => docType switch
+    {
+        "leave" => ["SELECT status FROM leave_requests WHERE tenant_id = @TenantId AND request_id = @RefId"],
+        "absence" => ["SELECT status FROM employee_leave_of_absence WHERE tenant_id = @TenantId AND absence_id = @RefId"],
+        "overtime" => ["SELECT status FROM overtime WHERE tenant_id = @TenantId AND overtime_id = @RefId"],
+        "resignation" => ["SELECT status FROM resignation_letters WHERE tenant_id = @TenantId AND resignation_id = @RefId"],
+        "payslip" => ["SELECT status FROM payroll_slips WHERE tenant_id = @TenantId AND slip_id = @RefId"],
+        // 경비는 적히는 표가 둘이다. 직원 신청을 먼저 본다.
+        "expense" =>
+        [
+            "SELECT status FROM hr_expense_requests WHERE tenant_id = @TenantId AND request_id = @RefId",
+            "SELECT approval_status FROM expenses WHERE tenant_id = @TenantId AND expense_id = @RefId AND is_active = 1",
+        ],
+        _ when docType.StartsWith("report_", StringComparison.Ordinal) =>
+            ["SELECT status FROM hr_reports WHERE tenant_id = @TenantId AND report_id = @RefId"],
+        _ => [],
+    };
+
+    private static ApprovalLinkState ToState(string docType, string status) => status switch
+    {
+        // 급여는 「확정」이 결재를 기다리는 상태다. 결재는 급여표를 안 바꾼다.
+        "confirmed" when docType == "payslip" => ApprovalLinkState.Pending,
+        "paid" => ApprovalLinkState.Approved,
+        "pending" => ApprovalLinkState.Pending,
+        // 휴직중 · 복직 · 퇴사완료는 승인된 뒤의 상태다.
+        "approved" or "active" or "returned" or "completed" => ApprovalLinkState.Approved,
+        "rejected" => ApprovalLinkState.Rejected,
+        _ => ApprovalLinkState.Cancelled,   // 작성중 · 취소 · 철회 — 결재를 기다리지 않는다
+    };
+}

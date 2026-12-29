@@ -347,117 +347,83 @@ public class FinanceService : IFinanceService
     }
 
     /// <summary>
-    /// 경비 분류(한글) → 계정과목 코드. 못 찾으면 잡비로 떨어뜨린다.
+    /// 회계 화면에서 경비를 승인 · 반려한다. 결재관리에서 처리한 것과 결과가 같다(20261229 결함 17 · 21).
     /// </summary>
     /// <remarks>
-    /// 🔴 20260827작4 — 화면 분류는 한글 6종(교통비·식대·소모품비·접대비·통신비·기타)인데
-    ///   회계 계정과목은 코드다. 그 사이를 여기서 잇는다.
-    ///
-    /// ⚠️ **모르는 분류는 추측하지 않고 잡비(84100)로 보낸다.**
-    ///   틀린 계정에 넣는 것보다 잡비에 모아두고 사람이 재분류하는 편이 안전하다 —
-    ///   접대비는 세무상 한도가 따로 있어서, 다른 계정에 잘못 넣으면 신고가 틀어진다.
-    ///
-    /// ⚠️ 「식대」는 복리후생비로 본다(직원 식대 기준). 거래처 식사면 접대비가 맞지만
-    ///   화면이 그 둘을 구분해 받지 않는다 — 구분이 필요해지면 사장님 결재로 분류를 늘린다.
+    /// 한 거래로 묶고 차례는 결재 문서 → 월마감 → 경비 → 회계장부다. 장부 적기가 실패하면 승인도 되돌아간다.
+    /// 대기 중인 경비만 처리한다. 반려했던 경비를 바로 승인하거나, 장부에 적힌 경비를 반려로 돌릴 수 없다.
     /// </remarks>
-    private static string ResolveExpenseAccount(string? category) => ExpenseJournalPoster.ResolveExpenseAccount(category);
-
-    public async Task ApproveExpenseAsync(string expenseId, string tenantId, string action, CancellationToken ct = default)
+    /// <param name="actorEmployeeId">처리한 사원 번호</param>
+    /// <param name="actorName">처리한 사람 이름</param>
+    /// <param name="reason">반려 사유</param>
+    public async Task ApproveExpenseAsync(string expenseId, string tenantId, string action, CancellationToken ct = default,
+        string? actorEmployeeId = null, string? actorName = null, string? reason = null)
     {
+        if (action is not ("approved" or "rejected"))
+            throw new InvalidOperationException("승인 또는 반려만 할 수 있습니다.");
+        var approve = action == "approved";
+
         await EnsureOpenAsync(ct);
-
-        // 20261229 결함 60 — 분개 뿌리가 마감한 달을 막으므로, 상태를 바꾸기 전에 먼저 본다.
-        //   뒤에서만 막히면 「승인됐는데 장부에 없는 경비」가 남는다. 반려는 안 막는다.
-        if (string.Equals(action, "approved", StringComparison.OrdinalIgnoreCase))
-        {
-            var expenseDate = await _db.ExecuteScalarAsync<DateTime?>(new CommandDefinition(
-                "SELECT expense_date FROM expenses WHERE expense_id = @Id AND tenant_id = @TenantId AND is_active = 1",
-                new { Id = expenseId, TenantId = tenantId }, cancellationToken: ct));
-            if (expenseDate is { } date)
-                await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tenantId, date, ct);
-        }
-
-        // expenses 테이블 시도 (승인자 기록 포함)
-        var updated = await _db.ExecuteAsync(new CommandDefinition(
-            "UPDATE expenses SET approval_status = @Action, updated_at = NOW(6) WHERE expense_id = @Id AND tenant_id = @TenantId AND is_active = 1",
-            new { Id = expenseId, TenantId = tenantId, Action = action }, cancellationToken: ct));
-
-        // hr_expense_requests 테이블도 시도 (승인자 기록 포함)
-        if (updated == 0)
-        {
-            await _db.ExecuteAsync(new CommandDefinition(
-                "UPDATE hr_expense_requests SET status = @Action, approved_by = @TenantId, approved_at = NOW(6) WHERE request_id = @Id AND tenant_id = @TenantId",
-                new { Id = expenseId, TenantId = tenantId, Action = action }, cancellationToken: ct));
-        }
-
-        // 🔴 20260827작4 (사장님 오더 "모든 돈의 흐름을 회계장부 하나로") — 경비 자동기표.
-        //
-        //   🔴 **왜 승인 시점인가** — 매입·판매가 「확정」에서만 기표하는 것과 같은 축이다.
-        //     대기(pending) 중인 경비를 장부에 올리면, 반려된 경비가 비용으로 남는다.
-        //     승인된 것만 회계로 넘어간다.
-        //
-        //   ⚠️ 승인(approved)일 때만 기표한다. 반려·취소는 기표하지 않는다.
-        //   ⚠️ 멱등 — 이미 기표된 경비는 journal_entries 에 source_id 가 있으므로 건너뛴다.
-        //     (두 번 승인 눌러도 비용이 두 배로 잡히면 안 된다.)
-        if (string.Equals(action, "approved", StringComparison.OrdinalIgnoreCase))
-        {
-            await PostExpenseJournalAsync(expenseId, tenantId, ct);
-        }
-
-        // 감사로그 — 경비 승인/반려 (action 값: approved/rejected 등)
-        var afterJson = $"{{\"action\":\"{action}\"}}";
-        await _audit.LogAsync("approve", "expense", expenseId, afterJson: afterJson, ct: ct);
-    }
-
-    /// <summary>
-    /// 승인된 경비 1건을 분개로 옮긴다. 이미 기표됐으면 아무 일도 하지 않는다(멱등).
-    /// </summary>
-    private async Task PostExpenseJournalAsync(string expenseId, string tenantId, CancellationToken ct)
-    {
-        // 이미 기표됐나 — 중복 비용 계상 차단
-        var already = await _db.ExecuteScalarAsync<int>(new CommandDefinition(
-            "SELECT COUNT(*) FROM journal_entries WHERE tenant_id=@TenantId AND source_type='expense' AND source_id=@Id",
-            new { TenantId = tenantId, Id = expenseId }, cancellationToken: ct));
-        if (already > 0) return;
-
-        var row = await _db.QueryFirstOrDefaultAsync<dynamic>(new CommandDefinition(
-            """
-            SELECT expense_date, amount, vat_amount, category, payment_method, description, employee_id
-              FROM expenses
-             WHERE expense_id=@Id AND tenant_id=@TenantId
-            """,
-            new { Id = expenseId, TenantId = tenantId }, cancellationToken: ct));
-        if (row is null) return;
-
-        // ⚠️ decimal·날짜는 드라이버에 따라 타입이 달리 온다 — Convert 로 전 타입을 받는다.
-        //   (dynamic 에 직접 캐스팅하면 RuntimeBinderException 으로 500. 8/25 사고 자리.)
-        var amount = Convert.ToDecimal(row.amount);
-        var vat = row.vat_amount is null ? 0m : Convert.ToDecimal(row.vat_amount);
-        var expenseDate = Convert.ToDateTime(row.expense_date);
-        var category = row.category as string;
-        var method = row.payment_method as string;
-        var memo = row.description as string;
-        var empId = row.employee_id as string;
-
-        // 경비 총액 = 공급가 + 부가세. 부가세를 따로 안 뽑는 이유는, 경비는 매입세액
-        // 공제 대상이 아닌 건(접대비 등)이 섞여 있어 일괄로 대급금 처리하면 신고가 틀어진다.
-        // 세액공제 분리는 부가세 신고 화면에서 별도로 다룬다.
-        var total = amount + vat;
-
         using var tx = _db.BeginTransaction();
         try
         {
-            await AutoJournalHelper.RecordExpenseAsync(
-                _db, tx, tenantId, expenseId, expenseDate, total,
-                ResolveExpenseAccount(category), method, empId, memo, ct);
+            await ApprovalLinkHelper.CloseLinkedAsync(_db, tx, tenantId, "expense", expenseId, action,
+                actorEmployeeId, actorName, reason, includeApproved: false, ct);
+
+            // 20261229 결함 60 — 지출한 달이 마감됐으면 승인을 막는다. 반려는 안 막는다.
+            if (approve)
+            {
+                var spentOn = await _db.QueryFirstOrDefaultAsync<DateTime?>(new CommandDefinition(
+                    """
+                    SELECT expense_date FROM expenses WHERE tenant_id = @TenantId AND expense_id = @Id AND is_active = 1
+                    UNION ALL
+                    SELECT request_date FROM hr_expense_requests WHERE tenant_id = @TenantId AND request_id = @Id
+                    """,
+                    new { Id = expenseId, TenantId = tenantId }, transaction: tx, cancellationToken: ct));
+                if (spentOn is { } date)
+                    await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tx, tenantId, date, ct);
+            }
+
+            // 직원 신청 표를 먼저, 없으면 경리 등록 표. 결재관리와 같은 차례다.
+            var source = ExpenseSource.EmployeeRequest;
+            var updated = await _db.ExecuteAsync(new CommandDefinition(
+                """
+                UPDATE hr_expense_requests
+                   SET status = @Action, approved_by = @Actor, approved_at = NOW(6), reject_reason = @Reason, updated_at = NOW(6)
+                 WHERE request_id = @Id AND tenant_id = @TenantId AND status = 'pending'
+                """,
+                new
+                {
+                    Id = expenseId, TenantId = tenantId, Action = action, Actor = actorEmployeeId,
+                    Reason = approve ? null : ApprovalService.TruncateRejectReason(reason)
+                }, transaction: tx, cancellationToken: ct));
+            if (updated == 0)
+            {
+                source = ExpenseSource.Finance;
+                updated = await _db.ExecuteAsync(new CommandDefinition(
+                    "UPDATE expenses SET approval_status = @Action, updated_at = NOW(6) WHERE expense_id = @Id AND tenant_id = @TenantId AND is_active = 1 AND approval_status = 'pending'",
+                    new { Id = expenseId, TenantId = tenantId, Action = action }, transaction: tx, cancellationToken: ct));
+            }
+            if (updated == 0)
+                throw new InvalidOperationException("이미 처리된 문서입니다.");
+
+            // 🔴 20260827작4 — 승인된 것만 회계로 넘어간다. 대기 · 반려 경비가 비용으로 남으면 안 된다.
+            //   이미 적혔으면 함수가 아무 일도 안 한다.
+            if (approve)
+                await ExpenseJournalPoster.PostExpenseAsync(_db, tx, tenantId, source, expenseId, actorEmployeeId, ct);
+
             tx.Commit();
         }
         catch (Exception)
         {
             try { tx.Rollback(); }
-            catch (Exception rbex) { System.Diagnostics.Trace.TraceWarning($"[FinanceService] 경비 기표 롤백 실패: {rbex.Message}"); }
+            catch (Exception rbex) { System.Diagnostics.Trace.TraceWarning($"[FinanceService] 경비 처리 롤백 실패: {rbex.Message}"); }
             throw;
         }
+
+        // 감사로그 — 경비 승인/반려 (action 값: approved/rejected)
+        var afterJson = $"{{\"action\":\"{action}\"}}";
+        await _audit.LogAsync("approve", "expense", expenseId, afterJson: afterJson, ct: ct);
     }
 
     // ═══════════════════════════════════════
@@ -543,6 +509,98 @@ public class FinanceService : IFinanceService
     // ═══════════════════════════════════════
     // 정합성 자동 검증
     // ═══════════════════════════════════════
+
+    // 20261229 결함 17 — 승인됐는데 회계장부에 없는 경비(두 표 모두). 이관해 온 경비와 0원은 뺀다.
+    private const string UnpostedExpenseSql = """
+        SELECT s.* FROM (
+            SELECT e.expense_id AS ExpenseId, e.expense_date AS ExpenseDate, e.employee_id AS EmployeeId,
+                   e.category AS Category, e.description AS Description, e.amount + e.vat_amount AS Amount
+              FROM expenses e
+             WHERE e.tenant_id = @T AND e.is_active = 1 AND e.approval_status = 'approved'
+               AND COALESCE(e.source_type, '') = '' AND e.amount + e.vat_amount <> 0
+            UNION ALL
+            SELECT r.request_id, r.request_date, r.employee_id, r.category, r.description, r.amount
+              FROM hr_expense_requests r
+             WHERE r.tenant_id = @T AND r.status = 'approved' AND r.amount <> 0
+        ) s
+        WHERE NOT EXISTS (SELECT 1 FROM journal_entries j
+                           WHERE j.tenant_id = @T AND j.source_type = 'expense' AND j.source_id = s.ExpenseId)
+        """;
+
+    // 결재가 반려됐는데 이미 지급한 급여. 금액은 싣지 않는다(회계 권한과 급여 권한은 다르다).
+    private const string PaidRejectedPayslipSql = """
+        SELECT p.pay_year AS PayYear, p.pay_month AS PayMonth, p.employee_id AS EmployeeId
+          FROM payroll_slips p
+          JOIN approval_documents ad ON ad.tenant_id = p.tenant_id AND ad.doc_type = 'payslip' AND ad.ref_id = p.slip_id
+         WHERE p.tenant_id = @T AND p.status = 'paid' AND ad.status = 'rejected'
+        """;
+
+    /// <summary>
+    /// 결재는 끝났는데 업무에 안 이어진 옛 자료(20261229 결함 17). 읽기만 한다.
+    /// </summary>
+    public async Task<ApprovalGapReport> GetApprovalGapsAsync(string tenantId, CancellationToken ct = default)
+    {
+        await EnsureOpenAsync(ct);
+        var expenses = await _db.QueryAsync<ApprovalGapExpense>(new CommandDefinition(
+            $"""
+            SELECT x.ExpenseId, x.ExpenseDate, COALESCE(emp.emp_name, '') AS EmployeeName, x.Category, x.Description, x.Amount
+              FROM ({UnpostedExpenseSql}) x
+              LEFT JOIN employees emp ON emp.employee_id = x.EmployeeId AND emp.tenant_id = @T
+             ORDER BY x.ExpenseDate DESC
+            """, new { T = tenantId }, cancellationToken: ct));
+        var payslips = await _db.QueryAsync<ApprovalGapPayslip>(new CommandDefinition(
+            $"""
+            SELECT x.PayYear, x.PayMonth, COALESCE(emp.emp_name, '') AS EmployeeName
+              FROM ({PaidRejectedPayslipSql}) x
+              LEFT JOIN employees emp ON emp.employee_id = x.EmployeeId AND emp.tenant_id = @T
+             ORDER BY x.PayYear DESC, x.PayMonth DESC
+            """, new { T = tenantId }, cancellationToken: ct));
+        return new ApprovalGapReport { Expenses = expenses.ToList(), Payslips = payslips.ToList() };
+    }
+
+    /// <summary>
+    /// 이미 승인됐는데 장부에 없는 경비 한 건을 사람이 눌러 회계장부에 적는다(20261229 결함 17).
+    /// </summary>
+    /// <remarks>승인할 때와 같은 월마감 검사 · 같은 분개 함수를 지난다. 경비 자체는 안 바꾼다.</remarks>
+    public async Task PostApprovedExpenseAsync(string expenseId, string tenantId, string? actorEmployeeId, CancellationToken ct = default)
+    {
+        await EnsureOpenAsync(ct);
+        using var tx = _db.BeginTransaction();
+        try
+        {
+            // 경비 줄을 잠그고 시작한다. 두 번 눌러도 뒤의 것은 앞의 것이 끝난 뒤에 본다.
+            var source = ExpenseSource.EmployeeRequest;
+            var spentOn = await _db.QueryFirstOrDefaultAsync<DateTime?>(new CommandDefinition(
+                "SELECT request_date FROM hr_expense_requests WHERE tenant_id = @TenantId AND request_id = @Id AND status = 'approved' FOR UPDATE",
+                new { TenantId = tenantId, Id = expenseId }, transaction: tx, cancellationToken: ct));
+            if (spentOn is null)
+            {
+                source = ExpenseSource.Finance;
+                spentOn = await _db.QueryFirstOrDefaultAsync<DateTime?>(new CommandDefinition(
+                    """
+                    SELECT expense_date FROM expenses
+                     WHERE tenant_id = @TenantId AND expense_id = @Id AND is_active = 1
+                       AND approval_status = 'approved' AND COALESCE(source_type, '') = '' FOR UPDATE
+                    """,
+                    new { TenantId = tenantId, Id = expenseId }, transaction: tx, cancellationToken: ct));
+            }
+            if (spentOn is not { } date)
+                throw new InvalidOperationException("승인된 경비만 장부에 반영할 수 있습니다.");
+
+            await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tx, tenantId, date, ct);
+            if (!await ExpenseJournalPoster.PostExpenseAsync(_db, tx, tenantId, source, expenseId, actorEmployeeId, ct))
+                throw new InvalidOperationException("이미 장부에 있는 경비입니다.");
+            tx.Commit();
+        }
+        catch (Exception)
+        {
+            try { tx.Rollback(); }
+            catch (Exception rbex) { System.Diagnostics.Trace.TraceWarning($"[FinanceService] 경비 장부 반영 롤백 실패: {rbex.Message}"); }
+            throw;
+        }
+
+        await _audit.LogAsync("post_journal", "expense", expenseId, ct: ct);
+    }
 
     public async Task<DataIntegrityReport> CheckIntegrityAsync(string tenantId, CancellationToken ct = default)
     {
@@ -788,6 +846,26 @@ public class FinanceService : IFinanceService
             CheckName = "반품수량 ≤ 매입수량",
             Status = overReturn == 0 ? "OK" : "FAIL",
             Detail = overReturn > 0 ? $"{overReturn}건 초과반품" : null
+        });
+
+        // 20261229 결함 17 — 결재와 업무가 안 이어진 옛 자료. 자동으로 고치지 않고 보이게만 한다(목록은 화면 아래).
+        var unposted = await _db.ExecuteScalarAsync<int>(new CommandDefinition(
+            $"SELECT COUNT(*) FROM ({UnpostedExpenseSql}) x", new { T = tenantId }, cancellationToken: ct));
+        var paidRejected = await _db.ExecuteScalarAsync<int>(new CommandDefinition(
+            $"SELECT COUNT(*) FROM ({PaidRejectedPayslipSql}) x", new { T = tenantId }, cancellationToken: ct));
+        items.Add(new IntegrityItem
+        {
+            Category = "결재",
+            CheckName = "승인된 경비의 회계장부 기록",
+            Status = unposted == 0 ? "OK" : "WARN",
+            Detail = unposted > 0 ? $"{unposted}건이 장부에 없음 — 아래에서 반영할 수 있습니다" : null
+        });
+        items.Add(new IntegrityItem
+        {
+            Category = "결재",
+            CheckName = "반려된 급여명세서의 지급",
+            Status = paidRejected == 0 ? "OK" : "WARN",
+            Detail = paidRejected > 0 ? $"{paidRejected}건이 반려됐는데 지급완료" : null
         });
 
         var pass = items.Count(x => x.Status == "OK");

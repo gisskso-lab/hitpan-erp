@@ -187,7 +187,8 @@ public sealed class MoneyFlowJournalGateTests
         var id = SeedExpense(db, "통신비", 22000m, 0m, "bank_transfer");
         var svc = NewFinance(db);
         await svc.ApproveExpenseAsync(id, Tid, "approved");
-        await svc.ApproveExpenseAsync(id, Tid, "approved");
+        // 20261229 결함 17 — 두 번째 승인은 조용히 지나가지 않고 이미 처리됐다고 알린다.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => svc.ApproveExpenseAsync(id, Tid, "approved"));
 
         Assert.Equal(2, Lines(db, "expense", id).Count);   // 4줄이면 이중기표
         Assert.Equal(1, Entries(db, "expense", id));

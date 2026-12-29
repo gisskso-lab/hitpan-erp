@@ -827,11 +827,15 @@ public class ApprovalService : IApprovalService
             //   - 최종 단계 승인(approved && current_seq>=total_lines): leave_requests='approved' + 잔여차감.
             //     중간 단계 승인(current_seq++)은 아직 미확정이라 건드리지 않음(헌법 #6 confirmed 시점).
             //   - 반려: leave_requests='rejected'. (status='pending' 가드로 멱등 — HR 화면이 먼저 처리했으면 0행.)
+            // 20261229 결함 17 — 아래 갈래마다 업무 문서가 몇 줄 바뀌었는지 담는다. null 이면 업무 문서를 바꿀 차례가 아니다(중간 단계).
+            //   0줄이면 업무 화면이 먼저 처리한 것이므로, 저장하기 전에 결과가 같은지 본다.
+            int? sourceAffected = null;
+
             if (doc.DocType == "leave" && !string.IsNullOrEmpty(doc.RefId))
             {
                 if (request.Action == "rejected")
                 {
-                    await _db.ExecuteAsync(new CommandDefinition(
+                    sourceAffected = await _db.ExecuteAsync(new CommandDefinition(
                         "UPDATE leave_requests SET status='rejected', approved_by=@Who, approved_at=NOW(6), reject_reason=@Reason, updated_at=NOW(6) WHERE tenant_id=@TenantId AND request_id=@RefId AND status='pending'",
                         new { Who = employeeId, Reason = TruncateRejectReason(request.Comment), TenantId = tenantId, RefId = doc.RefId },
                         transaction: tx, cancellationToken: ct));
@@ -843,6 +847,7 @@ public class ApprovalService : IApprovalService
                         new { Who = employeeId, TenantId = tenantId, RefId = doc.RefId },
                         transaction: tx, cancellationToken: ct));
                     // 실제로 pending→approved 전이된 경우만 차감(HR 화면이 먼저 승인했으면 0행 → 이중차감 방지).
+                    sourceAffected = leaveAffected;
                     if (leaveAffected > 0)
                         await LeaveBalanceHelper.DeductAsync(_db, tx, tenantId, doc.RefId, ct);
                 }
@@ -872,7 +877,7 @@ public class ApprovalService : IApprovalService
             {
                 if (request.Action == "rejected")
                 {
-                    await _db.ExecuteAsync(new CommandDefinition(
+                    sourceAffected = await _db.ExecuteAsync(new CommandDefinition(
                         "UPDATE employee_leave_of_absence SET status='rejected', approved_by=@Who, approved_at=NOW(6), reject_reason=@Reason, updated_at=NOW(6) WHERE tenant_id=@TenantId AND absence_id=@RefId AND status='pending'",
                         new { Who = employeeId, Reason = TruncateRejectReason(request.Comment), TenantId = tenantId, RefId = doc.RefId },
                         transaction: tx, cancellationToken: ct));
@@ -885,6 +890,7 @@ public class ApprovalService : IApprovalService
                         new { TenantId = tenantId, RefId = doc.RefId },
                         transaction: tx, cancellationToken: ct));
 
+                    sourceAffected = 0;
                     if (absence is not null)
                     {
                         var started = absence.StartDate.Date <= DateTime.Today;
@@ -894,6 +900,8 @@ public class ApprovalService : IApprovalService
                             "UPDATE employee_leave_of_absence SET status=@Status, approved_by=@Who, approved_at=NOW(6), reject_reason=NULL, updated_at=NOW(6) WHERE tenant_id=@TenantId AND absence_id=@RefId AND status='pending'",
                             new { Status = nextStatus, Who = employeeId, TenantId = tenantId, RefId = doc.RefId },
                             transaction: tx, cancellationToken: ct));
+
+                        sourceAffected = absenceAffected;
 
                         // 🔴 실제 전이된 경우에만 사원 상태를 바꾼다. 그리고 시작일이 지난 건만이다 —
                         //    아직 시작 전인 휴직으로 사원을 '휴직' 으로 바꾸면 재직 중인 사람이 빠진다.
@@ -929,14 +937,14 @@ public class ApprovalService : IApprovalService
             {
                 if (request.Action == "rejected")
                 {
-                    await _db.ExecuteAsync(new CommandDefinition(
+                    sourceAffected = await _db.ExecuteAsync(new CommandDefinition(
                         "UPDATE overtime SET status='rejected', approved_by=@Who, approved_at=NOW(6), updated_at=NOW(6) WHERE tenant_id=@TenantId AND overtime_id=@RefId AND status='pending'",
                         new { Who = employeeId, TenantId = tenantId, RefId = doc.RefId },
                         transaction: tx, cancellationToken: ct));
                 }
                 else if (request.Action == "approved" && doc.CurrentSeq >= doc.TotalLines)
                 {
-                    await _db.ExecuteAsync(new CommandDefinition(
+                    sourceAffected = await _db.ExecuteAsync(new CommandDefinition(
                         "UPDATE overtime SET status='approved', approved_by=@Who, approved_at=NOW(6), updated_at=NOW(6) WHERE tenant_id=@TenantId AND overtime_id=@RefId AND status='pending'",
                         new { Who = employeeId, TenantId = tenantId, RefId = doc.RefId },
                         transaction: tx, cancellationToken: ct));
@@ -954,14 +962,14 @@ public class ApprovalService : IApprovalService
             {
                 if (request.Action == "rejected")
                 {
-                    await _db.ExecuteAsync(new CommandDefinition(
+                    sourceAffected = await _db.ExecuteAsync(new CommandDefinition(
                         "UPDATE hr_reports SET status='rejected', reject_reason=@Reason, updated_at=NOW(6) WHERE tenant_id=@TenantId AND report_id=@RefId AND status='pending'",
                         new { Reason = TruncateRejectReason(request.Comment), TenantId = tenantId, RefId = doc.RefId },
                         transaction: tx, cancellationToken: ct));
                 }
                 else if (request.Action == "approved" && doc.CurrentSeq >= doc.TotalLines)
                 {
-                    await _db.ExecuteAsync(new CommandDefinition(
+                    sourceAffected = await _db.ExecuteAsync(new CommandDefinition(
                         "UPDATE hr_reports SET status='approved', approved_by=@Who, approved_at=NOW(6), reject_reason=NULL, updated_at=NOW(6) WHERE tenant_id=@TenantId AND report_id=@RefId AND status='pending'",
                         new { Who = employeeId, TenantId = tenantId, RefId = doc.RefId },
                         transaction: tx, cancellationToken: ct));
@@ -998,6 +1006,10 @@ public class ApprovalService : IApprovalService
                 // 중간 단계 승인은 아직 미확정이라 원본을 건드리지 않는다(헌법 #6).
                 if (request.Action == "rejected" || doc.CurrentSeq >= doc.TotalLines)
                 {
+                    // 20261229 결함 17 — 지출한 달이 마감됐으면 승인을 막는다(반려는 된다). 업무 문서를 바꾸기 전에 본다.
+                    if (nextStatus == "approved")
+                        await EnsureExpenseMonthOpenAsync(tx, tenantId, doc.RefId, ct);
+
                     // ① 직원 신청 표
                     var hrAffected = await _db.ExecuteAsync(new CommandDefinition(
                         """
@@ -1019,7 +1031,7 @@ public class ApprovalService : IApprovalService
                     // ② 경리 등록 표 — ①에서 안 잡혔을 때만. 두 표에 같은 id 가 있을 수 없다.
                     if (hrAffected == 0)
                     {
-                        await _db.ExecuteAsync(new CommandDefinition(
+                        sourceAffected = await _db.ExecuteAsync(new CommandDefinition(
                             """
                             UPDATE expenses
                                SET approval_status = @Status, approval_id = @ApprovalId, updated_at = NOW(6)
@@ -1029,8 +1041,42 @@ public class ApprovalService : IApprovalService
                             new { Status = nextStatus, ApprovalId = approvalId, TenantId = tenantId, RefId = doc.RefId },
                             transaction: tx, cancellationToken: ct));
                     }
+                    else sourceAffected = hrAffected;
+
+                    // 20261229 결함 17 — 이번에 승인된 경비만 회계장부에 적는다. 회계 화면 승인과 같은 함수를 부르고, 실패하면 승인도 되돌아간다.
+                    if (nextStatus == "approved" && sourceAffected > 0)
+                    {
+                        await ExpenseJournalPoster.PostExpenseAsync(_db, tx, tenantId,
+                            hrAffected > 0 ? ExpenseSource.EmployeeRequest : ExpenseSource.Finance,
+                            doc.RefId, employeeId, ct);
+                    }
                 }
             }
+
+            // ── 사직서(resignation) 원본 반영 ───────────────────────────────────
+            // 20261229 결함 17 — 결재가 끝나면 사직서를 「승인 · 반려」로 바꾼다. 퇴사 처리는 하지 않는다.
+            //   퇴사는 회사가 실제 퇴사일을 정해 수리할 때 한다(DC-211).
+            else if (doc.DocType == "resignation" && !string.IsNullOrEmpty(doc.RefId))
+            {
+                if (request.Action == "rejected")
+                {
+                    sourceAffected = await _db.ExecuteAsync(new CommandDefinition(
+                        "UPDATE resignation_letters SET status='rejected', reject_reason=@Reason, updated_by=@Who, updated_at=NOW(6) WHERE tenant_id=@TenantId AND resignation_id=@RefId AND status='pending'",
+                        new { Reason = request.Comment, Who = employeeId, TenantId = tenantId, RefId = doc.RefId },
+                        transaction: tx, cancellationToken: ct));
+                }
+                else if (request.Action == "approved" && doc.CurrentSeq >= doc.TotalLines)
+                {
+                    sourceAffected = await _db.ExecuteAsync(new CommandDefinition(
+                        "UPDATE resignation_letters SET status='approved', reject_reason=NULL, updated_by=@Who, updated_at=NOW(6) WHERE tenant_id=@TenantId AND resignation_id=@RefId AND status='pending'",
+                        new { Who = employeeId, TenantId = tenantId, RefId = doc.RefId },
+                        transaction: tx, cancellationToken: ct));
+                }
+            }
+
+            // 업무 화면이 먼저 처리한 문서면 결과가 같을 때만 결재를 맞춰 닫는다. 다르면 예외 → 아래에서 전부 되돌린다.
+            if (sourceAffected == 0)
+                await ApprovalLinkHelper.EnsureSameOutcomeAsync(_db, tx, tenantId, doc.DocType, doc.RefId, request.Action, ct);
 
             tx.Commit();
 
@@ -1086,6 +1132,20 @@ public class ApprovalService : IApprovalService
     // ═══════════════════════════════════════════
     // 헬퍼
     // ═══════════════════════════════════════════
+
+    /// <summary>경비를 지출한 달이 마감됐으면 예외. 승인 거래 안에서 부른다(20261229 결함 17).</summary>
+    private async Task EnsureExpenseMonthOpenAsync(IDbTransaction tx, string tenantId, string expenseId, CancellationToken ct)
+    {
+        var spentOn = await _db.QueryFirstOrDefaultAsync<DateTime?>(new CommandDefinition(
+            """
+            SELECT request_date FROM hr_expense_requests WHERE tenant_id = @TenantId AND request_id = @Id
+            UNION ALL
+            SELECT expense_date FROM expenses WHERE tenant_id = @TenantId AND expense_id = @Id AND is_active = 1
+            """,
+            new { TenantId = tenantId, Id = expenseId }, transaction: tx, cancellationToken: ct));
+        if (spentOn is { } date)
+            await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tx, tenantId, date, ct);
+    }
 
     private static List<ApprovalDocumentDto> MapLabels(IEnumerable<ApprovalDocumentDto> rows)
     {
