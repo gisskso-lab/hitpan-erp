@@ -46,6 +46,26 @@ internal static class AutoJournalHelper
     public const string CommunicationExpense = "81400"; // 통신비
     public const string SuppliesExpense = "82500";      // 소모품비
 
+    // 20261229 D4 공통(결함 47 · 48 · 51) — DB-151_auto_post_accounts.sql 과 CompanyBootstrapProvisioner 가 심는다.
+    public const string FinishedGoods = "15000";        // 제품 (완제품 · 반제품의 집 계정)
+    public const string TemporaryPaymentAsset = "13400";      // 가지급금 (현금출납장 출금의 상대 계정)
+    public const string TemporaryReceiptLiability = "25700";  // 가수금 (현금출납장 입금의 상대 계정)
+    public const string InventoryShortageLoss = "95900";      // 재고자산감모손실 (실사에서 모자란 재고)
+
+    /// <summary>
+    /// 자동 분개가 쓰는 계정 전부. 지우거나 끄면 확정이 통째로 실패하므로 계정과목 화면이 이 목록으로 보호한다(결함 53).
+    /// 위의 계정 상수를 더하면 여기에도 더한다 — <c>AutoPostAccountSeedGateTests</c> 가 둘을 견준다.
+    /// </summary>
+    internal static IReadOnlySet<string> AutoPostedAccountCodes { get; } = new HashSet<string>(StringComparer.Ordinal)
+    {
+        SalesRevenue, VatPayable, AccountsReceivable,
+        PurchaseCost, VatReceivable, AccountsPayable,
+        Cash, BankDeposit, AccountsPayableOther, WithholdingPayable, SalaryExpense, MiscExpense,
+        WelfareExpense, TravelExpense, EntertainmentExpense, CommunicationExpense, SuppliesExpense,
+        RawMaterials, WorkInProcess,
+        FinishedGoods, TemporaryPaymentAsset, TemporaryReceiptLiability, InventoryShortageLoss,
+    };
+
     /// <summary>
     /// 매출(거래명세서) 확정 기표.
     /// 차변: 외상매출금 (supply + vat)
@@ -195,10 +215,11 @@ internal static class AutoJournalHelper
     }
 
     /// <summary>
-    /// 매출취소(거래명세서) 역분개.
+    /// 매출취소(거래명세서) 역분개 — 그 명세서의 <c>sales</c> 분개를 읽어 뒤집는다(20261229 결함 46).
     /// 원분개(매출확정) 반전: 차변 매출(supply) + 부가세예수금(vat) / 대변 외상매출금(total)
+    /// 거래처 · 금액 인자는 부르는 모양을 지키려고 남긴 것이고, 적히는 값은 원래 분개의 줄이다(아래 취소 함수 넷도 같다).
     /// </summary>
-    public static async Task RecordSalesDeliveryCancelAsync(
+    public static Task<ReverseResult> RecordSalesDeliveryCancelAsync(
         IDbConnection conn,
         IDbTransaction tx,
         string tenantId,
@@ -210,35 +231,8 @@ internal static class AutoJournalHelper
         decimal vatAmount,
         string? employeeId,
         CancellationToken ct)
-    {
-        var entryId = Guid.NewGuid().ToString();
-        var entryNo = $"JE-{entryDate:yyyyMMdd}-{Guid.NewGuid().ToString()[..8].ToUpperInvariant()}";
-        var total = supplyAmount + vatAmount;
-
-        await InsertEntryAsync(conn, tx, entryId, tenantId, entryNo, entryDate,
-            "sales_delivery_cancel", sourceId, employeeId, $"매출취소 역분개: {documentNo}", ct);
-
-        // 차변 매출 역산
-        if (supplyAmount != 0m)
-        {
-            await InsertLineAsync(conn, tx, entryId, tenantId, SalesRevenue, "debit",
-                supplyAmount, partnerId, $"매출취소 {documentNo}", ct);
-        }
-
-        // 차변 부가세예수금 역산
-        if (vatAmount != 0m)
-        {
-            await InsertLineAsync(conn, tx, entryId, tenantId, VatPayable, "debit",
-                vatAmount, partnerId, $"부가세예수금취소 {documentNo}", ct);
-        }
-
-        // 대변 외상매출금 역산
-        if (total != 0m)
-        {
-            await InsertLineAsync(conn, tx, entryId, tenantId, AccountsReceivable, "credit",
-                total, partnerId, $"매출채권취소 {documentNo}", ct);
-        }
-    }
+        => ReverseEntryAsync(conn, tx, tenantId, new[] { "sales" }, sourceId,
+            "sales_delivery_cancel", sourceId, entryDate, documentNo, employeeId, ct);
 
     /// <summary>
     /// 매입(매입명세서) 확정 기표.
@@ -350,8 +344,9 @@ internal static class AutoJournalHelper
     /// (차변 외상매출금 / 대변 매출+부가세예수금)를 다시 기록한다.
     /// source_type='sales_return_cancel'(19자≤30) — 확정 분개('sales_delivery_cancel')와 다른 키라
     /// journal UNIQUE (tenant, source_type, source_id) 충돌 없음(12차 회귀 차단). 멱등은 호출측 status 가드.
+    /// 20261229 결함 46: 확정 분개의 줄을 읽어 뒤집는다. 옛 반품은 이름표가 'sales_delivery_cancel' 이라 그것도 찾는다.
     /// </summary>
-    public static async Task RecordSalesReturnCancelAsync(
+    public static Task<ReverseResult> RecordSalesReturnCancelAsync(
         IDbConnection conn,
         IDbTransaction tx,
         string tenantId,
@@ -363,43 +358,17 @@ internal static class AutoJournalHelper
         decimal vatAmount,
         string? employeeId,
         CancellationToken ct)
-    {
-        var entryId = Guid.NewGuid().ToString();
-        var entryNo = $"JE-{entryDate:yyyyMMdd}-{Guid.NewGuid().ToString()[..8].ToUpperInvariant()}";
-        var total = supplyAmount + vatAmount;
-
-        await InsertEntryAsync(conn, tx, entryId, tenantId, entryNo, entryDate,
-            "sales_return_cancel", sourceId, employeeId, $"매출반품취소 기표: {documentNo}", ct);
-
-        // 차변 외상매출금 (매출채권 복원)
-        if (total != 0m)
-        {
-            await InsertLineAsync(conn, tx, entryId, tenantId, AccountsReceivable, "debit",
-                total, partnerId, $"매출채권복원 {documentNo}", ct);
-        }
-
-        // 대변 매출 (매출 복원)
-        if (supplyAmount != 0m)
-        {
-            await InsertLineAsync(conn, tx, entryId, tenantId, SalesRevenue, "credit",
-                supplyAmount, partnerId, $"매출복원 {documentNo}", ct);
-        }
-
-        // 대변 부가세예수금 복원
-        if (vatAmount != 0m)
-        {
-            await InsertLineAsync(conn, tx, entryId, tenantId, VatPayable, "credit",
-                vatAmount, partnerId, $"부가세예수금복원 {documentNo}", ct);
-        }
-    }
+        => ReverseEntryAsync(conn, tx, tenantId, new[] { "sales_return", "sales_delivery_cancel" }, sourceId,
+            "sales_return_cancel", sourceId, entryDate, documentNo, employeeId, ct);
 
     /// <summary>
     /// 매입반품 취소(확정 되돌리기) 기표 — 봉합 (2026-06-23, 15차 적대검증 15-P1).
     /// 매입반품 확정은 RecordPurchaseReturnAsync(역분개: 차변 외상매입금 / 대변 매입+부가세대급금)로 기표된다.
     /// 그 반품을 취소하면 정상 매입확정 분개(차변 매입+부가세대급금 / 대변 외상매입금)를 다시 기록해 복원한다.
     /// source_type='purchase_return_cancel'(22자≤30) — 확정 분개('purchase_return')와 다른 키.
+    /// 20261229 결함 46: 확정 분개의 줄을 읽어 뒤집으므로, 확정 때 어느 계정에서 뺐든 그 계정으로 돌아간다.
     /// </summary>
-    public static async Task RecordPurchaseReturnCancelAsync(
+    public static Task<ReverseResult> RecordPurchaseReturnCancelAsync(
         IDbConnection conn,
         IDbTransaction tx,
         string tenantId,
@@ -411,35 +380,8 @@ internal static class AutoJournalHelper
         decimal vatAmount,
         string? employeeId,
         CancellationToken ct)
-    {
-        var entryId = Guid.NewGuid().ToString();
-        var entryNo = $"JE-{entryDate:yyyyMMdd}-{Guid.NewGuid().ToString()[..8].ToUpperInvariant()}";
-        var total = supplyAmount + vatAmount;
-
-        await InsertEntryAsync(conn, tx, entryId, tenantId, entryNo, entryDate,
-            "purchase_return_cancel", sourceId, employeeId, $"매입반품취소 기표: {documentNo}", ct);
-
-        // 차변 매입 (매입 복원)
-        if (supplyAmount != 0m)
-        {
-            await InsertLineAsync(conn, tx, entryId, tenantId, PurchaseCost, "debit",
-                supplyAmount, partnerId, $"매입복원 {documentNo}", ct);
-        }
-
-        // 차변 부가세대급금 복원
-        if (vatAmount != 0m)
-        {
-            await InsertLineAsync(conn, tx, entryId, tenantId, VatReceivable, "debit",
-                vatAmount, partnerId, $"부가세대급금복원 {documentNo}", ct);
-        }
-
-        // 대변 외상매입금 (매입채무 복원)
-        if (total != 0m)
-        {
-            await InsertLineAsync(conn, tx, entryId, tenantId, AccountsPayable, "credit",
-                total, partnerId, $"매입채무복원 {documentNo}", ct);
-        }
-    }
+        => ReverseEntryAsync(conn, tx, tenantId, new[] { "purchase_return" }, sourceId,
+            "purchase_return_cancel", sourceId, entryDate, documentNo, employeeId, ct);
 
     public const string RawMaterials = "14600";          // 원재료 (차변/대변)
     public const string WorkInProcess = "16900";          // 재공품 (차변/대변)
@@ -633,8 +575,9 @@ internal static class AutoJournalHelper
     /// 원 수금 분개(<c>source_type='collection'</c>)가 <b>있을 때만</b> 뒤집는다 — 없는 분개를 뒤집으면 한쪽만 남는다
     /// (이관 수금 · 20260827작4 이전 수금은 이 경로의 분개가 없다). 날짜 = 원 수금일(매출 확정취소와 같은 규칙).
     /// 같은 수금의 두 번째 취소는 <c>uq_je_source</c> 에 걸리기 전에 여기서 0건 처리한다.
+    /// 20261229 결함 46: 계정 · 금액 · 거래처를 원 분개의 줄에서 읽어 뒤집는다(<see cref="ReverseEntryAsync"/>).
     /// </remarks>
-    public static async Task RecordCollectionCancelAsync(
+    public static Task<ReverseResult> RecordCollectionCancelAsync(
         IDbConnection conn,
         IDbTransaction tx,
         string tenantId,
@@ -645,28 +588,14 @@ internal static class AutoJournalHelper
         string? method,
         string? employeeId,
         CancellationToken ct)
-    {
-        if (amount == 0m) return;
-        if (!await ShouldReverseAsync(conn, tx, tenantId, "collection", "collection_cancel", sourceId, ct).ConfigureAwait(false)) return;
-
-        var entryId = Guid.NewGuid().ToString();
-        var entryNo = $"JE-{entryDate:yyyyMMdd}-{Guid.NewGuid().ToString()[..8].ToUpperInvariant()}";
-
-        await InsertEntryAsync(conn, tx, entryId, tenantId, entryNo, entryDate,
-            "collection_cancel", sourceId, employeeId, "수금 취소 역분개", ct);
-
-        await InsertLineAsync(conn, tx, entryId, tenantId, AccountsReceivable, "debit",
-            amount, partnerId, "수금 취소 — 외상매출금 복원", ct);
-
-        await InsertLineAsync(conn, tx, entryId, tenantId, ResolveCashAccount(method), "credit",
-            amount, partnerId, "수금 취소", ct);
-    }
+        => ReverseEntryAsync(conn, tx, tenantId, new[] { "collection" }, sourceId,
+            "collection_cancel", sourceId, entryDate, string.Empty, employeeId, ct);
 
     /// <summary>
     /// 🔴 20260915작1 3판 R1 (R-A5①) — 지급 취소 역분개. 차변: 현금·보통예금 / 대변: 외상매입금.
     /// <see cref="RecordPaymentAsync"/> 의 정확한 반대. <c>source_type='payment_cancel'</c>. 규칙은 <see cref="RecordCollectionCancelAsync"/> 와 같다.
     /// </summary>
-    public static async Task RecordPaymentCancelAsync(
+    public static Task<ReverseResult> RecordPaymentCancelAsync(
         IDbConnection conn,
         IDbTransaction tx,
         string tenantId,
@@ -677,36 +606,160 @@ internal static class AutoJournalHelper
         string? method,
         string? employeeId,
         CancellationToken ct)
+        => ReverseEntryAsync(conn, tx, tenantId, new[] { "payment" }, sourceId,
+            "payment_cancel", sourceId, entryDate, string.Empty, employeeId, ct);
+
+    /// <summary>
+    /// 이미 적힌 분개를 읽어 차변 · 대변만 바꾼 새 분개를 적는다(원장은 INSERT 만). 20261229 결함 46.
+    /// </summary>
+    /// <param name="originalTypes">찾을 이름표. 앞에서부터 찾아 <b>처음 나온 하나</b>만 뒤집는다.</param>
+    /// <returns>
+    /// <see cref="ReverseResult.NoOriginal"/> 이면 <b>부르는 쪽</b>이 경고를 남긴다(이 클래스에는 기록기가 없다).
+    /// <see cref="ReverseResult.AlreadyReversed"/> 는 두 번 누른 것이라 경고하지 않는다.
+    /// </returns>
+    /// <remarks>
+    /// 상수 계정으로 새로 적지 않는다 — 계정이 바뀐 뒤에 옛 전표를 취소하면 적힌 적 없는 계정이 움직이기 때문이다.
+    /// 줄마다 계정 · 금액 · 거래처 번호 · 적요를 베낀다. 거래처 번호가 빠지면 업체별 장부에서 되돌림이 안 보인다.
+    /// </remarks>
+    internal static async Task<ReverseResult> ReverseEntryAsync(
+        IDbConnection conn,
+        IDbTransaction tx,
+        string tenantId,
+        string[] originalTypes,
+        string originalSourceId,
+        string cancelType,
+        string cancelSourceId,
+        DateTime entryDate,
+        string docNo,
+        string? employeeId,
+        CancellationToken ct)
     {
-        if (amount == 0m) return;
-        if (!await ShouldReverseAsync(conn, tx, tenantId, "payment", "payment_cancel", sourceId, ct).ConfigureAwait(false)) return;
+        var already = await FindEntryIdAsync(conn, tx, tenantId, cancelType, cancelSourceId, ct).ConfigureAwait(false);
+        if (already is not null) return ReverseResult.AlreadyReversed;
+
+        string? originalEntryId = null;
+        foreach (var originalType in originalTypes)
+        {
+            originalEntryId = await FindEntryIdAsync(conn, tx, tenantId, originalType, originalSourceId, ct).ConfigureAwait(false);
+            if (originalEntryId is not null) break;
+        }
+        if (originalEntryId is null) return ReverseResult.NoOriginal;
+
+        var lines = (await conn.QueryAsync<EntryLine>(new CommandDefinition(
+            """
+            SELECT account_code AS AccountCode, debit_amount AS Debit, credit_amount AS Credit,
+                   partner_id AS PartnerId, memo AS Memo
+              FROM journal_lines
+             WHERE tenant_id = @TenantId AND entry_id = @EntryId
+             ORDER BY line_id
+            """,
+            new { TenantId = tenantId, EntryId = originalEntryId },
+            transaction: tx, cancellationToken: ct)).ConfigureAwait(false)).ToList();
 
         var entryId = Guid.NewGuid().ToString();
         var entryNo = $"JE-{entryDate:yyyyMMdd}-{Guid.NewGuid().ToString()[..8].ToUpperInvariant()}";
+        var label = CancelLabel(cancelType);
 
-        await InsertEntryAsync(conn, tx, entryId, tenantId, entryNo, entryDate,
-            "payment_cancel", sourceId, employeeId, "지급 취소 역분개", ct);
+        await InsertEntryAsync(conn, tx, entryId, tenantId, entryNo, entryDate, cancelType, cancelSourceId, employeeId,
+            string.IsNullOrWhiteSpace(docNo) ? $"{label} 되돌림" : $"{label} 되돌림: {docNo}", ct).ConfigureAwait(false);
 
-        await InsertLineAsync(conn, tx, entryId, tenantId, ResolveCashAccount(method), "debit",
-            amount, partnerId, "지급 취소", ct);
+        foreach (var line in lines)
+        {
+            // 원래 차변이면 대변으로, 원래 대변이면 차변으로. 한 줄은 차 · 대 가운데 하나만 찬다(표의 CHECK).
+            var wasDebit = line.Debit != 0m;
+            await InsertLineAsync(conn, tx, entryId, tenantId, line.AccountCode,
+                wasDebit ? "credit" : "debit", wasDebit ? line.Debit : line.Credit,
+                line.PartnerId, line.Memo, ct).ConfigureAwait(false);
+        }
 
-        await InsertLineAsync(conn, tx, entryId, tenantId, AccountsPayable, "credit",
-            amount, partnerId, "지급 취소 — 외상매입금 복원", ct);
+        return ReverseResult.Written;
     }
 
-    /// <summary>원 분개가 있고 취소 분개는 아직 없을 때만 true.</summary>
-    private static async Task<bool> ShouldReverseAsync(
-        IDbConnection conn, IDbTransaction tx, string tenantId,
-        string originalType, string cancelType, string sourceId, CancellationToken ct)
+    private sealed class EntryLine
     {
-        var n = await conn.ExecuteScalarAsync<int>(new CommandDefinition(
+        public string AccountCode { get; set; } = string.Empty;
+        public decimal Debit { get; set; }
+        public decimal Credit { get; set; }
+        public string? PartnerId { get; set; }
+        public string? Memo { get; set; }
+    }
+
+    private static Task<string?> FindEntryIdAsync(
+        IDbConnection conn, IDbTransaction tx, string tenantId, string sourceType, string sourceId, CancellationToken ct)
+        => conn.QueryFirstOrDefaultAsync<string?>(new CommandDefinition(
+            "SELECT entry_id FROM journal_entries WHERE tenant_id = @TenantId AND source_type = @SourceType AND source_id = @SourceId LIMIT 1",
+            new { TenantId = tenantId, SourceType = sourceType, SourceId = sourceId },
+            transaction: tx, cancellationToken: ct));
+
+    /// <summary>회계장부에 보이는 되돌림 분개의 이름. 모르는 이름표는 「취소」.</summary>
+    private static string CancelLabel(string cancelType) => cancelType switch
+    {
+        "sales_delivery_cancel" => "매출취소",
+        "sales_return_cancel" => "매출반품 취소",
+        "purchase_return_cancel" => "매입반품 취소",
+        "collection_cancel" => "수금 취소",
+        "payment_cancel" => "지급 취소",
+        _ => "취소",
+    };
+
+    /// <summary>
+    /// 품목마다 드나드는 회계 계정(집 계정)을 고른다. 매입 · 매입반품 · 생산 · 해체 · 실사가 모두 이것만 쓴다(20261229 결함 47).
+    /// </summary>
+    /// <returns>
+    /// 품목 번호 → 계정. 넘긴 번호는 모두 들어 있다(빈 번호만 빠진다). 이 회사 품목이 아니거나 없으면 상품매입.
+    /// </returns>
+    /// <remarks>
+    /// 상품으로 등록됐어도 그 품목을 완제품으로 하는 BOM 이 있으면 제품이다. <b>꺼진 BOM 도 있는 것으로 본다</b> —
+    /// BOM 을 끄는 순간 집이 바뀌면 제품에 쌓인 돈이 빠져나갈 곳이 없다(BOM 지우기도 줄을 남긴다).
+    /// </remarks>
+    internal static async Task<IReadOnlyDictionary<string, string>> ResolveStockAccountsAsync(
+        IDbConnection conn, IDbTransaction tx, string tenantId, IEnumerable<string> itemIds, CancellationToken ct)
+    {
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var ids = itemIds.Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        if (ids.Length == 0) return result;
+
+        var types = await conn.QueryAsync<(string ItemId, string? ItemType)>(new CommandDefinition(
+            "SELECT item_id, item_type FROM items WHERE tenant_id = @TenantId AND item_id IN @Ids",
+            new { TenantId = tenantId, Ids = ids }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+        var typeOf = types.ToDictionary(t => t.ItemId, t => t.ItemType, StringComparer.OrdinalIgnoreCase);
+
+        var bomProducts = (await conn.QueryAsync<string>(new CommandDefinition(
+            "SELECT DISTINCT product_item_id FROM bom_headers WHERE tenant_id = @TenantId AND product_item_id IN @Ids",
+            new { TenantId = tenantId, Ids = ids }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var id in ids)
+            result[id] = ResolveStockAccount(typeOf.GetValueOrDefault(id), bomProducts.Contains(id));
+        return result;
+    }
+
+    /// <summary>집 계정 고르기의 셈. 차례: 자재 → 원재료 / 완제품 · 반제품 → 제품 / BOM 완제품 → 제품 / 그 밖 → 상품매입.</summary>
+    internal static string ResolveStockAccount(string? itemType, bool isBomProduct)
+        => (itemType ?? string.Empty).Trim().ToLowerInvariant() switch
+        {
+            "material" or "raw" => RawMaterials,
+            "finished" or "semi_finished" or "semi" or "assembly" => FinishedGoods,
+            _ => isBomProduct ? FinishedGoods : PurchaseCost,
+        };
+
+    /// <summary>
+    /// 방금 적은 분개의 줄을 다시 읽어 차변 합과 대변 합이 다르면 멈춘다. 부르는 쪽 거래가 통째로 되돌아간다.
+    /// 여러 줄로 나눠 적는 분개 함수는 끝에서 이것을 부른다.
+    /// </summary>
+    internal static async Task EnsureEntryBalanceAsync(
+        IDbConnection conn, IDbTransaction tx, string tenantId, string entryId, CancellationToken ct)
+    {
+        var (debit, credit) = await conn.QuerySingleAsync<(decimal Debit, decimal Credit)>(new CommandDefinition(
             """
-            SELECT (SELECT COUNT(*) FROM journal_entries WHERE tenant_id = @TenantId AND source_type = @Orig AND source_id = @SourceId)
-                 * (1 - LEAST(1, (SELECT COUNT(*) FROM journal_entries WHERE tenant_id = @TenantId AND source_type = @Cancel AND source_id = @SourceId)))
+            SELECT COALESCE(SUM(debit_amount), 0), COALESCE(SUM(credit_amount), 0)
+              FROM journal_lines
+             WHERE tenant_id = @TenantId AND entry_id = @EntryId
             """,
-            new { TenantId = tenantId, Orig = originalType, Cancel = cancelType, SourceId = sourceId },
-            transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
-        return n > 0;
+            new { TenantId = tenantId, EntryId = entryId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+        if (debit != credit)
+            throw new InvalidOperationException(
+                $"회계장부의 차변({debit:N2})과 대변({credit:N2})이 맞지 않아 저장하지 않았습니다.");
     }
 
     /// <summary>
@@ -753,6 +806,62 @@ internal static class AutoJournalHelper
 
         await InsertLineAsync(conn, tx, entryId, tenantId, creditAccount, "credit",
             amount, null, "경비 지급", ct);
+    }
+
+    /// <summary>
+    /// 경비 기표 — 공급가와 부가세를 나눠 받는다(20261229 결함 50 · DC-771). 부르는 곳은 <see cref="ExpenseJournalPoster"/>.
+    /// 차변: 경비 계정(공급가) + 부가세대급금(세금) / 대변: 법인카드 · 개인카드는 미지급금, 그 밖은 현금 · 보통예금.
+    /// </summary>
+    /// <remarks>접대비는 매입세액을 돌려받지 못하므로 세금까지 접대비에 합친다.</remarks>
+    public static async Task RecordExpenseAsync(
+        IDbConnection conn,
+        IDbTransaction tx,
+        string tenantId,
+        string sourceId,
+        DateTime entryDate,
+        decimal supplyAmount,
+        decimal vatAmount,
+        string? accountCode,
+        string? method,
+        string? employeeId,
+        string? memo,
+        CancellationToken ct)
+    {
+        var total = supplyAmount + vatAmount;
+        if (total == 0m) return;   // CHECK chk_jl_debit_or_credit: 0/0 라인 금지
+
+        var debitAccount = string.IsNullOrWhiteSpace(accountCode) ? MiscExpense : accountCode;
+        var splitVat = vatAmount > 0m && debitAccount != EntertainmentExpense;
+        var expenseAmount = splitVat ? supplyAmount : total;
+
+        var isCard = string.Equals(method, "card", StringComparison.OrdinalIgnoreCase)
+                  || string.Equals(method, "personal", StringComparison.OrdinalIgnoreCase);
+        var creditAccount = isCard ? AccountsPayableOther : ResolveCashAccount(method);
+
+        var entryId = Guid.NewGuid().ToString();
+        var entryNo = $"JE-{entryDate:yyyyMMdd}-{Guid.NewGuid().ToString()[..8].ToUpperInvariant()}";
+        var desc = string.IsNullOrWhiteSpace(memo) ? "경비 자동기표" : $"경비 자동기표: {memo}";
+        if (desc.Length > 200) desc = desc[..200];   // 경비 내용이 200자까지라 앞말을 붙이면 장부 칸(200자)을 넘을 수 있다
+
+        await InsertEntryAsync(conn, tx, entryId, tenantId, entryNo, entryDate,
+            "expense", sourceId, employeeId, desc, ct);
+
+        if (expenseAmount != 0m)
+        {
+            await InsertLineAsync(conn, tx, entryId, tenantId, debitAccount, "debit",
+                expenseAmount, null, "경비", ct);
+        }
+
+        if (splitVat)
+        {
+            await InsertLineAsync(conn, tx, entryId, tenantId, VatReceivable, "debit",
+                vatAmount, null, "경비 부가세대급금", ct);
+        }
+
+        await InsertLineAsync(conn, tx, entryId, tenantId, creditAccount, "credit",
+            total, null, "경비 지급", ct);
+
+        await EnsureEntryBalanceAsync(conn, tx, tenantId, entryId, ct);
     }
 
     /// <summary>
@@ -809,17 +918,23 @@ internal static class AutoJournalHelper
         }
     }
 
-    private static Task InsertEntryAsync(
+    /// <remarks>
+    /// 🔴 20261229 결함 60 — 분개를 만드는 모든 길이 여기를 지난다. 새 분개 함수도 꼭 이것을 거친다.
+    /// 마감한 달이면 여기서 멈추고 부르는 쪽 거래가 통째로 되돌아간다. 입구의 검사는 까닭을 일찍 보여 주려는 것이다.
+    /// </remarks>
+    private static async Task InsertEntryAsync(
         IDbConnection conn, IDbTransaction tx,
         string entryId, string tenantId, string entryNo, DateTime entryDate,
         string sourceType, string sourceId, string? employeeId, string memo,
         CancellationToken ct)
     {
+        await ApprovalTriggerHelper.EnsureNotClosedAsync(conn, tx, tenantId, entryDate, ct).ConfigureAwait(false);
+
         // journal_entries 실 스키마: entry_id / tenant_id / entry_no / entry_date / ym /
         //   description / source_type / source_id / is_confirmed / confirmed_at / confirmed_by /
         //   created_at / created_by.  (code가 들고있던 status/employee_id/memo 컬럼은 실제로는 없음 → drift)
         var ym = entryDate.ToString("yyyy-MM");
-        return conn.ExecuteAsync(new CommandDefinition(
+        await conn.ExecuteAsync(new CommandDefinition(
             """
             INSERT INTO journal_entries
               (entry_id, tenant_id, entry_no, entry_date, ym, description, source_type, source_id,
@@ -831,13 +946,13 @@ internal static class AutoJournalHelper
             new { EntryId = entryId, TenantId = tenantId, EntryNo = entryNo, EntryDate = entryDate,
                   Ym = ym, SourceType = sourceType, SourceId = sourceId, EmployeeId = employeeId, Memo = memo },
             transaction: tx,
-            cancellationToken: ct));
+            cancellationToken: ct)).ConfigureAwait(false);
     }
 
     private static Task InsertLineAsync(
         IDbConnection conn, IDbTransaction tx,
         string entryId, string tenantId, string accountId, string dcType,
-        decimal amount, string? partnerId, string memo,
+        decimal amount, string? partnerId, string? memo,
         CancellationToken ct)
     {
         // journal_lines 실 스키마: account_code / debit_amount / credit_amount / partner_id / memo
@@ -856,4 +971,17 @@ internal static class AutoJournalHelper
             transaction: tx,
             cancellationToken: ct));
     }
+}
+
+/// <summary>되돌림 분개의 결과(20261229 결함 46).</summary>
+internal enum ReverseResult
+{
+    /// <summary>뒤집은 분개를 적었다.</summary>
+    Written,
+
+    /// <summary>되돌릴 원래 분개가 없어 적지 않았다(이관 전표 · 자동 분개가 생기기 전 전표). 부르는 쪽이 경고를 남긴다.</summary>
+    NoOriginal,
+
+    /// <summary>이미 되돌린 전표라 적지 않았다.</summary>
+    AlreadyReversed,
 }

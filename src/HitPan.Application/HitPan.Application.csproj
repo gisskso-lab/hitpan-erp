@@ -51,6 +51,11 @@
     <EmbeddedResource Include="Resources\Fonts\NotoSerifKR-Bold.otf" LogicalName="HitPan.Application.Resources.Fonts.NotoSerifKR-Bold.otf" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- 20261229 D4 공통 — 분개 도구(AutoJournalHelper)를 시험이 직접 부른다. Infrastructure 와 같은 방식. -->
+    <InternalsVisibleTo Include="HitPan.Tests" />
+  </ItemGroup>
+
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>

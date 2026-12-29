@@ -360,19 +360,23 @@ public class FinanceService : IFinanceService
     /// ⚠️ 「식대」는 복리후생비로 본다(직원 식대 기준). 거래처 식사면 접대비가 맞지만
     ///   화면이 그 둘을 구분해 받지 않는다 — 구분이 필요해지면 사장님 결재로 분류를 늘린다.
     /// </remarks>
-    private static string ResolveExpenseAccount(string? category) => category switch
-    {
-        "교통비" => AutoJournalHelper.TravelExpense,
-        "식대" => AutoJournalHelper.WelfareExpense,
-        "소모품비" => AutoJournalHelper.SuppliesExpense,
-        "접대비" => AutoJournalHelper.EntertainmentExpense,
-        "통신비" => AutoJournalHelper.CommunicationExpense,
-        _ => AutoJournalHelper.MiscExpense,
-    };
+    private static string ResolveExpenseAccount(string? category) => ExpenseJournalPoster.ResolveExpenseAccount(category);
 
     public async Task ApproveExpenseAsync(string expenseId, string tenantId, string action, CancellationToken ct = default)
     {
         await EnsureOpenAsync(ct);
+
+        // 20261229 결함 60 — 분개 뿌리가 마감한 달을 막으므로, 상태를 바꾸기 전에 먼저 본다.
+        //   뒤에서만 막히면 「승인됐는데 장부에 없는 경비」가 남는다. 반려는 안 막는다.
+        if (string.Equals(action, "approved", StringComparison.OrdinalIgnoreCase))
+        {
+            var expenseDate = await _db.ExecuteScalarAsync<DateTime?>(new CommandDefinition(
+                "SELECT expense_date FROM expenses WHERE expense_id = @Id AND tenant_id = @TenantId AND is_active = 1",
+                new { Id = expenseId, TenantId = tenantId }, cancellationToken: ct));
+            if (expenseDate is { } date)
+                await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tenantId, date, ct);
+        }
+
         // expenses 테이블 시도 (승인자 기록 포함)
         var updated = await _db.ExecuteAsync(new CommandDefinition(
             "UPDATE expenses SET approval_status = @Action, updated_at = NOW(6) WHERE expense_id = @Id AND tenant_id = @TenantId AND is_active = 1",
