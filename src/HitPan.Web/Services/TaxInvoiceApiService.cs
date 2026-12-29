@@ -28,6 +28,28 @@ public sealed class TaxInvoiceApiService(HttpClient http)
         return new IssueResult(false, null, msg);
     }
 
+    /// <summary>
+    /// 확정된 판매반품의 마이너스 계산서를 낸다(20261229 결함 34).
+    /// <paramref name="idempotencyKey"/> 는 반품을 열 때 한 번 만든 것을 넘긴다 — 답을 못 받아 다시 눌러도 한 장만 나간다.
+    /// </summary>
+    public async Task<IssueResult> IssueCreditNoteAsync(string returnId, string idempotencyKey, CancellationToken ct = default)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Post, "api/sales/tax-invoices/credit-notes")
+        {
+            Content = JsonContent.Create(new IssueCreditNoteRequest(returnId, null))
+        };
+        req.Headers.Add(IdempotencyConstants.HeaderName, idempotencyKey);
+
+        using var resp = await http.SendAsync(req, ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            return new IssueResult(false, null, ApiErrorText.Extract(await resp.Content.ReadAsStringAsync(ct), (int)resp.StatusCode));
+        }
+
+        var ok = await resp.Content.ReadFromJsonAsync<CreditNoteResponse>(cancellationToken: ct);
+        return new IssueResult(true, ok?.InvoiceNo, null);
+    }
+
     public async Task<BulkIssueResult> BulkIssueAsync(IEnumerable<string> deliveryIds, CancellationToken ct = default)
     {
         var ids = deliveryIds.ToList();

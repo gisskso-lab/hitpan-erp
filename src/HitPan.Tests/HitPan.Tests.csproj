@@ -83,6 +83,8 @@
     <Compile Include="..\HitPan.Web\Services\ReturnLineRule.cs" Link="Linked\ReturnLineRule.cs" />
     <Compile Include="..\HitPan.Web\Services\ReturnConfirmGuard.cs" Link="Linked\ReturnConfirmGuard.cs" />
     <Compile Include="..\HitPan.Web\Services\AutoOrderPrompt.cs" Link="Linked\AutoOrderPrompt.cs" />
+    <Compile Include="..\HitPan.Web\Services\CreditNoteText.cs" Link="Linked\CreditNoteText.cs" />
+    <Compile Include="..\HitPan.Web\Services\TaxInvoiceApiService.cs" Link="Linked\TaxInvoiceApiService.cs" />
     <Compile Include="..\HitPan.Web\Services\WarehouseShortageText.cs" Link="Linked\WarehouseShortageText.cs" />
     <!-- 20260928작4 쿨타임 1-b 갈래 ③ (G-C18 ⓐ · G-C14 화면 짝 · G-C15 화면 몫) — 화면 규칙을 **불러** 잰다.
          BCL 만 쓰는 파일이라 소스만 링크한다(위 ApiErrorText 와 같은 방식 · CooltimeRuleGateTests). -->

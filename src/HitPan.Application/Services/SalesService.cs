@@ -2539,6 +2539,19 @@ public class SalesService : ISalesService
             """,
             new { Id = returnId, Tid = tenantId }, cancellationToken: ct));
         head.Items = items.ToList();
+
+        // 20261229 결함 34 — 확정된 반품이면 마이너스 계산서와 원 계산서의 번호를 함께 알려 준다.
+        if (string.Equals(head.Status, "confirmed", StringComparison.OrdinalIgnoreCase))
+        {
+            head.CreditNoteNo = await TaxInvoiceCancelStep.FindLiveCreditNoteNoOfReturnAsync(_db, null, tenantId, returnId, ct);
+            head.SourceInvoiceNo = await _db.QueryFirstOrDefaultAsync<string?>(new CommandDefinition(
+                """
+                SELECT invoice_no FROM tax_invoices
+                 WHERE tenant_id = @Tid AND delivery_id = @Did AND status = 'issued' AND COALESCE(source_type, '') <> 'sales_return'
+                 ORDER BY invoice_no LIMIT 1
+                """,
+                new { Tid = tenantId, Did = head.DeliveryId }, cancellationToken: ct));
+        }
         return head;
     }
 
@@ -3227,6 +3240,11 @@ public class SalesService : ISalesService
             if (claimed == 0)
                 throw new InvalidOperationException("확정된(confirmed) 반품만 취소할 수 있습니다.");
             await ApprovalTriggerHelper.EnsureNotClosedAsync(conn, dbTx!, tenantId, rd, ct);   // 결함 60 — 그 사이 마감됐을 수 있다
+
+            // 20261229 결함 34 — 마이너스 계산서만 남지 않게 한다. 발행도 이 반품 줄을 잠그므로 위에서 차지한 뒤에 보면 겹쳐도 놓치지 않는다.
+            var creditNoteNo = await TaxInvoiceCancelStep.FindLiveCreditNoteNoOfReturnAsync(conn, dbTx, tenantId, returnId, ct);
+            if (creditNoteNo is not null)
+                throw new InvalidOperationException($"마이너스 계산서 {creditNoteNo}이(가) 살아 있습니다. 마이너스 계산서를 먼저 취소하세요.");
 
             // 기본창고 폴백 — 확정과 동일(wh_code MAIN 우선, 헌법 #12 대칭).
             var returnDefaultWh = await conn.ExecuteScalarAsync<string?>(new CommandDefinition(

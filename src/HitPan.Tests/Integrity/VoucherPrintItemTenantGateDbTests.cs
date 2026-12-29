@@ -498,6 +498,7 @@ public sealed class VoucherPrintItemTenantGateDbTests
               hometax_approval_no varchar(50) DEFAULT NULL,
               amendment_reason varchar(200) DEFAULT NULL,
               remark1 varchar(100) DEFAULT NULL,
+              source_type varchar(30) DEFAULT NULL,
               PRIMARY KEY (invoice_id)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
             """);

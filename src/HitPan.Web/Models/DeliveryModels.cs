@@ -734,6 +734,10 @@ public sealed class SalesReturnDetailModel
     public string? Memo { get; set; }
     public string? ReturnReason { get; set; }
     public string? ReturnReasonMemo { get; set; }
+    /// <summary>이 반품에 살아 있는 마이너스 계산서 번호(20261229 결함 34). 없으면 null.</summary>
+    public string? CreditNoteNo { get; set; }
+    /// <summary>원 거래명세서에 살아 있는 계산서 번호. 없으면 null.</summary>
+    public string? SourceInvoiceNo { get; set; }
     public List<SalesReturnDetailItem> Items { get; set; } = new();
 }
 

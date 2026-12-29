@@ -109,6 +109,13 @@
                     </Authorized>
                 </AuthorizeView>
             }
+            @* 20261229 결함 34 — 확정된 판매반품을 연 화면에서 마이너스 계산서를 낸다. 이미 냈으면 그 번호를 보인다. *@
+            @if (_isOpenedReturn && _draft?.Status == "confirmed" && _openedReturn is not null)
+            {
+                <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.ReceiptLong"
+                           OnClick="IssueCreditNoteAsync"
+                           Disabled="@(_isIssuingCreditNote || !string.IsNullOrEmpty(_openedReturn.CreditNoteNo))">@(string.IsNullOrEmpty(_openedReturn.CreditNoteNo) ? "마이너스 계산서" : $"마이너스 계산서 {_openedReturn.CreditNoteNo}")</MudButton>
+            }
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.ContentCopy" OnClick="CopyAsync" Disabled="@_isNew">복사</MudButton>
             <MudDivider Vertical="true" FlexItem="true" />
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Print" OnClick="Print">인쇄</MudButton>
@@ -431,6 +438,45 @@
         StateHasChanged();
     }
 
+    /// <summary>지금 연 반품(서버에 저장된 모습). 마이너스 계산서의 금액과 번호를 여기서 읽는다(20261229 결함 34).</summary>
+    private SalesReturnDetailModel? _openedReturn;
+    /// <summary>반품을 열 때 한 번 만든다 — 답을 못 받아 다시 눌러도 계산서가 두 장 나가지 않는다.</summary>
+    private string _creditNoteKey = string.Empty;
+    private bool _isIssuingCreditNote;
+
+    /// <summary>연 반품의 마이너스 계산서를 낸다(20261229 결함 34).</summary>
+    private async Task IssueCreditNoteAsync()
+    {
+        if (_isIssuingCreditNote || _openedReturn is not { } target) return;
+
+        _isIssuingCreditNote = true;
+        try
+        {
+            var ok = await DialogService.ShowMessageBoxAsync(
+                "마이너스 계산서", CreditNoteText.Confirm(target), yesText: "발행", cancelText: "취소");
+            if (ok != true) return;
+
+            var result = await TaxInvoiceApi.IssueCreditNoteAsync(target.ReturnId, _creditNoteKey);
+            if (!result.Success)
+            {
+                Snackbar.Add($"마이너스 계산서를 내지 못했습니다: {result.ErrorMessage}", Severity.Error);
+                return;
+            }
+
+            Snackbar.Add($"마이너스 계산서를 냈습니다: {result.InvoiceNo}", Severity.Success);
+            await LoadReturnToGrid(target.ReturnId);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "마이너스 계산서 발행 중 오류");
+            Snackbar.Add("서버의 답을 받지 못했습니다. 반품을 다시 열어 계산서 번호가 보이는지 확인해 주세요.", Severity.Error);
+        }
+        finally
+        {
+            _isIssuingCreditNote = false;
+        }
+    }
+
     /// <summary>확정한 반품을 되돌린다 — 연 반품에서만 보인다(20261229 결함 39).</summary>
     private async Task CancelReturnAsync()
     {
@@ -535,6 +581,7 @@
         _isOpenedReturn = false;
         _returnSourceNo = null;
         _returnSourceId = null;
+        _openedReturn = null;
         _returnReason = null;
         _returnReasonMemo = null;
         _loadedReturnReason = null;
@@ -1577,6 +1624,8 @@
         const string memoHead = "반품 : ";
         _returnSourceNo = detail.Memo?.StartsWith(memoHead, StringComparison.Ordinal) == true ? detail.Memo[memoHead.Length..] : null;
         _returnSourceId = detail.DeliveryId;
+        _openedReturn = detail;
+        _creditNoteKey = Guid.NewGuid().ToString("N");
         _returnReason = detail.ReturnReason;
         _returnReasonMemo = detail.ReturnReasonMemo;
         _loadedReturnReason = detail.ReturnReason;

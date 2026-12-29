@@ -30,7 +30,13 @@ public static class TaxInvoiceCancelStep
 
         await conn.ExecuteAsync(
             new CommandDefinition(
-                "UPDATE tax_invoices SET status = 'canceled', updated_at = NOW(6) WHERE invoice_id = @InvoiceId AND tenant_id = @TenantId",
+                // 결함 34 — 마이너스 계산서는 반품 번호를 놓아 준다. 놓지 않으면 같은 반품에 다시 낼 때 겹침 조건(uq_tax_invoices_source)에 걸린다.
+                """
+                UPDATE tax_invoices
+                   SET status = 'canceled', updated_at = NOW(6),
+                       source_id = CASE WHEN source_type = 'sales_return' THEN CONCAT(source_id, ':취소:', LEFT(invoice_id, 8)) ELSE source_id END
+                 WHERE invoice_id = @InvoiceId AND tenant_id = @TenantId
+                """,
                 new { InvoiceId = invoiceId, TenantId = tenantId },
                 transaction: tx,
                 cancellationToken: ct));
@@ -89,6 +95,30 @@ public static class TaxInvoiceCancelStep
                 ct);
         }
     }
+
+    /// <summary>
+    /// 거래명세서 머리를 잠근다(20261229 결함 34). 계산서 취소 · 마이너스 발행이 거래의 첫 문장으로 부른다.
+    /// 매출취소는 같은 줄을 「확정 → 취소」로 바꾸며 잠근다. 거래명세서가 없으면 잠글 것이 없다.
+    /// </summary>
+    public static async Task LockDeliveryAsync(
+        IDbConnection conn, IDbTransaction tx, string tenantId, string? deliveryId, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(deliveryId)) return;
+        await conn.ExecuteScalarAsync<string?>(new CommandDefinition(
+            "SELECT delivery_id FROM sales_deliveries WHERE delivery_id = @DeliveryId AND tenant_id = @TenantId FOR UPDATE",
+            new { DeliveryId = deliveryId, TenantId = tenantId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+    }
+
+    /// <summary>이 반품에 살아 있는 마이너스 계산서 번호. 없으면 null.</summary>
+    public static Task<string?> FindLiveCreditNoteNoOfReturnAsync(
+        IDbConnection conn, IDbTransaction? tx, string tenantId, string returnId, CancellationToken ct)
+        => conn.QueryFirstOrDefaultAsync<string?>(new CommandDefinition(
+            """
+            SELECT invoice_no FROM tax_invoices
+             WHERE tenant_id = @TenantId AND source_type = 'sales_return' AND source_id = @ReturnId AND status = 'issued'
+             LIMIT 1
+            """,
+            new { TenantId = tenantId, ReturnId = returnId }, transaction: tx, cancellationToken: ct));
 
     /// <summary>이 명세서에 살아 있는 마이너스 계산서 번호. 없으면 null.</summary>
     public static Task<string?> FindLiveCreditNoteNoAsync(

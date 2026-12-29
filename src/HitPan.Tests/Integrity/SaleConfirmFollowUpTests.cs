@@ -124,6 +124,35 @@ public sealed partial class SaleConfirmFollowUpTests
         Assert.Empty(await Run(""));
     }
 
+    // ── 결함 34 ────────────────────────────────────────────
+
+    [Fact(DisplayName = "결함 34 발행 전 확인 글 — 마이너스 금액과 원 계산서 번호, 원 계산서가 없으면 없다고 적음")]
+    public void CreditNoteConfirmText()
+    {
+        var detail = new SalesReturnDetailModel { ReturnNo = "반-1", TotalAmount = 1800m, VatAmount = 180m, SourceInvoiceNo = "세-1" };
+        var text = CreditNoteText.Confirm(detail);
+        Assert.Contains("공급가액 -1,800원 · 부가세 -180원 · 합계 -1,980원", text);
+        Assert.Contains("원 계산서: 세-1", text);
+        detail.SourceInvoiceNo = null;
+        Assert.Contains("원 계산서가 없습니다", CreditNoteText.Confirm(detail));
+    }
+
+    [Fact(DisplayName = "결함 34 화면 서비스 — 반품 번호와 받은 열쇠를 그대로 보내고, 거절되면 서버의 글을 보여 줌")]
+    public async Task IssueCreditNote_SendsKey()
+    {
+        var reply = new Reply("""{"invoiceNo":"세-9"}""");
+        var ok = await Service(reply).IssueCreditNoteAsync("R", "key");
+        Assert.Equal((true, "세-9"), (ok.Success, ok.InvoiceNo));
+        var sent = Assert.Single(reply.Seen);
+        Assert.EndsWith("api/sales/tax-invoices/credit-notes", sent.RequestUri!.ToString());
+        Assert.Equal("key", Assert.Single(sent.Headers.GetValues("Idempotency-Key")));
+
+        var no = await Service(new Reply("""{"error":"already_issued","message":"이미 마이너스 계산서(세-9)가 발행된 반품입니다."}""", HttpStatusCode.Conflict)).IssueCreditNoteAsync("R", "key");
+        Assert.Equal((false, "이미 마이너스 계산서(세-9)가 발행된 반품입니다."), (no.Success, no.ErrorMessage));
+
+        static TaxInvoiceApiService Service(Reply reply) => new(new HttpClient(reply) { BaseAddress = new Uri("http://localhost/") });
+    }
+
     private sealed class Reply(string body, HttpStatusCode status = HttpStatusCode.OK) : HttpMessageHandler
     {
         public List<HttpRequestMessage> Seen { get; } = new();

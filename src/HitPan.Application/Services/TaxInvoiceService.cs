@@ -108,6 +108,7 @@ public sealed class TaxInvoiceService : ITaxInvoiceService
                 SELECT invoice_no FROM tax_invoices
                  WHERE delivery_id = @DeliveryId AND tenant_id = @TenantId
                    AND status = 'issued'
+                   AND COALESCE(source_type, '') <> 'sales_return'   -- 결함 34: 반품의 마이너스 계산서는 이 명세서의 계산서가 아니다
                  ORDER BY invoice_no
                  LIMIT 1
                 """,
@@ -234,25 +235,30 @@ public sealed class TaxInvoiceService : ITaxInvoiceService
         string? partnerId,
         CancellationToken ct = default)
     {
+        // 20261229 결함 34 — 원 거래명세서 없이 받은 반품의 마이너스 계산서도 보인다(안 보이면 취소할 자리가 없다).
+        //   거래명세서가 없는 옛 가져온 계산서는 전처럼 안 보인다.
         var sql = """
             SELECT ti.invoice_id  AS InvoiceId,
-                   ti.delivery_id AS DeliveryId,
-                   sd.delivery_no AS DeliveryNo,
+                   COALESCE(ti.delivery_id, '') AS DeliveryId,
+                   COALESCE(sd.delivery_no, '') AS DeliveryNo,
                    ti.invoice_no  AS InvoiceNo,
                    ti.issued_at   AS IssuedAt,
-                   sd.partner_id  AS PartnerId,
+                   COALESCE(sd.partner_id, sr.partner_id, '') AS PartnerId,
                    COALESCE(p.partner_name, '') AS PartnerName,
                    ti.amount_total AS AmountTotal,
                    ti.vat_total    AS VatTotal,
                    ti.status       AS Status,
                    ti.etax_status  AS EtaxStatus
               FROM tax_invoices ti
-              JOIN sales_deliveries sd ON sd.delivery_id = ti.delivery_id
-              LEFT JOIN partners p ON p.partner_id = sd.partner_id
+              LEFT JOIN sales_deliveries sd ON sd.delivery_id = ti.delivery_id
+              LEFT JOIN sales_returns sr
+                ON ti.source_type = 'sales_return' AND sr.return_id = SUBSTRING_INDEX(ti.source_id, ':취소:', 1) AND sr.tenant_id = ti.tenant_id
+              LEFT JOIN partners p ON p.partner_id = COALESCE(sd.partner_id, sr.partner_id)
              WHERE ti.tenant_id = @TenantId
+               AND (sd.delivery_id IS NOT NULL OR sr.return_id IS NOT NULL)
                AND (@From IS NULL OR ti.issued_at >= @From)
                AND (@To   IS NULL OR ti.issued_at <  @ToEnd)
-               AND (@PartnerId IS NULL OR sd.partner_id = @PartnerId)
+               AND (@PartnerId IS NULL OR COALESCE(sd.partner_id, sr.partner_id) = @PartnerId)
              ORDER BY ti.issued_at DESC
              LIMIT 1000
             """;
@@ -293,6 +299,10 @@ public sealed class TaxInvoiceService : ITaxInvoiceService
     /// <c>sales_return</c> 키로 들어간다(20260828작12). 계산서가 또 기표하면 이중계상이다
     /// (헌법 #6 — 원장 반영은 confirmed 시점에만).
     /// </para>
+    /// <para>
+    /// 20261229 결함 34 — 검사는 모두 거래 안에서 한다. 잠그는 차례는 거래명세서 머리 → 반품 머리다.
+    /// 원 계산서 취소 · 매출취소는 거래명세서 머리에서, 반품취소는 반품 머리에서 이 발행과 한 줄로 선다.
+    /// </para>
     /// </remarks>
     public async Task<CreditNoteResponse> IssueCreditNoteAsync(
         IssueCreditNoteRequest request,
@@ -301,87 +311,105 @@ public sealed class TaxInvoiceService : ITaxInvoiceService
         string? idempotencyKey,
         CancellationToken ct = default)
     {
-        // 1) 반품 검증 — 존재 + 동일 테넌트 + confirmed
-        //    🔴 confirmed 가 아닌 반품에 계산서를 끊으면 국세청에 나간 뒤 반품이 바뀔 수 있다.
-        var ret = await _db.QueryFirstOrDefaultAsync<CreditNoteReturnRow>(
+        // 0) 잠글 거래명세서를 먼저 알아 둔다. 확정된 반품의 원 거래명세서는 바뀌지 않는다.
+        var source = await _db.QueryFirstOrDefaultAsync<(string? ReturnId, string? DeliveryId)>(
             new CommandDefinition(
-                """
-                SELECT return_id AS ReturnId, return_no AS ReturnNo, status AS Status,
-                       partner_id AS PartnerId, total_amount AS TotalAmount,
-                       vat_amount AS VatAmount, delivery_id AS DeliveryId
-                  FROM sales_returns
-                 WHERE return_id = @ReturnId AND tenant_id = @TenantId AND is_deleted = 0
-                """,
+                "SELECT return_id AS ReturnId, delivery_id AS DeliveryId FROM sales_returns WHERE return_id = @ReturnId AND tenant_id = @TenantId AND is_deleted = 0",
                 new { ReturnId = request.ReturnId, TenantId = tenantId },
                 cancellationToken: ct));
-
-        if (ret is null)
+        if (source.ReturnId is null)
         {
             throw new TaxInvoiceException("return_not_found", "반품을 찾을 수 없습니다.");
         }
-        if (!string.Equals(ret.Status, "confirmed", StringComparison.OrdinalIgnoreCase))
-        {
-            throw new TaxInvoiceException("return_not_confirmed",
-                "확정된 반품만 마이너스 계산서를 발행할 수 있습니다. 반품을 먼저 확정해주세요.");
-        }
 
-        // 2) 같은 반품에 이미 마이너스 계산서가 있나 (중복발행 차단)
-        //    🔴 국세청에 두 번 나가면 되돌릴 수 없다. 사슬 축으로 본다.
-        var dup = await _db.QueryFirstOrDefaultAsync<string?>(
-            new CommandDefinition(
-                """
-                SELECT invoice_no FROM tax_invoices
-                 WHERE tenant_id = @TenantId AND source_type = @SourceType
-                   AND source_id = @ReturnId AND status = @Issued
-                 ORDER BY invoice_no LIMIT 1
-                """,
-                new
-                {
-                    ReturnId = request.ReturnId,
-                    TenantId = tenantId,
-                    SourceType = CreditNoteSourceType,
-                    Issued = "issued"
-                },
-                cancellationToken: ct));
-
-        if (dup is not null)
-        {
-            throw new TaxInvoiceException("already_issued",
-                $"이미 마이너스 계산서({dup})가 발행된 반품입니다.");
-        }
-
-        // 3) 원 계산서 번호 — 사슬연결도 표기용. 없어도 발행은 진행한다(흐름 안 끊는다).
-        string? originalInvoiceNo = null;
-        if (!string.IsNullOrEmpty(ret.DeliveryId))
-        {
-            originalInvoiceNo = await _db.QueryFirstOrDefaultAsync<string?>(
-                new CommandDefinition(
-                    """
-                    SELECT invoice_no FROM tax_invoices
-                     WHERE tenant_id = @TenantId AND delivery_id = @DeliveryId
-                       AND (source_type IS NULL OR source_type <> @SourceType)
-                     ORDER BY invoice_no LIMIT 1
-                    """,
-                    new { DeliveryId = ret.DeliveryId, TenantId = tenantId, SourceType = CreditNoteSourceType },
-                    cancellationToken: ct));
-        }
-
-        // 4) 번호 채번 — 양수 계산서와 같은 통. 국세청 번호 체계는 하나다.
-        var now = DateTime.UtcNow;
-        var prefix = $"세-{BusinessDate.Today:yyyyMMdd}-";
-        var invoiceNo = await DocumentNumberHelper.NextNumberAsync(
-            _db, tenantId, "tax_invoices", "invoice_no", prefix, ct);
-
-        // 5) 🔴 음수로 뒤집는다. sales_returns 금액은 양수로 저장돼 있다.
-        var negAmount = -Math.Abs(ret.TotalAmount);
-        var negVat = -Math.Abs(ret.VatAmount);
-
-        var invoiceId = Guid.NewGuid().ToString();
         using var tx = await _unitOfWork.BeginTransactionAsync(ct);
         try
         {
             var conn = _unitOfWork.GetDbConnection();
             var dbTx = tx.DbTransaction;
+            await TaxInvoiceCancelStep.LockDeliveryAsync(conn, dbTx!, tenantId, source.DeliveryId, ct);
+
+            // 1) 반품 검증 — 존재 + 동일 테넌트 + confirmed
+            //    🔴 confirmed 가 아닌 반품에 계산서를 끊으면 국세청에 나간 뒤 반품이 바뀔 수 있다.
+            var ret = await conn.QueryFirstOrDefaultAsync<CreditNoteReturnRow>(
+                new CommandDefinition(
+                    """
+                    SELECT return_id AS ReturnId, return_no AS ReturnNo, status AS Status,
+                           partner_id AS PartnerId, total_amount AS TotalAmount,
+                           vat_amount AS VatAmount, delivery_id AS DeliveryId
+                      FROM sales_returns
+                     WHERE return_id = @ReturnId AND tenant_id = @TenantId AND is_deleted = 0
+                       FOR UPDATE
+                    """,
+                    new { ReturnId = request.ReturnId, TenantId = tenantId },
+                    transaction: dbTx,
+                    cancellationToken: ct));
+
+            if (ret is null)
+            {
+                throw new TaxInvoiceException("return_not_found", "반품을 찾을 수 없습니다.");
+            }
+            if (!string.Equals(ret.Status, "confirmed", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new TaxInvoiceException("return_not_confirmed",
+                    "확정된 반품만 마이너스 계산서를 발행할 수 있습니다. 반품을 먼저 확정해주세요.");
+            }
+
+            // 2) 같은 반품에 이미 마이너스 계산서가 있나 (중복발행 차단)
+            //    🔴 국세청에 두 번 나가면 되돌릴 수 없다. 사슬 축으로 본다.
+            var dup = await conn.QueryFirstOrDefaultAsync<string?>(
+                new CommandDefinition(
+                    """
+                    SELECT invoice_no FROM tax_invoices
+                     WHERE tenant_id = @TenantId AND source_type = @SourceType
+                       AND source_id = @ReturnId AND status = @Issued
+                     ORDER BY invoice_no LIMIT 1
+                    """,
+                    new
+                    {
+                        ReturnId = request.ReturnId,
+                        TenantId = tenantId,
+                        SourceType = CreditNoteSourceType,
+                        Issued = "issued"
+                    },
+                    transaction: dbTx,
+                    cancellationToken: ct));
+
+            if (dup is not null)
+            {
+                throw new TaxInvoiceException("already_issued",
+                    $"이미 마이너스 계산서({dup})가 발행된 반품입니다.");
+            }
+
+            // 3) 원 계산서 번호 — 사슬연결도 표기용. 없어도 발행은 진행한다(흐름 안 끊는다).
+            (string? InvoiceId, string? InvoiceNo) original = default;
+            if (!string.IsNullOrEmpty(ret.DeliveryId))
+            {
+                original = await conn.QueryFirstOrDefaultAsync<(string? InvoiceId, string? InvoiceNo)>(
+                    new CommandDefinition(
+                        """
+                        SELECT invoice_id AS InvoiceId, invoice_no AS InvoiceNo FROM tax_invoices
+                         WHERE tenant_id = @TenantId AND delivery_id = @DeliveryId
+                           AND status = 'issued'   -- 결함 34: 취소된 계산서를 원 계산서로 잇지 않는다
+                           AND (source_type IS NULL OR source_type <> @SourceType)
+                         ORDER BY invoice_no LIMIT 1
+                        """,
+                        new { DeliveryId = ret.DeliveryId, TenantId = tenantId, SourceType = CreditNoteSourceType },
+                        transaction: dbTx,
+                        cancellationToken: ct));
+            }
+
+            // 4) 번호 채번 — 양수 계산서와 같은 통. 국세청 번호 체계는 하나다.
+            var now = DateTime.UtcNow;
+            var prefix = $"세-{BusinessDate.Today:yyyyMMdd}-";
+            var invoiceNo = await DocumentNumberHelper.NextNumberAsync(
+                conn, tenantId, "tax_invoices", "invoice_no", prefix, ct, dbTx);
+
+            // 5) 🔴 음수로 뒤집는다. sales_returns 금액은 양수로 저장돼 있다.
+            var negAmount = -Math.Abs(ret.TotalAmount);
+            var negVat = -Math.Abs(ret.VatAmount);
+
+            var invoiceId = Guid.NewGuid().ToString();
 
             // 🔴 사슬연결도 — source_type/source_id 에 반품을 건다.
             //    delivery_id 도 함께 넣어 원 명세서까지 사슬이 이어진다.
@@ -392,12 +420,12 @@ public sealed class TaxInvoiceService : ITaxInvoiceService
                       (invoice_id, tenant_id, delivery_id, invoice_no,
                        issued_at, issued_by, amount_total, vat_total,
                        status, etax_status, idempotency_key,
-                       source_type, source_id)
+                       source_type, source_id, amendment_of, amendment_reason, remark1)
                     VALUES
                       (@InvoiceId, @TenantId, @DeliveryId, @InvoiceNo,
                        NOW(6), @IssuedBy, @Amount, @Vat,
                        @Issued, @Pending, @IdempotencyKey,
-                       @SourceType, @ReturnId)
+                       @SourceType, @ReturnId, @OriginalId, @Reason, @Remark)
                     """,
                     new
                     {
@@ -412,7 +440,11 @@ public sealed class TaxInvoiceService : ITaxInvoiceService
                         Pending = "pending",
                         IdempotencyKey = idempotencyKey,
                         SourceType = CreditNoteSourceType,
-                        ReturnId = request.ReturnId
+                        ReturnId = request.ReturnId,
+                        // 결함 34 — 원 계산서 이음과 비고(DC-582 「반품전표 : 반-…」)
+                        OriginalId = original.InvoiceId,
+                        Reason = "판매반품",
+                        Remark = $"반품전표 : {ret.ReturnNo}"
                     },
                     transaction: dbTx,
                     cancellationToken: ct));
@@ -421,7 +453,7 @@ public sealed class TaxInvoiceService : ITaxInvoiceService
 
             return new CreditNoteResponse(
                 invoiceId, invoiceNo, request.ReturnId, ret.ReturnNo ?? string.Empty,
-                originalInvoiceNo, negAmount, negVat, negAmount + negVat, now, "issued");
+                original.InvoiceNo, negAmount, negVat, negAmount + negVat, now, "issued");
         }
         catch
         {
@@ -437,9 +469,9 @@ public sealed class TaxInvoiceService : ITaxInvoiceService
         string userId,
         CancellationToken ct = default)
     {
-        var invoiceRow = await _db.QueryFirstOrDefaultAsync<(string? Status, string? SourceType)>(
+        var invoiceRow = await _db.QueryFirstOrDefaultAsync<(string? Status, string? SourceType, string? DeliveryId)>(
             new CommandDefinition(
-                "SELECT status AS Status, source_type AS SourceType FROM tax_invoices WHERE invoice_id = @InvoiceId AND tenant_id = @TenantId",
+                "SELECT status AS Status, source_type AS SourceType, delivery_id AS DeliveryId FROM tax_invoices WHERE invoice_id = @InvoiceId AND tenant_id = @TenantId",
                 new { InvoiceId = invoiceId, TenantId = tenantId },
                 cancellationToken: ct));
 
@@ -466,6 +498,31 @@ public sealed class TaxInvoiceService : ITaxInvoiceService
         {
             var conn = _unitOfWork.GetDbConnection();
             var dbTx = tx.DbTransaction;
+
+            // 20261229 결함 34 — 거래명세서 머리를 먼저 잠그고(마이너스 발행 · 매출취소와 같은 줄) 그 뒤에 다시 본다.
+            await TaxInvoiceCancelStep.LockDeliveryAsync(conn, dbTx!, tenantId, invoiceRow.DeliveryId, ct);
+            var statusNow = await conn.ExecuteScalarAsync<string?>(
+                new CommandDefinition(
+                    "SELECT status FROM tax_invoices WHERE invoice_id = @InvoiceId AND tenant_id = @TenantId FOR UPDATE",
+                    new { InvoiceId = invoiceId, TenantId = tenantId },
+                    transaction: dbTx,
+                    cancellationToken: ct));
+            if (string.Equals(statusNow, "canceled", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new TaxInvoiceException("already_canceled", "이미 취소된 계산서입니다.");
+            }
+
+            //    원 계산서만 취소되면 마이너스 계산서가 홀로 남아 매출세액이 줄어 신고된다. 마이너스 계산서 자신의 취소는 막지 않는다.
+            if (invoiceRow.DeliveryId is not null
+                && !string.Equals(invoiceRow.SourceType, CreditNoteSourceType, StringComparison.OrdinalIgnoreCase))
+            {
+                var creditNoteNo = await TaxInvoiceCancelStep.FindLiveCreditNoteNoAsync(conn, dbTx!, tenantId, invoiceRow.DeliveryId, ct);
+                if (creditNoteNo is not null)
+                {
+                    throw new TaxInvoiceException("credit_note_alive",
+                        $"마이너스 계산서 {creditNoteNo}이(가) 살아 있습니다. 먼저 취소하세요.");
+                }
+            }
 
             // 20261229 결함 32 — 매출취소와 같은 함수를 부른다.
             await TaxInvoiceCancelStep.CancelInTxAsync(conn, dbTx!, tenantId, invoiceId, userId, ct);
