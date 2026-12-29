@@ -51,11 +51,11 @@ public static class PartnerMoneyFormula
           END AS AgingBucket
         FROM sales_deliveries sd
         LEFT JOIN (
-          SELECT ref_doc_id, SUM(amount) AS collected
+          SELECT {Key("ref_doc_id", oneDoc)} AS ref_key, SUM(amount) AS collected
           FROM collections
           WHERE is_active = 1 AND ref_doc_type = 'sales_delivery' AND tenant_id = @TenantId{(oneDoc ? " AND ref_doc_id = @RefId" : "")}
-          GROUP BY ref_doc_id
-        ) c ON c.ref_doc_id = sd.delivery_id
+          GROUP BY ref_key
+        ) c ON c.ref_key = {Key("sd.delivery_id", oneDoc)}
         LEFT JOIN (
           SELECT rt.delivery_id, SUM(rti.supply_amount + rti.vat_amount) AS returned
           FROM sales_returns rt
@@ -95,11 +95,11 @@ public static class PartnerMoneyFormula
           END AS AgingBucket
         FROM purchase_receipts pr
         LEFT JOIN (
-          SELECT ref_order_id, SUM(amount) AS paid
+          SELECT {Key("ref_order_id", oneDoc)} AS ref_key, SUM(amount) AS paid
           FROM payments
           WHERE is_active = 1 AND payment_type = 'purchase' AND tenant_id = @TenantId{(oneDoc ? " AND ref_order_id = @RefId" : "")}
-          GROUP BY ref_order_id
-        ) pay ON pay.ref_order_id = pr.receipt_id
+          GROUP BY ref_key
+        ) pay ON pay.ref_key = {Key("pr.receipt_id", oneDoc)}
         LEFT JOIN (
           SELECT rt.receipt_id, SUM(rti.supply_amount + rti.vat_amount) AS returned
           FROM purchase_returns rt
@@ -256,6 +256,12 @@ public static class PartnerMoneyFormula
           HAVING SUM(x.s) <> 0 OR SUM(x.r) <> 0 OR SUM(x.p) <> 0 OR SUM(x.y) <> 0
         ) m
         """;
+
+    /// <summary>
+    /// 전표 번호를 회사 전체로 묶어 이을 때는 ascii 로 바꾼다(20261230 판정 9 고침 3). 번호는 프로그램이 만드는 GUID 라 뜻이 같고, 한글까지 견주는 셈을 덜어 빠르다.
+    /// 전표 하나만 읽을 때는 색인을 쓰도록 그대로 둔다.
+    /// </summary>
+    private static string Key(string column, bool oneDoc) => oneDoc ? column : $"CONVERT({column} USING ascii)";
 
     private static string Only(string alias, string partnerFilter)
         => partnerFilter.Length == 0 ? "" : $"AND {alias}.partner_id {partnerFilter}";
