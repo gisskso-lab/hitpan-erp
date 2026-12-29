@@ -368,7 +368,8 @@ public class PurchaseService : IPurchaseService
             afterJson: System.Text.Json.JsonSerializer.Serialize(new { partner_id = request.PartnerId, item_count = request.Items.Count }), ct: ct);
     }
 
-    private const string DraftTakenMessage = "그 사이 다른 사람이 처리한 전표입니다. 목록에서 다시 열어 주세요.";
+    /// <summary>초안을 처리하려는데 그 사이 다른 사람이 먼저 처리했을 때의 글. 매입 · 판매의 고쳐 저장 · 확정 · 삭제가 같이 쓴다.</summary>
+    internal const string DraftTakenMessage = "그 사이 다른 사람이 처리한 전표입니다. 목록에서 다시 열어 주세요.";
 
     /// <summary>발주에서 넘어온 줄이 발주에 남은 수량을 넘으면 거절한다. 확정이 「넘게 받기」를 허용하면 여기서도 허용한다.</summary>
     private static async Task EnsureWithinOrderRemainingAsync(
@@ -442,17 +443,43 @@ public class PurchaseService : IPurchaseService
     {
         var receiptRepo = _unitOfWork.Repository<PurchaseReceipt>();
         var receiptItemRepo = _unitOfWork.Repository<PurchaseReceiptItem>();
-        var poItemRepo = _unitOfWork.Repository<PurchaseOrderItem>();
         var workflowRepo = _unitOfWork.Repository<WorkflowSetting>();
         var ledgerRepo = _unitOfWork.Repository<StockLedger>();
 
-        var receipt = await receiptRepo.GetByIdAsync(receiptId)
+        // FindAsync 는 추적하지 않는다 — EF 가 들고 있던 옛 값이 아니라 지금 DB 값이 온다.
+        var draft = (await receiptRepo.FindAsync(x => x.Id == receiptId)).FirstOrDefault()
             ?? throw new InvalidOperationException("입고 전표를 찾을 수 없습니다.");
 
-        if (receipt.Status != PurchaseReceiptStatus.Draft)
+        if (draft.Status != PurchaseReceiptStatus.Draft)
         {
             throw new InvalidOperationException("draft 상태 전표만 확정할 수 있습니다.");
         }
+
+        // ── 단일 트랜잭션 (EF + Dapper 공유 · ISharedTransaction) ──
+        // SalesService.ConfirmDelivery와 동일 패턴. 중간 실패 시 전체 롤백.
+        // 20261229 검증 권고 — 검사와 셈도 모두 이 거래 안에서 한다. 아래 검사에서 걸리면 커밋 없이 닫혀 전부 되돌아가고 초안으로 남는다.
+        using var tx = await _unitOfWork.BeginTransactionAsync(ct);
+        var conn = _unitOfWork.GetDbConnection();
+        var dbTx = tx.DbTransaction;
+
+        // 0) 잠그는 차례는 「발주 머리 → 매입 머리 → 발주 줄 → 창고 재고」다(판매 확정과 같은 꼴).
+        //    같은 발주의 확정은 한 번에 하나씩만 돈다. 잠그는 읽기만 하므로 거래의 「읽은 때」를 앞당기지 않는다.
+        if (!string.IsNullOrWhiteSpace(draft.PoId))
+        {
+            await conn.ExecuteScalarAsync<string?>(new CommandDefinition(
+                "SELECT po_id FROM purchase_orders WHERE po_id=@PoId AND tenant_id=@Tid FOR UPDATE",
+                new { draft.PoId, Tid = _currentTenant.TenantId }, transaction: dbTx, cancellationToken: ct));
+        }
+
+        //    상태를 먼저 「임시저장 → 확정」으로 바꿔 이 확정을 차지한다. 거의 동시에 온 확정 · 고쳐 저장 · 삭제는 여기서 한 줄로 선다.
+        //    purchase_receipts 에는 updated_at 칸이 없다(출하 DDL).
+        var claimed = await conn.ExecuteAsync(new CommandDefinition(
+            "UPDATE purchase_receipts SET status='confirmed' WHERE receipt_id=@Id AND tenant_id=@Tid AND status='draft'",
+            new { Id = receiptId, Tid = _currentTenant.TenantId }, transaction: dbTx, cancellationToken: ct));
+        if (claimed == 0) throw new InvalidOperationException(DraftTakenMessage);
+
+        //    머리와 줄은 차지한 뒤에 다시 읽는다. 그 사이 고쳐 저장됐으면 새 값이 온다.
+        var receipt = (await receiptRepo.FindAsync(x => x.Id == receiptId)).First();
 
         // 합계 0원 매입은 확정 금지 — journal_lines 의 CHECK 제약
         // (debit>0 AND credit=0) OR (debit=0 AND credit>0) 위반 및 워크플로우 오염 방지(§20).
@@ -462,7 +489,7 @@ public class PurchaseService : IPurchaseService
         }
 
         // 월마감 체크 — 마감된 월의 전표 확정 차단
-        await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, receipt.TenantId, receipt.ReceiptDate, ct);
+        await ApprovalTriggerHelper.EnsureNotClosedAsync(conn, dbTx, receipt.TenantId, receipt.ReceiptDate, ct);
 
         var receiptItems = await receiptItemRepo.FindAsync(x => x.ReceiptId == receiptId);
 
@@ -472,22 +499,7 @@ public class PurchaseService : IPurchaseService
                 x.SettingKey == "purchase.over_receipt_allow" && x.IsActive);
             var overReceiptAllow = overReceiptSetting.FirstOrDefault()?.SettingValue == "true";
 
-            if (!overReceiptAllow)
-            {
-                foreach (var line in receiptItems.Where(x => !string.IsNullOrWhiteSpace(x.PoItemId)))
-                {
-                    var poItem = await poItemRepo.GetByIdAsync(line.PoItemId!);
-                    if (poItem is null)
-                    {
-                        throw new InvalidOperationException("매칭된 발주 라인을 찾을 수 없습니다.");
-                    }
-
-                    if (poItem.ReceivedQty + line.Qty > poItem.OrderedQty)
-                    {
-                        throw new InvalidOperationException("발주 잔량을 초과하여 입고할 수 없습니다.");
-                    }
-                }
-            }
+            await AddOrderReceivedQtyAsync(conn, dbTx, receipt.TenantId, receiptItems, overReceiptAllow, ct);
         }
 
         // 봉합 (2026-06-21, 7차 전수조사 B-1 P0): stock_ledger UNIQUE 키 (tenant, source_type, source_id,
@@ -495,6 +507,7 @@ public class PurchaseService : IPurchaseService
         //   2라인(다른 창고·단가) 들어가면 같은 키가 2번 INSERT → SaveChangesAsync UNIQUE 위반 → 매입 전체
         //   롤백("매입했는데 재고 안 늘어남", 헌법 #20). 판매와 동일하게 item_id 로 합산해 키당 1행만 기록.
         var receiptSourceType = string.IsNullOrWhiteSpace(receipt.PoId) ? "direct_purchase" : "purchase_receipt";
+        var ledgers = new List<StockLedger>();
         foreach (var grp in receiptItems.GroupBy(x => x.ItemId))
         {
             var first = grp.First();
@@ -519,49 +532,14 @@ public class PurchaseService : IPurchaseService
                 SupplyAmount = supplySum
             };
 
-            await ledgerRepo.AddAsync(ledger);
+            ledgers.Add(ledger);
         }
 
-        if (!string.IsNullOrWhiteSpace(receipt.PoId))
-        {
-            foreach (var line in receiptItems.Where(x => !string.IsNullOrWhiteSpace(x.PoItemId)))
-            {
-                var poItem = await poItemRepo.GetByIdAsync(line.PoItemId!);
-                if (poItem is null)
-                {
-                    continue;
-                }
-
-                poItem.ReceivedQty += line.Qty;
-                if (poItem.ReceivedQty <= 0m)
-                {
-                    poItem.ItemStatus = "pending";
-                }
-                else if (poItem.ReceivedQty < poItem.OrderedQty)
-                {
-                    poItem.ItemStatus = "partial";
-                }
-                else
-                {
-                    poItem.ItemStatus = "closed";
-                }
-                poItemRepo.Update(poItem);
-            }
-        }
-
-        receipt.Status = PurchaseReceiptStatus.Confirmed;
-        receiptRepo.Update(receipt);
-
-        // ── 단일 트랜잭션 (EF + Dapper 공유 · ISharedTransaction) ──
-        // SalesService.ConfirmDelivery와 동일 패턴. 중간 실패 시 전체 롤백.
-        using var tx = await _unitOfWork.BeginTransactionAsync(ct);
         try
         {
-            // 1) EF 변경 저장 (stock_ledger INSERT + status='confirmed' + po_items UPDATE)
+            // 1) EF 변경 저장 (stock_ledger INSERT). 전표 상태와 발주 줄은 위에서 이미 같은 거래로 적었다.
+            foreach (var ledger in ledgers) await ledgerRepo.AddAsync(ledger);
             await _unitOfWork.SaveChangesAsync(ct);
-
-            var conn = _unitOfWork.GetDbConnection();
-            var dbTx = tx.DbTransaction;
 
             // 2) item_stock 증가 (Dapper · 동일 tx)
             // 봉합 (2026-06-22, 10차 avg_cost P2-A): 종전엔 라인별로 avg_cost = @UnitCost(=line.UnitPrice)로
@@ -569,7 +547,9 @@ public class PurchaseService : IPurchaseService
             //   item_id 그룹 가중평균(supplySum/qtySum)이라 불일치. 정확한 이동평균(기존재고 가중)은 과도한
             //   재설계라 범위 밖 — ledger 와 동일한 "그룹 가중평균 단가"를 써 둘의 일관성만 확보(근사).
             //   item_stock 은 (item,warehouse) 단위 행이므로 창고까지 묶어 그룹화.
-            foreach (var grp in receiptItems.GroupBy(x => new { x.ItemId, x.WarehouseId }))
+            //   20261229 — 늘 같은 차례(품목 · 창고)로 잠가 두 확정이 서로를 기다리지 않게 한다.
+            foreach (var grp in receiptItems.GroupBy(x => new { x.ItemId, x.WarehouseId })
+                         .OrderBy(g => g.Key.ItemId, StringComparer.Ordinal).ThenBy(g => g.Key.WarehouseId, StringComparer.Ordinal))
             {
                 var qtySum = grp.Sum(x => x.Qty);
                 var supplySum = grp.Sum(x => x.SupplyAmount);
@@ -731,6 +711,8 @@ public class PurchaseService : IPurchaseService
         }
         catch (Exception)
         {
+            // 되돌린 확정의 원장이 이 작업 단위에 남아 다음 저장에 섞이지 않게 떼어 낸다.
+            foreach (var ledger in ledgers) ledgerRepo.Detach(ledger);
             try { await tx.RollbackAsync(ct); } catch (Exception rbex) { Console.Error.WriteLine($"[PurchaseService] rollback failed: {rbex.Message}"); }
             throw;
         }
@@ -747,6 +729,39 @@ public class PurchaseService : IPurchaseService
         catch (Exception ex)
         {
             System.Diagnostics.Trace.TraceWarning($"[ApprovalTrigger] 매입명세서 {receipt.ReceiptNo} 결재 트리거 실패: {ex.Message}");
+        }
+    }
+
+    /// <summary>확정한 매입의 수량을 발주 들어온 수량에 더하고 줄 상태를 정한다(20261229 검증 권고).</summary>
+    /// <remarks>읽은 값에 더해 통째로 적지 않고 「지금 값 + 이번 수량」으로 더한다. 넘게 받기를 막는 검사도 같은 문장이 한다.</remarks>
+    private static async Task AddOrderReceivedQtyAsync(
+        IDbConnection conn, IDbTransaction tx, string tenantId, IEnumerable<PurchaseReceiptItem> lines, bool overAllow, CancellationToken ct)
+    {
+        var groups = lines.Where(x => !string.IsNullOrWhiteSpace(x.PoItemId))
+            .GroupBy(x => x.PoItemId!).OrderBy(g => g.Key, StringComparer.Ordinal);
+        foreach (var group in groups)
+        {
+            var arg = new { PoItemId = group.Key, Tid = tenantId, Qty = group.Sum(x => x.Qty), OverAllow = overAllow };
+            // 한 표짜리 UPDATE 는 SET 을 왼쪽부터 셈한다 — item_status 는 이미 늘어난 received_qty 로 정해진다.
+            var added = await conn.ExecuteAsync(new CommandDefinition(
+                """
+                UPDATE purchase_order_items
+                   SET received_qty = received_qty + @Qty,
+                       item_status = CASE WHEN received_qty <= 0 THEN 'pending'
+                                          WHEN received_qty < ordered_qty THEN 'partial'
+                                          ELSE 'closed' END
+                 WHERE po_item_id=@PoItemId AND tenant_id=@Tid
+                   AND (@OverAllow = 1 OR received_qty + @Qty <= ordered_qty)
+                """,
+                arg, transaction: tx, cancellationToken: ct));
+            if (added > 0 || overAllow) continue;   // 넘게 받기를 켜면 이어진 발주 줄이 없어도 지나간다(전과 같음).
+
+            var exists = await conn.ExecuteScalarAsync<int>(new CommandDefinition(
+                "SELECT COUNT(*) FROM purchase_order_items WHERE po_item_id=@PoItemId AND tenant_id=@Tid",
+                arg, transaction: tx, cancellationToken: ct)) > 0;
+            throw new InvalidOperationException(exists
+                ? "발주 잔량을 초과하여 입고할 수 없습니다."
+                : "매칭된 발주 라인을 찾을 수 없습니다.");
         }
     }
 
@@ -2409,6 +2424,12 @@ public class PurchaseService : IPurchaseService
         {
             var conn = _unitOfWork.GetDbConnection();
             var dbTx = tx.DbTransaction;
+
+            // 20261229 검증 권고 — 줄보다 머리를 먼저 잠근다(확정 · 고쳐 저장과 같은 차례). 그 사이 확정됐으면 지우지 않는다.
+            var stillDraft = await conn.ExecuteScalarAsync<string?>(new CommandDefinition(
+                "SELECT receipt_id FROM purchase_receipts WHERE receipt_id=@Id AND tenant_id=@Tid AND status='draft' FOR UPDATE",
+                new { Id = receiptId, Tid = tenantId }, transaction: dbTx, cancellationToken: ct));
+            if (stillDraft is null) throw new InvalidOperationException(DraftTakenMessage);
 
             await conn.ExecuteAsync(new CommandDefinition(
                 "DELETE FROM purchase_receipt_items WHERE receipt_id=@Id AND tenant_id=@Tid",

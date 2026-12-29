@@ -407,16 +407,41 @@ public class SalesService : ISalesService
     {
         var deliveryRepo = _unitOfWork.Repository<SalesDelivery>();
         var deliveryItemRepo = _unitOfWork.Repository<SalesDeliveryItem>();
-        var orderItemRepo = _unitOfWork.Repository<SalesOrderItem>();
         var workflowRepo = _unitOfWork.Repository<WorkflowSetting>();
         var ledgerRepo = _unitOfWork.Repository<StockLedger>();
 
-        var delivery = await deliveryRepo.GetByIdAsync(deliveryId)
+        // FindAsync 는 추적하지 않는다 — EF 가 들고 있던 옛 값이 아니라 지금 DB 값이 온다.
+        var draft = (await deliveryRepo.FindAsync(x => x.Id == deliveryId)).FirstOrDefault()
             ?? throw new InvalidOperationException("거래명세서를 찾을 수 없습니다.");
-        if (delivery.Status != SalesDeliveryStatus.Draft)
+        if (draft.Status != SalesDeliveryStatus.Draft)
         {
             throw new InvalidOperationException("draft 상태 전표만 확정할 수 있습니다.");
         }
+
+        // ── 단일 트랜잭션 (EF + Dapper 공유) ──
+        // 브라운킴 지적 듀얼 트랜잭션 해소: EF의 DbContext 트랜잭션을 시작하고
+        // Dapper는 DbContext의 실연결·트랜잭션으로 실행 → 중간 실패 시 전체 롤백.
+        // 20261229 검증 권고 — 검사와 셈도 모두 이 거래 안에서 한다. 아래 검사에서 걸리면 커밋 없이 닫혀 전부 되돌아가고 초안으로 남는다.
+        using var tx = await _unitOfWork.BeginTransactionAsync(ct);
+        var conn = _unitOfWork.GetDbConnection();
+        var dbTx = tx.DbTransaction;
+
+        // 0) 잠그는 차례는 「수주 머리 → 명세서 머리 → 수주 줄 → 창고 재고」다. 확정과 매출취소가 같은 차례를 쓴다.
+        //    매출취소는 잔액을 다시 셀 때 같은 업체의 명세서를 모두 읽는다. 명세서를 먼저 잡고 수주를 기다리면 둘이 서로를 기다린다.
+        await LockOrderAsync(conn, dbTx, _currentTenant.TenantId, draft.OrderId, ct);
+
+        //    상태를 먼저 「임시저장 → 확정」으로 바꿔 이 확정을 차지한다. 거의 동시에 온 확정 · 고쳐 저장 · 삭제는 여기서 한 줄로 선다.
+        var claimed = await conn.ExecuteAsync(new CommandDefinition(
+            """
+            UPDATE sales_deliveries SET status='confirmed', updated_at=NOW(6)
+             WHERE delivery_id=@Id AND tenant_id=@Tid AND status='draft'
+            """,
+            new { Id = deliveryId, Tid = _currentTenant.TenantId },
+            transaction: dbTx, cancellationToken: ct));
+        if (claimed == 0) throw new InvalidOperationException(PurchaseService.DraftTakenMessage);
+
+        //    머리와 줄은 차지한 뒤에 다시 읽는다. 그 사이 고쳐 저장됐으면 새 값이 온다.
+        var delivery = (await deliveryRepo.FindAsync(x => x.Id == deliveryId)).First();
 
         // 합계 0원 판매는 확정 금지 — journal_lines CHECK 제약 위반 방지(§20 워크플로우 오염 차단).
         if (delivery.TotalAmount + delivery.VatAmount <= 0m)
@@ -425,7 +450,7 @@ public class SalesService : ISalesService
         }
 
         // 월마감 체크 — 마감된 월의 전표 확정 차단
-        await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, delivery.TenantId, delivery.DeliveryDate, ct);
+        await ApprovalTriggerHelper.EnsureNotClosedAsync(conn, dbTx, delivery.TenantId, delivery.DeliveryDate, ct);
 
         var lines = await deliveryItemRepo.FindAsync(x => x.DeliveryId == deliveryId);
 
@@ -433,22 +458,7 @@ public class SalesService : ISalesService
         {
             var allowSetting = await workflowRepo.FindAsync(x => x.SettingKey == "sales.over_delivery_allow" && x.IsActive);
             var overDeliveryAllow = allowSetting.FirstOrDefault()?.SettingValue == "true";
-            if (!overDeliveryAllow)
-            {
-                foreach (var line in lines.Where(x => !string.IsNullOrWhiteSpace(x.OrderItemId)))
-                {
-                    var orderItem = await orderItemRepo.GetByIdAsync(line.OrderItemId!);
-                    if (orderItem is null)
-                    {
-                        throw new InvalidOperationException("매칭된 수주 라인을 찾을 수 없습니다.");
-                    }
-
-                    if (orderItem.DeliveredQty + line.Qty > orderItem.OrderedQty)
-                    {
-                        throw new InvalidOperationException("수주 잔량을 초과하여 출고할 수 없습니다.");
-                    }
-                }
-            }
+            await AddOrderDeliveredQtyAsync(conn, dbTx, delivery.TenantId, lines, overDeliveryAllow, ct);
         }
 
         var negativeStockSetting = await workflowRepo.FindAsync(x => x.SettingKey == "stock.negative_stock_allow" && x.IsActive);
@@ -469,9 +479,9 @@ public class SalesService : ISalesService
                 //   전량 로드 = 대형 고객사(헌법 #26 2GB·30년)에서 메모리·지연 폭발. 코드베이스 표준(StockService
                 //   :113)대로 서버측 SQL 집계로 교체한다. tenant_id 도 명시(EF 글로벌 필터 의존 제거).
                 //   재고 검사는 이 확정의 OUT 원장 추가(아래 foreach) 전 시점이라 커밋된 잔량만 봐도 정합.
-                var currentBalance = await _db.ExecuteScalarAsync<decimal>(new CommandDefinition(
+                var currentBalance = await conn.ExecuteScalarAsync<decimal>(new CommandDefinition(
                     "SELECT COALESCE(SUM(qty_in) - SUM(qty_out), 0) FROM stock_ledger WHERE tenant_id = @TenantId AND item_id = @ItemId",
-                    new { TenantId = delivery.TenantId, ItemId = line.ItemId }, cancellationToken: ct));
+                    new { TenantId = delivery.TenantId, ItemId = line.ItemId }, transaction: dbTx, cancellationToken: ct));
                 if (currentBalance - line.Qty < 0m)
                 {
                     throw new InvalidOperationException("재고가 부족합니다.");
@@ -486,13 +496,13 @@ public class SalesService : ISalesService
                 //   🔴 **막지 않는다.** 회사 합산이 통과했으면 판매는 나간다(4/26 헌법 #20).
                 //     막는 것과 알려주는 것은 다르다 — 8/27 작7 에서 이 둘을 혼동해 반려났다.
                 //     여기서는 경고만 남기고 흐름은 그대로 둔다.
-                var warehouseBalance = await _db.ExecuteScalarAsync<decimal>(new CommandDefinition(
+                var warehouseBalance = await conn.ExecuteScalarAsync<decimal>(new CommandDefinition(
                     """
                     SELECT COALESCE(SUM(qty_in) - SUM(qty_out), 0) FROM stock_ledger
                      WHERE tenant_id = @TenantId AND item_id = @ItemId AND warehouse_id = @WarehouseId
                     """,
                     new { TenantId = delivery.TenantId, ItemId = line.ItemId, WarehouseId = line.WarehouseId },
-                    cancellationToken: ct));
+                    transaction: dbTx, cancellationToken: ct));
 
                 if (warehouseBalance - line.Qty < 0m)
                 {
@@ -512,12 +522,15 @@ public class SalesService : ISalesService
         //   봉합: INSERT 전 item_id 로 합산해 키당 1행만 기록(수량·금액 합산). warehouse 는 회사 합산 가용재고
         //   정책(위 317행 주석 — 다창고는 정식 버전)상 원장 키가 아니므로 대표 1개로 기록해도 무결성 손실 없음.
         //   단가는 라인별로 다를 수 있어 금액(SupplyAmount) 합을 그대로 보존하고, UnitCost 는 합산 단가(금액/수량)로 보정.
+        //   20261229 — 검사가 모두 끝날 때까지는 목록에만 모은다. EF 에 먼저 얹어 두면, 자재가 모자라 멈춘 확정의 원장이
+        //   같은 요청의 다음 확정(일괄 확정)에 섞여 저장된다.
+        var ledgers = new List<StockLedger>();
         foreach (var grp in lines.GroupBy(x => x.ItemId))
         {
             var first = grp.First();
             var qtySum = grp.Sum(x => x.Qty);
             var supplySum = grp.Sum(x => x.SupplyAmount);
-            await ledgerRepo.AddAsync(new StockLedger
+            ledgers.Add(new StockLedger
             {
                 TenantId = delivery.TenantId,
                 ItemId = grp.Key,
@@ -541,52 +554,16 @@ public class SalesService : ISalesService
         // 봉합 (2026-06-23, 5차 전수조사 SALES-03 P2): 완제품 재고 검사(311~)와 달리 조립 자재 소비에는
         //   음수재고 검사가 없어, negative_stock_allow=false 로 설정한 고객의 약속이 자재 경로에서 깨졌다.
         //   negativeStockAllow 를 넘겨 동일하게 검사하도록 한다(헌법 #20 무결성·#25 정확성).
-        await ExplodeAssemblyBomAsync(delivery, lines, ledgerRepo, negativeStockAllow, ct);
+        await ExplodeAssemblyBomAsync(conn, dbTx, delivery, lines, ledgers, negativeStockAllow, ct);
 
-        if (!string.IsNullOrWhiteSpace(delivery.OrderId))
-        {
-            foreach (var line in lines.Where(x => !string.IsNullOrWhiteSpace(x.OrderItemId)))
-            {
-                var orderItem = await orderItemRepo.GetByIdAsync(line.OrderItemId!);
-                if (orderItem is null)
-                {
-                    continue;
-                }
-
-                orderItem.DeliveredQty += line.Qty;
-                if (orderItem.DeliveredQty <= 0m)
-                {
-                    orderItem.ItemStatus = "pending";
-                }
-                else if (orderItem.DeliveredQty < orderItem.OrderedQty)
-                {
-                    orderItem.ItemStatus = "partial";
-                }
-                else
-                {
-                    orderItem.ItemStatus = "closed";
-                }
-                orderItemRepo.Update(orderItem);
-            }
-        }
-
-        delivery.Status = SalesDeliveryStatus.Confirmed;
-        deliveryRepo.Update(delivery);
-
-        // ── 단일 트랜잭션 (EF + Dapper 공유) ──
-        // 브라운킴 지적 듀얼 트랜잭션 해소: EF의 DbContext 트랜잭션을 시작하고
-        // Dapper는 DbContext의 실연결·트랜잭션으로 실행 → 중간 실패 시 전체 롤백.
-        using var tx = await _unitOfWork.BeginTransactionAsync(ct);
         try
         {
-            // 1) EF 변경 저장 (stock_ledger INSERT + status='confirmed' + order_items UPDATE)
+            // 1) EF 변경 저장 (stock_ledger INSERT). 전표 상태와 수주 줄은 위에서 이미 같은 거래로 적었다.
+            foreach (var ledger in ledgers) await ledgerRepo.AddAsync(ledger);
             await _unitOfWork.SaveChangesAsync(ct);
 
-            var conn = _unitOfWork.GetDbConnection();
-            var dbTx = tx.DbTransaction;
-
-            // 2) item_stock 차감 (Dapper · 동일 tx)
-            foreach (var line in lines)
+            // 2) item_stock 차감 (Dapper · 동일 tx) — 늘 같은 차례(품목 · 창고)로 잠가 두 확정이 서로를 기다리지 않게 한다.
+            foreach (var line in lines.OrderBy(x => x.ItemId, StringComparer.Ordinal).ThenBy(x => x.WarehouseId, StringComparer.Ordinal))
             {
                 const string updateStockSql = """
                     INSERT INTO item_stock (stock_id, tenant_id, item_id, warehouse_id, current_qty, avg_cost, last_updated_at)
@@ -719,6 +696,8 @@ public class SalesService : ISalesService
         }
         catch (Exception)
         {
+            // 되돌린 확정의 원장이 이 작업 단위에 남아 다음 저장에 섞이지 않게 떼어 낸다.
+            foreach (var ledger in ledgers) ledgerRepo.Detach(ledger);
             try { await tx.RollbackAsync(ct); } catch (Exception rbex) { Console.Error.WriteLine($"[SalesService] rollback failed: {rbex.Message}"); }
             throw;
         }
@@ -1175,7 +1154,7 @@ public class SalesService : ISalesService
 
         await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tenantId, deliveryDate, ct);   // 결함 60
 
-        await _db.ExecuteAsync(
+        var deleted = await _db.ExecuteAsync(
             new CommandDefinition(
                 """
                 UPDATE sales_deliveries
@@ -1187,6 +1166,9 @@ public class SalesService : ISalesService
                 """,
                 new { DeliveryId = deliveryId, TenantId = tenantId },
                 cancellationToken: ct));
+        // 읽은 뒤에 다른 사람이 확정했으면 0줄이다. 지워진 것처럼 답하지 않는다.
+        if (deleted == 0 && string.Equals(status, "draft", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException(PurchaseService.DraftTakenMessage);
 
         await _audit.LogAsync("delete", "sales_delivery", deliveryId, ct: ct);
     }
@@ -1220,7 +1202,10 @@ public class SalesService : ISalesService
         using var tx = _db.BeginTransaction();
         try
         {
-            // 0) 20261229 — 상태를 먼저 「확정 → 취소」로 바꿔 이 취소를 차지한다. 거래의 첫 문장이어야 한다.
+            // 0) 확정과 같은 차례로 잠근다 — 수주 머리 → 명세서 머리(ConfirmDeliveryAsync 0단계).
+            await LockOrderAsync(_db, tx, tenantId, (string?)header.order_id, ct);
+
+            //    20261229 — 상태를 먼저 「확정 → 취소」로 바꿔 이 취소를 차지한다. 잠금 말고는 거래의 첫 문장이어야 한다.
             //    거의 동시에 온 다른 취소는 여기서 기다렸다가 0줄을 받고, 잔액 · 재고를 건드리기 전에 멈춘다.
             var claimed = await _db.ExecuteAsync(new CommandDefinition(
                 "UPDATE sales_deliveries SET status='cancelled', updated_at=NOW(6) WHERE delivery_id=@Id AND tenant_id=@Tid AND status='confirmed'",
@@ -1315,6 +1300,7 @@ public class SalesService : ISalesService
                 INSERT INTO item_stock (stock_id, tenant_id, item_id, warehouse_id, current_qty, avg_cost, last_updated_at)
                 SELECT UUID(), @Tid, item_id, warehouse_id, qty, unit_price, NOW(6)
                 FROM sales_delivery_items WHERE delivery_id=@Did AND tenant_id=@Tid
+                ORDER BY item_id, warehouse_id
                 ON DUPLICATE KEY UPDATE current_qty = current_qty + VALUES(current_qty), last_updated_at=NOW(6)
                 """,
                 new { Tid = tenantId, Did = deliveryId },
@@ -1462,6 +1448,52 @@ public class SalesService : ISalesService
         {
             try { tx.Rollback(); } catch (Exception rbex) { Console.Error.WriteLine($"[SalesService] rollback failed: {rbex.Message}"); }
             throw;
+        }
+    }
+
+    /// <summary>수주 머리를 잠근다(20261229). 같은 수주의 확정과 매출취소가 한 번에 하나씩만 돌게 한다. 수주가 없으면 하지 않는다.</summary>
+    /// <remarks>잠그는 읽기만 하므로 거래의 「읽은 때」를 앞당기지 않는다 — 기다린 뒤의 조회가 옛 값을 보지 않는다.</remarks>
+    private static async Task LockOrderAsync(
+        IDbConnection conn, IDbTransaction tx, string tenantId, string? orderId, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(orderId)) return;
+        await conn.ExecuteScalarAsync<string?>(new CommandDefinition(
+            "SELECT order_id FROM sales_orders WHERE order_id=@Oid AND tenant_id=@Tid FOR UPDATE",
+            new { Oid = orderId, Tid = tenantId }, transaction: tx, cancellationToken: ct));
+    }
+
+    /// <summary>
+    /// 확정한 명세서의 수량을 수주 나간 수량에 더하고 줄 상태를 정한다(20261229 검증 권고). 되돌리는 짝은 <see cref="RevertOrderDeliveredQtyAsync"/>.
+    /// </summary>
+    /// <remarks>읽은 값에 더해 통째로 적지 않고 「지금 값 + 이번 수량」으로 더한다. 넘게 내보내기를 막는 검사도 같은 문장이 한다.</remarks>
+    private static async Task AddOrderDeliveredQtyAsync(
+        IDbConnection conn, IDbTransaction tx, string tenantId, IEnumerable<SalesDeliveryItem> lines, bool overAllow, CancellationToken ct)
+    {
+        var groups = lines.Where(x => !string.IsNullOrWhiteSpace(x.OrderItemId))
+            .GroupBy(x => x.OrderItemId!).OrderBy(g => g.Key, StringComparer.Ordinal);
+        foreach (var group in groups)
+        {
+            var arg = new { OrderItemId = group.Key, Tid = tenantId, Qty = group.Sum(x => x.Qty), OverAllow = overAllow };
+            // 한 표짜리 UPDATE 는 SET 을 왼쪽부터 셈한다 — item_status 는 이미 늘어난 delivered_qty 로 정해진다.
+            var added = await conn.ExecuteAsync(new CommandDefinition(
+                """
+                UPDATE sales_order_items
+                   SET delivered_qty = delivered_qty + @Qty,
+                       item_status = CASE WHEN delivered_qty <= 0 THEN 'pending'
+                                          WHEN delivered_qty < ordered_qty THEN 'partial'
+                                          ELSE 'closed' END
+                 WHERE order_item_id=@OrderItemId AND tenant_id=@Tid
+                   AND (@OverAllow = 1 OR delivered_qty + @Qty <= ordered_qty)
+                """,
+                arg, transaction: tx, cancellationToken: ct));
+            if (added > 0 || overAllow) continue;   // 넘게 내보내기를 켜면 이어진 수주 줄이 없어도 지나간다(전과 같음).
+
+            var exists = await conn.ExecuteScalarAsync<int>(new CommandDefinition(
+                "SELECT COUNT(*) FROM sales_order_items WHERE order_item_id=@OrderItemId AND tenant_id=@Tid",
+                arg, transaction: tx, cancellationToken: ct)) > 0;
+            throw new InvalidOperationException(exists
+                ? "수주 잔량을 초과하여 출고할 수 없습니다."
+                : "매칭된 수주 라인을 찾을 수 없습니다.");
         }
     }
 
@@ -1805,10 +1837,12 @@ public class SalesService : ISalesService
     // 조립상품 BOM 폭파: assembly 품목 출고 시 BOM 자재별 추가 OUT 원장 생성
     // 완제품 OUT 원장은 유지(추적용), 자재 OUT은 이곳에서 추가 기록.
     // ─────────────────────────────────────────────────────────────────────
-    private async Task ExplodeAssemblyBomAsync(
+    private static async Task ExplodeAssemblyBomAsync(
+        IDbConnection conn,
+        IDbTransaction dbTx,
         SalesDelivery delivery,
         IReadOnlyList<SalesDeliveryItem> lines,
-        IRepository<StockLedger> ledgerRepo,
+        List<StockLedger> ledgers,
         bool negativeStockAllow,
         CancellationToken ct)
     {
@@ -1816,10 +1850,10 @@ public class SalesService : ISalesService
         if (itemIds.Count == 0) return;
 
         const string assemblySql = "SELECT item_id FROM items WHERE tenant_id=@TenantId AND item_type='assembly' AND item_id IN @Ids";
-        var assemblyIds = (await _db.QueryAsync<string>(
+        var assemblyIds = (await conn.QueryAsync<string>(
                               new CommandDefinition(assemblySql,
                                   new { TenantId = delivery.TenantId, Ids = itemIds },
-                                  cancellationToken: ct))).ToHashSet();
+                                  transaction: dbTx, cancellationToken: ct))).ToHashSet();
         if (assemblyIds.Count == 0) return;
 
         const string bomSql = """
@@ -1842,10 +1876,10 @@ public class SalesService : ISalesService
         var assemblyLines = lines.Where(l => assemblyIds.Contains(l.ItemId)).ToList();
         foreach (var line in assemblyLines)
         {
-            var materials = await _db.QueryAsync<(string MaterialItemId, decimal BomQty)>(
+            var materials = await conn.QueryAsync<(string MaterialItemId, decimal BomQty)>(
                 new CommandDefinition(bomSql,
                     new { TenantId = delivery.TenantId, ProductId = line.ItemId },
-                    cancellationToken: ct));
+                    transaction: dbTx, cancellationToken: ct));
 
             foreach (var m in materials)
             {
@@ -1864,16 +1898,16 @@ public class SalesService : ISalesService
             //   (완제품 검사 311~ 와 동일 정책·동일 SQL 집계). 합산 총소비량으로 검사 — 부족하면 확정 차단.
             if (!negativeStockAllow)
             {
-                var matBalance = await _db.ExecuteScalarAsync<decimal>(new CommandDefinition(
+                var matBalance = await conn.ExecuteScalarAsync<decimal>(new CommandDefinition(
                     "SELECT COALESCE(SUM(qty_in) - SUM(qty_out), 0) FROM stock_ledger WHERE tenant_id = @TenantId AND item_id = @ItemId",
-                    new { TenantId = delivery.TenantId, ItemId = materialItemId }, cancellationToken: ct));
+                    new { TenantId = delivery.TenantId, ItemId = materialItemId }, transaction: dbTx, cancellationToken: ct));
                 if (matBalance - consumeQty < 0m)
                 {
                     throw new InvalidOperationException("조립 자재 재고가 부족합니다.");
                 }
             }
 
-            await ledgerRepo.AddAsync(new StockLedger
+            ledgers.Add(new StockLedger
             {
                 TenantId = delivery.TenantId,
                 ItemId = materialItemId,

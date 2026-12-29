@@ -326,7 +326,14 @@ public class PurchaseController : ControllerBase
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
         if (string.IsNullOrEmpty(tenantId)) return Forbid();
 
-        await _purchaseService.ConfirmReceiptAsync(id, request, ct);
-        return Ok(new { id, status = "confirmed" });
+        try
+        {
+            await _purchaseService.ConfirmReceiptAsync(id, request, ct);
+            return Ok(new { id, status = "confirmed" });
+        }
+        catch (Exception ex) when (BusyDocument.IsDeadlock(ex))
+        {
+            return BadRequest(new { message = BusyDocument.Message });
+        }
     }
 }
