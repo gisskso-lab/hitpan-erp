@@ -305,6 +305,10 @@ public class FinanceService : IFinanceService
 
     public async Task<string> CreateExpenseAsync(CreateExpenseRequest req, string tenantId, string userId, CancellationToken ct = default)
     {
+        // 20261229 결함 50 — 0원 이하 경비는 장부에 적을 수 없다. 화면도 막지만 서버가 한 번 더 본다.
+        if (ExpenseJournalPoster.InvalidAmountReason(req.Amount, req.VatAmount) is { } invalid)
+            throw new InvalidOperationException($"{invalid} 금액을 확인해 주세요.");
+
         await EnsureOpenAsync(ct);
         await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tenantId, req.ExpenseDate, ct);
         var id = Guid.NewGuid().ToString();
