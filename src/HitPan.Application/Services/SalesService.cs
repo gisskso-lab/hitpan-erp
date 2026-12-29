@@ -216,6 +216,8 @@ public class SalesService : ISalesService
         }
 
         var date = request.DeliveryDate == default ? BusinessDate.Today : request.DeliveryDate.Date;
+        await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, _currentTenant.TenantId!, date, ct);   // 20261229 결함 60
+
 
         // 품명만 온 줄의 품목을 첫 쓰기 앞에서 찾는다. 아래 세금 바로잡기와 자동 수주가 품목 번호를 쓴다.
         foreach (var line in request.Items)

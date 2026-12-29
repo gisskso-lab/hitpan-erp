@@ -120,6 +120,8 @@ public class PurchaseService : IPurchaseService
 
         var now = BusinessDate.Now;
         var date = request.ReceiptDate == default ? now.Date : request.ReceiptDate.Date;
+        await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, _currentTenant.TenantId!, date, ct);   // 20261229 결함 60
+
         // WO-11: 한글 prefix 통일 (매입처리 = 매-)
         var prefix = $"매-{date:yyyyMMdd}-";
         // 작20260428이7 P0-A: 174건 자동 사슬 채번 충돌 진범. DB MAX 직조회로 EF 캐시 우회.
@@ -1202,6 +1204,8 @@ public class PurchaseService : IPurchaseService
     public async Task<(string ReturnId, string ReturnNo)> ConvertReceiptToReturnAsync(
         string receiptId, string tenantId, CancellationToken ct = default)
     {
+        await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tenantId, BusinessDate.Today, ct);   // 20261229 결함 60 — 반품일은 늘 오늘
+
         // 🔴 20260825작18 — 조회·검사·기록을 **한 커넥션 · 한 트랜잭션**에서 한다.
         //   ⚠️ 이 자리에서 한 번 틀렸다: 처음엔 조회를 _db 로, 기록을 _unitOfWork 커넥션으로 했다.
         //   그런데 IDbConnection 은 InfrastructureExtensions.cs:65 에서 `new MySqlConnection(connStr)`
@@ -2374,10 +2378,10 @@ public class PurchaseService : IPurchaseService
 
     public async Task DeletePurchaseReceiptAsync(string receiptId, string tenantId, CancellationToken ct = default)
     {
-        var status = await _db.QueryFirstOrDefaultAsync<string?>(new CommandDefinition(
-            "SELECT status FROM purchase_receipts WHERE receipt_id=@Id AND tenant_id=@Tid",
-            new { Id = receiptId, Tid = tenantId }, cancellationToken: ct))
-            ?? throw new InvalidOperationException("매입명세서를 찾을 수 없습니다.");
+        var (status, receiptDate) = await _db.QueryFirstOrDefaultAsync<(string? Status, DateTime ReceiptDate)>(new CommandDefinition(
+            "SELECT status AS Status, receipt_date AS ReceiptDate FROM purchase_receipts WHERE receipt_id=@Id AND tenant_id=@Tid",
+            new { Id = receiptId, Tid = tenantId }, cancellationToken: ct));
+        if (status is null) throw new InvalidOperationException("매입명세서를 찾을 수 없습니다.");
 
         // 🔴 20260915작1 갈래 G (R-B2 · 매입 대응 경로) — 이관 매입명세서는 삭제하지 않는다.
         //   사슬 검사보다도 먼저 본다 — 이관분은 반품을 정리해도, 확정취소를 해도 지울 수 없으므로
@@ -2450,6 +2454,8 @@ public class PurchaseService : IPurchaseService
                 "재고·회계에 이미 반영된 매입명세서라 삭제할 수 없습니다. " +
                 "「확정취소」로 되돌린 뒤 삭제하세요.");
         }
+
+        await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tenantId, receiptDate, ct);   // 20261229 결함 60
 
         using var tx = await _unitOfWork.BeginTransactionAsync(ct);
         try
