@@ -33,6 +33,38 @@ public class CreateCashbookRequest
 
     public string PaymentMethod { get; set; } = "cash";
     public string? Memo { get; set; }
+
+    // 20261229 결함 48 — 「이미 적힌 돈입니까」 물음의 답. 처음 등록할 때는 셋 다 비어 있다.
+    /// <summary>[다른 돈] — 같은 날 같은 금액이 장부에 있어도 따로 적는다.</summary>
+    public bool DifferentMoney { get; set; }
+
+    /// <summary>[같은 돈] — 장부에 이미 적힌 것의 종류. 이 줄은 분개를 만들지 않고 거기에 잇는다.</summary>
+    public string? SameDocType { get; set; }
+
+    /// <summary>[같은 돈] — 장부에 이미 적힌 것의 번호.</summary>
+    public string? SameDocId { get; set; }
+}
+
+/// <summary>현금출납장 등록의 결과(20261229 결함 48). 저장했으면 번호가, 먼저 물어야 하면 후보가 들어 있다.</summary>
+public class CashbookCreateResult
+{
+    public string? Id { get; set; }
+
+    /// <summary>같은 날 · 같은 방향 · 같은 금액으로 이미 장부에 적힌 돈. 하나라도 있으면 저장하지 않은 것이다.</summary>
+    public List<CashbookSameMoneyDto> Candidates { get; set; } = new();
+}
+
+/// <summary>이미 장부에 적힌 돈 하나.</summary>
+public class CashbookSameMoneyDto
+{
+    /// <summary>collection · payment · expense · payroll</summary>
+    public string DocType { get; set; } = string.Empty;
+    public string DocId { get; set; } = string.Empty;
+    public DateTime TxDate { get; set; }
+    public string? PartnerName { get; set; }
+    /// <summary>경비만 채운다. 급여 설명에는 직원 이름이 들어 있어 내주지 않는다(권한 확인).</summary>
+    public string? Description { get; set; }
+    public decimal Amount { get; set; }
 }
 
 // ── 매입매출장 ──

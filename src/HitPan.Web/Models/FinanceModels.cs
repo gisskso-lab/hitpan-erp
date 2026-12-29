@@ -26,6 +26,40 @@ public class CreateCashbookModel
     public decimal Amount { get; set; }
     public string PaymentMethod { get; set; } = "cash";
     public string? Memo { get; set; }
+
+    // 20261229 결함 48 — 「이미 적힌 돈입니까」 물음의 답
+    public bool DifferentMoney { get; set; }
+    public string? SameDocType { get; set; }
+    public string? SameDocId { get; set; }
+}
+
+/// <summary>같은 날 같은 금액으로 이미 회계장부에 적힌 돈(20261229 결함 48).</summary>
+public class CashbookSameMoneyModel
+{
+    public string DocType { get; set; } = string.Empty;
+    public string DocId { get; set; } = string.Empty;
+    public DateTime TxDate { get; set; }
+    public string? PartnerName { get; set; }
+    public string? Description { get; set; }
+    public decimal Amount { get; set; }
+
+    /// <summary>화면에 보일 한 줄. 예: 9/3 가나상사 수금 100,000</summary>
+    public string Label
+    {
+        get
+        {
+            var kind = DocType switch { "collection" => "수금", "payment" => "지급", "expense" => "경비", "payroll" => "급여", _ => "거래" };
+            var who = PartnerName ?? "";
+            if (who.Length == 0 && DocType == "expense")
+            {
+                // 거래처가 없는 경비는 장부에 적힌 내용(「경비 자동기표: 내용」)으로 가린다
+                var text = Description ?? "";
+                var at = text.IndexOf(": ", StringComparison.Ordinal);
+                if (at >= 0) who = text[(at + 2)..];
+            }
+            return $"{TxDate.Month}/{TxDate.Day} {(who.Length == 0 ? "" : who + " ")}{kind} {Amount:N0}";
+        }
+    }
 }
 
 // ── 매입매출장 ──

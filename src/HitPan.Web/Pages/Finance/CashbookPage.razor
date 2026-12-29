@@ -6,6 +6,10 @@
 @inject FinanceClientService FinSvc
 @inject GridExportService GridExport
 @inject ISnackbar Snackbar
+@inject IDialogService Dialog
+@inject HttpClient Http
+@inject ILogger<AccountLinkApi> LinkLog
+@inject AuthenticationStateProvider AuthState
 
 <PageTitle>현금출납장</PageTitle>
 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
@@ -43,10 +47,32 @@
             </MudSelect>
         </MudItem>
         <MudItem xs="12" md="2">
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Class="mt-1" FullWidth="true">등록</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Disabled="_busy" Class="mt-1" FullWidth="true">등록</MudButton>
+        </MudItem>
+        <MudItem xs="12">
+            <MudText Typo="Typo.caption" Style="color:var(--hitpan-text-faint)">
+                직원에게 갚은 경비 · 카드 대금은 여기에 적어도 회계장부의 미지급금에서 빠지지 않습니다.
+            </MudText>
         </MudItem>
     </MudGrid>
 </MudPaper>
+
+@* 20261229 결함 48 — 이미 장부에 적힌 돈인지 묻는 창 *@
+<MudDialog @bind-Visible="_askOpen">
+    <TitleContent><MudText Typo="Typo.h6">이미 적힌 돈입니까</MudText></TitleContent>
+    <DialogContent>
+        <MudText Class="mb-2">같은 날 같은 금액이 회계장부에 이미 있습니다. 같은 돈이면 그 줄을 골라 주세요. 장부에 두 번 적히지 않습니다.</MudText>
+        @foreach (var s in _same)
+        {
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" FullWidth="true" Class="mb-2" Disabled="_busy"
+                       OnClick="@(() => SaveSameAsync(s))">같은 돈 — @s.Label</MudButton>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _askOpen = false)">취소</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy" OnClick="SaveDifferentAsync">다른 돈 — 따로 적기</MudButton>
+    </DialogActions>
+</MudDialog>
 
 @* 필터 + 목록 *@
 <MudPaper Elevation="0" Class="pa-2 hitpan-card">
@@ -61,6 +87,7 @@
             <MudTh>일자</MudTh><MudTh>구분</MudTh><MudTh>적요</MudTh><MudTh>거래처</MudTh>
             <MudTh Style="text-align:right">입금</MudTh><MudTh Style="text-align:right">출금</MudTh>
             <MudTh Style="text-align:right;font-weight:600">잔액</MudTh>
+            <MudTh Style="text-align:center">관리</MudTh>
         </HeaderContent>
         <RowTemplate>
             <MudTd>@context.TxDate.ToString("yyyy-MM-dd")</MudTd>
@@ -70,6 +97,13 @@
             <MudTd Style="text-align:right;color:var(--hitpan-income)">@(context.IncomeAmount > 0 ? context.IncomeAmount.ToString("N0") : "")</MudTd>
             <MudTd Style="text-align:right;color:var(--hitpan-expense)">@(context.ExpenseAmount > 0 ? context.ExpenseAmount.ToString("N0") : "")</MudTd>
             <MudTd Style="text-align:right;font-weight:600">@context.Balance.ToString("N0")</MudTd>
+            <MudTd Style="text-align:center">
+                @if (_actions.Delete)
+                {
+                    <MudButton Variant="Variant.Text" Color="Color.Error" Size="Size.Small" Disabled="_busy"
+                               OnClick="@(() => DeleteAsync(context))">삭제</MudButton>
+                }
+            </MudTd>
         </RowTemplate>
         <PagerContent>
             <MudTablePager PageSizeOptions="new[]{50,100,200,500}" />
@@ -84,7 +118,14 @@
     private DateTime? _from = DateTime.Today.AddDays(-30);
     private DateTime? _to = DateTime.Today;
 
-    protected override async Task OnInitializedAsync() => await LoadAsync();
+    // 결함 48 — 삭제 단추를 그릴지(「회계」 삭제). 서버와 같은 권한이고, 못 읽으면 감춘다.
+    private MenuActionsModel _actions = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        _actions = await new AccountLinkApi(Http, LinkLog).GetMenuActionsAsync(AuthState, "ACCOUNTING");
+        await LoadAsync();
+    }
 
     private async Task LoadAsync() { _items = await FinSvc.GetCashbookAsync(_from, _to); }
 
@@ -93,9 +134,60 @@
         if (string.IsNullOrWhiteSpace(_edit.Description)) { Snackbar.Add("적요를 입력해주세요.", Severity.Warning); return; }
         if (_edit.Amount <= 0) { Snackbar.Add("금액을 입력해주세요.", Severity.Warning); return; }
         _edit.TxDate = _editDate ?? DateTime.Today;
-        var ok = await FinSvc.CreateCashbookAsync(_edit);
-        if (ok) { Snackbar.Add("등록됨", Severity.Success); _edit = new(); _editDate = DateTime.Today; await LoadAsync(); }
-        else Snackbar.Add("등록 실패", Severity.Error);
+        _edit.DifferentMoney = false;
+        _edit.SameDocType = _edit.SameDocId = null;
+        await SendAsync();
+    }
+
+    // ── 20261229 결함 48 — 같은 돈 두 번 적기 막기 · 지우기 ──
+    private bool _busy;
+    private bool _askOpen;
+    private List<CashbookSameMoneyModel> _same = new();
+
+    private Task SaveSameAsync(CashbookSameMoneyModel same)
+    {
+        _edit.DifferentMoney = false;
+        _edit.SameDocType = same.DocType;
+        _edit.SameDocId = same.DocId;
+        return SendAsync();
+    }
+
+    private Task SaveDifferentAsync()
+    {
+        _edit.DifferentMoney = true;
+        _edit.SameDocType = _edit.SameDocId = null;
+        return SendAsync();
+    }
+
+    private async Task SendAsync()
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            var (ok, message, same) = await FinSvc.CreateCashbookDetailedAsync(_edit);
+            _same = same;
+            _askOpen = same.Count > 0;
+            if (ok) { Snackbar.Add("등록됨", Severity.Success); _edit = new(); _editDate = DateTime.Today; await LoadAsync(); }
+            else if (!_askOpen) Snackbar.Add(message ?? "등록하지 못했습니다.", Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task DeleteAsync(CashbookModel item)
+    {
+        var go = await Dialog.ShowMessageBoxAsync("삭제 확인",
+            $"{item.TxDate:yyyy-MM-dd} {item.Description} — 이 줄을 지우면 잔액과 회계장부에서도 빠집니다. 지울까요?",
+            yesText: "삭제", cancelText: "취소");
+        if (go != true || _busy) return;
+        _busy = true;
+        try
+        {
+            var (ok, message) = await FinSvc.DeleteCashbookDetailedAsync(item.CashbookId);
+            if (ok) { Snackbar.Add("삭제됨", Severity.Success); await LoadAsync(); }
+            else Snackbar.Add(message ?? "삭제하지 못했습니다.", Severity.Error);
+        }
+        finally { _busy = false; }
     }
 
     /// <summary>화면 자료를 엑셀로 내보낸다 (사장님 지시 2026-08-12).</summary>

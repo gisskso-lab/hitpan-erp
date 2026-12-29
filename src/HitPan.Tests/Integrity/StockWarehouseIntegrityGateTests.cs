@@ -360,7 +360,8 @@ public sealed class StockWarehouseIntegrityGateTests
               entry_id varchar(36) NOT NULL PRIMARY KEY,
               tenant_id varchar(36) NOT NULL,
               source_type varchar(30) NULL,
-              source_id varchar(80) NULL
+              source_id varchar(80) NULL,
+              entry_date date NULL
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
             """);
 
