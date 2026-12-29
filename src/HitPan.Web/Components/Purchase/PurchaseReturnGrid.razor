@@ -24,7 +24,8 @@
                              Placeholder="직접 입력하거나 이전에 쓴 사유 선택" />
         </MudItem>
         <MudItem xs="12" md="8">
-            <MudTextField T="string" @bind-Value="ReturnReasonMemo" Label="반품 사유 상세 (자유 입력)" Margin="Margin.Dense" Variant="Variant.Outlined" MaxLength="500" />
+            @* 20261229 — 적은 글을 화면에 알린다. 종전에는 이 칸에만 남아 저장되지 않았다. *@
+            <MudTextField T="string" Value="@ReturnReasonMemo" ValueChanged="@(v => ReturnReasonMemoChanged.InvokeAsync(v))" Label="반품 사유 상세 (자유 입력)" Margin="Margin.Dense" Variant="Variant.Outlined" MaxLength="500" />
         </MudItem>
     </MudGrid>
 </MudPaper>

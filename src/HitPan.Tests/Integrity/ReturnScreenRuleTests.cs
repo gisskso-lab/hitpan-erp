@@ -61,6 +61,18 @@ public sealed class ReturnScreenRuleTests
         Assert.Matches(@"else\s*\{\s*_draft\.PartnerId = null;", Method(code, "private async Task OnPartnerChangedAsync(string value)"));
     }
 
+    [Theory(DisplayName = "결함 29 반품 사유나 사유 상세만 바꿔도 고친 전표로 친다")]
+    [InlineData("Purchase/ReturnPage.razor.cs", "Purchase/ReturnPage.razor", "ReturnReasonChanged=\"OnReturnReasonChanged\"", "ReturnReasonMemoChanged=\"OnReturnReasonMemoChanged\"")]
+    [InlineData("Sales/DeliveryPage.razor", "Sales/DeliveryPage.razor", "ValueChanged=\"OnReturnReasonChanged\"", "ValueChanged=\"OnReturnReasonMemoChanged\"")]
+    public void ReasonChange_MarksDirty(string code, string markup, string reason, string memo)
+    {
+        Assert.Contains(reason, Page(markup));
+        Assert.Contains(memo, Page(markup));
+        Assert.Contains("MarkDirty();", Method(Page(code), "private void OnReturnReasonChanged(string? value)"));
+        Assert.Contains("MarkDirty();", Method(Page(code), "private void OnReturnReasonMemoChanged(string? value)"));
+        Assert.Contains("ReturnReasonMemoChanged.InvokeAsync(v)", TestSource.Read("src", "HitPan.Web", "Components", "Purchase", "PurchaseReturnGrid.razor"));
+    }
+
     // ── 결함 38 ────────────────────────────────────────────
 
     [Fact(DisplayName = "결함 38 판매반품은 판매단가, 매입반품은 매입단가를 채운다")]

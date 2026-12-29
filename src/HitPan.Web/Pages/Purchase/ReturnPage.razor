@@ -107,8 +107,10 @@
                                 ItemCache="_itemCache"
                                 OnChanged="OnGridChangedAsync"
                                 SelectedLineChanged="OnSelectedLineChangedAsync"
-                                @bind-ReturnReason="_returnReason"
-                                @bind-ReturnReasonMemo="_returnReasonMemo" />
+                                ReturnReason="@_returnReason"
+                                ReturnReasonChanged="OnReturnReasonChanged"
+                                ReturnReasonMemo="@_returnReasonMemo"
+                                ReturnReasonMemoChanged="OnReturnReasonMemoChanged" />
         </div>
 
         <MudPaper Class="pa-3 mt-2">

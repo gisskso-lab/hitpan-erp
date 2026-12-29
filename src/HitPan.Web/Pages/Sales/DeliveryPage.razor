@@ -48,7 +48,7 @@
             <MudPaper Class="pa-3 mb-2">
                 <MudGrid>
                     <MudItem xs="12" md="4">
-                        <MudSelect T="string" @bind-Value="_returnReason" Label="반품 사유 (필수)"
+                        <MudSelect T="string" Value="_returnReason" ValueChanged="OnReturnReasonChanged" Label="반품 사유 (필수)"
                                    Dense="true" Margin="Margin.Dense" Required="true">
                             <MudSelectItem T="string" Value="@("customer_return")">고객 단순 반품</MudSelectItem>
                             <MudSelectItem T="string" Value="@("defect")">불량 · 파손 (재고에 넣지 않음)</MudSelectItem>
@@ -56,7 +56,7 @@
                         </MudSelect>
                     </MudItem>
                     <MudItem xs="12" md="8">
-                        <MudTextField T="string" @bind-Value="_returnReasonMemo" Label="사유 상세 (선택)"
+                        <MudTextField T="string" Value="_returnReasonMemo" ValueChanged="OnReturnReasonMemoChanged" Label="사유 상세 (선택)"
                                       Dense="true" Margin="Margin.Dense" MaxLength="500" />
                     </MudItem>
                 </MudGrid>
@@ -503,6 +503,21 @@
     /// <summary>반품 사유 — customer_return / defect / exchange. PRD FR-5 로 필수.</summary>
     private string? _returnReason;
     private string? _returnReasonMemo;
+
+    // 20261229 결함 29 — 사유만 바꿔도 고친 전표다. 파손 여부가 사유를 따르므로 저장 없이 확정되면 재고가 화면과 달라진다.
+    private void OnReturnReasonChanged(string? value)
+    {
+        if (string.Equals(_returnReason, value, StringComparison.Ordinal)) return;
+        _returnReason = value;
+        MarkDirty();
+    }
+
+    private void OnReturnReasonMemoChanged(string? value)
+    {
+        if (string.Equals(_returnReasonMemo, value, StringComparison.Ordinal)) return;
+        _returnReasonMemo = value;
+        MarkDirty();
+    }
 
     /// <summary>연 반품의 저장돼 있던 사유 — 사유를 바꿨는지 볼 때 쓴다(20261229 결함 39).</summary>
     private string? _loadedReturnReason;

@@ -144,6 +144,21 @@ public partial class ReturnPage : ComponentBase
         await InvokeAsync(StateHasChanged);
     }
 
+    // 20261229 결함 29 — 사유만 바꿔도 고친 전표다. 저장해야 확정할 수 있다.
+    private void OnReturnReasonChanged(string? value)
+    {
+        if (string.Equals(_returnReason, value, StringComparison.Ordinal)) return;
+        _returnReason = value;
+        MarkDirty();
+    }
+
+    private void OnReturnReasonMemoChanged(string? value)
+    {
+        if (string.Equals(_returnReasonMemo, value, StringComparison.Ordinal)) return;
+        _returnReasonMemo = value;
+        MarkDirty();
+    }
+
     private async Task OnGridChangedAsync()
     {
         RecalculateSummary();
