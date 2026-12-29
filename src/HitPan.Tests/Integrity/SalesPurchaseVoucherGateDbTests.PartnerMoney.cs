@@ -215,6 +215,29 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         Assert.Equal(await w.PartnerSumAsync(receivable), await w.CompanyTotalAsync(receivable));
     }
 
+    [Fact(DisplayName = "결함 55 반품_머리와줄합_다르면_주의 — 확정한 판매 · 매입 반품의 머리 금액이 1원 틀리면 정합성 검사에 뜨고, 저장만 한 반품은 안 셈")]
+    public async Task ReturnHead_DiffersFromLines()
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(ReturnHead_DiffersFromLines));
+        if (w is null) return;
+        var (item, delivery, line) = await w.SoldAsync(90m);
+        var sold = await w.CreateSalesReturnAsync(delivery, (item, line, 18m, false));
+        await w.Db.ExecuteAsync("UPDATE sales_returns SET vat_amount = vat_amount + 1 WHERE return_id = @sold", new { sold });
+        Assert.Equal(("OK", null), await w.ReturnHeadCheckAsync());
+        await w.Db.ExecuteAsync("UPDATE sales_returns SET vat_amount = vat_amount - 1 WHERE return_id = @sold", new { sold });
+        await w.Sales.ConfirmSalesReturnAsync(sold, w.T, "u");
+        var bought = await w.CreateReturnAsync(null, (item, 5m, w.Main));
+        await w.Purchase.ConfirmPurchaseReturnAsync(bought, w.T, "u");
+        Assert.Equal(("OK", null), await w.ReturnHeadCheckAsync());
+
+        await w.Db.ExecuteAsync("UPDATE sales_returns SET vat_amount = vat_amount + 1 WHERE return_id = @sold", new { sold });
+        Assert.Equal(("WARN", "반품 1건"), await w.ReturnHeadCheckAsync());
+        await w.Db.ExecuteAsync("UPDATE purchase_returns SET total_amount = total_amount - 1 WHERE return_id = @bought", new { bought });
+        Assert.Equal(("WARN", "반품 2건"), await w.ReturnHeadCheckAsync());
+        await w.Db.ExecuteAsync("UPDATE sales_returns SET is_deleted = 1 WHERE return_id = @sold", new { sold });
+        Assert.Equal(("WARN", "반품 1건"), await w.ReturnHeadCheckAsync());
+    }
+
     // ── 결함 56 저장된 업체 잔액 ────────────────────────────────────
 
     [Fact(DisplayName = "결함 56 판매확정_잔액_한번만_부가세포함 · 전액수금뒤_0 · 반품확정_취소_제자리 — 커밋 뒤 알림까지 진짜로 돌린다")]
@@ -487,6 +510,8 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         public Task<long> TrailCountAsync() => Db.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM audit_trail WHERE tenant_id = @T AND action_type = 'db159_balance_recalc'", new { T });
 
         public Task<(string Status, string? Detail)> BalanceCheckAsync() => CheckAsync("업체 잔액이 전표와 다름");
+
+        public Task<(string Status, string? Detail)> ReturnHeadCheckAsync() => CheckAsync("반품 금액이 줄 합과 다름");
 
         private async Task<(string Status, string? Detail)> CheckAsync(string name)
         {

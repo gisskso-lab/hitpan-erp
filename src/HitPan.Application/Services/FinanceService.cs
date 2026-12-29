@@ -888,6 +888,17 @@ public class FinanceService : IFinanceService
             Detail = staleBalance > 0 ? $"업체 {staleBalance}곳" : null
         });
 
+        // ③-2 20261230 결함 55 (판정 9) — 반품의 머리 금액이 줄 합과 다름. 장부는 머리를, 받을 돈 · 줄 돈 화면은 줄을 읽어 둘이 갈린다.
+        var returnHeads = await _db.QueryFirstOrDefaultAsync<int>(new CommandDefinition(
+            PartnerMoneyFormula.ReturnHeadMismatchSql, new { TenantId = tenantId }, cancellationToken: ct));
+        items.Add(new IntegrityItem
+        {
+            Category = "회계",
+            CheckName = "반품 금액이 줄 합과 다름",
+            Status = returnHeads == 0 ? "OK" : "WARN",
+            Detail = returnHeads > 0 ? $"반품 {returnHeads}건" : null
+        });
+
         // ④ 확정인데 기표 안 된 전표 — 재고는 움직였는데 장부에 없는 상태.
         //   🔴 이게 "숫자가 안 맞는" 대표 원인이다. 재고와 회계가 갈린다.
         var unpostedConfirmed = await _db.QueryFirstOrDefaultAsync<int>(new CommandDefinition(

@@ -258,6 +258,26 @@ public static class PartnerMoneyFormula
         """;
 
     /// <summary>
+    /// 20261230 결함 55 (판정 9) — 머리 금액이 줄 합과 다른 확정 반품 수. 장부와 저장값은 머리를, 화면은 줄을 읽으므로 둘이 어긋나면 화면만 장부와 달라진다.
+    /// </summary>
+    public const string ReturnHeadMismatchSql = """
+        SELECT (SELECT COUNT(*) FROM (
+                  SELECT rt.return_id
+                    FROM sales_returns rt
+                    LEFT JOIN sales_return_items rti ON rti.return_id = rt.return_id AND rti.tenant_id = rt.tenant_id
+                   WHERE rt.tenant_id = @TenantId AND rt.status = 'confirmed' AND rt.is_deleted = 0
+                   GROUP BY rt.return_id, rt.total_amount, rt.vat_amount
+                  HAVING rt.total_amount + rt.vat_amount <> COALESCE(SUM(rti.supply_amount + rti.vat_amount), 0)) x)
+             + (SELECT COUNT(*) FROM (
+                  SELECT rt.return_id
+                    FROM purchase_returns rt
+                    LEFT JOIN purchase_return_items rti ON rti.return_id = rt.return_id AND rti.tenant_id = rt.tenant_id
+                   WHERE rt.tenant_id = @TenantId AND rt.status = 'confirmed' AND rt.is_deleted = 0
+                   GROUP BY rt.return_id, rt.total_amount, rt.vat_amount
+                  HAVING rt.total_amount + rt.vat_amount <> COALESCE(SUM(rti.supply_amount + rti.vat_amount), 0)) x)
+        """;
+
+    /// <summary>
     /// 전표 번호를 회사 전체로 묶어 이을 때는 ascii 로 바꾼다(20261230 판정 9 고침 3). 번호는 프로그램이 만드는 GUID 라 뜻이 같고, 한글까지 견주는 셈을 덜어 빠르다.
     /// 전표 하나만 읽을 때는 색인을 쓰도록 그대로 둔다.
     /// </summary>
