@@ -49,7 +49,7 @@ public sealed class StockWarehouseIntegrityGateTests
     private static string TestDb =>
         Environment.GetEnvironmentVariable("HITPAN_TEST_DB") ?? "hitpan_e2e";
 
-    private const string CheckName = "stock vs ledger 정합성";
+    private const string CheckName = "재고와 수불 기록 비교";
 
     /// <summary>
     /// 🔴 G-WH1 — <b>창고에 나뉘어 있어도 재고가 맞으면 「이상 없음」이어야 한다.</b>
@@ -176,7 +176,44 @@ public sealed class StockWarehouseIntegrityGateTests
             $"검사 항목이 {report.Items.Count}개로 줄었다 — 검사가 조용히 빠졌는지 확인하라");
         Assert.Contains(report.Items, i => i.CheckName == CheckName);
         Assert.Contains(report.Items, i => i.CheckName == "음수 재고");
-        Assert.Contains(report.Items, i => i.CheckName == "item_stock 누락");
+        Assert.Contains(report.Items, i => i.CheckName == MissingRowCheck);
+    }
+
+    // ── 결함 95 — 등록만 한 상품은 이상이 아니다 ──
+
+    private const string MissingRowCheck = "재고 줄이 빠진 상품";
+
+    [Fact]
+    public async Task 결함95_등록만_한_상품은_이상이_아니다()
+    {
+        if (!ServerAvailable()) { Skipped(nameof(결함95_등록만_한_상품은_이상이_아니다)); return; }
+        using var db = FreshDb();
+        SeedWarehouseSplitButBalanced(db);
+        Exec(db, $"INSERT INTO items (item_id, tenant_id, item_name) VALUES ('ITEM-NEW','{Tid}','등록만 한 상품');");
+
+        var hit = (await NewService(db).CheckIntegrityAsync(Tid)).Items.Single(i => i.CheckName == MissingRowCheck);
+        Assert.Equal("OK", hit.Status);
+        Assert.Null(hit.Detail);
+    }
+
+    [Fact]
+    public async Task 결함95_수불기록만_있고_재고줄이_없으면_이상이다()
+    {
+        if (!ServerAvailable()) { Skipped(nameof(결함95_수불기록만_있고_재고줄이_없으면_이상이다)); return; }
+        using var db = FreshDb();
+        SeedWarehouseSplitButBalanced(db);
+        // 우리 회사 5 → 이상 1 · 들고 나서 0 이 된 것 → 이상 아님 · 다른 회사 줄 → 안 셈
+        Exec(db, $"""
+            INSERT INTO stock_ledger (tenant_id, item_id, warehouse_id, ledger_date, ym, move_type, source_type, source_id, qty_in, qty_out) VALUES
+              ('{Tid}','ITEM-LOST','{WhMain}','2026-09-01','2026-09','in','purchase_receipt','L1', 5, 0),
+              ('{Tid}','ITEM-ZERO','{WhMain}','2026-09-01','2026-09','in','purchase_receipt','L2', 5, 0),
+              ('{Tid}','ITEM-ZERO','{WhMain}','2026-09-02','2026-09','out','sales_delivery','L3', 0, 5),
+              ('OTHER-TENANT','ITEM-LOST','{WhMain}','2026-09-01','2026-09','in','purchase_receipt','L4', 7, 0);
+            """);
+
+        var hit = (await NewService(db).CheckIntegrityAsync(Tid)).Items.Single(i => i.CheckName == MissingRowCheck);
+        Assert.Equal("FAIL", hit.Status);
+        Assert.Equal("1건 누락", hit.Detail);
     }
 
     // ────────────────────────────────────────────────────────────
