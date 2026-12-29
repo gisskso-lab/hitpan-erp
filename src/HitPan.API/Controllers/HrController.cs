@@ -67,6 +67,16 @@ public class HrController : ControllerBase
     // 🚨 employeeId 를 파라미터로 받는 첫 경로다. tenantId 는 여전히 JWT 에서만 오고(#2),
     //    서비스가 대상 사원의 소속을 검증한다.
 
+    /// <summary>20261229 결함 13 — 대신 넣을 직원 고르기. 이름과 부서만 준다.</summary>
+    [HttpGet("attendance/proxy/candidates")]
+    [RequirePermission("HR_PROXY", "create")]
+    public async Task<IActionResult> GetProxyCandidates(CancellationToken ct)
+    {
+        var tid = HttpContext.Items["TenantId"]?.ToString();
+        if (string.IsNullOrEmpty(tid)) return Forbid();
+        return Ok(await _svc.GetProxyCandidatesAsync(tid, ct));
+    }
+
     [HttpPost("attendance/proxy/check-in")]
     [RequirePermission("HR_PROXY", "create")]
     public async Task<IActionResult> CheckInProxy([FromBody] ProxyCheckInRequest req, CancellationToken ct)
@@ -159,7 +169,9 @@ public class HrController : ControllerBase
     {
         var tid = HttpContext.Items["TenantId"]?.ToString();
         if (string.IsNullOrEmpty(tid)) return Forbid();
-        var ok = await _svc.ApproveOvertimeAsync(id, tid, req.Action, ct);
+        // 20261229 결함 21 — 누가 처리했는지 초과근무와 결재 이력에 함께 남긴다.
+        var ok = await _svc.ApproveOvertimeAsync(id, tid, req.Action, ct,
+            HttpContext.Items["EmployeeId"]?.ToString(), HttpContext.Items["UserName"]?.ToString());
         return ok ? Ok() : BadRequest(new { error = "이미 처리되었거나 대상을 찾을 수 없습니다." });
     }
 

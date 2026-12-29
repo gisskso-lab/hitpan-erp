@@ -178,6 +178,7 @@ public sealed partial class ApprovalRetiredAccessGateDbTests
         services.AddScoped<IESignatureService, ESignatureService>();
         services.AddSingleton(Moq.Mock.Of<IEncryptionService>());
         services.AddScoped<IEmployeeService, EmployeeService>();
+        services.AddScoped<IHrService, HrService>();                         // G-16 대신 넣을 직원 명단
         services.AddScoped<IChatService, ChatService>();                     // 붙일 문서 목록만 부른다(파일 저장은 대역)
         services.AddSingleton(Moq.Mock.Of<IChatFileStore>());
 

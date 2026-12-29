@@ -169,9 +169,16 @@ public sealed class AbsenceController : ControllerBase
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
         if (string.IsNullOrEmpty(tenantId)) return Forbid();
 
-        await _service.RejectAsync(tenantId, CurrentEmployeeId() ?? "unknown", absenceId, body?.Reason, ct)
-            .ConfigureAwait(false);
-        return Ok(new { ok = true });
+        try
+        {
+            await _service.RejectAsync(tenantId, CurrentEmployeeId() ?? "unknown", absenceId, body?.Reason, ct)
+                .ConfigureAwait(false);
+            return Ok(new { ok = true });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
     }
 
     /// <summary>취소(신청 철회).</summary>

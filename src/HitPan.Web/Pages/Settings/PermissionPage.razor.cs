@@ -51,7 +51,9 @@ public partial class PermissionPage : ComponentBase
         ("COLLECTION", "수금"),
         ("PAYMENT", "지급"),
         ("ACCOUNTING", "회계"),
+        ("PAYROLL", "급여"), // 20261229 결함 11
         ("APPROVAL", "결재"),
+        ("APPROVAL_OVERRIDE", "직권 결재"),
         ("HR", "인사"),
         ("HR_PROXY", "근태 대리입력"),
         // 작(2026-08-24) 작2 [3][4] — 백엔드 MenuList 와 같은 코드여야 한다(CI 정합 검사).
@@ -102,11 +104,16 @@ public partial class PermissionPage : ComponentBase
         //   → 갈래 3 반영(10/5): PermissionPage.razor 표에서 세 줄을 빼고 한 줄 MudSelect(UsersLevelOf·SetUsersLevel).
         "USERS_ACCOUNT", "USERS_SEAT",
         // 20261227 DC-753 · DF-E-048-⑵ · DF-E-044-— — 서버가 강제한다(BomController = BOM · ItemController · ItemSpecController = ITEM).
-        "BOM", "ITEM"
+        "BOM", "ITEM",
+        // 20261229 결함 20 — 서버가 강제한다(ApprovalController 직권 주소 + ApprovalService).
+        "APPROVAL_OVERRIDE",
+        // 20261229 결함 11 — 서버가 강제한다(PayrollController · const Menu = "PAYROLL").
+        "PAYROLL"
     };
 
     /// <summary>화면에 보여줄 메뉴 — 실제로 먹는 것만.</summary>
-    private static IEnumerable<(string Code, string Name)> VisibleMenus =>
+    /// <remarks>20261229 결함 11 — 사원관리 권한표도 이 목록을 그대로 쓴다(목록을 두 벌 두지 않는다).</remarks>
+    internal static IEnumerable<(string Code, string Name)> VisibleMenus =>
         ErpMenus.Where(m => EnforcedMenus.Contains(m.Code));
 
     // 현재 선택된 직원
@@ -266,14 +273,14 @@ public partial class PermissionPage : ComponentBase
     private static readonly string[] UsersLevelCodes = { "USERS", "USERS_ACCOUNT", "USERS_SEAT" };
 
     /// <summary>표에서 따로 그리지 않는 코드(「직원 계정 관리」 한 줄로 묶음).</summary>
-    private static bool IsUsersLevelCode(string code) =>
+    internal static bool IsUsersLevelCode(string code) =>
         UsersLevelCodes.Contains(code, StringComparer.OrdinalIgnoreCase);
 
     private static bool ViewOf(UserPermissionModel user, string code) =>
         user.Permissions.Any(p => string.Equals(p.MenuCode, code, StringComparison.OrdinalIgnoreCase) && p.CanView);
 
     /// <summary>지금 단계 — 서버 판정(GetUsersLevelAsync)과 같은 순서: 위 단계가 켜져 있으면 아래 줄과 상관없이 그 단계.</summary>
-    private static int UsersLevelOf(UserPermissionModel user) =>
+    internal static int UsersLevelOf(UserPermissionModel user) =>
         ViewOf(user, "USERS_SEAT") ? 3
         : ViewOf(user, "USERS_ACCOUNT") ? 2
         : ViewOf(user, "USERS") ? 1

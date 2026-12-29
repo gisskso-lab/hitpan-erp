@@ -436,7 +436,7 @@
             "거래명세서 삭제",
             $"선택한 {targets.Count}건을 삭제하시겠습니까?\n\n" +
             "해당 목록을 삭제하시면, 해당 거래목록도 취소로 반영됩니다.\n" +
-            "(계산서 발행된 거래는 자동으로 제외됩니다.)",
+            "(수금이나 반품이 있거나 국세청에 보낸 계산서가 있는 거래는 지워지지 않습니다.)",
             yesText: "삭제", cancelText: "취소");
         if (ok != true) return;
 
@@ -444,9 +444,9 @@
         var failed = new List<(string No, string Reason)>();
         foreach (var t in targets)
         {
-            var r = await DeliveryService.DeleteAsync(t.OrderId);
-            if (r) success++;
-            else failed.Add((t.OrderNo, "서버 거부"));
+            var r = await DeliveryService.DeleteWithMessageAsync(t.OrderId);
+            if (r.Success) success++;
+            else failed.Add((t.OrderNo, r.Error ?? "서버 거부"));
         }
 
         if (success > 0) Snackbar.Add($"{success}건 삭제 완료.", Severity.Success);

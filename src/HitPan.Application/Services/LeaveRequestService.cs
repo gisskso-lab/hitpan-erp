@@ -170,6 +170,10 @@ public sealed class LeaveRequestService : ILeaveRequestService
                        ?? throw new InvalidOperationException("DbConnection 트랜잭션 사용 불가");
         try
         {
+            // 봉합 (2026-06-23, NEW-A1 양방향): 업무 화면에서 처리하면 대응 결재문서도 닫아 결재함 유령 pending 제거.
+            //   20261229 결함 21 — 잠그는 차례를 「결재 문서 → 업무 문서」로 맞춰 앞으로 옮겼다. 아래가 0줄이면 함께 되돌아간다.
+            await LeaveBalanceHelper.CloseLinkedApprovalAsync(_db, tx, tenantId, request.RequestId, "approved", ct, approverId).ConfigureAwait(false);
+
             var affected = await _db.ExecuteAsync(new CommandDefinition(
                 sql,
                 new { TenantId = tenantId, ApproverId = approverId, RequestId = request.RequestId },
@@ -183,10 +187,6 @@ public sealed class LeaveRequestService : ILeaveRequestService
 
             // 'annual' 연차 잔여 차감 (LV-W-01) — 결재함 경로(ProcessAsync)와 단일 헬퍼 공유(NEW-A1).
             await LeaveBalanceHelper.DeductAsync(_db, tx, tenantId, request.RequestId, ct).ConfigureAwait(false);
-
-            // 봉합 (2026-06-23, NEW-A1 양방향): HR 화면에서 승인하면 대응 결재문서도 닫아 결재함 유령 pending 제거.
-            //   결재선 미설정(문서 없음)·결재함이 먼저 닫은 경우는 status='pending' 가드로 0행(무해).
-            await LeaveBalanceHelper.CloseLinkedApprovalAsync(_db, tx, tenantId, request.RequestId, "approved", ct).ConfigureAwait(false);
 
             tx.Commit();
             return true;
@@ -221,6 +221,10 @@ public sealed class LeaveRequestService : ILeaveRequestService
                        ?? throw new InvalidOperationException("DbConnection 트랜잭션 사용 불가");
         try
         {
+            // 봉합 (2026-06-23, NEW-A1 양방향): 업무 화면에서 처리하면 대응 결재문서도 닫아 결재함 유령 pending 제거.
+            //   20261229 결함 21 — 잠그는 차례를 「결재 문서 → 업무 문서」로 맞춰 앞으로 옮겼다. 아래가 0줄이면 함께 되돌아간다.
+            await LeaveBalanceHelper.CloseLinkedApprovalAsync(_db, tx, tenantId, request.RequestId, "rejected", ct, approverId, request.RejectReason).ConfigureAwait(false);
+
             var affected = await _db.ExecuteAsync(new CommandDefinition(
                 sql,
                 new
@@ -237,9 +241,6 @@ public sealed class LeaveRequestService : ILeaveRequestService
                 tx.Rollback();
                 return false; // 미존재 또는 이미 처리
             }
-
-            // HR 화면에서 반려하면 대응 결재문서도 rejected 로 닫아 결재함 유령 pending 제거(NEW-A1 양방향).
-            await LeaveBalanceHelper.CloseLinkedApprovalAsync(_db, tx, tenantId, request.RequestId, "rejected", ct).ConfigureAwait(false);
 
             tx.Commit();
             return true;

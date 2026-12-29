@@ -53,6 +53,23 @@ public class PurchaseController : ControllerBase
         return Ok(detail);
     }
 
+    // 20261229 결함 30 — 임시저장 발주서를 고쳐 저장한다. 번호는 그대로다.
+    [HttpPut("orders/{id}")]
+    public async Task<IActionResult> UpdateOrder(string id, [FromBody] UpdatePurchaseOrderRequest request, CancellationToken ct)
+    {
+        var tenantId = HttpContext.Items["TenantId"]?.ToString();
+        if (string.IsNullOrEmpty(tenantId)) return Forbid();
+        try
+        {
+            await _purchaseService.UpdatePurchaseOrderAsync(id, request, tenantId, ct);
+            return NoContent();
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
     [HttpDelete("orders/{id}")]
     public async Task<IActionResult> DeleteOrder(string id, CancellationToken ct)
     {
@@ -176,6 +193,10 @@ public class PurchaseController : ControllerBase
         {
             return BadRequest(new { message = ex.Message });
         }
+        catch (MySqlConnector.MySqlException ex) when (ex.Number == BusyDocument.DeadlockNumber)
+        {
+            return BadRequest(new { message = BusyDocument.Message });
+        }
     }
 
     [HttpDelete("returns/{id}")]
@@ -263,6 +284,23 @@ public class PurchaseController : ControllerBase
         var detail = await _purchaseService.GetReceiptDetailAsync(id, tenantId, ct);
         if (detail is null) return NotFound();
         return Ok(detail);
+    }
+
+    // 20261229 결함 30 — 임시저장 매입명세서를 고쳐 저장한다. 번호는 그대로다.
+    [HttpPut("receipts/{id}")]
+    public async Task<IActionResult> UpdateReceipt(string id, [FromBody] UpdateReceiptRequest request, CancellationToken ct)
+    {
+        var tenantId = HttpContext.Items["TenantId"]?.ToString();
+        if (string.IsNullOrEmpty(tenantId)) return Forbid();
+        try
+        {
+            await _purchaseService.UpdatePurchaseReceiptAsync(id, request, tenantId, ct);
+            return NoContent();
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
     }
 
     [HttpDelete("receipts/{id}")]

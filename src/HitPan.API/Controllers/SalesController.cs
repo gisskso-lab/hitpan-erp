@@ -252,8 +252,20 @@ public class SalesController : ControllerBase
             return Forbid();
         }
 
-        await _salesService.DeleteDeliveryAsync(id, tenantId, ct);
-        return Ok();
+        // 20261229 결함 32 — 지울 수 없는 까닭(수금 · 반품 · 계산서 · 마감)을 화면에 돌려준다.
+        try
+        {
+            await _salesService.DeleteDeliveryAsync(id, tenantId, ct);
+            return Ok();
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+        catch (MySqlConnector.MySqlException ex) when (ex.Number == BusyDocument.DeadlockNumber)
+        {
+            return BadRequest(new { message = BusyDocument.Message });
+        }
     }
 
     /// <summary>
@@ -278,6 +290,10 @@ public class SalesController : ControllerBase
         catch (InvalidOperationException ex)
         {
             return BadRequest(new { message = ex.Message });
+        }
+        catch (MySqlConnector.MySqlException ex) when (ex.Number == BusyDocument.DeadlockNumber)
+        {
+            return BadRequest(new { message = BusyDocument.Message });
         }
     }
 
@@ -446,6 +462,10 @@ public class SalesController : ControllerBase
         catch (InvalidOperationException ex)
         {
             return BadRequest(new { message = ex.Message });
+        }
+        catch (MySqlConnector.MySqlException ex) when (ex.Number == BusyDocument.DeadlockNumber)
+        {
+            return BadRequest(new { message = BusyDocument.Message });
         }
         // 20260825작10: 확정과 대칭 — 한쪽만 고치면 되돌릴 때 또 "서버 오류"만 뜬다.
         catch (MySqlConnector.MySqlException ex) when (ex.Number is 1054 or 1146)

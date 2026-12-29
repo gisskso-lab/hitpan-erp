@@ -44,19 +44,36 @@ public sealed class ResignationService : IResignationService
     {
         ["draft"]     = "작성중",
         ["pending"]   = "결재중",
-        ["approved"]  = "수리됨",
+        // 20261229 결함 17 — 결재만 끝난 상태다. 수리하면 「퇴사완료」가 된다.
+        ["approved"]  = "승인",
         ["rejected"]  = "반려됨",
         ["completed"] = "퇴사완료",
         ["withdrawn"] = "철회함"
     };
+
+    // 20261229 결함 17 — 사직서가 「결재중」인데 결재는 이미 끝난 옛 자료가 있다. 표는 고치지 않고 읽을 때 결재 결과로 보인다.
+    //   여기서 바뀐 상태로 수정 · 제출 · 수리를 판정한다. 결재 문서는 업무 문서 하나에 하나뿐이라 줄이 늘지 않는다.
+    private const string SelectFrom = """
+        FROM resignation_letters r
+        LEFT JOIN approval_documents ad
+          ON ad.tenant_id = r.tenant_id AND ad.doc_type = 'resignation' AND ad.ref_id = r.resignation_id
+        """;
 
     private const string SelectColumns = """
         r.resignation_id AS ResignationId, r.employee_id AS EmployeeId,
         r.employee_name AS EmployeeName, r.dept_name AS DeptName, r.position_name AS PositionName,
         r.resign_type AS ResignType, r.desired_date AS DesiredDate, r.actual_date AS ActualDate,
         r.reason AS Reason, r.handover_to AS HandoverTo, r.handover_note AS HandoverNote,
-        r.return_items AS ReturnItems, r.status AS Status, r.approval_id AS ApprovalId,
-        r.submitted_at AS SubmittedAt, r.approved_at AS ApprovedAt, r.reject_reason AS RejectReason,
+        r.return_items AS ReturnItems,
+        CASE WHEN r.status = 'pending' AND ad.status IN ('approved', 'rejected') THEN ad.status ELSE r.status END AS Status,
+        r.approval_id AS ApprovalId,
+        r.submitted_at AS SubmittedAt, r.approved_at AS ApprovedAt,
+        COALESCE(r.reject_reason,
+                 CASE WHEN r.status = 'pending' AND ad.status = 'rejected'
+                      THEN (SELECT h.comment FROM approval_history h
+                             WHERE h.tenant_id = ad.tenant_id AND h.approval_id = ad.approval_id AND h.action = 'rejected'
+                             ORDER BY h.acted_at DESC LIMIT 1)
+                 END) AS RejectReason,
         r.signed_at AS SignedAt, r.created_at AS CreatedAt
         """;
 
@@ -72,7 +89,7 @@ public sealed class ResignationService : IResignationService
         var rows = await _db.QueryAsync<ResignationLetterDto>(new CommandDefinition(
             $"""
             SELECT {SelectColumns}
-            FROM resignation_letters r
+            {SelectFrom}
             WHERE r.tenant_id = @TenantId{mineFilter}
             ORDER BY r.created_at DESC
             """,
@@ -89,7 +106,7 @@ public sealed class ResignationService : IResignationService
         var row = await _db.QueryFirstOrDefaultAsync<ResignationLetterDto>(new CommandDefinition(
             $"""
             SELECT {SelectColumns}
-            FROM resignation_letters r
+            {SelectFrom}
             WHERE r.resignation_id = @Id AND r.tenant_id = @TenantId
             """,
             new { Id = resignationId, TenantId = tenantId }, cancellationToken: ct));
@@ -123,9 +140,7 @@ public sealed class ResignationService : IResignationService
         {
             // 🔴 제출된 뒤에는 못 고친다. 결재가 도는 중에 내용이 바뀌면
             //    결재자가 본 것과 확정되는 것이 달라진다.
-            var status = await _db.QueryFirstOrDefaultAsync<string>(new CommandDefinition(
-                "SELECT status FROM resignation_letters WHERE resignation_id = @Id AND tenant_id = @TenantId",
-                new { Id = request.ResignationId, TenantId = tenantId }, cancellationToken: ct));
+            var status = (await GetAsync(request.ResignationId, tenantId, ct))?.Status;
 
             if (status is null) throw new InvalidOperationException("사직서를 찾을 수 없습니다.");
             if (status is not ("draft" or "rejected"))
@@ -225,29 +240,45 @@ public sealed class ResignationService : IResignationService
     {
         await EnsureOpenAsync(ct);
 
-        var status = await _db.QueryFirstOrDefaultAsync<string>(new CommandDefinition(
-            "SELECT status FROM resignation_letters WHERE resignation_id = @Id AND tenant_id = @TenantId",
-            new { Id = resignationId, TenantId = tenantId }, cancellationToken: ct));
+        var status = (await GetAsync(resignationId, tenantId, ct))?.Status;
 
         if (status is null) throw new InvalidOperationException("사직서를 찾을 수 없습니다.");
 
-        // 🔴 이미 수리된 것은 못 거둔다. 퇴사가 확정된 뒤에 철회하려면
+        // 🔴 결재가 끝난 것은 못 거둔다. 퇴사가 확정된 뒤에 철회하려면
         //    그건 철회가 아니라 **재입사**다 — 다른 일이다.
         if (status is "completed" or "approved")
         {
-            throw new InvalidOperationException("이미 수리된 사직서는 철회할 수 없습니다.");
+            throw new InvalidOperationException("결재가 끝난 사직서는 철회할 수 없습니다.");
         }
 
-        await _db.ExecuteAsync(new CommandDefinition(
-            """
-            UPDATE resignation_letters
-            SET status = 'withdrawn', updated_by = @ActorId
-            WHERE resignation_id = @Id AND tenant_id = @TenantId
-            """,
-            new { Id = resignationId, TenantId = tenantId, ActorId = actorId }, cancellationToken: ct));
+        // 20261229 결함 21 — 거둔 사직서의 결재도 함께 「취소」로 닫는다(차례 = 결재 문서 → 사직서).
+        using var tx = _db.BeginTransaction();
+        try
+        {
+            await ApprovalLinkHelper.CloseLinkedAsync(_db, tx, tenantId, "resignation", resignationId, "cancelled",
+                actorId, actorName: null, comment: "사직서 철회", includeApproved: true, ct);
+
+            var affected = await _db.ExecuteAsync(new CommandDefinition(
+                """
+                UPDATE resignation_letters
+                SET status = 'withdrawn', updated_by = @ActorId
+                WHERE resignation_id = @Id AND tenant_id = @TenantId AND status IN ('draft', 'pending', 'rejected')
+                """,
+                new { Id = resignationId, TenantId = tenantId, ActorId = actorId },
+                transaction: tx, cancellationToken: ct));
+            if (affected == 0)
+                throw new InvalidOperationException("이미 처리된 사직서입니다.");
+
+            tx.Commit();
+        }
+        catch
+        {
+            tx.Rollback();
+            throw;
+        }
     }
 
-    public async Task AcceptAsync(
+    public async Task<bool> AcceptAsync(
         string resignationId, AcceptResignationRequest request,
         string tenantId, string actorId, CancellationToken ct = default)
     {
@@ -257,24 +288,46 @@ public sealed class ResignationService : IResignationService
         if (doc is null) throw new InvalidOperationException("사직서를 찾을 수 없습니다.");
         if (doc.Status == "completed") throw new InvalidOperationException("이미 처리된 사직서입니다.");
         if (doc.Status is "withdrawn") throw new InvalidOperationException("철회된 사직서입니다.");
+        if (doc.Status == "rejected") throw new InvalidOperationException("반려된 사직서입니다. 고쳐서 다시 제출해 주세요.");
+        // 20261229 결함 25 — 결재가 끝난 사직서만 수리한다. 옛 자료는 GetAsync 가 결재 결과로 읽어 준다.
+        if (doc.Status != "approved")
+            throw new InvalidOperationException($"결재가 끝난 뒤에 수리할 수 있습니다. 지금은 {doc.StatusLabel}입니다.");
+
+        var emp = await _db.QueryFirstOrDefaultAsync<ResignedRow>(new CommandDefinition(
+            "SELECT is_resigned AS IsResigned, resign_date AS ResignDate FROM employees WHERE tenant_id = @TenantId AND employee_id = @EmployeeId",
+            new { TenantId = tenantId, doc.EmployeeId }, cancellationToken: ct))
+            ?? throw new InvalidOperationException("사원 정보를 찾을 수 없습니다.");
 
         // 🔴 실제 퇴사 반영은 **기존 로직을 부른다.** 여기서 employees 를 직접 UPDATE 하지 않는다.
         //    ResignAsync 는 결재선 점검·work_status 정리까지 하는데(8/12 단계0),
         //    여기서 따로 쓰면 그것들이 통째로 빠진다 — 같은 일을 두 곳이 다르게 하게 된다.
-        var ok = await _employees.ResignAsync(
-            tenantId, doc.EmployeeId, request.ActualDate, doc.Reason, ct);
+        // 20261229 결함 25 — 돌려받는 참거짓은 「로그인 계정을 닫았나」다. 계정 없는 사원은 거짓이 정상이라 실패로 보지 않는다.
+        //    이미 퇴사한 사원이면 퇴사일을 덮지 않고 사직서만 끝낸다.
+        var actualDate = request.ActualDate;
+        var accountClosed = false;
+        if (emp.IsResigned)
+            actualDate = emp.ResignDate ?? actualDate;
+        else
+            accountClosed = await _employees.ResignAsync(tenantId, doc.EmployeeId, actualDate, doc.Reason, ct);
 
-        if (!ok) throw new InvalidOperationException("퇴사 처리에 실패했습니다.");
-
-        await _db.ExecuteAsync(new CommandDefinition(
+        var affected = await _db.ExecuteAsync(new CommandDefinition(
             """
             UPDATE resignation_letters
             SET status = 'completed', actual_date = @ActualDate, approved_at = NOW(6),
                 updated_by = @ActorId
-            WHERE resignation_id = @Id AND tenant_id = @TenantId
+            WHERE resignation_id = @Id AND tenant_id = @TenantId AND status IN ('approved', 'pending')
             """,
-            new { Id = resignationId, TenantId = tenantId, request.ActualDate, ActorId = actorId },
+            new { Id = resignationId, TenantId = tenantId, ActualDate = actualDate, ActorId = actorId },
             cancellationToken: ct));
+        if (affected == 0) throw new InvalidOperationException("이미 처리된 사직서입니다.");
+
+        return accountClosed;
+    }
+
+    private sealed class ResignedRow
+    {
+        public bool IsResigned { get; set; }
+        public DateTime? ResignDate { get; set; }
     }
 
     private static ResignationLetterDto MapLabels(ResignationLetterDto d)

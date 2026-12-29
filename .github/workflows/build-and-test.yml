@@ -1447,6 +1447,10 @@ jobs:
           GATES="$GATES|WarehouseSplitSumGate"
           # 결함 92 (12-29) — 중지한 상품의 남은 재고가 재고현황에 나오는지(출하 DDL 격리 DB)
           GATES="$GATES|StoppedItemStockGate"
+          # 결함 30 · 31 · 32 · 33 · 37 (12-29) — 판매 · 매입 전표의 고쳐 저장 · 확정 · 취소(출하 DDL 격리 DB · 진짜 작업 단위)
+          GATES="$GATES|SalesPurchaseVoucherGate"
+          # 20261229 결함 17 · 18 · 20 · 21 · 25 — 결재 문서와 업무 문서가 함께 바뀌는지(출하 DDL 로 만든 격리 DB).
+          GATES="$GATES|ApprovalLinkDb"
           # §59 고침 1 ④′ 테스트 환경 준비 — 리눅스 닷넷 공용 앱 데이터 뿌리 = /usr/share(루트 소유) · FormYMigrationNoCoordsGateDbTests 가 제품 그림 뿌리에 실제 PNG 를 쓴다
           if [ -w /usr/share ]; then echo "▶ [환경] /usr/share 쓰기 가능($(id -un))"; else echo "▶ [환경] /usr/share 쓰기 불가($(id -un)) → 그림 폴더만 준비"; fi
           sudo mkdir -p /usr/share/HitPan/form-backgrounds

@@ -179,15 +179,21 @@ public static class ApprovalTriggerHelper
                 new { TenantId = tenantId, DocType = docType }, cancellationToken: ct));
         if (lineCount == 0) return;
 
-        // 중복 방지
-        var exists = await db.QueryFirstOrDefaultAsync<int>(
-            new CommandDefinition(
-                "SELECT COUNT(*) FROM approval_documents WHERE tenant_id = @TenantId AND doc_type = @DocType AND ref_id = @RefId",
-                new { TenantId = tenantId, DocType = docType, RefId = refId }, cancellationToken: ct));
-        if (exists > 0) return;
+        // 중복 방지. 20261229 결함 18 — 대기 · 승인이면 그대로 두고, 반려 · 취소된 것이면 같은 문서로 다시 연다.
+        //   업무 문서 하나에 결재 문서 하나뿐이라(uq_tenant_ref) 새로 만들 수 없다. 전에는 여기서 조용히 끝나
+        //   반려된 문서를 고쳐 다시 올려도 결재가 안 생겼다.
+        var state = await ApprovalLinkHelper.GetStateAsync(db, null, tenantId, docType, refId, ct).ConfigureAwait(false);
+        if (state is ApprovalLinkState.Pending or ApprovalLinkState.Approved) return;
+        if (state is ApprovalLinkState.Rejected or ApprovalLinkState.Cancelled)
+        {
+            var reopened = await ApprovalLinkHelper.ReopenAsync(db, null,
+                new ApprovalReopenValues(tenantId, docType, refId, refNo, title, amount, requesterId, requesterName),
+                lineCount, ct).ConfigureAwait(false);
+            if (!reopened) return;
+        }
 
         // 결재 문서 생성
-        await db.ExecuteAsync(new CommandDefinition(
+        else await db.ExecuteAsync(new CommandDefinition(
             """
             INSERT INTO approval_documents
               (approval_id, tenant_id, doc_type, ref_id, ref_no, title, amount,

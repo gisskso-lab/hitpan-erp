@@ -148,6 +148,28 @@ public class HrService : IHrService
     }
 
     /// <summary>
+    /// 20261229 결함 13 — 대신 넣을 수 있는 재직자 명단. 재직 · 계정 유무의 기준은
+    /// <c>EmployeeService.GetListAsync</c> 의 <c>IsLeaver</c> · <c>HasUserAccount</c> 와 같다.
+    /// </summary>
+    public async Task<List<AttendanceProxyCandidateDto>> GetProxyCandidatesAsync(string tenantId, CancellationToken ct = default)
+    {
+        await EnsureOpenAsync(ct);
+        return (await _db.QueryAsync<AttendanceProxyCandidateDto>(new CommandDefinition(
+            """
+            SELECT e.employee_id AS EmployeeId, e.emp_no AS EmpNo, e.emp_name AS EmpName, d.dept_name AS DeptName,
+                   CASE WHEN u.user_id IS NULL THEN 0 ELSE 1 END AS HasUserAccount
+            FROM employees e
+            LEFT JOIN departments d ON d.dept_id = e.dept_id AND d.tenant_id = e.tenant_id
+            LEFT JOIN users u ON u.user_id = e.user_id AND u.tenant_id = e.tenant_id AND u.is_deleted = 0 AND u.is_active = 1
+            WHERE e.tenant_id = @TenantId
+              AND e.is_active = 1 AND e.is_resigned = 0
+              AND (e.resign_date IS NULL OR e.resign_date > NOW(6))
+            ORDER BY e.emp_no
+            """,
+            new { TenantId = tenantId }, cancellationToken: ct))).ToList();
+    }
+
+    /// <summary>
     /// 🚨 <b>테넌트 격리 수문장</b>(헌법 #2). 대상 사원이 내 테넌트 소속일 때만 통과한다.
     /// </summary>
     /// <remarks>
@@ -237,17 +259,42 @@ public class HrService : IHrService
     /// 초과근무 승인/반려 (사장님 결재 2026-06-23 — 신청만 되고 승인 경로가 없던 워크플로우 끊김 봉합).
     /// status='pending' 일 때만 변경(멱등) — 이미 처리된 건은 무손상.
     /// </summary>
-    public async Task<bool> ApproveOvertimeAsync(string overtimeId, string tenantId, string action, CancellationToken ct = default)
+    /// <remarks>
+    /// 20261229 결함 21 — 결재관리에 올라간 결재 문서도 같은 거래에서 같은 결과로 닫는다. 차례는 결재 문서 → 초과근무다.
+    /// </remarks>
+    public async Task<bool> ApproveOvertimeAsync(string overtimeId, string tenantId, string action, CancellationToken ct = default,
+        string? actorEmployeeId = null, string? actorName = null)
     {
         await EnsureOpenAsync(ct);
         var status = action == "approved" ? "approved" : "rejected";
-        var affected = await _db.ExecuteAsync(new CommandDefinition(
-            """
-            UPDATE overtime SET status = @Status
-            WHERE overtime_id = @Id AND tenant_id = @TenantId AND status = 'pending'
-            """,
-            new { Id = overtimeId, TenantId = tenantId, Status = status }, cancellationToken: ct));
-        return affected > 0;
+        using var tx = _db.BeginTransaction();
+        try
+        {
+            await ApprovalLinkHelper.CloseLinkedAsync(_db, tx, tenantId, "overtime", overtimeId, status,
+                actorEmployeeId, actorName, comment: null, includeApproved: false, ct);
+
+            var affected = await _db.ExecuteAsync(new CommandDefinition(
+                """
+                UPDATE overtime SET status = @Status, approved_by = @Actor, approved_at = NOW(6), updated_at = NOW(6)
+                WHERE overtime_id = @Id AND tenant_id = @TenantId AND status = 'pending'
+                """,
+                new { Id = overtimeId, TenantId = tenantId, Status = status, Actor = actorEmployeeId },
+                transaction: tx, cancellationToken: ct));
+            if (affected == 0)
+            {
+                tx.Rollback();
+                return false;   // 없거나 이미 처리됨 — 결재 문서도 그대로 둔다
+            }
+
+            tx.Commit();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Trace.TraceWarning($"[HrService] 초과근무 {status} 실패: {ex.Message}");
+            if (tx.Connection is not null) tx.Rollback();
+            throw;
+        }
     }
 
     // ═══ HR 경비신청 ═══
@@ -357,7 +404,7 @@ public class HrService : IHrService
         var created = await _db.ExecuteScalarAsync<int>(new CommandDefinition(
             """
             SELECT COUNT(*) FROM approval_documents
-            WHERE tenant_id = @TenantId AND doc_type = 'expense' AND ref_id = @RefId
+            WHERE tenant_id = @TenantId AND doc_type = 'expense' AND ref_id = @RefId AND status = 'pending'
             """,
             new { TenantId = tenantId, RefId = requestId }, cancellationToken: ct));
 

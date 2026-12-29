@@ -1,6 +1,17 @@
 namespace HitPan.Application.DTOs.Employee;
 
 // ── 출퇴근 ──
+
+/// <summary>20261229 결함 13 — 근태 대리입력에서 고를 직원 한 명. 연락처 · 급여 · 연차는 싣지 않는다.</summary>
+public sealed class AttendanceProxyCandidateDto
+{
+    public string EmployeeId { get; set; } = string.Empty;
+    public string EmpNo { get; set; } = string.Empty;
+    public string EmpName { get; set; } = string.Empty;
+    public string? DeptName { get; set; }
+    public bool HasUserAccount { get; set; }
+}
+
 public class AttendanceDto
 {
     public string AttendanceId { get; set; } = string.Empty;

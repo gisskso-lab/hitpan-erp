@@ -157,7 +157,8 @@ else
         StateHasChanged();
         try
         {
-            _slips = await PayrollSvc.GetSlipsAsync(_year, _month);
+            // 결함 11 — 이 화면은 누가 열어도 내 것만(전 직원은 「회계 › 급여관리」).
+            _slips = await PayrollSvc.GetMySlipsAsync(_year, _month);
         }
         finally
         {

@@ -40,6 +40,13 @@ public sealed class HrClientService(HttpClient http)
     //    대리입력은 실패 사유가 갈린다 — 권한이 없는 것(403)과 이미 출근한 것(400)은
     //    사용자가 해야 할 일이 다르다. 그래서 여기서는 서버 메시지를 살려서 넘긴다.
 
+    /// <summary>20261229 결함 13 — 대신 넣을 직원 명단. 못 받으면 null(「0명」과 다르다).</summary>
+    public async Task<List<AttendanceProxyCandidateModel>?> GetProxyCandidatesAsync(CancellationToken ct = default)
+    {
+        try { return await http.GetFromJsonAsync<List<AttendanceProxyCandidateModel>>("api/hr/attendance/proxy/candidates", ct) ?? new(); }
+        catch (Exception ex) { LogFailure(nameof(GetProxyCandidatesAsync), ex); return null; }
+    }
+
     /// <summary>대리 출근. 성공 여부와 함께 <b>서버가 준 사유</b>를 돌려준다.</summary>
     public async Task<(bool Ok, string Message)> CheckInProxyAsync(string employeeId, string? memo, CancellationToken ct = default)
         => await PostProxyAsync("api/hr/attendance/proxy/check-in", new { employeeId, memo }, ct);

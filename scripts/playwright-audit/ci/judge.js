@@ -183,6 +183,9 @@ const EXPECT_S3_ROWS = [
   ['K35-S3-13', 'S3', 'owner-item-bom', 'chromium'], // 대표 상품 목록 · BOM 목록 그대로
   ['K35-S3-13', 'S3', 'staff-item-view', 'chromium'], // 「상품마스터」 조회만 켠 직원 → 상품 목록 403 0 · BOM 화면은 권한 글
   ['K35-S3-13', 'S3', 'staff-item-update', 'chromium'], // 「상품마스터」 수정만 켠 직원 → 상품 상세 대신 목록 · 저장 요청 0
+  // 20261229 (결함 10) — 같은 K 본문에 2 더함(28 → 30 · 판정기 53 → 55) · 선택 키 0 · N4 0. 자체시험 따로 적은 목록 · K-C22k 수 같은 커밋에서.
+  ['K35-S3-14', 'S3', 'staff-no-permission', 'chromium'], // 권한 0 직원 · 대표 화면 주소 열 + 사원관리 → 안내 한 장 · 주소 그대로 · 왼쪽 메뉴 그대로
+  ['K35-S3-14', 'S3', 'staff-employees-view', 'chromium'], // 「인사」 조회만 켠 직원 · 사원관리 → 목록 보임 · 대표 전용 단추 0 · 403 0
 ];
 // ⬛ [낡은 줄 · K 연결 1~3차] const EXPECT_G = EXPECT_G_ROWS.map(([id, g, p, browser]) => rowKey({ scope: 'K', id, g, path: p, browser }));
 // ⬛ [낡은 줄 · 쿨타임 화면 실측 3] const EXPECT_G = [...EXPECT_G_ROWS, ...EXPECT_CT_ROWS].map(([id, g, p, browser]) => rowKey({ scope: 'K', id, g, path: p, browser }));

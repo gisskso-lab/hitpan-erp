@@ -198,6 +198,8 @@ public partial class EmployeePage : ComponentBase
         try
         {
             _loading = true;
+            await LoadAccessAsync().ConfigureAwait(false);
+            if (_canOpen != true) return;   // 결함 10 — 권한이 없으면 안내만 그리고 아무것도 부르지 않는다
             await ReloadAllAsync().ConfigureAwait(false);
             // 20261005작5 §5-4 — 「직원 계정 관리」 단계([계정 만들기]·[직원계정 화면으로] 노출). EmployeePage.AccountLink.cs
             await LoadAccountLinkLevelAsync().ConfigureAwait(false);
@@ -246,6 +248,8 @@ public partial class EmployeePage : ComponentBase
         //   ⚠️ 인자를 안 넘기면 늘 재직자만 와서 **스위치를 켜도 아무 일이 안 일어난다.**
         //     서버·DTO 를 다 뚫어놓고 이 한 줄을 안 바꾸면 사용자 눈엔 안 고쳐진 것이다.
         _employees = await EmployeeSvc.GetListAsync(_includeResigned).ConfigureAwait(false);
+        // 결함 10 — 아래 넷(선택지 · 권한 목록 · 한 사람 상세)은 대표가 고칠 때만 쓴다. 「인사」 조회 직원은 목록까지만.
+        if (!_isOwner) return;
         // 봉합 (2026-06-22, 10차 P1-1): 부서 선택지 로드 (읽기 전용 마스터).
         _departments = await EmployeeSvc.GetDepartmentsAsync().ConfigureAwait(false);
         // 작(2026-08-13) 단계4: 직급 선택지 로드.
@@ -635,20 +639,8 @@ public partial class EmployeePage : ComponentBase
             return;
         }
 
-        var menuSeed = new (string Code, string Name)[]
-        {
-            ("DASHBOARD", "대시보드"),
-            // ⬛ [옛 코드 · 20261227 고침] ("ITEM_MASTER", "상품마스터"), — 서버 MenuList 의 코드와 같게(DC-753)
-            ("ITEM", "상품마스터"),
-            ("PARTNER_MASTER", "업체마스터"),
-            ("QUOTATION", "견적서"),
-            ("SALES_ORDER", "수주서"),
-            ("DELIVERY", "거래명세서"),
-            ("PURCHASE_ORDER", "발주서"),
-            ("PURCHASE_RECEIPT", "매입명세서"),
-            ("STOCK", "재고현황"),
-            ("ACCOUNTING", "회계")
-        };
+        // 20261229 결함 11 — 권한 설정 화면의 목록을 그대로 쓴다(종전엔 여기 따로 적은 열 줄 가운데 켜도 안 먹는 줄이 있었다).
+        var menuSeed = PermissionPage.VisibleMenus;
 
         var existing = user.Permissions.ToDictionary(x => x.MenuCode, StringComparer.OrdinalIgnoreCase);
         var normalized = new List<MenuPermissionModel>();

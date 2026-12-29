@@ -705,19 +705,7 @@
                     Memo = _draft.Memo,
                     Items = _draft.Lines
                         .Where(x => !x.IsPlaceholder)
-                        .Select(x => new DeliveryItemDto
-                        {
-                            ItemId = x.ItemId,
-                            ItemName = x.ItemName,
-                            Spec = x.Spec,
-                            Unit = x.Unit,
-                            Qty = x.Qty,
-                            UnitPrice = x.UnitPrice,
-                            Amount = x.Amount,
-                            VatAmount = x.VatAmount,
-                            Memo = x.Note,
-                            RowNo = x.RowNo
-                        }).ToList()
+                        .Select(x => x.ToUpdateItem()).ToList()
                 };
 
                 // ⬛ [낡은 줄 · 20261225 고침] var ok = await DeliveryService.UpdateAsync(_draft.Id, req); — 막힌 까닭이 화면에 안 갔다(DF-E-200-⑵).
@@ -1044,14 +1032,14 @@
         var persisted = !string.IsNullOrWhiteSpace(_draft.DocumentNumber);
         if (persisted)
         {
-            var ok = await DeliveryService.DeleteAsync(_draft.Id!);
-            if (ok)
+            var deleted = await DeliveryService.DeleteWithMessageAsync(_draft.Id!);
+            if (deleted.Success)
             {
                 Snackbar.Add("삭제되었습니다.", Severity.Success);
             }
             else
             {
-                Snackbar.Add("삭제 실패.", Severity.Error);
+                Snackbar.Add($"삭제하지 못했습니다. {deleted.Error}", Severity.Error);
                 return;
             }
         }
@@ -1083,9 +1071,8 @@
             $"문서번호: {_draft.DocumentNumber}\n" +
             $"품목 수: {itemCount}개 · 총 수량: {totalQty:N1}\n" +
             $"취소 금액: {totalAmount:N0}원\n\n" +
-            $"→ 재고 {totalQty:N1}개 복귀\n" +
-            $"→ 수금 {totalAmount:N0}원 자동 무효화\n" +
-            $"→ 거래처 잔액 재계산\n\n" +
+            // 20261229 결함 32 — 수금은 저절로 꺼지지 않는다. 있으면 취소가 막힌다.
+            "재고와 매출을 되돌립니다. 수금이나 반품이 있으면 취소되지 않습니다.\n\n" +
             $"이 작업은 되돌릴 수 없습니다. 진행하시겠습니까?",
             yesText: "매출취소 진행", cancelText: "닫기");
         if (confirm != true) return;
@@ -1125,6 +1112,8 @@
         ClearOpenedSalesReturnForPrint();
         _draft.DocumentNumber = null;
         _draft.SalesDate = DateTime.Today;
+        // 20261229 결함 33 — 복사본은 새 전표라 원본의 줄 번호를 갖지 않는다.
+        foreach (var line in _draft.Lines) line.DeliveryItemId = null;
         _isNew = true;
         _hasUnsavedChanges = true;
         RefreshWorkflow();
@@ -1414,20 +1403,7 @@
         var lines = detail.Items.Count > 0
             ? detail.Items
                 .OrderBy(x => x.RowNo)
-                .Select((x, i) => new DeliveryLineModel
-                {
-                    ItemId = x.ItemId,
-                    No = x.RowNo > 0 ? x.RowNo : i + 1,
-                    IsPlaceholder = false,
-                    ItemName = x.ItemName,
-                    Spec = x.Spec ?? "",
-                    Unit = string.IsNullOrEmpty(x.Unit) ? "EA" : x.Unit!,
-                    Quantity = x.Qty,
-                    UnitPrice = x.UnitPrice,
-                    Note = x.Memo ?? "",
-                    Warehouse = "",
-                    LineAssignee = ""
-                }).ToList()
+                .Select((x, i) => DeliveryLineModel.FromDetail(x, x.RowNo > 0 ? x.RowNo : i + 1)).ToList()
             : new List<DeliveryLineModel> { new() { No = 1, IsPlaceholder = true } };
 
         for (var i = 0; i < lines.Count; i++)

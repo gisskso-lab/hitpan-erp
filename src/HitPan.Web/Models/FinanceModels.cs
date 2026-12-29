@@ -175,6 +175,30 @@ public class UpdateAccountModel
     public int SortOrder { get; set; }
 }
 
+/// <summary>결재는 끝났는데 업무에 안 이어진 옛 자료(20261229 결함 17).</summary>
+public class ApprovalGapReportModel
+{
+    public List<ApprovalGapExpenseModel> Expenses { get; set; } = new();
+    public List<ApprovalGapPayslipModel> Payslips { get; set; } = new();
+}
+
+public class ApprovalGapExpenseModel
+{
+    public string ExpenseId { get; set; } = string.Empty;
+    public DateTime ExpenseDate { get; set; }
+    public string EmployeeName { get; set; } = string.Empty;
+    public string? Category { get; set; }
+    public string? Description { get; set; }
+    public decimal Amount { get; set; }
+}
+
+public class ApprovalGapPayslipModel
+{
+    public int PayYear { get; set; }
+    public int PayMonth { get; set; }
+    public string EmployeeName { get; set; } = string.Empty;
+}
+
 // ── 정합성 검사 (20260827작8 W4) ──
 // 🔴 서버 DataIntegrityReport 수신용. Score 는 의도적으로 담지 않는다 —
 //    화면에 점수를 띄우면 "92점" 이 "8건 틀림" 을 가린다(헌법 #32).

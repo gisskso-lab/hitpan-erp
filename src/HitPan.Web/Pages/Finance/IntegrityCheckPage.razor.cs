@@ -23,7 +23,9 @@ namespace HitPan.Web.Pages.Finance;
 public partial class IntegrityCheckPage : ComponentBase
 {
     private IntegrityReportModel? _report;
+    private ApprovalGapReportModel? _gaps;
     private bool _loading;
+    private bool _posting;
     private int _failCount;
     private int _warnCount;
 
@@ -65,6 +67,11 @@ public partial class IntegrityCheckPage : ComponentBase
 
             _report = await resp.Content.ReadFromJsonAsync<IntegrityReportModel>();
 
+            using (var gapResp = await Http.GetAsync("api/finance/approval-gaps"))
+            {
+                _gaps = gapResp.IsSuccessStatusCode ? await gapResp.Content.ReadFromJsonAsync<ApprovalGapReportModel>() : null;
+            }
+
             // 🔴 서버의 PassCount/FailCount 를 그대로 쓰지 않는다.
             //    서버는 WARN 을 pass 에도 fail 에도 안 넣어 합이 총계와 안 맞는다.
             //    화면에서 직접 센다 — 숫자가 안 맞으면 사장님이 화면을 못 믿는다.
@@ -80,6 +87,33 @@ public partial class IntegrityCheckPage : ComponentBase
         {
             _loading = false;
         }
+    }
+
+    /// <summary>승인됐는데 장부에 없는 경비를 장부에 적는다. 마감한 달이면 서버가 까닭을 알려 준다.</summary>
+    private async Task PostExpenseAsync(ApprovalGapExpenseModel item)
+    {
+        if (_posting) return;
+        _posting = true;
+        try
+        {
+            using var resp = await Http.PostAsync($"api/finance/expenses/{Uri.EscapeDataString(item.ExpenseId)}/post-journal", null);
+            if (!resp.IsSuccessStatusCode)
+            {
+                Snackbar.Add(ApiErrorText.Extract(await resp.Content.ReadAsStringAsync(), (int)resp.StatusCode), Severity.Error);
+                return;
+            }
+            Snackbar.Add("장부에 반영했습니다.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"장부에 반영하지 못했습니다 — {ex.Message}", Severity.Error);
+            return;
+        }
+        finally
+        {
+            _posting = false;
+        }
+        await RunAsync();
     }
 
     private static int Rank(string? status) => (status ?? string.Empty).ToUpperInvariant() switch

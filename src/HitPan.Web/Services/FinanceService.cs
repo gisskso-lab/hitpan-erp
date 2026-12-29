@@ -70,6 +70,23 @@ public sealed class FinanceClientService(HttpClient http)
         catch { return false; }
     }
 
+    /// <summary>경비 승인 · 반려. 안 되면 서버가 알려 준 까닭을 함께 돌려준다(20261229 결함 17).</summary>
+    public async Task<(bool Ok, string? Message)> ProcessExpenseDetailedAsync(string id, string action, string? reason = null, CancellationToken ct = default)
+    {
+        try
+        {
+            using var r = await http.PostAsJsonAsync($"api/finance/expenses/{Uri.EscapeDataString(id)}/process", new { action, reason }, ct);
+            return r.IsSuccessStatusCode
+                ? (true, null)
+                : (false, ApiErrorText.Extract(await r.Content.ReadAsStringAsync(ct), (int)r.StatusCode));
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[FinanceService.ProcessExpenseDetailedAsync] {ex.GetType().Name}: {ex.Message}");
+            return (false, ApiErrorText.ServerUnreachableText);
+        }
+    }
+
     // 손익현황
     public async Task<List<ProfitSummaryModel>> GetProfitAsync(int? year = null, CancellationToken ct = default)
     {

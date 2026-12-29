@@ -53,6 +53,7 @@ public sealed class EmailController : HitPanControllerBase
     public async Task<IActionResult> Send([FromBody] SendDocumentEmailRequest req, CancellationToken ct)
     {
         if (EnsureTenant() is { } err) return err;
+        if (RejectPayslip(req.DocumentType) is { } rejected) return rejected; // 98-가 권한 확인
         var resp = await _email.SendDocumentAsync(TenantId!, UserId, req, ct).ConfigureAwait(false);
         return Ok(resp);
     }
