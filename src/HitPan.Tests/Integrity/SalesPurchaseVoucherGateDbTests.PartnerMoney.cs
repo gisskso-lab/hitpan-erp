@@ -188,6 +188,33 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         Assert.Equal((1m, 6_000m, 6_000m), (Convert.ToDecimal(row["OpenInvoices"]), Convert.ToDecimal(row["Bucket31_60"]), Convert.ToDecimal(row["TotalUnpaid"])));
     }
 
+    [Theory(DisplayName = "결함 55 이월회사_업체셋 — 이월이 받을 돈 · 반대 부호 · 없음인 업체마다의 합이 모든 자리에서 같음(받을 돈 · 줄 돈)")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Legacy_ThreePartners(bool receivable)
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(Legacy_ThreePartners));
+        if (w is null) return;
+        foreach (var (name, partner, want) in await w.SeedLegacyThreeAsync(receivable))
+        {
+            var got = await w.PartnerPlacesAsync(receivable, partner);
+            Assert.True(got.All(x => x.Value == want), $"{name}: {want:N0} 이어야 하는데 — {string.Join(" / ", got.Select(x => $"{x.Key} {x.Value:N0}"))}");
+        }
+        Assert.Equal(13_180m, await w.CompanyTotalAsync(receivable));
+    }
+
+    [Theory(DisplayName = "결함 55 회사합_업체합의합 — 대시보드 값이 업체마다의 합을 다 더한 값과 같고, 전표가 없는 회사는 0")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CompanyTotal_EqualsPartnerSum(bool receivable)
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(CompanyTotal_EqualsPartnerSum));
+        if (w is null) return;
+        Assert.Equal((0m, 0m), (await w.CompanyTotalAsync(receivable), await w.PartnerSumAsync(receivable)));
+        await w.SeedLegacyThreeAsync(receivable);
+        Assert.Equal(await w.PartnerSumAsync(receivable), await w.CompanyTotalAsync(receivable));
+    }
+
     // ── 결함 56 저장된 업체 잔액 ────────────────────────────────────
 
     [Fact(DisplayName = "결함 56 판매확정_잔액_한번만_부가세포함 · 전액수금뒤_0 · 반품확정_취소_제자리 — 커밋 뒤 알림까지 진짜로 돌린다")]
@@ -356,6 +383,102 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
             return doc;
         }
 
+        /// <summary>
+        /// 이월 있는 회사의 업체 셋(판정 9 시험 1). 이관 명세서에 붙인 수금은 등록 화면이 막으므로 표에 바로 넣는다.
+        /// 줄 돈은 같은 금액을 매입 · 지급 · 매입반품으로, 이월은 부호만 뒤집어 넣어 기대값이 같다.
+        /// </summary>
+        public async Task<(string Name, string Partner, decimal Want)[]> SeedLegacyThreeAsync(bool receivable)
+        {
+            var (a, b, c) = (await NewPartnerAsync("가"), await NewPartnerAsync("나"), await NewPartnerAsync("다"));
+            var sign = receivable ? 1m : -1m;
+            await LegacyAsync(a, sign * 10_000m);
+            await LegacyAsync(b, sign * -8_000m);
+            var byDoc = receivable ? "sales_delivery" : "purchase";
+
+            await RawDocAsync(receivable, a, 11_000m, migrated: false);
+            var oldA = await RawDocAsync(receivable, a, 5_500m, migrated: true);
+            await RawMoneyAsync(receivable, a, 3_000m, byDoc, oldA, migrated: true);
+            await RawMoneyAsync(receivable, a, 4_000m, LegacyBalanceMatching.RefType, a);
+            await RawMoneyAsync(receivable, a, 1_000m, byDoc, oldA);
+            await RawReturnAsync(receivable, a, oldA, 1_100m);
+            await RawMoneyAsync(receivable, a, 500m, receivable ? null : byDoc, null);
+
+            await RawMoneyAsync(receivable, b, 700m, byDoc, await RawDocAsync(receivable, b, 3_300m, migrated: true));
+
+            var oldC = await RawDocAsync(receivable, c, 2_200m, migrated: true);
+            await RawMoneyAsync(receivable, c, 300m, byDoc, oldC);
+            await RawReturnAsync(receivable, c, oldC, 220m);
+            return [("가(이월 있음)", a, 14_400m), ("나(이월 반대 부호)", b, -700m), ("다(이월 줄 없음)", c, -520m)];
+        }
+
+        /// <summary>업체 하나의 합을 읽는 자리들. 업체 삭제 검사는 0 아래를 0으로 보이므로 0보다 클 때만 넣는다.</summary>
+        public async Task<Dictionary<string, decimal>> PartnerPlacesAsync(bool receivable, string partner)
+        {
+            var got = new Dictionary<string, decimal>
+            {
+                ["수금 · 지급 관리"] = receivable
+                    ? (await Money.GetReceivablesAsync(T)).Summary.Single(s => s.PartnerId == partner).Outstanding
+                    : (await Money.GetPayablesAsync(T)).Summary.Single(s => s.PartnerId == partner).Outstanding,
+            };
+            var (partners, scope) = Partners();
+            await using (scope)
+            {
+                var balance = (await partners.GetBalanceAsync(partner))!;
+                got["잔액 조회"] = receivable ? balance.ReceivableBalance : balance.PayableBalance;
+                if (receivable) got["업체 목록"] = (await partners.GetPartnerListAsync(T, canSeeBalance: true)).Single(p => p.PartnerId == partner).Balance!.Value;
+            }
+            var check = await PartnerOutstanding.GetAsync(Db, null, T, partner);
+            if (got["잔액 조회"] > 0m) got["업체 삭제 검사"] = receivable ? check.Receivable : check.Payable;
+            return got;
+        }
+
+        public async Task<decimal> CompanyTotalAsync(bool receivable)
+        {
+            var dash = await DashboardAsync();
+            return receivable ? dash.UnpaidReceivable : dash.UnpaidPayable;
+        }
+
+        public async Task<decimal> PartnerSumAsync(bool receivable) => receivable
+            ? (await Money.GetReceivablesAsync(T)).Summary.Sum(s => s.Outstanding)
+            : (await Money.GetPayablesAsync(T)).Summary.Sum(s => s.Outstanding);
+
+        private async Task<string> NewPartnerAsync(string name)
+        {
+            var id = Guid.NewGuid().ToString();
+            await Db.ExecuteAsync("""
+                INSERT INTO partners (partner_id, tenant_id, partner_code, partner_name, partner_type, is_active, created_at, updated_at)
+                VALUES (@Id, @T, @Name, @Name, 'both', 1, NOW(6), NOW(6))
+                """, new { Id = id, T, Name = name });
+            return id;
+        }
+
+        private async Task<string> RawDocAsync(bool receivable, string partner, decimal gross, bool migrated)
+        {
+            var id = Guid.NewGuid().ToString();
+            var (table, prefix, extraCol, extraVal) = receivable ? ("sales_deliveries", "delivery", ", updated_at", ", NOW(6)") : ("purchase_receipts", "receipt", "", "");
+            await Db.ExecuteAsync($"""
+                INSERT INTO {table} ({prefix}_id, tenant_id, {prefix}_no, partner_id, {prefix}_date, source_type, source_id, status, total_amount, vat_amount, created_at{extraCol})
+                VALUES (@Id, @T, @No, @P, @Day, @Src, @SrcId, 'confirmed', @G / 1.1, @G / 11, NOW(6){extraVal})
+                """, new { Id = id, T, No = $"원-{++_no}", P = partner, Day, Src = migrated ? "migration" : "direct", SrcId = migrated ? id : null, G = gross });
+            return id;
+        }
+
+        private Task RawMoneyAsync(bool receivable, string partner, decimal amount, string? type, string? refId, bool migrated = false) => Db.ExecuteAsync(receivable
+            ? "INSERT INTO collections (collection_id, tenant_id, partner_id, collection_date, amount, ref_doc_type, ref_doc_id, source_type) VALUES (UUID(), @T, @P, @Day, @A, @Type, @Ref, @Src)"
+            : "INSERT INTO payments (payment_id, tenant_id, partner_id, payment_date, amount, payment_type, ref_order_id, source_type) VALUES (UUID(), @T, @P, @Day, @A, @Type, @Ref, @Src)",
+            new { T, P = partner, Day, A = amount, Type = type, Ref = refId, Src = migrated ? "migration" : null });
+
+        private async Task RawReturnAsync(bool receivable, string partner, string doc, decimal gross)
+        {
+            var (table, col) = receivable ? ("sales_return", "delivery_id") : ("purchase_return", "receipt_id");
+            await Db.ExecuteAsync($"""
+                INSERT INTO {table}s (return_id, tenant_id, return_no, {col}, partner_id, return_date, status, total_amount, vat_amount)
+                VALUES (@Id, @T, @No, @Doc, @P, @Day, 'confirmed', @G / 1.1, @G / 11);
+                INSERT INTO {table}_items (return_item_id, return_id, tenant_id, item_id, qty, unit_price, supply_amount, vat_amount)
+                VALUES (UUID(), @Id, @T, @Item, 1, @G / 1.1, @G / 1.1, @G / 11);
+                """, new { Id = Guid.NewGuid().ToString(), T, No = $"반-{++_no}", Doc = doc, P = partner, Day, G = gross, Item = await ItemAsync() });
+        }
+
         public Task<(decimal, decimal, decimal, decimal)> StoredAsync(string? partner = null) => Db.QuerySingleAsync<(decimal, decimal, decimal, decimal)>(
             "SELECT total_sales, total_receipt, total_purchase, total_payment FROM partner_balance WHERE tenant_id = @T AND partner_id = @P", new { T, P = partner ?? Partner });
 
@@ -363,9 +486,11 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
 
         public Task<long> TrailCountAsync() => Db.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM audit_trail WHERE tenant_id = @T AND action_type = 'db159_balance_recalc'", new { T });
 
-        public async Task<(string Status, string? Detail)> BalanceCheckAsync()
+        public Task<(string Status, string? Detail)> BalanceCheckAsync() => CheckAsync("업체 잔액이 전표와 다름");
+
+        private async Task<(string Status, string? Detail)> CheckAsync(string name)
         {
-            var row = (await Finance.CheckIntegrityAsync(T)).Items.Single(i => i.CheckName == "업체 잔액이 전표와 다름");
+            var row = (await Finance.CheckIntegrityAsync(T)).Items.Single(i => i.CheckName == name);
             return (row.Status, row.Detail);
         }
 
@@ -398,6 +523,7 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
             var screen = await Money.GetReceivablesAsync(T);
             Assert.All(screen.Documents, d => Assert.Equal(d.Outstanding, d.TotalWithVat - d.Returned - d.Collected));   // 화면의 칸끼리 셈이 맞는다
             var row = screen.Summary.SingleOrDefault();
+            Assert.True((row?.Unassigned ?? 0m) <= 0m, $"{step} 뒤 전표에 안 붙은 몫이 {row?.Unassigned:N0} — 0보다 크면 업체 합이 덜 빠진 것이다");
             got["수금 관리"] = row?.Outstanding ?? 0m;
             got["수금 관리 목록 + 안 정한 몫 + 이월"] = screen.Documents.Sum(d => d.Outstanding) + (row?.Unassigned ?? 0m) + screen.LegacyBalances.Sum(l => l.RemainingAmount);
             got["안 정한 몫(견줄 값에 맞춤)"] = want - unassigned + (row?.Unassigned ?? 0m);
@@ -427,6 +553,7 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
             var screen = await Money.GetPayablesAsync(T);
             Assert.All(screen.Documents, d => Assert.Equal(d.Outstanding, d.TotalWithVat - d.Returned - d.Paid));
             var row = screen.Summary.SingleOrDefault();
+            Assert.True((row?.Unassigned ?? 0m) <= 0m, $"{step} 뒤 전표에 안 붙은 몫이 {row?.Unassigned:N0} — 0보다 크면 업체 합이 덜 빠진 것이다");
             got["지급 관리"] = row?.Outstanding ?? 0m;
             got["지급 관리 목록 + 안 정한 몫 + 이월"] = screen.Documents.Sum(d => d.Outstanding) + (row?.Unassigned ?? 0m) + screen.LegacyBalances.Sum(l => l.RemainingAmount);
             got["안 정한 몫(견줄 값에 맞춤)"] = want - unassigned + (row?.Unassigned ?? 0m);
