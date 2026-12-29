@@ -6,11 +6,21 @@ namespace HitPan.Web.Helpers;
 public static class StaffViewRule
 {
     /// <summary>
-    /// 사원관리를 보여 줄까(결함 10). 대표 또는 「인사」 조회 — 서버 <c>EmployeeController.GetList</c> 의 문과 같다.
+    /// 사원관리를 보여 줄까(결함 10). 대표이거나 「인사」 · 「연차 부여」 조회 가운데 하나가 있으면 연다.
+    /// 어느 탭을 그릴지는 <see cref="ShowStaffList"/> · <see cref="ShowLeaveGrant"/> 가 따로 정한다.
     /// <c>null</c> = 권한을 못 읽음(「없음」과 다르다 — 다시 시도를 보인다).
     /// </summary>
     public static bool? CanOpenEmployeePage(bool isOwner, UsersLevelModel? me) =>
-        isOwner ? true : UsersLevelModel.CanViewOrUnknown(me, "HR");
+        !isOwner && UsersLevelModel.CanViewOrUnknown(me, "HR") is null ? null
+        : ShowStaffList(isOwner, me) || ShowLeaveGrant(isOwner, me);
+
+    /// <summary>「사원 목록」 탭 — 대표 또는 「인사」 조회. 서버 <c>EmployeeController.GetList</c> 의 문과 같다. 못 읽었으면 안 그린다.</summary>
+    public static bool ShowStaffList(bool isOwner, UsersLevelModel? me) =>
+        isOwner || UsersLevelModel.CanViewOrUnknown(me, "HR") == true;
+
+    /// <summary>「연차 부여」 탭 — 대표 또는 그 권한의 조회. 서버 <c>AnnualLeaveController</c> 의 문과 같다. 못 읽었으면 안 그린다.</summary>
+    public static bool ShowLeaveGrant(bool isOwner, UsersLevelModel? me) =>
+        isOwner || UsersLevelModel.CanViewOrUnknown(me, "ANNUAL_LEAVE_GRANT") == true;
 
     /// <summary>하루 보기 연차 칸의 안내(결함 2). 대표는 전부 보므로 없다.</summary>
     public static string? LeaveNote(bool isOwner) =>

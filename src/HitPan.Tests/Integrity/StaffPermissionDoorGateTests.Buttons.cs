@@ -106,18 +106,65 @@ public sealed partial class StaffPermissionDoorGateTests
         Assert.Contains("필요하면 대표님께 권한을 요청하세요.", text, StringComparison.Ordinal);
     }
 
-    [Theory(DisplayName = "결함 10 🔴 사원관리를 여는 사람 — 대표와 「인사」 조회 · 권한을 못 읽으면 「없음」이 아니라 다시 시도")]
-    [InlineData(true, null, true)]
-    [InlineData(false, "{\"viewMenus\":[\"HR\"]}", true)]
-    [InlineData(false, "{\"viewMenus\":[]}", false)]
-    [InlineData(false, "{\"viewMenus\":[\"ANNUAL_LEAVE_GRANT\"]}", false)]
-    [InlineData(false, "{\"viewMenus\":null}", null)]
-    [InlineData(false, null, null)]
-    public void 사원관리를_여는_사람(bool isOwner, string? json, bool? expected)
+    /// <param name="staff">「사원 목록」 탭을 그리나.</param>
+    /// <param name="leave">「연차 부여」 탭을 그리나.</param>
+    [Theory(DisplayName = "결함 10 🔴 사원관리를 여는 사람과 그리는 탭 — 대표는 둘 다 · 「인사」 조회는 사원 목록 · 「연차 부여」 조회는 그 탭만 · 둘 다 없으면 막힘 · 못 읽으면 다시 시도")]
+    [InlineData(true, null, true, true, true)]
+    [InlineData(false, "{\"viewMenus\":[\"HR\"]}", true, true, false)]
+    [InlineData(false, "{\"viewMenus\":[]}", false, false, false)]
+    // ⬛ [낡은 기대값 · 검증 지적] ANNUAL_LEAVE_GRANT 만 → false
+    [InlineData(false, "{\"viewMenus\":[\"ANNUAL_LEAVE_GRANT\"]}", true, false, true)]
+    [InlineData(false, "{\"viewMenus\":[\"HR\",\"ANNUAL_LEAVE_GRANT\"]}", true, true, true)]
+    [InlineData(false, "{\"viewMenus\":[\"HR_PROXY\",\"RESIGNATION\"]}", false, false, false)]
+    [InlineData(false, "{\"viewMenus\":null}", null, false, false)]
+    [InlineData(false, null, null, false, false)]
+    public void 사원관리를_여는_사람(bool isOwner, string? json, bool? expected, bool staff, bool leave)
     {
         var web = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
         var me = json is null ? null : System.Text.Json.JsonSerializer.Deserialize<HitPan.Web.Services.UsersLevelModel>(json, web);
         Assert.Equal(expected, HitPan.Web.Helpers.StaffViewRule.CanOpenEmployeePage(isOwner, me));
+        Assert.Equal(staff, HitPan.Web.Helpers.StaffViewRule.ShowStaffList(isOwner, me));
+        Assert.Equal(leave, HitPan.Web.Helpers.StaffViewRule.ShowLeaveGrant(isOwner, me));
+    }
+
+    [Fact(DisplayName = "결함 10 🔴 「연차 부여」만 켠 직원 — 사원 목록 탭과 사원 자료 읽기는 「인사」 조건 안 · 연차 부여 탭은 그 밖")]
+    public void 사원관리_연차부여만_켠_직원()
+    {
+        var page = WebText("Pages", "Settings", "EmployeePage.razor");
+        var staffTab = page.IndexOf("<MudTabPanel Text=\"사원 목록\"", StringComparison.Ordinal);
+        var leaveTab = page.IndexOf("<MudTabPanel Text=\"연차 부여\"", StringComparison.Ordinal);
+        Assert.True(staffTab > 0 && leaveTab > staffTab);
+        Assert.Contains("_canSeeStaff", EnclosingConditions(page, staffTab));
+        var leaveIfs = EnclosingConditions(page, leaveTab);
+        Assert.Contains("_canGrantLeave", leaveIfs);
+        Assert.DoesNotContain("_canSeeStaff", leaveIfs);
+
+        var link = WebText("Pages", "Settings", "EmployeePage.AccountLink.cs");
+        Assert.Contains("_canSeeStaff = HitPan.Web.Helpers.StaffViewRule.ShowStaffList(_isOwner, me);", link, StringComparison.Ordinal);
+        Assert.Contains("_canGrantLeave = HitPan.Web.Helpers.StaffViewRule.ShowLeaveGrant(_isOwner, me);", link, StringComparison.Ordinal);
+
+        var code = WebText("Pages", "Settings", "EmployeePage.razor.cs");
+        var init = code[code.IndexOf("protected override async Task OnInitializedAsync()", StringComparison.Ordinal)..];
+        var stop = init.IndexOf("if (!_canSeeStaff) return;", StringComparison.Ordinal);
+        Assert.True(stop > 0 && stop < init.IndexOf("ReloadAllAsync()", StringComparison.Ordinal), "사원 자료는 「인사」 조회가 있을 때만 읽는다.");
+    }
+
+    [Fact(DisplayName = "결함 10 (지킴) 「연차 부여」만 켠 직원 — 그 탭이 부르는 서버 입구만 열리고 사원 목록 · 사원 상세는 막힌 그대로")]
+    public async Task 연차부여_탭의_서버_입구()
+    {
+        using var host = await StartHostAsync();
+        using var client = host.GetTestClient();
+        const string view = OnlyPrefix + "ANNUAL_LEAVE_GRANT:view";
+        const string both = view + "+ANNUAL_LEAVE_GRANT:update";
+        foreach (var role in new[] { "TenantAdmin", "hr_manager", "User" })
+        {
+            foreach (var url in new[] { "/api/annual-leave/suggest?year=2026", "/api/annual-leave/grants", "/api/annual-leave/policies" })
+                Assert.Equal(DoorPassedStatus, await CallAsync(client, "GET", url, view, role));
+            Assert.Equal(403, await CallAsync(client, "POST", "/api/annual-leave/confirm", view, role));
+            Assert.Equal(DoorPassedStatus, await CallAsync(client, "POST", "/api/annual-leave/confirm", both, role));
+            foreach (var url in new[] { "/api/employees", "/api/employees/x1", "/api/permissions" })
+                Assert.Equal(403, await CallAsync(client, "GET", url, both, role));
+        }
     }
 
     [Fact(DisplayName = "결함 10 🔴 사원관리 — 역할로 막지 않음 · 대표 전용 읽기는 대표일 때만 · 대표 전용 단추는 모두 대표 조건 안")]

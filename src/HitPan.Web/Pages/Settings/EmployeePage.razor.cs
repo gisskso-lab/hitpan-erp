@@ -200,6 +200,7 @@ public partial class EmployeePage : ComponentBase
             _loading = true;
             await LoadAccessAsync().ConfigureAwait(false);
             if (_canOpen != true) return;   // 결함 10 — 권한이 없으면 안내만 그리고 아무것도 부르지 않는다
+            if (!_canSeeStaff) return;      // 「연차 부여」만 켠 직원 — 그 탭만 그리고 사원 자료는 부르지 않는다
             await ReloadAllAsync().ConfigureAwait(false);
             // 20261005작5 §5-4 — 「직원 계정 관리」 단계([계정 만들기]·[직원계정 화면으로] 노출). EmployeePage.AccountLink.cs
             await LoadAccountLinkLevelAsync().ConfigureAwait(false);
