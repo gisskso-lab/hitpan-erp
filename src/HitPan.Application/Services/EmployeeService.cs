@@ -232,6 +232,32 @@ public sealed class EmployeeService : IEmployeeService
         return rows.ToList();
     }
 
+    // 20261229 DC-773 결함 5 — 사원 목록과 같은 칸(annual_leave_total · annual_leave_used)을 읽는다.
+    public async Task<MyLeaveSummaryDto?> GetMyLeaveSummaryAsync(string tenantId, string employeeId, CancellationToken ct = default)
+    {
+        await EnsureOpenAsync(ct).ConfigureAwait(false);
+
+        const string sql = """
+            SELECT
+              e.emp_no AS EmpNo,
+              e.emp_name AS EmpName,
+              d.dept_name AS DeptName,
+              e.annual_leave_total AS AnnualLeaveTotal,
+              e.annual_leave_used  AS AnnualLeaveUsed
+            FROM employees e
+            LEFT JOIN departments d
+              ON d.dept_id = e.dept_id
+             AND d.tenant_id = e.tenant_id
+            WHERE e.tenant_id = @TenantId
+              AND e.employee_id = @EmployeeId
+            """;
+
+        return await _db.QueryFirstOrDefaultAsync<MyLeaveSummaryDto>(new CommandDefinition(
+            sql,
+            new { TenantId = tenantId, EmployeeId = employeeId },
+            cancellationToken: ct)).ConfigureAwait(false);
+    }
+
     public async Task<EmployeeDetailDto?> GetAsync(string tenantId, string employeeId, CancellationToken ct = default)
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);

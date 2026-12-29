@@ -8,10 +8,11 @@ namespace HitPan.Application.Interfaces;
 public interface ILeaveRequestService
 {
     // ⬛ 이전: Task<List<LeaveRequestListDto>> GetListAsync(string tenantId, string? employeeId = null, CancellationToken ct = default);
-    // 20261225 DC-753 · DF-E-291-⑵ — 반려 사유는 본인 줄이거나 canSeeAllRejectReasons 일 때만 담는다(줄 수는 그대로).
+    // 20261225 DC-753 · DF-E-291-⑵ — 반려 사유는 본인 줄이거나 seesAll 일 때만 담는다.
+    // 20261229 결함 2 — 권한 확인(줄도 같은 기준).
     //   새 인자 둘에는 기본값을 주지 않는다 — 빠뜨린 호출은 빌드에서 걸린다. 구현체 1 · 부르는 곳 1 · 가짜 0(#12).
     Task<List<LeaveRequestListDto>> GetListAsync(string tenantId, string? employeeId,
-        bool canSeeAllRejectReasons, string? viewerEmployeeId, CancellationToken ct = default);
+        bool seesAll, string? viewerEmployeeId, CancellationToken ct = default);
     Task<string> CreateAsync(string tenantId, CreateLeaveRequest request, CancellationToken ct = default);
     // P1-3 봉합(2026-06-20): 실제 처리한 결재자(approverId)를 받아 기록한다.
     // 종전엔 "첫 TenantAdmin"을 서브쿼리로 자동 선택해, 관리자 여럿일 때 실제 승인자 추적이 불가했다.

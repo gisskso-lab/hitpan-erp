@@ -63,7 +63,7 @@ public sealed partial class ApprovalRetiredAccessGateDbTests
         return p.Object;
     }
 
-    [Fact(DisplayName = "G-7 🔴 달력 두 주소 — 대표 · 권한 0 · 「수금」 보기만 · 「회계」 보기만 · 모두 200 · 못 보는 축은 값과 글자가 없음 · 연차와 일정은 모두 보임 · 연차 사유는 누구에게도 없음")]
+    [Fact(DisplayName = "G-7 🔴 달력 두 주소 — 대표 · 권한 0 · 「수금」 보기만 · 「회계」 보기만 · 모두 200 · 못 보는 축은 값과 글자가 없음 · 일정은 모두 보임 · 연차 사유는 누구에게도 없음")]
     public async Task G7_Calendar_Money_Axes()
     {
         if (!Ready("G-7")) return;
@@ -93,7 +93,7 @@ public sealed partial class ApprovalRetiredAccessGateDbTests
         string[] collectionWords = { "달력수금거래처", "7654321", "수금적요글자" };
         string[] paymentWords = { "달력출금거래처", "8765432", "555-1234-9876", "시험은행", "출금적요글자" };
 
-        async Task Check(GatePerson who, bool collection, bool payment, IPermissionService? permission = null)
+        async Task Check(GatePerson who, bool collection, bool payment, int leave, IPermissionService? permission = null)
         {
             var label = who.Name + (permission is null ? "" : " · 판정이 던짐");
             var m = await GetJsonAsync(db, who, month, permission);
@@ -104,7 +104,7 @@ public sealed partial class ApprovalRetiredAccessGateDbTests
             Assert.Equal(collection ? 7654321m : 0m, d25.GetProperty("collectionAmount").GetDecimal());
             Assert.Equal(payment ? 1 : 0, d25.GetProperty("payment").GetInt32());
             Assert.Equal(payment ? 8765432m : 0m, d25.GetProperty("paymentAmount").GetDecimal());
-            Assert.Equal(1, d25.GetProperty("leave").GetInt32());
+            Assert.Equal(leave, d25.GetProperty("leave").GetInt32());   // 20261229 결함 2 — 권한 확인
             Assert.Equal(1, d25.GetProperty("issue").GetInt32());
             Assert.Equal(collection ? 1 : 0, m.GetProperty("totals").GetProperty("collection").GetInt32());
             Assert.Equal(payment ? 1 : 0, m.GetProperty("totals").GetProperty("payment").GetInt32());
@@ -114,7 +114,7 @@ public sealed partial class ApprovalRetiredAccessGateDbTests
             Assert.Equal(payment, d.GetProperty("paymentVisible").GetBoolean());
             Assert.Equal(collection ? 1 : 0, d.GetProperty("collections").GetArrayLength());
             Assert.Equal(payment ? 1 : 0, d.GetProperty("payments").GetArrayLength());
-            Assert.Equal(1, d.GetProperty("leaves").GetArrayLength());
+            Assert.Equal(leave, d.GetProperty("leaves").GetArrayLength());
             Assert.Equal(1, d.GetProperty("issues").GetArrayLength());
 
             // 글자 견줌은 JSON 이스케이프(\uXXXX)를 푼 값으로 한다 — 원문 본문에서 한글을 찾으면 늘 「없음」이라 거짓 초록이 된다
@@ -125,11 +125,11 @@ public sealed partial class ApprovalRetiredAccessGateDbTests
             Assert.DoesNotContain("연차사유글자", text);
         }
 
-        await Check(owner, collection: true, payment: true);
-        await Check(none, collection: false, payment: false);
-        await Check(collector, collection: true, payment: false);
-        await Check(accountant, collection: false, payment: true);
-        await Check(collector, collection: false, payment: false, BrokenPermission());   // 판정이 던지면 닫고 200
+        await Check(owner, collection: true, payment: true, leave: 1);
+        await Check(none, collection: false, payment: false, leave: 1);
+        await Check(collector, collection: true, payment: false, leave: 0);
+        await Check(accountant, collection: false, payment: true, leave: 0);
+        await Check(collector, collection: false, payment: false, leave: 0, BrokenPermission());   // 판정이 던지면 닫고 200
     }
 
     /// <summary>응답의 모든 값을 이스케이프를 푼 글로 잇는다.</summary>

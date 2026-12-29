@@ -132,6 +132,24 @@ public sealed class EmployeeController : ControllerBase
         return Ok(list);
     }
 
+    /// <summary>
+    /// 20261229 DC-773 결함 5 — 내 연차 한 줄. 직원 누구나, 본인 것만(사원번호는 로그인 정보에서만 얻는다).
+    /// <c>{id}</c> 주소보다 앞에 둔다.
+    /// </summary>
+    [HttpGet("me")]
+    [Authorize(Policy = "TenantOnly")]
+    public async Task<IActionResult> GetMe(CancellationToken ct)
+    {
+        var tenantId = HttpContext.Items["TenantId"]?.ToString();
+        if (string.IsNullOrEmpty(tenantId)) return Forbid();
+
+        var employeeId = User.FindFirst("employee_id")?.Value;
+        var me = string.IsNullOrWhiteSpace(employeeId)
+            ? null
+            : await _employeeService.GetMyLeaveSummaryAsync(tenantId, employeeId, ct).ConfigureAwait(false);
+        return me is null ? NotFound(new { message = "연결된 직원 정보가 없습니다." }) : Ok(me);
+    }
+
     [HttpGet("{id}")]
     [Authorize(Policy = "TenantAdminOnly")]
     public async Task<IActionResult> Get(string id, CancellationToken ct)
