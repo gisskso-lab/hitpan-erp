@@ -1,4 +1,6 @@
+using System.Net.Http.Json;
 using HitPan.Contracts;
+using Microsoft.Extensions.Logging;
 
 namespace HitPan.Web.Services;
 
@@ -9,9 +11,46 @@ namespace HitPan.Web.Services;
 /// </remarks>
 public static class VatRounding
 {
+    private const string Address = "api/settings/vat-rounding";
+
     /// <summary>전표 화면의 세금 셈이 쓰는 값.</summary>
     public static string Current { get; private set; } = LineTax.Round;
 
     /// <summary>서버에서 읽은 값을 담는다. 빈 값은 「반올림」이다. 로그아웃할 때도 빈 값으로 부른다.</summary>
     public static void Set(string? mode) => Current = string.IsNullOrWhiteSpace(mode) ? LineTax.Round : mode.Trim();
+
+    /// <summary>회사 설정을 읽어 담는다. 못 읽으면 <c>null</c> 을 돌려주고 「반올림」으로 셈한다.</summary>
+    public static async Task<string?> LoadAsync(HttpClient http, ILogger logger, CancellationToken ct = default)
+    {
+        string? mode = null;
+        try
+        {
+            mode = (await http.GetFromJsonAsync<Body>(Address, ct).ConfigureAwait(false))?.VatRoundType;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "부가세 끝전 설정 조회 실패");
+        }
+        Set(mode);
+        return mode;
+    }
+
+    /// <summary>회사 설정 한 칸만 저장한다. 저장되면 이 화면의 셈에도 바로 쓴다.</summary>
+    public static async Task<bool> SaveAsync(HttpClient http, ILogger logger, string mode, CancellationToken ct = default)
+    {
+        try
+        {
+            using var res = await http.PutAsJsonAsync(Address, new Body(mode), ct).ConfigureAwait(false);
+            if (!res.IsSuccessStatusCode) return false;
+            Set(mode);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "부가세 끝전 설정 저장 실패");
+            return false;
+        }
+    }
+
+    private sealed record Body(string? VatRoundType);
 }

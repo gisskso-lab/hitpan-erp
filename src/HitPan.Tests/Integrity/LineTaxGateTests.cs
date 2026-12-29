@@ -122,6 +122,9 @@ public sealed class LineTaxGateTests : IClassFixture<LegacyBalanceMatchDbFixture
     [InlineData("HitPan.Infrastructure/Services/Ai/Tools/CreateDeliveryDraftTool.cs")]
     [InlineData("HitPan.Web/Models/DeliveryModels.cs")]
     [InlineData("HitPan.Web/Models/QuotationModels.cs")]
+    [InlineData("HitPan.Web/Components/Purchase/PurchaseOrderList.razor.cs")]
+    [InlineData("HitPan.Web/Components/Purchase/PurchaseReceiptList.razor.cs")]
+    [InlineData("HitPan.Web/Components/Sales/SalesOrderList.razor.cs")]
     public void VoucherServices_HaveNoOwnVatRate(string file)
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
@@ -130,5 +133,6 @@ public sealed class LineTaxGateTests : IClassFixture<LegacyBalanceMatchDbFixture
         var code = File.ReadAllText(Path.Combine(dir!.FullName, "src", file));
         Assert.DoesNotContain("0.1m", code);
         Assert.DoesNotContain("1.1m", code);
+        Assert.DoesNotContain("/ 11", code);   // 합계를 11 로 나눠 짐작하면 면세만 고른 합계에도 부가세가 보인다
     }
 }
