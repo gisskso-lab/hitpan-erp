@@ -516,6 +516,7 @@ public partial class QuotationPage : ComponentBase
             return;
         }
 
+        LineTaxType.Fill(_draft.Lines, _itemCache);   // 20261229 결함 49 — 면세 · 영세 줄의 세금을 0으로
         var lines = _draft.Lines.Where(x => !x.IsPlaceholder).ToList();
         _summary.SupplyAmount = lines.Sum(x => x.Amount);
         _summary.VatAmount = lines.Sum(x => x.VatAmount);

@@ -1,3 +1,5 @@
+using HitPan.Contracts;
+
 namespace HitPan.Web.Models;
 
 public enum DeliveryGridDensity
@@ -31,7 +33,10 @@ public sealed class DeliveryLineModel
 
     public decimal UnitPrice { get; set; }
     public decimal Amount => decimal.Round(Quantity * UnitPrice, 2, MidpointRounding.AwayFromZero);
-    public decimal VatAmount => decimal.Round(Amount * 0.1m, 2, MidpointRounding.AwayFromZero);
+    /// <summary>품목의 세금 구분. 비어 있으면 과세로 셈한다(20261229 결함 49). 채우는 곳은 품목 고르기와 <c>LineTaxType</c>.</summary>
+    public string? TaxType { get; set; }
+
+    public decimal VatAmount => LineTax.VatOf(Amount, TaxType);
     public decimal Total => Amount + VatAmount;
     public string Note { get; set; } = string.Empty;
 
@@ -72,13 +77,15 @@ public sealed class DeliveryLineModel
         {
             DeliveryItemId = null;
             Warehouse = string.Empty;
+            TaxType = null;
         }
 
         ItemId = itemId;
     }
 
     /// <summary>서버가 준 거래명세서 줄을 화면 줄로 옮긴다. 줄 번호와 창고도 담는다(20261229 결함 33).</summary>
-    public static DeliveryLineModel FromDetail(DeliveryItemDto x, int no) => new()
+    /// <param name="status">전표 상태. 확정된 전표는 저장된 세금대로 보인다(결함 49).</param>
+    public static DeliveryLineModel FromDetail(DeliveryItemDto x, int no, string? status = null) => new()
     {
         ItemId = x.ItemId,
         DeliveryItemId = x.DeliveryItemId,
@@ -89,6 +96,7 @@ public sealed class DeliveryLineModel
         Unit = string.IsNullOrEmpty(x.Unit) ? "EA" : x.Unit!,
         Quantity = x.Qty,
         UnitPrice = x.UnitPrice,
+        TaxType = HitPan.Web.Services.LineTaxType.OfVoucher(status, x.VatAmount),
         Note = x.Memo ?? "",
         Warehouse = x.WarehouseId ?? "",
         LineAssignee = ""
@@ -120,6 +128,7 @@ public sealed class DeliveryLineModel
             Unit = Unit,
             Quantity = Quantity,
             UnitPrice = UnitPrice,
+            TaxType = TaxType,
             Note = Note,
             Warehouse = Warehouse,
             LineAssignee = LineAssignee,

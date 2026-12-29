@@ -107,6 +107,7 @@ public partial class QuotationGrid : ComponentBase
         var item = ItemCache.FirstOrDefault(i => i.ItemName == itemName);
         if (item is null) return;
         line.ItemId = item.ItemId;
+        line.TaxType = item.TaxType;
         line.Spec = item.Spec ?? "";
         line.Unit = item.Unit;
         line.UnitPrice = item.SalePrice;
