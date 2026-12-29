@@ -124,6 +124,12 @@ public partial class ReturnPage : ComponentBase
             if (!string.Equals(_draft.PartnerId, matched.PartnerId, StringComparison.OrdinalIgnoreCase)) _sourceReceiptId = null;
             _draft.PartnerId = matched.PartnerId;
         }
+        else
+        {
+            // 없는 이름으로 바꿨는데 옛 번호가 남으면 화면과 다른 거래처로 저장된다.
+            _draft.PartnerId = null;
+            _sourceReceiptId = null;
+        }
 
         MarkDirty();
         if (TabService.ActiveTabId is { } tabId) TabService.UpdateSubTitle(tabId, value);
@@ -196,9 +202,15 @@ public partial class ReturnPage : ComponentBase
         if (_isSaving) return;
         if (_draft is null) return;
 
-        var partnerName = _draft.SalesCompany;
-        var partner = _partnerCache?.FirstOrDefault(p => string.Equals(p.PartnerName, partnerName, StringComparison.Ordinal));
-        if (partner is null)
+        // 20261229 결함 29 — 불러온 전표는 거래처 번호를 이미 갖고 있다. 이름으로만 찾으면 거래처 목록을 안 연 채로는 저장이 막힌다.
+        var partnerId = _draft.PartnerId;
+        if (string.IsNullOrWhiteSpace(partnerId) && !string.IsNullOrWhiteSpace(_draft.SalesCompany))
+        {
+            _partnerCache ??= await PartnersApi.GetListAsync() ?? new();
+            partnerId = _partnerCache.FirstOrDefault(p => string.Equals(p.PartnerName, _draft.SalesCompany, StringComparison.Ordinal))?.PartnerId;
+        }
+
+        if (string.IsNullOrWhiteSpace(partnerId))
         {
             Snackbar.Add("거래처를 선택해주세요.", Severity.Warning);
             return;
@@ -236,7 +248,7 @@ public partial class ReturnPage : ComponentBase
             // 20261229 결함 37 — 어느 매입의 반품인지 보낸다. 서버가 산 수량 · 남은 반품 수량을 이것으로 본다.
             receiptId = _returnType == "sales_return" ? null : _sourceReceiptId,
             deliveryId = _returnType == "sales_return" ? _sourceDeliveryId : null,
-            partnerId = partner.PartnerId,
+            partnerId,
             returnDate = _draft.SalesDate,
             memo = _draft.Memo,
             returnReason = ReasonToSave,
@@ -331,8 +343,13 @@ public partial class ReturnPage : ComponentBase
             RecalculateSummary();
             RefreshWorkflow();
         }
-        // P0 #1 — 신규 작성 모드는 클라이언트 reset만으로 충분. 기존 문서 편집 시
-        // GetReturnDetail API로 재로드(이미 페이지 진입 시 로드되므로 cancel은 reset만).
+        else
+        {
+            // 20261229 결함 29 — 저장된 전표는 다시 읽어 되돌린다. 화면을 그대로 두고 「고친 것 없음」으로만 바꾸면
+            //   화면과 다른 수량이 확정된다. 다시 읽지 못하면 고친 표시가 남아 확정이 막힌다.
+            await LoadReturnAsync(_draft.Id, IsLoadedReturnOnScreen ? _loadedReturnIsSales : _returnType == "sales_return");
+            return;
+        }
 
         _hasUnsavedChanges = false;
         if (TabService.ActiveTabId is { } tabId) TabService.SetTabDirty(tabId, false);
@@ -819,9 +836,9 @@ public partial class ReturnPage : ComponentBase
             Snackbar.Add("저장된 반품 문서를 먼저 선택해주세요.", Severity.Warning);
             return;
         }
-        if (_status != "Draft")
+        if (ReturnConfirmGuard.BlockText(_status, _hasUnsavedChanges) is { } blocked)
         {
-            Snackbar.Add("draft 상태만 확정할 수 있습니다.", Severity.Warning);
+            Snackbar.Add(blocked, Severity.Warning);
             return;
         }
 
@@ -833,8 +850,10 @@ public partial class ReturnPage : ComponentBase
         //   확정 다이얼로그 문구·확정 API를 반품유형에 맞게 분기한다.
         var isSalesReturn = _returnType == "sales_return";
         var confirmTitle = isSalesReturn ? "⚠ 매출반품 확정 (Reverse IN)" : "⚠ 매입반품 확정 (Reverse OUT)";
+        // 20261229 결함 39 — 파손은 재고에 안 들어간다. 저장된 줄의 표시로 센다(여기 왔으면 고친 것이 없다).
+        var stockInQty = _draft.Lines.Where(l => !l.IsPlaceholder && !l.IsLoss).Sum(l => l.Quantity);
         var stockLine = isSalesReturn
-            ? $"→ 재고 {totalQty:N1}개 증가 (고객 반품 입고)\n→ 재고원장에 Reverse IN 기록\n"
+            ? $"→ 재고 {stockInQty:N1}개 증가 (고객 반품 입고)\n→ {ReturnLineRule.SalesStockText(_draft.Lines)}\n→ 재고원장에 Reverse IN 기록\n"
             : $"→ 재고 {totalQty:N1}개 차감 (공급처로 반환)\n→ 재고원장에 Reverse OUT 기록\n";
 
         var ok = await DialogService.ShowMessageBoxAsync(

@@ -850,11 +850,12 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
             if (resp.IsSuccessStatusCode) return (true, null);
 
             var body = await resp.Content.ReadAsStringAsync(ct);
-            return (false, body);
+            return (false, ApiErrorText.Extract(body, (int)resp.StatusCode));
         }
         catch (Exception ex)
         {
-            return (false, ex.Message);
+            logger.LogWarning(ex, "매입반품 확정 요청 실패");
+            return (false, ApiErrorText.ServerUnreachableText);
         }
     }
 
@@ -869,11 +870,12 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
             if (resp.IsSuccessStatusCode) return (true, null);
 
             var body = await resp.Content.ReadAsStringAsync(ct);
-            return (false, body);
+            return (false, ApiErrorText.Extract(body, (int)resp.StatusCode));
         }
         catch (Exception ex)
         {
-            return (false, ex.Message);
+            logger.LogWarning(ex, "매입반품 취소 요청 실패");
+            return (false, ApiErrorText.ServerUnreachableText);
         }
     }
 

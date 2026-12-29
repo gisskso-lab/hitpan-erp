@@ -400,6 +400,13 @@
     {
         if (_draft is null || string.IsNullOrWhiteSpace(_draft.Id)) return;
 
+        // 20261229 결함 29 — 확정은 저장된 줄로 한다. 고친 것이 남아 있으면 먼저 저장하게 한다.
+        if (ReturnConfirmGuard.BlockText(_draft.Status, _hasUnsavedChanges) is { } blocked)
+        {
+            Snackbar.Add(blocked, Severity.Warning);
+            return;
+        }
+
         var stockText = ReturnLineRule.SalesStockText(_draft.Lines);
         var ok = await DialogService.ShowMessageBoxAsync(
             "반품 확정",
