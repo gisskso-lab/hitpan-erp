@@ -221,6 +221,10 @@ public sealed partial class SalesPurchaseVoucherGateDbTests : IClassFixture<Lega
         public Task CloseMonthAsync(string ym)
             => Db.ExecuteAsync("INSERT INTO monthly_closing (closing_id, tenant_id, `year_month`, status) VALUES (UUID(), @T, @Ym, 'closed')", new { T, Ym = ym });
 
-        public ValueTask DisposeAsync() => Db.DisposeAsync();
+        public async ValueTask DisposeAsync()
+        {
+            foreach (var side in _sides) await side.DisposeAsync();
+            await Db.DisposeAsync();
+        }
     }
 }
