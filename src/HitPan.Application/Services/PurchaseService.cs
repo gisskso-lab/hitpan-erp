@@ -1612,8 +1612,11 @@ public class PurchaseService : IPurchaseService
             // 5) 회계 매입복원 기표 — 확정 역분개의 역(정상 매입분개 방향), 전용 source_type
             if (totalAmount != 0m || vatAmount != 0m)
             {
-                await AutoJournalHelper.RecordPurchaseReturnCancelAsync(
+                var reversed = await AutoJournalHelper.RecordPurchaseReturnCancelAsync(
                     conn, dbTx!, tenantId, returnId, returnNo, rd, partnerId, totalAmount, vatAmount, employeeId, ct);
+                // 20261229 — 먼저 온 취소가 이미 끝났다. 위에서 바꾼 잔액 · 재고를 함께 되돌리려고 멈춘다.
+                if (reversed == ReverseResult.AlreadyReversed)
+                    throw new InvalidOperationException("확정된(confirmed) 반품만 취소할 수 있습니다.");
             }
 
             // 6) 상태 전환

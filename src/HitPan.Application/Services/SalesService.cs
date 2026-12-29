@@ -1390,7 +1390,7 @@ public class SalesService : ISalesService
             // 6) 회계 역분개 — RecordSalesConfirmAsync 대칭 (차변 매출+부가세예수금 / 대변 외상매출금)
             if ((decimal)header.total_amount != 0m || (decimal)header.vat_amount != 0m)
             {
-                await AutoJournalHelper.RecordSalesDeliveryCancelAsync(
+                var reversed = await AutoJournalHelper.RecordSalesDeliveryCancelAsync(
                     _db, tx,
                     tenantId,
                     deliveryId,
@@ -1401,6 +1401,9 @@ public class SalesService : ISalesService
                     (decimal)header.vat_amount,
                     employeeId,
                     ct);
+                // 20261229 — 먼저 온 취소가 이미 끝났다. 위에서 바꾼 잔액 · 재고를 함께 되돌리려고 멈춘다.
+                if (reversed == ReverseResult.AlreadyReversed)
+                    throw new InvalidOperationException("confirmed 상태만 취소할 수 있습니다. (draft은 삭제 사용)");
             }
 
             // 7) monthly_summary 매출 역산 — ConfirmDeliveryAsync TryApplyAsync 대칭 차감
@@ -2917,8 +2920,11 @@ public class SalesService : ISalesService
             // 5) 회계 매출복원 기표 — 확정 역분개의 역(정상 매출분개 방향), 전용 source_type
             if (totalAmount != 0m || vatAmount != 0m)
             {
-                await AutoJournalHelper.RecordSalesReturnCancelAsync(
+                var reversed = await AutoJournalHelper.RecordSalesReturnCancelAsync(
                     conn, dbTx!, tenantId, returnId, returnNo, rd, partnerId, totalAmount, vatAmount, employeeId, ct);
+                // 20261229 — 먼저 온 취소가 이미 끝났다. 위에서 바꾼 잔액 · 재고를 함께 되돌리려고 멈춘다.
+                if (reversed == ReverseResult.AlreadyReversed)
+                    throw new InvalidOperationException("확정된(confirmed) 반품만 취소할 수 있습니다.");
             }
 
             // 6) 상태 전환

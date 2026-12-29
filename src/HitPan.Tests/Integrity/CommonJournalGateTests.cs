@@ -14,7 +14,7 @@ namespace HitPan.Tests.Integrity;
 /// 20261229 D4 공통 — 되돌림(결함 46) · 집 계정(결함 47) · 경비 분개(결함 50) · 마감 뿌리 검사(결함 60)를 출하 DDL 로 만든 격리 DB 에서 잰다.
 /// </summary>
 [Collection("DeviceAndKeyGate")]
-public sealed class CommonJournalGateTests : IClassFixture<LegacyBalanceMatchDbFixture>
+public sealed partial class CommonJournalGateTests : IClassFixture<LegacyBalanceMatchDbFixture>
 {
     private readonly LegacyBalanceMatchDbFixture _fx;
     private static readonly DateTime Day = new(2026, 11, 10);
