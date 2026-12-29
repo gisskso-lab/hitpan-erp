@@ -9,6 +9,10 @@ namespace HitPan.Application.Services;
 /// <remarks>취소해도 되는 계산서인지(이미 취소됨 · 국세청에 보냄 · 가져온 자료)는 부르는 쪽이 먼저 본다.</remarks>
 public static class TaxInvoiceCancelStep
 {
+    /// <summary>국세청에 보낸 계산서인가(tax_invoices 한 줄의 조건). 매출취소와 계산서 취소가 같은 조건을 쓴다(20261229).</summary>
+    internal const string SentCondition =
+        "(etax_status = 'issued' OR etax_issued_at IS NOT NULL OR etax_confirmed_at IS NOT NULL OR COALESCE(hometax_approval_no, '') <> '')";
+
     public static async Task CancelInTxAsync(
         IDbConnection conn, IDbTransaction tx, string tenantId, string invoiceId, string? userId, CancellationToken ct)
     {
@@ -97,7 +101,7 @@ public static class TaxInvoiceCancelStep
     }
 
     /// <summary>
-    /// 거래명세서 머리를 잠근다(20261229 결함 34). 계산서 취소 · 마이너스 발행이 거래의 첫 문장으로 부른다.
+    /// 거래명세서 머리를 잠근다(20261229 결함 34). 계산서 발행 · 마이너스 발행 · 계산서 취소가 거래의 첫 문장으로 부른다.
     /// 매출취소는 같은 줄을 「확정 → 취소」로 바꾸며 잠근다. 거래명세서가 없으면 잠글 것이 없다.
     /// </summary>
     public static async Task LockDeliveryAsync(
