@@ -437,22 +437,9 @@ public sealed class TaxInvoiceService : ITaxInvoiceService
         string userId,
         CancellationToken ct = default)
     {
-        // 봉합 (2026-06-23, 16차 P0-1): 종전엔 tax_invoices.partner_id 를 SELECT 했으나 그 컬럼이
-        //   존재하지 않아(DDL은 partner_code(int)만 보유) 신규설치 DB에서 계산서 취소 시 "Unknown column
-        //   'partner_id'" 500 으로 취소 기능 전체가 마비됐다(헌법 #20·#36). partner_id 는 발행(IssueAsync:50)이
-        //   sales_deliveries 에서 읽어 기표하던 것과 동일하게, tax_invoices.delivery_id → sales_deliveries JOIN
-        //   으로 얻는다(DDL 무변경, FK fk_tax_invoices_delivery 이미 존재). 역분개의 partner 라인 정합 유지.
-        var invoiceRow = await _db.QueryFirstOrDefaultAsync<(string? Status, string? InvoiceNo, string? PartnerId, DateTime IssuedAt, decimal AmountTotal, decimal VatTotal, string? SourceType)>(
+        var invoiceRow = await _db.QueryFirstOrDefaultAsync<(string? Status, string? SourceType)>(
             new CommandDefinition(
-                """
-                SELECT ti.status AS Status, ti.invoice_no AS InvoiceNo, sd.partner_id AS PartnerId,
-                       ti.issued_at AS IssuedAt, ti.amount_total AS AmountTotal, ti.vat_total AS VatTotal,
-                       ti.source_type AS SourceType
-                  FROM tax_invoices ti
-                  LEFT JOIN sales_deliveries sd
-                    ON sd.delivery_id = ti.delivery_id AND sd.tenant_id = ti.tenant_id
-                 WHERE ti.invoice_id = @InvoiceId AND ti.tenant_id = @TenantId
-                """,
+                "SELECT status AS Status, source_type AS SourceType FROM tax_invoices WHERE invoice_id = @InvoiceId AND tenant_id = @TenantId",
                 new { InvoiceId = invoiceId, TenantId = tenantId },
                 cancellationToken: ct));
 
@@ -480,66 +467,8 @@ public sealed class TaxInvoiceService : ITaxInvoiceService
             var conn = _unitOfWork.GetDbConnection();
             var dbTx = tx.DbTransaction;
 
-            await conn.ExecuteAsync(
-                new CommandDefinition(
-                    "UPDATE tax_invoices SET status = 'canceled', updated_at = NOW(6) WHERE invoice_id = @InvoiceId AND tenant_id = @TenantId",
-                    new { InvoiceId = invoiceId, TenantId = tenantId },
-                    transaction: dbTx,
-                    cancellationToken: ct));
-
-            // sales_deliveries 역참조 환원 (DB-20)
-            await conn.ExecuteAsync(
-                new CommandDefinition(
-                    "UPDATE sales_deliveries SET tax_invoice_id = NULL, updated_at = NOW(6) WHERE tax_invoice_id = @InvoiceId AND tenant_id = @TenantId",
-                    new { InvoiceId = invoiceId, TenantId = tenantId },
-                    transaction: dbTx,
-                    cancellationToken: ct));
-
-            // 🔴 P0 봉합 (20260828작13) — 종전 주석이 틀렸다.
-            //   종전: "역분개 — IssueAsync 기표의 차/대변 반전"
-            //   그런데 IssueAsync(43~188)에는 AutoJournalHelper 호출이 한 건도 없다.
-            //   매출 기표는 「계산서 발행」이 아니라 「거래명세서 확정」에서 일어난다
-            //   (SalesService.cs:581 RecordSalesConfirmAsync). 헌법 #6 — 원장 반영은 confirmed 시점에만.
-            //   ⇒ 발행이 기표를 안 하는 것은 정상이다. 계산서가 또 기표하면 이중계상이다.
-            //
-            //   🔴 문제는 취소였다. 발행이 안 만든 분개를 취소가 «되돌렸다».
-            //   실측(2026-08-28): 명세서 확정 1건 + 계산서 취소 1건을 넣으면
-            //     외상매출금 0 / 매출 0 / 부가세예수금 0 ← 매출이 장부에서 통째로 사라진다.
-            //   거래명세서는 여전히 confirmed 이고 재고도 나갔는데 회계만 0 이 된다.
-            //   ⇒ 재고↔회계 분리(헌법 #20 위반) + 부가세 매출세액 «과소»신고.
-            //   FinanceService 에 sales_cancel 낱말 0건이라 정합성 검사도 못 잡는다
-            //   (그 검사는 "확정인데 기표 없음"을 보지, "있다가 사라진 것"은 안 본다).
-            //
-            //   [봉합] 이 계산서 자신이 만든 분개가 «실재할 때만» 되돌린다.
-            //   흐름은 안 끊는다 — 분개가 없으면 취소는 그대로 진행된다(헌법 #20: 좁게 막는다).
-            var hasOwnEntry = await conn.ExecuteScalarAsync<int>(
-                new CommandDefinition(
-                    """
-                    SELECT COUNT(*) FROM journal_entries
-                     WHERE tenant_id = @TenantId AND source_id = @InvoiceId
-                       AND source_type IN ('tax_invoice', 'sales_cancel')
-                    """,
-                    new { InvoiceId = invoiceId, TenantId = tenantId },
-                    transaction: dbTx,
-                    cancellationToken: ct)).ConfigureAwait(false);
-
-            // 역분개 (INSERT ONLY 원칙) — 위 hasOwnEntry 가 참일 때만 도달한다
-            // 원분개: 차변 외상매출금(total) / 대변 매출(supply) + 부가세예수금(vat)
-            // 역분개: 차변 매출(supply) + 부가세예수금(vat) / 대변 외상매출금(total)
-            if (hasOwnEntry > 0 && (invoiceRow.AmountTotal != 0m || invoiceRow.VatTotal != 0m))
-            {
-                await AutoJournalHelper.RecordSalesCancelAsync(
-                    conn, dbTx!,
-                    tenantId,
-                    invoiceId,
-                    invoiceRow.InvoiceNo ?? invoiceId,
-                    invoiceRow.IssuedAt,
-                    invoiceRow.PartnerId,
-                    invoiceRow.AmountTotal,
-                    invoiceRow.VatTotal,
-                    userId,
-                    ct);
-            }
+            // 20261229 결함 32 — 매출취소와 같은 함수를 부른다.
+            await TaxInvoiceCancelStep.CancelInTxAsync(conn, dbTx!, tenantId, invoiceId, userId, ct);
 
             await tx.CommitAsync(ct);
         }

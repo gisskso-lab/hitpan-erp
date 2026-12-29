@@ -443,17 +443,24 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
     }
 
     public async Task<bool> DeleteAsync(string deliveryId, CancellationToken ct = default)
+        => (await DeleteWithMessageAsync(deliveryId, ct)).Success;
+
+    /// <summary>거래명세서를 지우고, 막혔으면 화면에 보일 글을 함께 돌려준다(20261229 결함 32).</summary>
+    public async Task<DeliverySaveResult> DeleteWithMessageAsync(string deliveryId, CancellationToken ct = default)
     {
         try
         {
             using var res = await http.DeleteAsync(
                 $"api/sales/deliveries/{Uri.EscapeDataString(deliveryId)}",
                 ct);
-            return res.IsSuccessStatusCode;
+            if (res.IsSuccessStatusCode) return new DeliverySaveResult(true, null, null);
+            return new DeliverySaveResult(false, null,
+                ApiErrorText.Extract(await res.Content.ReadAsStringAsync(ct), (int)res.StatusCode));
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            return false;
+            logger.LogWarning(ex, "거래명세서 삭제 실패");
+            return new DeliverySaveResult(false, null, ApiErrorText.ServerUnreachableText);
         }
     }
 
@@ -471,7 +478,7 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
             if (res.IsSuccessStatusCode) return (true, null);
 
             var body = await res.Content.ReadAsStringAsync(ct);
-            return (false, body);
+            return (false, ApiErrorText.Extract(body, (int)res.StatusCode));
         }
         catch (Exception ex)
         {

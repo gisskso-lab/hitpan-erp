@@ -1032,14 +1032,14 @@
         var persisted = !string.IsNullOrWhiteSpace(_draft.DocumentNumber);
         if (persisted)
         {
-            var ok = await DeliveryService.DeleteAsync(_draft.Id!);
-            if (ok)
+            var deleted = await DeliveryService.DeleteWithMessageAsync(_draft.Id!);
+            if (deleted.Success)
             {
                 Snackbar.Add("삭제되었습니다.", Severity.Success);
             }
             else
             {
-                Snackbar.Add("삭제 실패.", Severity.Error);
+                Snackbar.Add($"삭제하지 못했습니다. {deleted.Error}", Severity.Error);
                 return;
             }
         }
@@ -1071,9 +1071,8 @@
             $"문서번호: {_draft.DocumentNumber}\n" +
             $"품목 수: {itemCount}개 · 총 수량: {totalQty:N1}\n" +
             $"취소 금액: {totalAmount:N0}원\n\n" +
-            $"→ 재고 {totalQty:N1}개 복귀\n" +
-            $"→ 수금 {totalAmount:N0}원 자동 무효화\n" +
-            $"→ 거래처 잔액 재계산\n\n" +
+            // 20261229 결함 32 — 수금은 저절로 꺼지지 않는다. 있으면 취소가 막힌다.
+            "재고와 매출을 되돌립니다. 수금이나 반품이 있으면 취소되지 않습니다.\n\n" +
             $"이 작업은 되돌릴 수 없습니다. 진행하시겠습니까?",
             yesText: "매출취소 진행", cancelText: "닫기");
         if (confirm != true) return;

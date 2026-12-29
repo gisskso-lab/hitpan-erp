@@ -1164,7 +1164,7 @@ public class SalesService : ISalesService
     {
         // 사장님 지시 (2026-04-26): 거래명세서는 전자계산서 발행 전이면 삭제 가능.
         //   - 권한은 컨트롤러에서 SalesManager 정책으로 이미 강제됨.
-        //   - tax_invoices 에 delivery_id 발행 레코드 있으면 거부 (감사·세무 무결성).
+        //   - 초안은 살아 있는 계산서가 있으면 거부, 확정분은 국세청에 보낸 계산서가 있으면 거부(20261229 결함 32).
         //   - status='draft'    → cancelled 표시
         //   - status='confirmed' → CancelConfirmedDeliveryAsync 로 Reverse 원장 발행
         //     (재고·원장·회계 모두 복귀, INSERT ONLY 원칙 유지).
@@ -1173,25 +1173,29 @@ public class SalesService : ISalesService
         //   거기서도 막히지만, 계산서·상태 안내보다 먼저 「가져온 자료」라고 알려준다).
         await MigratedDocumentLock.EnsureDeliveryEditableAsync(_db, deliveryId, tenantId, ct);
 
-        var invoiced = await _db.QueryFirstOrDefaultAsync<int>(new CommandDefinition(
-            "SELECT COUNT(*) FROM tax_invoices WHERE delivery_id=@Id AND tenant_id=@Tid",
-            new { Id = deliveryId, Tid = tenantId }, cancellationToken: ct));
-        if (invoiced > 0)
-        {
-            throw new InvalidOperationException("전자계산서가 발행된 거래명세서는 삭제할 수 없습니다. 계산서를 먼저 취소해주세요.");
-        }
-
-        var status = await _db.QueryFirstOrDefaultAsync<string?>(new CommandDefinition(
-            "SELECT status FROM sales_deliveries WHERE delivery_id=@Id AND tenant_id=@Tid",
+        var (status, deliveryDate) = await _db.QueryFirstOrDefaultAsync<(string? Status, DateTime DeliveryDate)>(new CommandDefinition(
+            "SELECT status AS Status, delivery_date AS DeliveryDate FROM sales_deliveries WHERE delivery_id=@Id AND tenant_id=@Tid",
             new { Id = deliveryId, Tid = tenantId }, cancellationToken: ct));
         if (string.IsNullOrEmpty(status)) return; // 이미 없음
 
         if (string.Equals(status, "confirmed", StringComparison.OrdinalIgnoreCase))
         {
             // 확정된 거래는 Reverse 경로 — 재고·잔액·회계 무결성 유지.
+            // 20261229 결함 32 — 계산서 · 수금 · 반품 · 마감 검사와 전송 전 계산서 끄기는 그 함수가 한다.
             await CancelConfirmedDeliveryAsync(deliveryId, tenantId, employeeId: null, ct);
             return;
         }
+
+        // 살아 있는 계산서만 센다. 취소한 계산서까지 세면 그 명세서는 영영 못 지운다.
+        var invoiced = await _db.QueryFirstOrDefaultAsync<int>(new CommandDefinition(
+            "SELECT COUNT(*) FROM tax_invoices WHERE delivery_id=@Id AND tenant_id=@Tid AND status='issued'",
+            new { Id = deliveryId, Tid = tenantId }, cancellationToken: ct));
+        if (invoiced > 0)
+        {
+            throw new InvalidOperationException("전자계산서가 발행된 거래명세서는 삭제할 수 없습니다. 계산서를 먼저 취소해주세요.");
+        }
+
+        await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tenantId, deliveryDate, ct);   // 결함 60
 
         await _db.ExecuteAsync(
             new CommandDefinition(
@@ -1246,11 +1250,21 @@ public class SalesService : ISalesService
             if (claimed == 0)
                 throw new InvalidOperationException("confirmed 상태만 취소할 수 있습니다. (draft은 삭제 사용)");
 
+            DateTime dd = (DateTime)header.delivery_date;
+
+            // 0-1) 20261229 결함 32 — 거절은 모두 여기서 끝낸다. 이 아래는 쓰기뿐이라 반쯤 되돌린 장부가 남지 않는다.
+            var unsentInvoiceIds = await EnsureDeliveryCancelableAsync(tx, tenantId, deliveryId, dd, ct);
+
+            // 0-2) 국세청에 보내기 전인 계산서는 함께 끈다(계산서 취소와 같은 함수).
+            foreach (var invoiceId in unsentInvoiceIds)
+            {
+                await TaxInvoiceCancelStep.CancelInTxAsync(_db, tx, tenantId, invoiceId, employeeId, ct);
+            }
+
             var items = (await _db.QueryAsync<dynamic>(new CommandDefinition(
                 "SELECT item_id, warehouse_id, qty, unit_price, supply_amount FROM sales_delivery_items WHERE delivery_id=@Id AND tenant_id=@Tid",
                 new { Id = deliveryId, Tid = tenantId }, transaction: tx, cancellationToken: ct))).ToList();
 
-            DateTime dd = (DateTime)header.delivery_date;
             string ym = dd.ToString("yyyy-MM");
 
             // 1) 원본 완제품 OUT의 역행 IN 원장
@@ -1344,6 +1358,7 @@ public class SalesService : ISalesService
                 new { Tid = tenantId, Did = deliveryId },
                 transaction: tx, cancellationToken: ct));
 
+            // 20261229 결함 32 — 살아 있는 수금이 있으면 위에서 거절하므로 아래 수금 끄기는 이제 0건이다.
             // 🔴 20260917 [3-V] 병렬이슈45 (PM 추가 지시 · R2) — 끄기 전에 꺼질 수금을 읽어 둔다: 수금마다 취소 역분개(원 수금일 · 원 분개 없으면 역분개 없음 = R1 규칙).
             //   종전엔 is_active=0 만 하고 역분개를 안 남겨 외상매출금·현금 분개가 살아 있었다(수금 삭제 경로 R1 봉합과 비대칭).
             var collectionsToVoid = (await _db.QueryAsync<(string CollectionId, string PartnerId, decimal Amount, string? Method, DateTime Date)>(new CommandDefinition(
@@ -1408,6 +1423,7 @@ public class SalesService : ISalesService
                 transaction: tx, cancellationToken: ct));
 
             // 6) 회계 역분개 — RecordSalesConfirmAsync 대칭 (차변 매출+부가세예수금 / 대변 외상매출금)
+            var noOriginalJournal = false;
             if ((decimal)header.total_amount != 0m || (decimal)header.vat_amount != 0m)
             {
                 var reversed = await AutoJournalHelper.RecordSalesDeliveryCancelAsync(
@@ -1424,6 +1440,10 @@ public class SalesService : ISalesService
                 // 20261229 — 먼저 온 취소가 이미 끝났다. 위에서 바꾼 잔액 · 재고를 함께 되돌리려고 멈춘다.
                 if (reversed == ReverseResult.AlreadyReversed)
                     throw new InvalidOperationException("confirmed 상태만 취소할 수 있습니다. (draft은 삭제 사용)");
+                // 결함 46 — 되돌릴 분개가 없어도 취소는 한다. 흔적만 남긴다.
+                noOriginalJournal = reversed == ReverseResult.NoOriginal;
+                if (noOriginalJournal)
+                    System.Diagnostics.Trace.TraceWarning($"[SalesService] 매출취소 — 되돌릴 매출 분개가 없습니다. delivery={deliveryId}");
             }
 
             // 7) monthly_summary 매출 역산 — ConfirmDeliveryAsync TryApplyAsync 대칭 차감
@@ -1452,13 +1472,98 @@ public class SalesService : ISalesService
 
             await _audit.LogAsync("cancel", "sales_delivery", deliveryId,
                 beforeJson: $"{{\"status\":\"confirmed\"}}",
-                afterJson: $"{{\"status\":\"cancelled\",\"reverse_ledger\":true}}", ct: ct);
+                afterJson: "{\"status\":\"cancelled\",\"reverse_ledger\":true" + (noOriginalJournal ? ",\"journal\":\"no_original\"" : "") + "}", ct: ct);
         }
         catch (Exception)
         {
             try { tx.Rollback(); } catch (Exception rbex) { Console.Error.WriteLine($"[SalesService] rollback failed: {rbex.Message}"); }
             throw;
         }
+    }
+
+    /// <summary>
+    /// 확정된 명세서를 취소해도 되는지 본다(20261229 결함 32 · DC-723 · DC-215). 하나라도 걸리면 예외, 쓰기는 하지 않는다.
+    /// </summary>
+    /// <returns>함께 꺼야 할, 국세청에 보내기 전인 계산서 번호들.</returns>
+    private async Task<List<string>> EnsureDeliveryCancelableAsync(
+        IDbTransaction tx, string tenantId, string deliveryId, DateTime deliveryDate, CancellationToken ct)
+    {
+        var arg = new { Tid = tenantId, Did = deliveryId };
+        CommandDefinition Cmd(string sql) => new(sql, arg, transaction: tx, cancellationToken: ct);
+
+        // 계산서 줄을 잠그고 읽는다 — 보는 사이에 국세청으로 나가지 않게.
+        var invoices = (await _db.QueryAsync<LiveInvoiceRow>(Cmd(
+            """
+            SELECT invoice_id AS InvoiceId, issued_at AS IssuedAt, source_type AS SourceType,
+                   (etax_status = 'issued' OR etax_issued_at IS NOT NULL OR etax_confirmed_at IS NOT NULL
+                    OR COALESCE(hometax_approval_no, '') <> '') AS Sent
+              FROM tax_invoices
+             WHERE tenant_id=@Tid AND delivery_id=@Did AND status='issued' AND COALESCE(source_type, '') <> 'sales_return'
+               FOR UPDATE
+            """))).ToList();
+
+        await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tx, tenantId, deliveryDate, ct);
+        foreach (var month in invoices.Where(x => !x.Sent).Select(x => x.IssuedAt.Date).Distinct())
+        {
+            await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tx, tenantId, month, ct);
+        }
+
+        var collections = (await _db.QueryAsync<LiveCollectionRow>(Cmd(
+            """
+            SELECT collection_date AS CollectedOn, amount AS Amount FROM collections
+             WHERE tenant_id=@Tid AND ref_doc_type='sales_delivery' AND ref_doc_id=@Did AND is_active=1
+             ORDER BY collection_date, collection_id
+            """))).ToList();
+        if (collections.Count > 0)
+        {
+            var list = string.Join(", ", collections.Take(3).Select(x => $"{x.CollectedOn:yyyy-MM-dd} · {x.Amount:#,0.##}원"));
+            throw new InvalidOperationException(
+                $"이 명세서에 수금 {collections.Count}건({list}{(collections.Count > 3 ? " 등" : "")})이 있어 취소할 수 없습니다. 수금을 먼저 지우세요.");
+        }
+
+        var returnNo = await _db.QueryFirstOrDefaultAsync<string?>(Cmd(
+            """
+            SELECT return_no FROM sales_returns
+             WHERE tenant_id=@Tid AND delivery_id=@Did AND is_deleted=0 AND status NOT IN ('canceled','cancelled')
+             ORDER BY return_date, return_no LIMIT 1
+            """));
+        if (returnNo is not null)
+        {
+            throw new InvalidOperationException($"이 명세서에 판매반품 {returnNo}이(가) 있어 취소할 수 없습니다. 반품을 먼저 취소하세요.");
+        }
+
+        // 반품은 취소됐는데 마이너스 계산서만 남은 옛 자료가 있을 수 있어 반품과 따로 본다.
+        var creditNoteNo = await TaxInvoiceCancelStep.FindLiveCreditNoteNoAsync(_db, tx, tenantId, deliveryId, ct);
+        if (creditNoteNo is not null)
+        {
+            throw new InvalidOperationException($"마이너스 계산서 {creditNoteNo}이(가) 살아 있습니다. 먼저 취소하세요.");
+        }
+
+        if (invoices.Any(x => x.Sent))
+        {
+            throw new InvalidOperationException("국세청에 보낸 계산서입니다. 판매반품을 확정하고 마이너스 계산서를 내세요.");
+        }
+
+        if (invoices.Any(x => MigratedDocumentLock.IsMigrated(x.SourceType)))
+        {
+            throw new InvalidOperationException(MigratedDocumentLock.CancelInvoiceBlockedMessage);
+        }
+
+        return invoices.Select(x => x.InvoiceId).ToList();
+    }
+
+    private sealed class LiveInvoiceRow
+    {
+        public string InvoiceId { get; init; } = string.Empty;
+        public DateTime IssuedAt { get; init; }
+        public string? SourceType { get; init; }
+        public bool Sent { get; init; }
+    }
+
+    private sealed class LiveCollectionRow
+    {
+        public DateTime CollectedOn { get; init; }
+        public decimal Amount { get; init; }
     }
 
     public async Task<List<SalesOrderListDto>> GetOrdersAsync(
@@ -2940,6 +3045,7 @@ public class SalesService : ISalesService
                 transaction: dbTx, cancellationToken: ct));
 
             // 5) 회계 매출복원 기표 — 확정 역분개의 역(정상 매출분개 방향), 전용 source_type
+            var noOriginalJournal = false;
             if (totalAmount != 0m || vatAmount != 0m)
             {
                 var reversed = await AutoJournalHelper.RecordSalesReturnCancelAsync(
@@ -2947,10 +3053,15 @@ public class SalesService : ISalesService
                 // 20261229 — 먼저 온 취소가 이미 끝났다. 위에서 바꾼 잔액 · 재고를 함께 되돌리려고 멈춘다.
                 if (reversed == ReverseResult.AlreadyReversed)
                     throw new InvalidOperationException("확정된(confirmed) 반품만 취소할 수 있습니다.");
+                // 결함 46 — 되돌릴 분개가 없어도 취소는 한다. 흔적만 남긴다.
+                noOriginalJournal = reversed == ReverseResult.NoOriginal;
+                if (noOriginalJournal)
+                    System.Diagnostics.Trace.TraceWarning($"[SalesService] 판매반품 취소 — 되돌릴 분개가 없습니다. return={returnId}");
             }
 
             await tx.CommitAsync(ct);
-            await _audit.LogAsync("cancel", "sales_return", returnId, ct: ct);
+            await _audit.LogAsync("cancel", "sales_return", returnId,
+                afterJson: noOriginalJournal ? "{\"status\":\"canceled\",\"journal\":\"no_original\"}" : null, ct: ct);
         }
         catch (Exception)
         {

@@ -193,6 +193,10 @@ public class PurchaseController : ControllerBase
         {
             return BadRequest(new { message = ex.Message });
         }
+        catch (MySqlConnector.MySqlException ex) when (ex.Number == BusyDocument.DeadlockNumber)
+        {
+            return BadRequest(new { message = BusyDocument.Message });
+        }
     }
 
     [HttpDelete("returns/{id}")]

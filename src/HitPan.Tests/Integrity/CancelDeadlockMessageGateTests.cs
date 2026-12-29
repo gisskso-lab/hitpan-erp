@@ -1,0 +1,60 @@
+using System;
+using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
+using HitPan.API.Controllers;
+using HitPan.Application.Interfaces;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Moq;
+using MySqlConnector;
+using Xunit;
+
+namespace HitPan.Tests.Integrity;
+
+/// <summary>
+/// 20261229 결함 32 — 취소가 다른 처리와 부딪혀 데이터베이스가 물렸을 때(교착 1213) 서버 오류가 아니라 쉬운 글이 나가는가. DB 를 쓰지 않는다.
+/// </summary>
+public sealed class CancelDeadlockMessageGateTests
+{
+    [Theory(DisplayName = "결함 32 취소 · 확정분 삭제가 교착을 만나면 「잠시 뒤 다시 눌러 주세요」")]
+    [InlineData("delivery")]
+    [InlineData("delivery_delete")]
+    [InlineData("sales_return")]
+    [InlineData("purchase_return")]
+    public async Task Deadlock_ReturnsPlainMessage(string kind)
+    {
+        var deadlock = Deadlock();
+        var sales = new Mock<ISalesService>();
+        sales.Setup(x => x.CancelConfirmedDeliveryAsync("D", "T", null, It.IsAny<CancellationToken>())).ThrowsAsync(deadlock);
+        sales.Setup(x => x.DeleteDeliveryAsync("D", "T", It.IsAny<CancellationToken>())).ThrowsAsync(deadlock);
+        sales.Setup(x => x.CancelSalesReturnAsync("D", "T", null, It.IsAny<CancellationToken>())).ThrowsAsync(deadlock);
+        var purchase = new Mock<IPurchaseService>();
+        purchase.Setup(x => x.CancelPurchaseReturnAsync("D", "T", null, It.IsAny<CancellationToken>())).ThrowsAsync(deadlock);
+        var context = new ControllerContext { HttpContext = new DefaultHttpContext() };
+        context.HttpContext.Items["TenantId"] = "T";
+        var salesApi = new SalesController(sales.Object) { ControllerContext = context };
+        var purchaseApi = new PurchaseController(purchase.Object) { ControllerContext = context };
+
+        var result = kind switch
+        {
+            "delivery" => await salesApi.CancelConfirmedDelivery("D", default),
+            "delivery_delete" => await salesApi.DeleteDelivery("D", default),
+            "sales_return" => await salesApi.CancelSalesReturn("D", default),
+            _ => await purchaseApi.CancelReturn("D", default),
+        };
+
+        var body = Assert.IsType<BadRequestObjectResult>(result).Value!;
+        Assert.Equal("다른 전표를 처리하는 중입니다. 잠시 뒤 다시 눌러 주세요.", body.GetType().GetProperty("message")!.GetValue(body));
+    }
+
+    private static MySqlException Deadlock()
+    {
+        var ctor = typeof(MySqlException).GetConstructor(
+            BindingFlags.Instance | BindingFlags.NonPublic, null, new[] { typeof(MySqlErrorCode), typeof(string) }, null);
+        Assert.NotNull(ctor);
+        var ex = (MySqlException)ctor!.Invoke(new object[] { MySqlErrorCode.LockDeadlock, "Deadlock found" });
+        Assert.Equal(1213, ex.Number);
+        return ex;
+    }
+}
