@@ -1226,6 +1226,14 @@ public class SalesService : ISalesService
         using var tx = _db.BeginTransaction();
         try
         {
+            // 0) 20261229 — 상태를 먼저 「확정 → 취소」로 바꿔 이 취소를 차지한다. 거래의 첫 문장이어야 한다.
+            //    거의 동시에 온 다른 취소는 여기서 기다렸다가 0줄을 받고, 잔액 · 재고를 건드리기 전에 멈춘다.
+            var claimed = await _db.ExecuteAsync(new CommandDefinition(
+                "UPDATE sales_deliveries SET status='cancelled', updated_at=NOW(6) WHERE delivery_id=@Id AND tenant_id=@Tid AND status='confirmed'",
+                new { Id = deliveryId, Tid = tenantId }, transaction: tx, cancellationToken: ct));
+            if (claimed == 0)
+                throw new InvalidOperationException("confirmed 상태만 취소할 수 있습니다. (draft은 삭제 사용)");
+
             var items = (await _db.QueryAsync<dynamic>(new CommandDefinition(
                 "SELECT item_id, warehouse_id, qty, unit_price, supply_amount FROM sales_delivery_items WHERE delivery_id=@Id AND tenant_id=@Tid",
                 new { Id = deliveryId, Tid = tenantId }, transaction: tx, cancellationToken: ct))).ToList();
@@ -1383,7 +1391,7 @@ public class SalesService : ISalesService
                     last_updated_at = NOW(6)
                 WHERE tenant_id=@Tid AND partner_id=@Pid
                 """,
-                // 🔴 3판 R2 — 상태를 'cancelled' 로 바꾸는 UPDATE 는 이 재집계 뒤(`status='cancelled'` 줄)라 지금 취소 중인 명세서를 @Did 로 뺀다(G9-d 실측: 안 빼면 total_sales 가 그대로 남음 · 종전 코드도 같은 결함).
+                // 🔴 3판 R2 — 지금 취소 중인 명세서를 @Did 로 뺀다. 20261229 부터 상태는 거래 첫 문장에서 이미 'cancelled' 라 두 번 빠져도 값은 같다(G9-d 실측: 안 빼면 total_sales 가 그대로 남음 · 종전 코드도 같은 결함).
                 new { Tid = tenantId, Pid = (string)header.partner_id, Did = deliveryId },
                 transaction: tx, cancellationToken: ct));
 
@@ -1427,12 +1435,6 @@ public class SalesService : ISalesService
                 field: MonthlySummaryGuard.SummaryField.TotalSales,
                 amount: -(decimal)header.total_amount,
                 ct: ct);
-
-            // 8) 상태 변경
-            await _db.ExecuteAsync(new CommandDefinition(
-                "UPDATE sales_deliveries SET status='cancelled', updated_at=NOW(6) WHERE delivery_id=@Id AND tenant_id=@Tid",
-                new { Id = deliveryId, Tid = tenantId },
-                transaction: tx, cancellationToken: ct));
 
             tx.Commit();
 
@@ -2835,6 +2837,14 @@ public class SalesService : ISalesService
             var conn = _unitOfWork.GetDbConnection();
             var dbTx = tx.DbTransaction;
 
+            // 0) 20261229 — 상태를 먼저 「확정 → 취소」로 바꿔 이 취소를 차지한다. 거래의 첫 문장이어야 한다.
+            //    거의 동시에 온 다른 취소는 여기서 기다렸다가 0줄을 받고, 잔액 · 재고를 건드리기 전에 멈춘다.
+            var claimed = await conn.ExecuteAsync(new CommandDefinition(
+                "UPDATE sales_returns SET status='canceled', updated_at=NOW(6) WHERE return_id=@Id AND tenant_id=@Tid AND status='confirmed'",
+                new { Id = returnId, Tid = tenantId }, transaction: dbTx, cancellationToken: ct));
+            if (claimed == 0)
+                throw new InvalidOperationException("확정된(confirmed) 반품만 취소할 수 있습니다.");
+
             // 기본창고 폴백 — 확정과 동일(wh_code MAIN 우선, 헌법 #12 대칭).
             var returnDefaultWh = await conn.ExecuteScalarAsync<string?>(new CommandDefinition(
                 """
@@ -2926,11 +2936,6 @@ public class SalesService : ISalesService
                 if (reversed == ReverseResult.AlreadyReversed)
                     throw new InvalidOperationException("확정된(confirmed) 반품만 취소할 수 있습니다.");
             }
-
-            // 6) 상태 전환
-            await conn.ExecuteAsync(new CommandDefinition(
-                "UPDATE sales_returns SET status='canceled', updated_at=NOW(6) WHERE return_id=@Id AND tenant_id=@Tid",
-                new { Id = returnId, Tid = tenantId }, transaction: dbTx, cancellationToken: ct));
 
             await tx.CommitAsync(ct);
             await _audit.LogAsync("cancel", "sales_return", returnId, ct: ct);

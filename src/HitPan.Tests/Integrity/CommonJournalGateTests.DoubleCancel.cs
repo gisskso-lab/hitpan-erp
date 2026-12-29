@@ -20,9 +20,11 @@ public sealed partial class CommonJournalGateTests
     // ── DB 있음: 진짜 차례 ──────────────────────────────────────────
 
     [Theory(DisplayName = "결함 46 반품 취소가 두 번 겹침 — 뒤의 것이 「확정」으로 읽은 뒤 앞의 것이 끝나면, 뒤의 것은 거절되고 잔액 · 월 집계는 한 번만 움직임")]
-    [InlineData("sales_return")]
-    [InlineData("purchase_return")]
-    public async Task ReturnCancel_SecondAfterStaleRead_MovesBalanceOnce(string kind)
+    [InlineData("sales_return", true)]
+    [InlineData("purchase_return", true)]
+    [InlineData("sales_return", false)]
+    [InlineData("purchase_return", false)]
+    public async Task ReturnCancel_SecondAfterStaleRead_MovesBalanceOnce(string kind, bool hasOriginal)
     {
         await using var db = await OpenAsync(nameof(ReturnCancel_SecondAfterStaleRead_MovesBalanceOnce));
         if (db is null) return;
@@ -31,7 +33,9 @@ public sealed partial class CommonJournalGateTests
         var t = await NewTenantAsync(db);
         var partner = await SeedPartnerAsync(db, t, balance: 9_000m);
         var id = Guid.NewGuid().ToString();
-        await SeedEntryAsync(db, t, kind, id, new Line("40100", 1_100m, 0m, partner, "x"), new Line("10800", 0m, 1_100m, partner, "x"));
+        // 원래 분개가 없으면 취소 분개도 안 적혀, 분개의 유일 조건도 막아 주지 못한다.
+        if (hasOriginal)
+            await SeedEntryAsync(db, t, kind, id, new Line("40100", 1_100m, 0m, partner, "x"), new Line("10800", 0m, 1_100m, partner, "x"));
         await db.ExecuteAsync($"""
             INSERT INTO {kind}s (return_id, tenant_id, return_no, partner_id, return_date, status, total_amount, vat_amount)
             VALUES (@Id, @T, 'R-1', @P, @Day, 'confirmed', 1000, 100)
@@ -58,7 +62,7 @@ public sealed partial class CommonJournalGateTests
             $"SELECT {column} FROM partner_balance WHERE tenant_id = @T AND partner_id = @P", new { T = t, P = partner }));
         Assert.Equal(1_000m, await db.ExecuteScalarAsync<decimal>(
             $"SELECT {column} FROM monthly_summary WHERE tenant_id = @T AND `year_month` = '202611'", new { T = t }));
-        Assert.Equal(1, await EntryCountAsync(db, t, kind + "_cancel"));
+        Assert.Equal(hasOriginal ? 1 : 0, await EntryCountAsync(db, t, kind + "_cancel"));
         Assert.Equal("canceled", await db.ExecuteScalarAsync<string>($"SELECT status FROM {kind}s WHERE return_id = @Id", new { Id = id }));
     }
 
@@ -79,7 +83,7 @@ public sealed partial class CommonJournalGateTests
         await cancel(id, t);
         Assert.Equal(1, await EntryCountAsync(db, t, "sales_delivery_cancel"));
 
-        // 이 함수는 제 연결로 거래를 열어 사이에 끼어들 자리가 없다. 뒤 요청이 본 「확정」을 되살려 같은 꼴을 만든다.
+        // 상태가 「확정」인데 취소 분개는 이미 있는 꼴이라 첫 문장의 상태 검사를 지나, 둘째 막음인 분개 검사까지 간다.
         // 잔액은 다시 셈하는 식이라, 되돌아갔는지 보이게 다른 값을 넣어 둔다.
         await db.ExecuteAsync("""
             UPDATE sales_deliveries SET status = 'confirmed' WHERE delivery_id = @Id;
@@ -88,6 +92,35 @@ public sealed partial class CommonJournalGateTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => cancel(id, t));
         Assert.Equal(777m, await db.ExecuteScalarAsync<decimal>("SELECT total_sales FROM partner_balance WHERE tenant_id = @T", new { T = t }));
         Assert.Equal(1, await EntryCountAsync(db, t, "sales_delivery_cancel"));
+    }
+
+    [Fact(DisplayName = "결함 46 매출취소가 두 번 겹침 — 앞의 것이 상태를 바꾸고 아직 저장 전이면 뒤의 것은 기다렸다가 거절되고, 업체 잔액을 안 건드림")]
+    public async Task DeliveryCancel_WhileFirstInFlight_WaitsThenRefused()
+    {
+        await using var db = await OpenAsync(nameof(DeliveryCancel_WhileFirstInFlight_WaitsThenRefused));
+        if (db is null) return;
+        var t = await NewTenantAsync(db);
+        var partner = await SeedPartnerAsync(db, t, balance: 777m);
+        var id = Guid.NewGuid().ToString();
+        await db.ExecuteAsync("""
+            INSERT INTO sales_deliveries (delivery_id, tenant_id, delivery_no, partner_id, delivery_date, source_type, status, total_amount, vat_amount, created_at, updated_at)
+            VALUES (@Id, @T, 'D-1', @P, @Day, 'direct', 'confirmed', 1000, 100, NOW(6), NOW(6))
+            """, new { Id = id, T = t, P = partner, Day });
+        await using var firstDb = new MySqlConnection(_fx.DbConnString());
+        await firstDb.OpenAsync();
+        await using var first = await firstDb.BeginTransactionAsync();
+        await firstDb.ExecuteAsync("UPDATE sales_deliveries SET status = 'cancelled' WHERE delivery_id = @Id", new { Id = id }, first);
+
+        // 뒤 요청은 거래 밖에서 아직 「확정」을 읽는다.
+        var second = CancelOf("sales_delivery", db)(id, t);
+        var early = await Task.WhenAny(second, Task.Delay(1500)) == second;
+        await first.CommitAsync();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => second);
+
+        Assert.False(early, "뒤의 취소가 앞의 것이 끝나기를 기다리지 않았다");
+        Assert.Equal(777m, await db.ExecuteScalarAsync<decimal>("SELECT total_sales FROM partner_balance WHERE tenant_id = @T", new { T = t }));
+        Assert.Equal(0, await EntryCountAsync(db, t, "sales_delivery_cancel"));
+        Assert.Equal(0, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM monthly_summary WHERE tenant_id = @T", new { T = t }));
     }
 
     // ── DB 없음: 가짜 연결 ──────────────────────────────────────────
@@ -112,6 +145,28 @@ public sealed partial class CommonJournalGateTests
         Assert.Equal(refused.Message, ex.Message);
     }
 
+    [Theory(DisplayName = "결함 46 취소 함수 셋(DB 없음) — 「확정」으로 읽은 뒤 다른 취소가 먼저 상태를 바꿨으면, 거래의 첫 문장에서 멈추고 아무것도 안 바꿈")]
+    [InlineData("sales_delivery")]
+    [InlineData("sales_return")]
+    [InlineData("purchase_return")]
+    public async Task ServiceCancel_StatusTakenByOther_StopsAtFirstStatement(string kind)
+    {
+        // 원래 분개도 없는 꼴 — 분개 쪽 막음은 하나도 걸리지 않는다.
+        var db = new CancelDb(status: "confirmed", alreadyReversed: false, hasOriginal: false, takenByOther: true);
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => CancelOf(kind, db)("DOC", "T"));
+
+        Assert.Equal(0, db.Commits);
+        Assert.Equal(1, db.Rollbacks);
+        Assert.DoesNotContain(db.Writes, w => w.Sql.Contains("partner_balance", StringComparison.Ordinal));
+        // 거래 안에서는 상태 문장 하나만 돌았다(그 앞에 읽기가 있어도 안 된다).
+        Assert.StartsWith($"UPDATE {HeaderTable(kind)} SET status=", Assert.Single(db.TxStatements), StringComparison.Ordinal);
+        Assert.Single(db.Writes);
+
+        var canceled = new CancelDb(status: "canceled", alreadyReversed: false);
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => CancelOf(kind, canceled)("DOC", "T"));
+        Assert.Equal(refused.Message, ex.Message);
+    }
+
     [Theory(DisplayName = "결함 46 취소 함수 셋(DB 없음) — 처음 취소는 그대로 저장됨")]
     [InlineData("sales_delivery")]
     [InlineData("sales_return")]
@@ -123,9 +178,12 @@ public sealed partial class CommonJournalGateTests
         Assert.Equal(1, db.Commits);
         Assert.Equal(0, db.Rollbacks);
         Assert.Equal(1, db.Writes.Count(w => w.Sql.Contains("INSERT INTO journal_entries", StringComparison.Ordinal)));
+        Assert.Equal(1, db.Writes.Count(w => w.Sql.Contains($"UPDATE {HeaderTable(kind)} SET status=", StringComparison.Ordinal)));
     }
 
     // ── 받침대 ──────────────────────────────────────────────────────
+
+    private static string HeaderTable(string kind) => kind == "sales_delivery" ? "sales_deliveries" : kind + "s";
 
     private static Func<string, string, Task> CancelOf(string kind, DbConnection db, Func<Task>? beforeBegin = null)
     {
@@ -178,11 +236,18 @@ public sealed partial class CommonJournalGateTests
     }
 
     /// <summary>취소 함수 셋이 읽는 것만 답하고, 쓰기 · 저장 · 되돌림을 적어 두는 가짜 연결. 모르는 읽기는 0행.</summary>
-    private sealed class CancelDb(string status, bool alreadyReversed) : DbConnection
+    /// <remarks><c>takenByOther</c> = 다른 취소가 상태를 먼저 바꿔, 「확정」을 조건으로 건 상태 UPDATE 가 0줄이 되는 꼴.</remarks>
+    private sealed class CancelDb(string status, bool alreadyReversed, bool hasOriginal = true, bool takenByOther = false) : DbConnection
     {
         public int Commits { get; private set; }
         public int Rollbacks { get; private set; }
         public List<(string Sql, bool InTx)> Writes { get; } = new();
+        /// <summary>거래 안에서 돈 문장 전부(읽기 포함), 온 차례대로.</summary>
+        public List<string> TxStatements { get; } = new();
+
+        private int RowsOf(string sql)
+            => takenByOther && sql.StartsWith("UPDATE ", StringComparison.Ordinal) && sql.Contains(" SET status=", StringComparison.Ordinal)
+               && sql.EndsWith("AND status='confirmed'", StringComparison.Ordinal) ? 0 : 1;
 
         private DataTable Answer(string sql, DbParameterCollection ps)
         {
@@ -197,7 +262,7 @@ public sealed partial class CommonJournalGateTests
             if (Has("SELECT entry_id FROM journal_entries"))
             {
                 var isCancel = ((string)ps["SourceType"].Value!).EndsWith("_cancel", StringComparison.Ordinal);
-                return isCancel && !alreadyReversed ? new DataTable { Columns = { "entry_id" } } : Table(("entry_id", isCancel ? "E-C" : "E-O"));
+                return (isCancel ? !alreadyReversed : !hasOriginal) ? new DataTable { Columns = { "entry_id" } } : Table(("entry_id", isCancel ? "E-C" : "E-O"));
             }
             if (Has("FROM journal_lines"))
                 return Table(("AccountCode", "10800"), ("Debit", 1_100m), ("Credit", 0m), ("PartnerId", "P"), ("Memo", "x"));
@@ -254,16 +319,25 @@ public sealed partial class CommonJournalGateTests
             protected override DbParameter CreateDbParameter() => new MySqlParameter();
             public override int ExecuteNonQuery()
             {
+                Note();
                 db.Writes.Add((CommandText, DbTransaction is not null));
-                return 1;
+                return db.RowsOf(CommandText);
             }
             public override object? ExecuteScalar()
             {
+                Note();
                 var t = db.Answer(CommandText, DbParameterCollection);
                 return t.Rows.Count == 0 ? null : t.Rows[0][0];
             }
             protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior)
-                => db.Answer(CommandText, DbParameterCollection).CreateDataReader();
+            {
+                Note();
+                return db.Answer(CommandText, DbParameterCollection).CreateDataReader();
+            }
+            private void Note()
+            {
+                if (DbTransaction is not null) db.TxStatements.Add(CommandText);
+            }
         }
     }
 }

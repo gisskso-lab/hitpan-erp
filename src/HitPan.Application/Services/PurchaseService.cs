@@ -1532,6 +1532,14 @@ public class PurchaseService : IPurchaseService
             var conn = _unitOfWork.GetDbConnection();
             var dbTx = tx.DbTransaction;
 
+            // 0) 20261229 — 상태를 먼저 「확정 → 취소」로 바꿔 이 취소를 차지한다. 거래의 첫 문장이어야 한다.
+            //    거의 동시에 온 다른 취소는 여기서 기다렸다가 0줄을 받고, 잔액 · 재고를 건드리기 전에 멈춘다.
+            var claimed = await conn.ExecuteAsync(new CommandDefinition(
+                "UPDATE purchase_returns SET status='canceled', updated_at=NOW(6) WHERE return_id=@Id AND tenant_id=@Tid AND status='confirmed'",
+                new { Id = returnId, Tid = tenantId }, transaction: dbTx, cancellationToken: ct));
+            if (claimed == 0)
+                throw new InvalidOperationException("확정된(confirmed) 반품만 취소할 수 있습니다.");
+
             var returnDefaultWh = await conn.ExecuteScalarAsync<string?>(new CommandDefinition(
                 """
                 SELECT warehouse_id FROM warehouses
@@ -1618,11 +1626,6 @@ public class PurchaseService : IPurchaseService
                 if (reversed == ReverseResult.AlreadyReversed)
                     throw new InvalidOperationException("확정된(confirmed) 반품만 취소할 수 있습니다.");
             }
-
-            // 6) 상태 전환
-            await conn.ExecuteAsync(new CommandDefinition(
-                "UPDATE purchase_returns SET status='canceled', updated_at=NOW(6) WHERE return_id=@Id AND tenant_id=@Tid",
-                new { Id = returnId, Tid = tenantId }, transaction: dbTx, cancellationToken: ct));
 
             await tx.CommitAsync(ct);
             await _audit.LogAsync("cancel", "purchase_return", returnId, ct: ct);
