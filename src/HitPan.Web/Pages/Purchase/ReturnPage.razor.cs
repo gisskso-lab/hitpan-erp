@@ -182,6 +182,44 @@ public partial class ReturnPage : ComponentBase
         await InvokeAsync(StateHasChanged);
     }
 
+    /// <summary>
+    /// 줄의 단가를 판매 쪽에서 채울 것인가. 불러온 전표는 그 전표의 종을, 새 전표는 고른 반품유형을 따른다(20261229 결함 38).
+    /// </summary>
+    private bool IsSalesReturnLines => IsLoadedReturnOnScreen ? _loadedReturnIsSales : _returnType == "sales_return";
+
+    /// <summary>반품유형을 바꾼다. 새 전표면 채워 둔 단가를 비운다 — 매입단가가 판매반품에 남지 않게.</summary>
+    private async Task OnReturnTypeChangedAsync(string value)
+    {
+        if (string.Equals(_returnType, value, StringComparison.Ordinal)) return;
+        _returnType = value;
+
+        // 불러온 전표에서는 이 칸이 [목록]에서 열 종류를 고르는 데 쓰인다 — 줄을 건드리지 않는다.
+        if (_draft is not null && _isNew && ReturnLineRule.ClearPrices(_draft.Lines) > 0)
+        {
+            RecalculateSummary();
+            MarkDirty();
+            Snackbar.Add("반품유형을 바꿔서 단가를 비웠습니다. 단가를 다시 넣어 주세요.", Severity.Warning);
+        }
+
+        await InvokeAsync(StateHasChanged);
+    }
+
+    /// <summary>체크한 줄을 지운다(20261229 결함 38).</summary>
+    private async Task RemoveCheckedLinesAsync()
+    {
+        if (_draft is null || _status != "Draft") return;
+        if (ReturnLineRule.RemoveChecked(_draft.Lines) == 0)
+        {
+            Snackbar.Add(ReturnLineRule.PickLineText, Severity.Info);
+            return;
+        }
+
+        _selectedLine = null;
+        RecalculateSummary();
+        MarkDirty();
+        await InvokeAsync(StateHasChanged);
+    }
+
     private async Task AddNewAsync()
     {
         if (_draft is null) return;
@@ -595,6 +633,12 @@ public partial class ReturnPage : ComponentBase
     private async Task LoadFromReceiptAsync()
     {
         if (_isLoadingReceipt || _draft is null) return;
+        if (IsSalesReturnLines)
+        {
+            // 20261229 결함 38 — 매입단가가 판매반품에 들어가지 않게.
+            Snackbar.Add("매입불러오기는 매입반품에서만 쓸 수 있습니다. 판매반품은 거래명세서에서 [반품하기]로 만들어 주세요.", Severity.Warning);
+            return;
+        }
 
         var options = new DialogOptions { MaxWidth = MaxWidth.ExtraLarge, FullWidth = true, CloseButton = true };
         var dlg = await DialogService.ShowAsync<PurchaseReceiptList>("매입 목록에서 불러오기", options);

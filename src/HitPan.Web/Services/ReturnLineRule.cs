@@ -26,6 +26,31 @@ public static class ReturnLineRule
         return !IsDefect(loadedReason) && lineIsLoss;
     }
 
+    /// <summary>품목을 골랐을 때 채울 단가. 판매반품은 판매단가, 매입반품은 매입단가다(결함 38).</summary>
+    public static decimal UnitPrice(bool isSalesReturn, ItemListModel item) =>
+        isSalesReturn ? item.SalePrice : item.PurchasePrice;
+
+    /// <summary>체크한 줄을 지우고 번호를 다시 매긴다. 남은 줄이 없으면 빈 줄 하나를 둔다. 지운 줄 수를 돌려준다.</summary>
+    public static int RemoveChecked(List<DeliveryLineModel> lines)
+    {
+        var removed = lines.RemoveAll(l => l.IsSelected && !l.IsPlaceholder);
+        if (removed == 0) return 0;
+        if (lines.Count == 0) lines.Add(new DeliveryLineModel { IsPlaceholder = true });
+        for (var i = 0; i < lines.Count; i++) lines[i].No = i + 1;
+        return removed;
+    }
+
+    /// <summary>반품유형을 바꾸면 채워 둔 단가를 비운다 — 매입단가가 판매반품에 남지 않게. 비운 줄 수를 돌려준다.</summary>
+    public static int ClearPrices(IEnumerable<DeliveryLineModel> lines)
+    {
+        var priced = lines.Where(l => !l.IsPlaceholder && l.UnitPrice != 0m).ToList();
+        foreach (var l in priced) l.UnitPrice = 0m;
+        return priced.Count;
+    }
+
+    /// <summary>줄을 안 고르고 [줄 지우기]를 눌렀을 때의 안내.</summary>
+    public const string PickLineText = "지울 줄을 왼쪽 칸에서 먼저 체크해 주세요.";
+
     /// <summary>판매반품을 확정하면 재고가 어떻게 되는지 — 확정 앞뒤 안내에 같이 쓴다.</summary>
     public static string SalesStockText(IEnumerable<DeliveryLineModel> lines)
     {

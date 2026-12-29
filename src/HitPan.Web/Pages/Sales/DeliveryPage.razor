@@ -38,7 +38,7 @@
         {
             <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">
                 <b>반품 전표</b> — @(string.IsNullOrWhiteSpace(_returnSourceNo) ? "저장된" : $"거래명세서 {_returnSourceNo} 에 대한") 마이너스 전표입니다.
-                반품하지 않을 품목은 줄을 지우고, 수량은 잔량까지만 입력하세요.
+                반품하지 않을 품목은 줄을 체크해 [줄 지우기]로 지우고, 수량은 남은 수량까지만 입력하세요.
             </MudAlert>
 
             @* 🔴 20260831작15 (PRD FR-5) — 반품 사유는 필수다.
@@ -82,6 +82,9 @@
 
         <MudToolBar Dense="true" Style="overflow-x:auto;flex-wrap:nowrap" Class="pa-1 gap-1">
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Add" OnClick="AddNew">추가</MudButton>
+            @* 20261229 결함 38 — 체크한 줄을 지운다. 일부만 반품할 때 쓴다. *@
+            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.PlaylistRemove"
+                       OnClick="RemoveCheckedLines" Disabled="@(!CanEditLines)">줄 지우기</MudButton>
             <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" OnClick="Save">저장</MudButton>
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Undo" OnClick="Cancel">취소</MudButton>
             <MudButton Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.Delete" OnClick="DeleteConfirm">삭제</MudButton>
@@ -679,6 +682,25 @@
         }
 
         _selectedLine = null;
+        MarkDirty();
+        RecalculateSummary();
+    }
+
+    /// <summary>줄을 지울 수 있는 전표인가 — 새 전표이거나 확정 전.</summary>
+    private bool CanEditLines => _isNew || _draft?.Status == "draft";
+
+    /// <summary>체크한 줄을 지운다(20261229 결함 38).</summary>
+    private void RemoveCheckedLines()
+    {
+        if (_draft is null || !CanEditLines) return;
+        if (ReturnLineRule.RemoveChecked(_draft.Lines) == 0)
+        {
+            Snackbar.Add(ReturnLineRule.PickLineText, Severity.Info);
+            return;
+        }
+
+        _selectedLine = null;
+        UpdateSelectionCount();
         MarkDirty();
         RecalculateSummary();
     }
