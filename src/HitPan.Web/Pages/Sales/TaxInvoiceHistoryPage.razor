@@ -46,6 +46,7 @@
 <SectionCard Title="발행 이력">
     <MudTable Items="@_items" Hover="true" Dense="true" Loading="@_busy" Striped="true">
         <HeaderContent>
+            <MudTh>작성일</MudTh>
             <MudTh>발행일</MudTh>
             <MudTh>승인번호</MudTh>
             <MudTh>공급자</MudTh>
@@ -55,6 +56,7 @@
             <MudTh>관리</MudTh>
         </HeaderContent>
         <RowTemplate>
+            <MudTd>@context.WrittenDate.ToString("yyyy-MM-dd")</MudTd>
             <MudTd>@context.IssuedAt.ToString("yyyy-MM-dd HH:mm")</MudTd>
             <MudTd Style="font-family: monospace; font-size: 12px;">@context.ApprovalNumber</MudTd>
             <MudTd>@context.SupplierName</MudTd>
@@ -118,7 +120,9 @@
                 r.PartnerName ?? string.Empty,
                 r.AmountTotal + r.VatTotal,
                 r.Status ?? "pending",
-                r.InvoiceId
+                r.InvoiceId,
+                r.WrittenDate ?? DateTime.MinValue,
+                string.Equals(r.SourceType, "sales_return", StringComparison.OrdinalIgnoreCase)
             )).ToList();
 
             // 서버 status 값은 소문자(issued / canceled). etax_status 는 pending/issued/failed.
@@ -156,6 +160,8 @@
         [JsonPropertyName("vatTotal")] public decimal VatTotal { get; set; }
         [JsonPropertyName("status")] public string? Status { get; set; }
         [JsonPropertyName("etaxStatus")] public string? EtaxStatus { get; set; }
+        [JsonPropertyName("writtenDate")] public DateTime? WrittenDate { get; set; }
+        [JsonPropertyName("sourceType")] public string? SourceType { get; set; }
     }
 
     // 봉합 (2026-06-23, 19차): 종전엔 Snackbar 안내만(백엔드 미연결)이라 취소 버튼이 동작 안 했다.
@@ -170,7 +176,7 @@
 
         var confirm = await DialogService.ShowMessageBoxAsync(
             "세금계산서 취소",
-            $"{item.ApprovalNumber} 계산서를 취소하시겠습니까? 취소 후에는 되돌릴 수 없습니다.",
+            HitPan.Web.Services.TaxInvoiceCancelText.Confirm(item.ApprovalNumber, item.IsCreditNote),
             yesText: "취소 처리", cancelText: "닫기");
         if (confirm != true) return;
 
@@ -246,7 +252,9 @@
         string ReceiverName,
         decimal TotalAmount,
         string Status,
-        string InvoiceId);  // 봉합 (2026-06-23, 19차): 취소 API 호출용 — 종전엔 매핑 시 버려 취소 불가였다.
+        string InvoiceId,   // 봉합 (2026-06-23, 19차): 취소 API 호출용 — 종전엔 매핑 시 버려 취소 불가였다.
+        DateTime WrittenDate,   // D9 1번 — 작성일 = 거래명세서(반품) 날짜
+        bool IsCreditNote);
 
     public record HistoryStatsDto
     {

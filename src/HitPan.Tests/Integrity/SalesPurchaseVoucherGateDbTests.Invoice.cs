@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using Dapper;
 using HitPan.Application.Common;
@@ -7,7 +8,7 @@ using Xunit;
 
 namespace HitPan.Tests.Integrity;
 
-/// <summary>20261229 계산서 보완 — 국세청에 보낸 것은 취소 못 함 · 발행 검사는 거래명세서를 잠근 뒤 · 발행 · 마이너스 발행 · 취소의 월마감.</summary>
+/// <summary>20261229 계산서 보완 — 국세청에 보낸 것은 취소 못 함 · 발행 검사는 거래명세서를 잠근 뒤 · 발행 · 마이너스 발행 · 취소와 월마감 · 작성일(D9 1번).</summary>
 public sealed partial class SalesPurchaseVoucherGateDbTests
 {
     [Theory(DisplayName = "계산서 보완 국세청에 보낸 계산서는 발행이력에서도 취소 거절 — 보낸 흔적 넷 가운데 하나라도, 일반과 마이너스는 글이 다름")]
@@ -84,55 +85,123 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         Assert.Equal(("cancelled", 0L), (await w.DeliveryStatusAsync(delivery), await w.LiveInvoicesAsync()));
     }
 
-    [Fact(DisplayName = "계산서 보완 · 결함 60 이번 달이 마감됐으면 발행 · 마이너스 발행 거절, 거래명세서 달만 마감됐으면 됨")]
-    public async Task IssueInvoice_ClosedMonth()
+    [Fact(DisplayName = "D9 1번 거래명세서 달과 이번 달이 모두 마감돼도 발행 · 마이너스 발행이 되고 새 분개는 없음")]
+    public async Task Issue_WorksWhenMonthsClosed()
     {
-        await using var w = await World.OpenAsync(_fx, nameof(IssueInvoice_ClosedMonth));
+        await using var w = await World.OpenAsync(_fx, nameof(Issue_WorksWhenMonthsClosed));
         if (w is null) return;
         var (delivery, ret) = await w.ReturnedAsync(20m, 18m);
-        var lastMonth = BusinessDate.Today.AddMonths(-1);
-        await w.Db.ExecuteAsync("""
-            UPDATE sales_deliveries SET delivery_date = @Past WHERE delivery_id = @D;
-            UPDATE sales_returns SET return_date = @Past WHERE return_id = @R;
-            """, new { Past = lastMonth, D = delivery, R = ret });
-        await w.CloseMonthAsync($"{lastMonth:yyyyMM}");
+        await w.CloseMonthAsync($"{Day:yyyyMM}");
         await w.CloseMonthAsync($"{BusinessDate.Today:yyyyMM}");
-        var before = await w.FootprintAsync();
+        var entries = await w.EntriesAsync();
 
-        foreach (var act in new Func<Task>[] { () => w.IssueInvoiceAsync(delivery), () => w.IssueCreditNoteAsync(ret) })
-        {
-            var ex = await Assert.ThrowsAsync<TaxInvoiceException>(act);
-            Assert.Equal("month_closed", ex.ErrorCode);
-            Assert.Contains("마감된 기간", ex.Message);
-        }
-
-        Assert.Equal(before, await w.FootprintAsync());
-        await w.Db.ExecuteAsync("UPDATE monthly_closing SET status = 'open' WHERE tenant_id = @T AND `year_month` = @Ym", new { w.T, Ym = $"{BusinessDate.Today:yyyyMM}" });
         await w.IssueInvoiceAsync(delivery);
         await w.IssueCreditNoteAsync(ret);
+
+        Assert.Equal(2L, await w.LiveInvoicesAsync());
+        Assert.Equal(entries, await w.EntriesAsync());
     }
 
-    [Fact(DisplayName = "계산서 보완 · 결함 60 계산서 작성일의 달이 마감됐으면 취소 거절 — 거래명세서 달만 마감됐으면 됨")]
-    public async Task CancelInvoice_ClosedMonth()
+    [Fact(DisplayName = "D9 1번 월마감 뒤 — 보내기 전 계산서와 마이너스 계산서를 취소하고 다시 낼 수 있고, 분개는 안 바뀜")]
+    public async Task CancelAndReissue_AfterClose()
     {
-        await using var w = await World.OpenAsync(_fx, nameof(CancelInvoice_ClosedMonth));
+        await using var w = await World.OpenAsync(_fx, nameof(CancelAndReissue_AfterClose));
+        if (w is null) return;
+        var (delivery, ret) = await w.ReturnedAsync(20m, 18m);
+        var invoice = (await w.IssueInvoiceAsync(delivery)).InvoiceId;
+        var note = (await w.IssueCreditNoteAsync(ret)).InvoiceId;
+        await w.CloseMonthAsync($"{Day:yyyyMM}");
+        await w.CloseMonthAsync($"{BusinessDate.Today:yyyyMM}");
+        var entries = await w.EntriesAsync();
+
+        await w.CancelInvoiceAsync(note);
+        await w.CancelInvoiceAsync(invoice);
+        Assert.Equal(0L, await w.LiveInvoicesAsync());
+        await w.IssueInvoiceAsync(delivery);
+        await w.IssueCreditNoteAsync(ret);
+
+        Assert.Equal(2L, await w.LiveInvoicesAsync());
+        Assert.Equal(entries, await w.EntriesAsync());
+    }
+
+    [Fact(DisplayName = "D9 1번 자기 분개가 있는 옛 계산서 — 그 달이 마감됐으면 취소가 거절되고 아무것도 안 바뀜, 마감을 풀면 됨")]
+    public async Task Cancel_OldInvoiceWithOwnJournal_StopsWhenClosed()
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(Cancel_OldInvoiceWithOwnJournal_StopsWhenClosed));
         if (w is null) return;
         var (_, delivery, _) = await w.SoldAsync(5m);
-        var invoice = await w.InvoiceAsync(delivery);   // 작성일 2026-12-02, 거래명세서는 11월
-        await w.CloseMonthAsync("202611");
+        var invoice = await w.InvoiceAsync(delivery);   // 발행일 2026-12-02, 거래명세서는 11월
+        await w.Db.ExecuteAsync("""
+            INSERT INTO journal_entries (entry_id, tenant_id, entry_no, entry_date, ym, description, source_type, source_id, is_confirmed)
+            VALUES (@Id, @T, LEFT(@Id, 8), '2026-12-02', '2026-12', '계산서 분개', 'tax_invoice', @Id, 1);
+            INSERT INTO journal_lines (entry_id, tenant_id, account_code, debit_amount, credit_amount, partner_id)
+            VALUES (@Id, @T, '10800', 1100, 0, @Partner), (@Id, @T, '40100', 0, 1000, @Partner), (@Id, @T, '25500', 0, 100, @Partner);
+            """, new { Id = invoice, w.T, w.Partner });
         await w.CloseMonthAsync("202612");
-        Assert.Equal("month_closed", await w.RefusedAsync(() => w.CancelInvoiceAsync(invoice)));
-        Assert.Equal(1L, await w.LiveInvoicesAsync());
+        var before = await w.FootprintAsync();
+
+        var ex = await Assert.ThrowsAsync<TaxInvoiceException>(() => w.CancelInvoiceAsync(invoice));
+        Assert.Equal("month_closed", ex.ErrorCode);
+        Assert.Contains("2026년 12월은 마감된 기간", ex.Message);
+        Assert.Equal(before, await w.FootprintAsync());
 
         await w.Db.ExecuteAsync("UPDATE monthly_closing SET status = 'open' WHERE tenant_id = @T AND `year_month` = '202612'", new { w.T });
         await w.CancelInvoiceAsync(invoice);
         Assert.Equal(0L, await w.LiveInvoicesAsync());
     }
 
+    [Fact(DisplayName = "D9 1번 작성일 = 거래명세서 날짜 — 발행이력 · 인쇄 · 엑셀이 같고, 발행일은 따로 보임")]
+    public async Task TaxInvoice_WrittenDate_IsDeliveryDate()
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(TaxInvoice_WrittenDate_IsDeliveryDate));
+        if (w is null) return;
+        var (_, delivery, _) = await w.SoldAsync(5m);
+        var invoice = await w.IssueInvoiceAsync(delivery);
+        await w.DateAsync(delivery, new(2026, 12, 28), invoice.InvoiceId, new(2027, 1, 5, 10, 0, 0));
+
+        var row = Assert.Single(await w.Tax.ListAsync(w.T, null, null, null));
+        Assert.Equal((new DateTime(2026, 12, 28), new DateTime(2027, 1, 5, 10, 0, 0), ""), (row.WrittenDate, row.IssuedAt, row.SourceType));
+        Assert.Equal((invoice.InvoiceNo, new DateTime(2026, 12, 28)), await TaxInvoiceLockGateTests.PrintedAsync(w.Db, delivery, w.T));
+        Assert.Equal((invoice.InvoiceNo, new DateTime(2026, 12, 28)), await TaxInvoiceLockGateTests.ExcelAsync(w.Db, delivery, w.T));
+    }
+
+    [Fact(DisplayName = "D9 1번 마이너스 계산서의 작성일 = 반품 날짜, 발행이력의 차례는 발행일(나중에 낸 것이 위)")]
+    public async Task CreditNote_WrittenDate_IsReturnDate()
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(CreditNote_WrittenDate_IsReturnDate));
+        if (w is null) return;
+        var (delivery, ret) = await w.ReturnedAsync(20m, 18m);
+        var note = await w.IssueCreditNoteAsync(ret);
+        var invoice = await w.IssueInvoiceAsync(delivery);
+        await w.DateAsync(delivery, new(2026, 12, 10), invoice.InvoiceId, new(2027, 1, 6, 9, 0, 0));
+        await w.Db.ExecuteAsync("""
+            UPDATE sales_returns SET return_date = '2026-12-30' WHERE return_id = @R;
+            UPDATE tax_invoices SET issued_at = '2027-01-05 09:00:00' WHERE invoice_id = @N;
+            """, new { R = ret, N = note.InvoiceId });
+
+        var rows = await w.Tax.ListAsync(w.T, null, null, null);
+        // 작성일은 마이너스 계산서가 뒤지만, 먼저 낸 것이라 아래에 있다.
+        Assert.Equal(new[] { (invoice.InvoiceId, new DateTime(2026, 12, 10), ""), (note.InvoiceId, new DateTime(2026, 12, 30), "sales_return") },
+            rows.Select(r => (r.InvoiceId, r.WrittenDate, r.SourceType)));
+
+        await w.CancelInvoiceAsync(note.InvoiceId);   // 취소해도 반품 날짜로 보인다
+        Assert.Equal(new DateTime(2026, 12, 30), (await w.Tax.ListAsync(w.T, null, null, null)).Single(r => r.InvoiceId == note.InvoiceId).WrittenDate);
+    }
+
     private sealed partial class World
     {
         public static (string Sql, object Arg) HoldDelivery(string delivery)
             => ("SELECT delivery_id FROM sales_deliveries WHERE delivery_id = @Id FOR UPDATE", new { Id = delivery });
+
+        public Task<long> EntriesAsync()
+            => Db.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM journal_entries WHERE tenant_id = @T", new { T });
+
+        /// <summary>거래명세서 날짜와 계산서를 낸 때를 정해 둔다.</summary>
+        public Task DateAsync(string delivery, DateTime deliveryDate, string invoice, DateTime issuedAt)
+            => Db.ExecuteAsync("""
+                UPDATE sales_deliveries SET delivery_date = @Date WHERE delivery_id = @D;
+                UPDATE tax_invoices SET issued_at = @At WHERE invoice_id = @I;
+                """, new { D = delivery, Date = deliveryDate, I = invoice, At = issuedAt });
 
         public Task<long> LiveInvoicesAsync()
             => Db.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM tax_invoices WHERE tenant_id = @T AND status = 'issued'", new { T });

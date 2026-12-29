@@ -4,11 +4,15 @@ using System.Data;
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
+using HitPan.API.Controllers;
+using HitPan.Application.DTOs.Document;
 using HitPan.Application.Interfaces;
 using HitPan.Application.Services;
 using HitPan.Domain.Common;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using MySqlConnector;
 using Xunit;
@@ -26,7 +30,7 @@ public class TaxInvoiceLockGateTests
     [Theory(DisplayName = "계산서 발행 — 거래의 첫 문장이 거래명세서 잠그기이고, 상태와 겹침은 그 뒤 같은 거래에서 봄. 걸리면 아무것도 안 적음")]
     [InlineData("cancelled", null, "open", "delivery_not_confirmed")]
     [InlineData("confirmed", "세-1", "open", "already_issued")]
-    [InlineData("confirmed", null, "closed", "month_closed")]
+    [InlineData("confirmed", null, "closed", null)]   // D9 1번 — 마감한 달이어도 낸다
     [InlineData("confirmed", null, "open", null)]
     public async Task Issue_LocksDeliveryFirst(string status, string? existing, string month, string? refused)
     {
@@ -48,22 +52,24 @@ public class TaxInvoiceLockGateTests
         Assert.Equal(refused is null ? 1 : 0, db.Commits);
     }
 
-    [Theory(DisplayName = "계산서 취소 — 국세청에 보냈으면 거절(일반과 마이너스의 글이 다름), 작성일의 달이 마감됐으면 거절, 아니면 됨")]
-    [InlineData(null, true, "open", "already_sent")]
-    [InlineData("sales_return", true, "open", "already_sent")]
-    [InlineData(null, false, "closed", "month_closed")]
-    [InlineData("sales_return", false, "closed", "month_closed")]
-    [InlineData(null, false, "open", null)]
-    [InlineData("sales_return", false, "open", null)]
-    public async Task Cancel_RefusesSentAndClosed(string? sourceType, bool sent, string month, string? refused)
+    [Theory(DisplayName = "계산서 취소 — 국세청에 보냈으면 거절(일반과 마이너스의 글이 다름), 자기 분개가 있는 옛 계산서는 그 달이 마감됐으면 거절, 아니면 됨")]
+    [InlineData(null, true, "open", 0, "already_sent")]
+    [InlineData("sales_return", true, "open", 0, "already_sent")]
+    [InlineData(null, false, "closed", 0, null)]   // D9 1번 — 자기 분개가 없으면 마감한 달이어도 취소된다
+    [InlineData("sales_return", false, "closed", 0, null)]
+    [InlineData(null, false, "closed", 1, "month_closed")]
+    [InlineData("sales_return", false, "closed", 1, "month_closed")]
+    [InlineData(null, false, "open", 0, null)]
+    [InlineData("sales_return", false, "open", 0, null)]
+    public async Task Cancel_RefusesSentAndClosed(string? sourceType, bool sent, string month, int ownEntries, string? refused)
     {
         using var db = new ScriptedDb(sql =>
             sql.Contains(Lock) ? "D"
-            : sql.Contains("AS Sent") ? new { Status = "issued", IssuedAt = new DateTime(2026, 12, 2), Sent = sent ? 1 : 0 }
+            : sql.Contains("AS Sent") ? new { Status = "issued", Sent = sent ? 1 : 0 }
             : sql.Contains("source_type AS SourceType") ? new { Status = "issued", SourceType = sourceType ?? "", DeliveryId = "D" }
             : sql.Contains("monthly_closing") ? month
             : sql.Contains("ti.invoice_no AS InvoiceNo") ? new { InvoiceNo = "세-1", PartnerId = "P", IssuedAt = new DateTime(2026, 12, 2), AmountTotal = 1000m, VatTotal = 100m }
-            : sql.Contains("COUNT(*) FROM journal_entries") ? 0 : null);
+            : sql.Contains("COUNT(*) FROM journal_entries") ? ownEntries : null);
         var service = new TaxInvoiceService(db, new OneConnection(db));
 
         var ex = await Record.ExceptionAsync(() => service.CancelAsync("I", new("시험"), "T", "u"));
@@ -71,11 +77,45 @@ public class TaxInvoiceLockGateTests
         Assert.Equal(refused, (ex as TaxInvoiceException)?.ErrorCode);
         if (refused == "already_sent") Assert.Equal(sourceType is null, ex!.Message.Contains("마이너스 계산서를 내세요"));
         if (refused == "month_closed") Assert.Contains("2026년 12월은 마감된 기간", ex!.Message);
-        Assert.Equal(refused is null ? 2 : 0, db.Statements.Count(x => x.IsWrite));
+        // 마감은 되돌리는 분개를 적을 때 본다. 그 앞의 두 줄은 저장되지 않는다(Commits 0).
+        Assert.Equal(refused == "already_sent" ? 0 : 2, db.Statements.Count(x => x.IsWrite));
+        Assert.Equal(refused is null ? 1 : 0, db.Commits);
         var order = db.Statements.Where(x => x.InTx).Select(x => x.Sql).ToList();
         Assert.StartsWith(Lock, order[0]);
         Assert.Contains("FROM tax_invoices", order[1]);
         Assert.EndsWith("FOR UPDATE", order[1]);
+    }
+
+    [Fact(DisplayName = "D9 1번 작성일 — 발행한 날이 달라도 인쇄와 엑셀의 날짜는 거래명세서 날짜, 번호는 계산서 번호")]
+    public async Task WrittenDate_IsDeliveryDate()
+    {
+        using var db = new ScriptedDb(sql =>
+            sql.Contains("d.delivery_date AS DocDate") ? new { DocNo = "명-1", DocDate = new DateTime(2026, 12, 28) }
+            : sql.Contains("SELECT delivery_id, delivery_no, delivery_date") ? new { delivery_id = "D", delivery_no = "명-1", delivery_date = new DateTime(2026, 12, 28), partner_id = "P", employee_id = (string?)null, total_amount = 1000m, vat_amount = 100m, memo = "" }
+            : sql.Contains("AS IssuedAt") ? new { InvoiceNo = "세-1", IssuedAt = new DateTime(2027, 1, 5, 10, 0, 0) }
+            : null);
+        Assert.Equal(("세-1", new DateTime(2026, 12, 28)), await PrintedAsync(db, "D", "T"));
+        Assert.Equal(("세-1", new DateTime(2026, 12, 28)), await ExcelAsync(db, "D", "T"));
+    }
+
+    /// <summary>인쇄 · 메일 · 모바일이 쓰는 자료의 번호와 작성일.</summary>
+    internal static async Task<(string No, DateTime Date)> PrintedAsync(DbConnection db, string delivery, string tenant)
+    {
+        var pdf = new PdfRenderService(db, NullLogger<PdfRenderService>.Instance);
+        dynamic task = typeof(PdfRenderService).GetMethod("LoadTaxInvoiceAsync", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .Invoke(pdf, new object[] { tenant, delivery, CancellationToken.None })!;
+        await (Task)task;
+        object doc = ((object)task).GetType().GetProperty("Result")!.GetValue((object)task)!;
+        return ((string)doc.GetType().GetProperty("DocNo")!.GetValue(doc)!, (DateTime)doc.GetType().GetProperty("DocDate")!.GetValue(doc)!);
+    }
+
+    /// <summary>엑셀이 쓰는 자료의 번호와 작성일.</summary>
+    internal static async Task<(string No, DateTime Date)> ExcelAsync(DbConnection db, string delivery, string tenant)
+    {
+        var controller = new DocumentController(null!, null!, null!, null!, null!, null!, db, null!);
+        var doc = await (Task<DocumentDto>)typeof(DocumentController).GetMethod("LoadTaxInvoiceDocumentAsync", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .Invoke(controller, new object[] { delivery, tenant, new TenantInfo() })!;
+        return (doc.Header.DocNo, doc.Header.OrderDate);
     }
 
     [Theory(DisplayName = "결함 49 확정 — 면세 줄에 적힌 세금은 0으로 고치고 머리는 줄 합, 고칠 것이 없으면 아무것도 안 적음")]

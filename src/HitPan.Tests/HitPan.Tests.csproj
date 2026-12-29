@@ -87,6 +87,7 @@
     <Compile Include="..\HitPan.Web\Services\ReturnConfirmGuard.cs" Link="Linked\ReturnConfirmGuard.cs" />
     <Compile Include="..\HitPan.Web\Services\AutoOrderPrompt.cs" Link="Linked\AutoOrderPrompt.cs" />
     <Compile Include="..\HitPan.Web\Services\CreditNoteText.cs" Link="Linked\CreditNoteText.cs" />
+    <Compile Include="..\HitPan.Web\Services\TaxInvoiceCancelText.cs" Link="Linked\TaxInvoiceCancelText.cs" />
     <Compile Include="..\HitPan.Web\Services\TaxInvoiceApiService.cs" Link="Linked\TaxInvoiceApiService.cs" />
     <Compile Include="..\HitPan.Web\Services\WarehouseShortageText.cs" Link="Linked\WarehouseShortageText.cs" />
     <!-- 20260928작4 쿨타임 1-b 갈래 ③ (G-C18 ⓐ · G-C14 화면 짝 · G-C15 화면 몫) — 화면 규칙을 **불러** 잰다.
@@ -204,6 +205,8 @@
     <Compile Include="..\HitPan.Web\Models\FinanceModels.cs" Link="Linked\FinanceModels.cs" />
     <Compile Include="..\HitPan.Web\Services\FinanceService.cs" Link="Linked\WebFinanceService.cs" />
     <Compile Include="..\HitPan.Web\Services\AccountService.cs" Link="Linked\AccountService.cs" />
+    <!-- D9 3번 — 승인이 거절된 까닭이 결재관리 화면까지 오는지 가짜 응답으로 실제로 불러 잰다. -->
+    <Compile Include="..\HitPan.Web\Services\ApprovalService.cs" Link="Linked\WebApprovalService.cs" />
     <Compile Include="..\HitPan.Web\Services\CashbookSameMoney.cs" Link="Linked\CashbookSameMoney.cs" />
     <Compile Include="..\HitPan.Web\Models\BillsCardsBankModels.cs" Link="Linked\BillsCardsBankModels.cs" />
     <Compile Include="..\HitPan.Web\Services\BillsCardsBankService.cs" Link="Linked\WebBillsCardsBankService.cs" />
@@ -212,6 +215,7 @@
     <Compile Include="..\HitPan.Web\Services\PagedFetchAll.cs" Link="Linked\PagedFetchAll.cs" />
     <!-- 🔴 20261227 업체 특별단가(DF-E-035-⑵) — [저장]이 보낼 줄을 고르는 일을 **실제로 불러** 잰다(순수 C#). -->
     <Compile Include="..\HitPan.Web\Services\SpecialPriceChanges.cs" Link="Linked\SpecialPriceChanges.cs" />
+    <Compile Include="..\HitPan.Web\Services\SpecialPriceBase.cs" Link="Linked\SpecialPriceBase.cs" />
 
     <!-- 🔴 20261013작1 갈래③ (G-W7-6) — 「히트판공지 전송」 화면이 읽는 **그 형**을 게이트가 본다.
          베낀 모양으로 재면 화면이 바뀌어도 게이트는 초록이다(2026-10-12 사고: 게이트는 사전으로 읽어

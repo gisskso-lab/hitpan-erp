@@ -104,15 +104,22 @@
             <PropertyColumn Property="x => x.Unit"
                             Title="단위"
                             CellStyle="width:60px;text-align:center" />
-            <PropertyColumn Property="x => x.StdPrice"
-                            Title="표준단가"
-                            Format="N0"
-                            CellStyle="width:110px;text-align:right;color:#6B7280" />
+            <TemplateColumn Title="표준단가" CellStyle="width:130px;text-align:right;color:#6B7280">
+                <CellTemplate>
+                    @* D9 4번 — 완제품 할인 줄은 판매단가에서 뺀다. 무엇이 보이는지 작게 적는다. *@
+                    @if (SpecialPriceBase.UsesSalePrice(context.Item.IsBomProduct, context.Item.PriceType, _selectedPartner?.PartnerType))
+                    {
+                        <span style="font-size:11px;color:#9CA3AF">판매단가</span>
+                    }
+                    @context.Item.StdPrice.ToString("N0")
+                </CellTemplate>
+            </TemplateColumn>
             @* 봉합 (2026-06-23, 19차): 상품 특별단가와 대칭 — 단가유형(고정/할인) + 할인율 컬럼.
                종전엔 특별단가(고정) 한 가지만 입력 가능해 할인율 모드가 화면에서 통째 빠져 있었다. *@
             <TemplateColumn Title="단가유형" CellStyle="width:100px">
                 <CellTemplate>
-                    <MudSelect T="string" @bind-Value="context.Item.PriceType" Variant="Variant.Text"
+                    <MudSelect T="string" Value="context.Item.PriceType"
+                               ValueChanged="@(v => OnPriceTypeChangedAsync(context.Item, v))" Variant="Variant.Text"
                                Margin="Margin.Dense" Dense="true" Style="font-size:13px">
                         <MudSelectItem Value="@("fixed")">고정</MudSelectItem>
                         <MudSelectItem Value="@("discount")">할인</MudSelectItem>
@@ -343,10 +350,22 @@
         row.ItemId = item.ItemId;
         row.Spec = item.Spec;
         row.Unit = item.Unit;
-        row.StdPrice = item.StandardPrice > 0 ? item.StandardPrice : item.SalePrice;
+        row.IsBomProduct = item.IsBomProduct;
+        row.StdPrice = SpecialPriceBase.Of(item, row.PriceType, _selectedPartner?.PartnerType);
     }
 
-    /// <summary>할인율 모드 미리보기 — 표준단가 × (1 - 할인율%). (19차 봉합)</summary>
+    /// <summary>단가유형을 바꾼다. 완제품은 정가면 표준단가, 할인이면 판매단가를 보이므로 그 칸도 다시 넣는다(D9 4번).</summary>
+    private async Task OnPriceTypeChangedAsync(SpecialPriceItem row, string priceType)
+    {
+        row.PriceType = priceType;
+        if (!row.IsBomProduct) return;
+
+        _itemCache ??= await ItemsApi.GetListAsync() ?? new();
+        var item = _itemCache.FirstOrDefault(i => i.ItemId == row.ItemId);
+        if (item is not null) row.StdPrice = SpecialPriceBase.Of(item, priceType, _selectedPartner?.PartnerType);
+    }
+
+    /// <summary>할인율 모드 미리보기 — 표준단가 칸의 값 × (1 - 할인율%). 완제품은 그 칸이 판매단가다. (19차 봉합 · D9 4번)</summary>
     private decimal CalcDiscountedPrice(SpecialPriceItem row)
     {
         if (row.DiscountRate is null || row.StdPrice <= 0m) return 0m;

@@ -22,6 +22,9 @@ public class ItemListModel
 
     public decimal StandardPrice { get; set; }
 
+    /// <summary>완제품인가 — BOM 이 있는 품목(D9 4번). <c>item_type</c> 은 사람이 바꿀 수 있어 대신 쓰지 않는다.</summary>
+    public bool IsBomProduct { get; set; }
+
     public decimal CurrentStock { get; set; }
 
     public decimal SafetyStock { get; set; }
