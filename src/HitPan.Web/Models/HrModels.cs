@@ -1,5 +1,15 @@
 namespace HitPan.Web.Models;
 
+/// <summary>20261229 결함 13 — 근태 대리입력에서 고를 직원. 서버 AttendanceProxyCandidateDto 와 짝(#12).</summary>
+public sealed class AttendanceProxyCandidateModel
+{
+    public string EmployeeId { get; set; } = string.Empty;
+    public string EmpNo { get; set; } = string.Empty;
+    public string EmpName { get; set; } = string.Empty;
+    public string? DeptName { get; set; }
+    public bool HasUserAccount { get; set; }
+}
+
 public class AttendanceModel
 {
     public string AttendanceId { get; set; } = string.Empty;

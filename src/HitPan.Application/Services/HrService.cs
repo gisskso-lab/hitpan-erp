@@ -148,6 +148,28 @@ public class HrService : IHrService
     }
 
     /// <summary>
+    /// 20261229 결함 13 — 대신 넣을 수 있는 재직자 명단. 재직 · 계정 유무의 기준은
+    /// <c>EmployeeService.GetListAsync</c> 의 <c>IsLeaver</c> · <c>HasUserAccount</c> 와 같다.
+    /// </summary>
+    public async Task<List<AttendanceProxyCandidateDto>> GetProxyCandidatesAsync(string tenantId, CancellationToken ct = default)
+    {
+        await EnsureOpenAsync(ct);
+        return (await _db.QueryAsync<AttendanceProxyCandidateDto>(new CommandDefinition(
+            """
+            SELECT e.employee_id AS EmployeeId, e.emp_no AS EmpNo, e.emp_name AS EmpName, d.dept_name AS DeptName,
+                   CASE WHEN u.user_id IS NULL THEN 0 ELSE 1 END AS HasUserAccount
+            FROM employees e
+            LEFT JOIN departments d ON d.dept_id = e.dept_id AND d.tenant_id = e.tenant_id
+            LEFT JOIN users u ON u.user_id = e.user_id AND u.tenant_id = e.tenant_id AND u.is_deleted = 0 AND u.is_active = 1
+            WHERE e.tenant_id = @TenantId
+              AND e.is_active = 1 AND e.is_resigned = 0
+              AND (e.resign_date IS NULL OR e.resign_date > NOW(6))
+            ORDER BY e.emp_no
+            """,
+            new { TenantId = tenantId }, cancellationToken: ct))).ToList();
+    }
+
+    /// <summary>
     /// 🚨 <b>테넌트 격리 수문장</b>(헌법 #2). 대상 사원이 내 테넌트 소속일 때만 통과한다.
     /// </summary>
     /// <remarks>

@@ -391,6 +391,93 @@ public sealed class StaffPermissionViewGateTests
         Assert.Equal(expected ?? true, HitPan.Web.Services.UsersLevelModel.CanView(me, "ACCOUNTING"));
     }
 
+    // ══ 결함 13 · 15 — 단추를 그릴 재료(menuActions) ══
+
+    [Fact(DisplayName = "결함 13 · 15 🔴 menuActions — 직원은 저장된 칸 그대로(출력 포함) · 조회만 켠 메뉴 · 남의 줄 · 「직원 계정 관리」는 없음")]
+    public async Task 동작표_직원은_저장된_칸_그대로()
+    {
+        var db = new MemoryDb();
+        db.Put(Tenant, Staff, Row("HR_PROXY", create: true));
+        db.Put(Tenant, Staff, Row("ACCOUNTING", view: true, update: true, export: true));
+        db.Put(Tenant, Staff, Row("COLLECTION", view: true));
+        db.Put(Tenant, Staff, AllOn("USERS"));
+        db.Put(Tenant, "g4-other", AllOn("ITEM"));
+        db.Put("g4-other-tenant", Staff, AllOn("BOM"));
+
+        var result = await Controller().GetMyLevel(Service(db), NoGate(),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<UserController>.Instance, default);
+
+        var actions = Assert.IsType<Dictionary<string, MenuActionsDto>>(Prop(result, "menuActions"));
+        Assert.Equal(new[] { "ACCOUNTING", "HR_PROXY" }, actions.Keys.OrderBy(x => x, StringComparer.Ordinal));
+        Assert.Equal(new MenuActionsDto(true, false, false, false), actions["HR_PROXY"]);
+        Assert.Equal(new MenuActionsDto(false, true, false, true), actions["ACCOUNTING"]);
+    }
+
+    [Fact(DisplayName = "결함 13 · 15 🔴 menuActions — 대표는 권한표를 읽지 않고 모든 메뉴의 네 동작이 참")]
+    public async Task 동작표_대표는_전부()
+    {
+        var db = new MemoryDb();
+        var actions = await Service(db, Owner, "tenant_admin").GetMenuActionsAsync(Owner, Tenant);
+        Assert.Equal(0, db.Reads);
+        Assert.Contains("HR_PROXY", actions.Keys);
+        Assert.Contains("ACCOUNTING", actions.Keys);
+        Assert.All(actions.Values, a => Assert.Equal(new MenuActionsDto(true, true, true, true), a));
+    }
+
+    [Fact(DisplayName = "결함 13 · 15 🔴 menuActions — 판정이 실패하면 200 · null · 다른 칸은 그대로")]
+    public async Task 동작표_실패는_null()
+    {
+        var asked = 0;
+        var permission = FakeProxyOf.FakeProxy<IPermissionService>.Create(m =>
+        {
+            switch (m.Name)
+            {
+                case "GetUsersLevelAsync": return Task.FromResult(0);
+                case "HasPermissionAsync": return Task.FromResult(true);
+                case "GetViewableMenusAsync": return Task.FromResult(new List<string> { "HR" });
+                case "GetMenuActionsAsync":
+                    asked++;
+                    return Task.FromException<Dictionary<string, MenuActionsDto>>(new InvalidOperationException("시험"));
+                default: throw new NotSupportedException(m.Name);
+            }
+        });
+
+        var result = await Controller().GetMyLevel(permission, NoGate(),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<UserController>.Instance, default);
+
+        Assert.Equal(1, asked);
+        Assert.Null(Prop(result, "menuActions"));
+        Assert.Equal(new[] { "HR" }, Assert.IsType<List<string>>(Prop(result, "viewMenus")));
+    }
+
+    [Theory(DisplayName = "결함 13 · 15 🔴 화면 판정 — 서버가 준 글을 그대로 읽어 켠 동작만 참 · 못 받으면 모두 거짓 · 대표는 모두 참")]
+    [InlineData("{\"level\":0}", false, false, false)]
+    [InlineData("{\"level\":0,\"menuActions\":null}", false, false, false)]
+    [InlineData("{\"level\":0,\"menuActions\":{}}", false, false, false)]
+    [InlineData("{\"level\":0,\"menuActions\":{\"HR_PROXY\":{\"create\":true,\"update\":false,\"delete\":false,\"export\":true}}}", true, false, true)]
+    [InlineData("{\"level\":0,\"menuActions\":{\"HR\":{\"create\":true,\"update\":true,\"delete\":true,\"export\":true}}}", false, false, false)]
+    public void 동작표_화면_판정(string json, bool create, bool update, bool export)
+    {
+        var web = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
+        var me = System.Text.Json.JsonSerializer.Deserialize<HitPan.Web.Services.UsersLevelModel>(json, web);
+        var staff = HitPan.Web.Services.UsersLevelModel.ActionsOf(me, isOwner: false, "HR_PROXY");
+        Assert.Equal((create, update, export), (staff.Create, staff.Update, staff.Export));
+        var owner = HitPan.Web.Services.UsersLevelModel.ActionsOf(null, isOwner: true, "HR_PROXY");
+        Assert.True(owner is { Create: true, Update: true, Delete: true, Export: true });
+        Assert.False(HitPan.Web.Services.UsersLevelModel.ActionsOf(null, isOwner: false, "HR_PROXY").Create);
+    }
+
+    [Fact(DisplayName = "결함 13 · 15 🔴 서버가 준 menuActions 를 화면 모형이 그대로 읽는다(칸 이름 · 메뉴 코드 짝)")]
+    public void 동작표_서버와_화면_짝()
+    {
+        var web = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
+        var json = System.Text.Json.JsonSerializer.Serialize(
+            new { level = 0, menuActions = new Dictionary<string, MenuActionsDto> { ["HR_PROXY"] = new(true, false, true, false) } }, web);
+        var me = System.Text.Json.JsonSerializer.Deserialize<HitPan.Web.Services.UsersLevelModel>(json, web);
+        var a = HitPan.Web.Services.UsersLevelModel.ActionsOf(me, isOwner: false, "HR_PROXY");
+        Assert.Equal((true, false, true, false), (a.Create, a.Update, a.Delete, a.Export));
+    }
+
     // ══ 받침 ══
 
     private static UserController Controller()

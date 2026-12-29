@@ -435,6 +435,47 @@ public class PermissionService : IPermissionService
         return MenuList.Where(m => viewable.Contains(m.Code)).Select(m => m.Code).ToList();
     }
 
+    /// <summary>
+    /// 20261229 결함 13 · 15 — 메뉴 코드 → 등록 · 수정 · 삭제 · 출력. 대표(Layer 0)는 모든 메뉴가 참, 직원은 저장된 칸 그대로다.
+    /// 하나도 안 켠 메뉴는 넣지 않는다. 「직원 계정 관리」 세 코드는 「보기」만 뜻이 있어 넣지 않는다.
+    /// </summary>
+    /// <remarks>화면이 단추를 그릴지 고르는 재료다. 막는 것은 서버 문이 한다.</remarks>
+    public async Task<Dictionary<string, MenuActionsDto>> GetMenuActionsAsync(string userId, string tenantId, CancellationToken ct = default)
+    {
+        var menus = MenuList.Select(m => m.Code).Except(UsersLevelCodes, StringComparer.OrdinalIgnoreCase);
+        if (userId == _currentTenant.UserId &&
+            _currentTenant.AccountType == "tenant_admin")
+        {
+            return menus.ToDictionary(code => code, _ => new MenuActionsDto(true, true, true, true), StringComparer.Ordinal);
+        }
+
+        await EnsureOpenAsync(ct).ConfigureAwait(false);
+
+        var saved = (await _db.QueryAsync<MenuPermissionDto>(new CommandDefinition(
+            """
+            SELECT
+                menu_code AS MenuCode,
+                can_view AS CanView,
+                can_create AS CanCreate,
+                can_update AS CanUpdate,
+                can_delete AS CanDelete,
+                can_export AS CanExport
+            FROM user_permissions
+            WHERE user_id = @UserId
+              AND tenant_id = @TenantId
+            """,
+            new { UserId = userId, TenantId = tenantId },
+            cancellationToken: ct)).ConfigureAwait(false)).ToDictionary(x => x.MenuCode, StringComparer.OrdinalIgnoreCase);
+
+        var result = new Dictionary<string, MenuActionsDto>(StringComparer.Ordinal);
+        foreach (var code in menus)
+        {
+            if (saved.TryGetValue(code, out var p) && (p.CanCreate || p.CanUpdate || p.CanDelete || p.CanExport))
+                result[code] = new MenuActionsDto(p.CanCreate, p.CanUpdate, p.CanDelete, p.CanExport);
+        }
+        return result;
+    }
+
     /// <summary>20261225 §3-1 — 한 줄의 다섯 칸을 모두 끈다.</summary>
     private static void TurnOffRow(MenuPermissionDto row)
     {

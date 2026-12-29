@@ -11,8 +11,8 @@
 @inject HrClientService HrSvc
 @inject ISnackbar Snackbar
 @inject NavigationManager Nav
-@inject PermissionService PermSvc
-@inject EmployeeService EmpSvc
+@inject HttpClient Http
+@inject ILogger<AccountLinkApi> LinkLog
 @inject AuthenticationStateProvider AuthStateProvider
 
 <PageTitle>근태 관리</PageTitle>
@@ -49,14 +49,21 @@
             <MudItem xs="12" md="3">
                 <MudTextField @bind-Value="_proxyMemo" Label="메모 (선택)" Variant="Variant.Outlined" Margin="Margin.Dense" />
             </MudItem>
+            @* 결함 13 — 단추마다 서버와 같은 동작을 본다(출근 = 등록 · 퇴근 = 수정). *@
             <MudItem xs="12" md="3" Class="d-flex gap-2">
-                <MudButton Variant="Variant.Filled" Color="Color.Success" Size="Size.Small"
-                           StartIcon="@Icons.Material.Filled.PersonAdd"
-                           Disabled="@(_proxyBusy || string.IsNullOrEmpty(_proxyEmployeeId))"
-                           OnClick="ProxyCheckInAsync">대신 출근</MudButton>
-                <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small"
-                           Disabled="@(_proxyBusy || string.IsNullOrEmpty(_proxyEmployeeId))"
-                           OnClick="ProxyCheckOutAsync">대신 퇴근</MudButton>
+                @if (_proxyActions.Create)
+                {
+                    <MudButton Variant="Variant.Filled" Color="Color.Success" Size="Size.Small"
+                               StartIcon="@Icons.Material.Filled.PersonAdd"
+                               Disabled="@(_proxyBusy || string.IsNullOrEmpty(_proxyEmployeeId))"
+                               OnClick="ProxyCheckInAsync">대신 출근</MudButton>
+                }
+                @if (_proxyActions.Create && _proxyActions.Update)
+                {
+                    <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small"
+                               Disabled="@(_proxyBusy || string.IsNullOrEmpty(_proxyEmployeeId))"
+                               OnClick="ProxyCheckOutAsync">대신 퇴근</MudButton>
+                }
             </MudItem>
             <MudItem xs="12" md="3" Class="d-flex justify-end">
                 <MudSwitch T="bool" @bind-Value="_onlyNoAccount" Color="Color.Primary" Size="Size.Small"
@@ -64,8 +71,12 @@
             </MudItem>
         </MudGrid>
         <MudText Typo="Typo.caption" Class="mt-1" Style="color:var(--hitpan-text-faint)">
-            대신 넣은 기록에는 처리한 사람이 함께 남습니다.
+            대신 넣은 기록에는 처리한 사람이 함께 남습니다. 목록까지 보려면 인사 조회도 필요합니다.
         </MudText>
+        @if (_proxyNotice is not null)
+        {
+            <MudText Typo="Typo.caption" Style="color:var(--mud-palette-error)">@_proxyNotice</MudText>
+        }
     </MudPaper>
 }
 
@@ -236,7 +247,9 @@
     private bool _onlyNoAccount = true;
     private string _proxyEmployeeId = string.Empty;
     private string? _proxyMemo;
-    private List<EmployeeListItemModel> _employees = new();
+    private List<AttendanceProxyCandidateModel> _employees = new();
+    private MenuActionsModel _proxyActions = new();
+    private string? _proxyNotice;
 
     /// <summary>
     /// 대상 후보. 기본은 <b>계정 없는 직원만</b> — 이 기능이 있는 이유가 그 사람들이다.
@@ -245,7 +258,7 @@
     /// 실측(그룹웨어 흐름설계서): <b>사원 12명 중 계정 보유 1명.</b>
     /// 스위치를 끄면 전원이 보인다 — 계정이 있어도 깜빡한 사람을 대신 넣어야 할 때가 있다.
     /// </remarks>
-    private IEnumerable<EmployeeListItemModel> ProxyCandidates
+    private IEnumerable<AttendanceProxyCandidateModel> ProxyCandidates
         => _onlyNoAccount ? _employees.Where(e => !e.HasUserAccount) : _employees;
 
     /// <summary>
@@ -261,13 +274,9 @@
         try
         {
             var auth = await AuthStateProvider.GetAuthenticationStateAsync();
-            var userId = auth.User.FindFirst("user_id")?.Value;
-            if (string.IsNullOrEmpty(userId)) return;
-
-            var perm = await PermSvc.GetAsync(userId);
-            _canProxy = perm?.Permissions?.Any(p =>
-                string.Equals(p.MenuCode, "HR_PROXY", StringComparison.Ordinal)
-                && (p.CanCreate || p.CanUpdate)) == true;
+            // 결함 13 — 한 사람 권한 읽기는 대표만 부를 수 있어, 누구나 부르는 my-level 의 동작 표로 판정한다(대표는 늘 참).
+            _proxyActions = await new AccountLinkApi(Http, LinkLog).GetMenuActionsAsync(AuthStateProvider, "HR_PROXY");
+            _canProxy = _proxyActions.Create || _proxyActions.Update;
             // 🆕 20260928작4 쿨타임 C-5 ㉮ — 퇴근 고치기 = HR_PROXY 「수정」 만(서버 [RequirePermission("HR_PROXY","update")] 와 같다).
             // ⬛ [낡은 줄 · 11/28 CT3 이전] _canEditCheckOut = perm?.Permissions?.Any(p =>
             //     string.Equals(p.MenuCode, "HR_PROXY", StringComparison.Ordinal) && p.CanUpdate) == true;
@@ -275,16 +284,24 @@
             //   (PermissionService Layer 0 · 락아웃 방지). 그런데 위 권한 읽기(/api/permissions/{user_id})에는 그 우회가 없어
             //   대표 화면엔 고치기 칸 대신 「관리자에게 권한을 요청해 주세요」 가 떴다(CI 런 46074001780 CT3 실측).
             //   대표 = 서버와 같게 고칠 수 있음. 자식 계정은 그대로 HR_PROXY 「수정」 만. 진짜 문지기는 여전히 서버다.
-            _canEditCheckOut = HitPan.Web.Helpers.AccountTypeHelper.IsTenantAdmin(auth.User)
-                || perm?.Permissions?.Any(p =>
-                    string.Equals(p.MenuCode, "HR_PROXY", StringComparison.Ordinal) && p.CanUpdate) == true;
+            _canEditCheckOut = HitPan.Web.Helpers.AccountTypeHelper.IsTenantAdmin(auth.User) || _proxyActions.Update;
 
-            if (_canProxy) _employees = await EmpSvc.GetListAsync();
+            if (!_canProxy) return;
+            if (!_proxyActions.Create)
+            {
+                // 직원 명단은 「등록」 권한으로 받는다 — 「수정」만 켠 분은 퇴근 고치기만 한다.
+                _proxyNotice = "직원을 골라 대신 넣으려면 [근태 대리입력] 등록 권한도 필요합니다. 자동으로 적힌 퇴근은 아래 표에서 고칠 수 있습니다.";
+                return;
+            }
+            var candidates = await HrSvc.GetProxyCandidatesAsync();
+            if (candidates is null) _proxyNotice = "직원 명단을 불러오지 못했습니다. 잠시 뒤 화면을 다시 열어 주세요.";
+            _employees = candidates ?? new();
         }
         catch (Exception ex)
         {
             _canProxy = false;
             _canEditCheckOut = false;
+            _proxyActions = new();
             Console.Error.WriteLine($"[HrAttendancePage] 대리입력 권한 확인 실패: {ex.Message}");
         }
     }

@@ -67,6 +67,16 @@ public class HrController : ControllerBase
     // 🚨 employeeId 를 파라미터로 받는 첫 경로다. tenantId 는 여전히 JWT 에서만 오고(#2),
     //    서비스가 대상 사원의 소속을 검증한다.
 
+    /// <summary>20261229 결함 13 — 대신 넣을 직원 고르기. 이름과 부서만 준다.</summary>
+    [HttpGet("attendance/proxy/candidates")]
+    [RequirePermission("HR_PROXY", "create")]
+    public async Task<IActionResult> GetProxyCandidates(CancellationToken ct)
+    {
+        var tid = HttpContext.Items["TenantId"]?.ToString();
+        if (string.IsNullOrEmpty(tid)) return Forbid();
+        return Ok(await _svc.GetProxyCandidatesAsync(tid, ct));
+    }
+
     [HttpPost("attendance/proxy/check-in")]
     [RequirePermission("HR_PROXY", "create")]
     public async Task<IActionResult> CheckInProxy([FromBody] ProxyCheckInRequest req, CancellationToken ct)
