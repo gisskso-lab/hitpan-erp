@@ -605,6 +605,7 @@ public sealed class ChatService : IChatService
                        status AS Status, pay_date AS DocDate
                 FROM payroll_slips
                 WHERE tenant_id = @tenantId AND employee_id = @employeeId
+                  AND status IN ('confirmed','paid')   -- 결함 9: 내 명세 목록과 같은 조건
                   AND void_key = ''   -- 지급했다가 취소한 명세는 뺀다(같은 달이 두 줄로 보인다)
                 ORDER BY pay_year DESC, pay_month DESC LIMIT 24
                 """,
