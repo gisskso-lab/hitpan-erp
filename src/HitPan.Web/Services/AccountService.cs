@@ -47,6 +47,32 @@ public sealed class AccountService(HttpClient http)
         }
     }
 
+    // 20261229 결함 52 — 안 되면 서버가 알려 준 까닭을 함께 돌려준다. 화면은 이 셋을 부른다.
+    public Task<(bool Ok, string? Message)> CreateDetailedAsync(CreateAccountModel model, CancellationToken ct = default)
+        => SendAsync(() => http.PostAsJsonAsync("api/finance/accounts", model, ct), ct);
+
+    public Task<(bool Ok, string? Message)> UpdateDetailedAsync(string code, UpdateAccountModel model, CancellationToken ct = default)
+        => SendAsync(() => http.PutAsJsonAsync($"api/finance/accounts/{Uri.EscapeDataString(code)}", model, ct), ct);
+
+    public Task<(bool Ok, string? Message)> DeleteDetailedAsync(string code, CancellationToken ct = default)
+        => SendAsync(() => http.DeleteAsync($"api/finance/accounts/{Uri.EscapeDataString(code)}", ct), ct);
+
+    private static async Task<(bool Ok, string? Message)> SendAsync(Func<Task<HttpResponseMessage>> send, CancellationToken ct)
+    {
+        try
+        {
+            using var res = await send().ConfigureAwait(false);
+            return res.IsSuccessStatusCode
+                ? (true, null)
+                : (false, ApiErrorText.Extract(await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false), (int)res.StatusCode));
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[AccountService] {ex.GetType().Name}: {ex.Message}");
+            return (false, ApiErrorText.ServerUnreachableText);
+        }
+    }
+
     public async Task<bool> CreateAsync(CreateAccountModel model, CancellationToken ct = default)
     {
         try
