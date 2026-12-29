@@ -230,7 +230,8 @@ public sealed class PartnerService : IPartnerService
         return rows.ToList();
     }
 
-    // 20261225 DC-753 · DF-E-030-⑵ — 아래 세 조회의 잔액은 canSeeBalance 일 때만 읽는다(조회문의 CASE · 아니면 NULL). 줄 수와 다른 칸은 그대로.
+    // 20261225 DC-753 · DF-E-030-⑵ — 아래 세 조회의 잔액은 canSeeBalance 일 때만 읽는다(아니면 NULL). 줄 수와 다른 칸은 그대로.
+    // 20261230 결함 55 — 잔액은 저장값이 아니라 공용 식으로 읽는다(ReadBalancesAsync).
     public async Task<List<PartnerListDto>> GetPartnerListAsync(string tenantId, bool canSeeBalance, string? search = null, string? type = null, CancellationToken ct = default)
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
@@ -248,16 +249,9 @@ public sealed class PartnerService : IPartnerService
                              p.manager_name AS ManagerName,
                              IFNULL(p.price_grade, 'A') AS PriceGrade,
                              IFNULL(p.credit_limit, 0) AS CreditLimit,
-                             CASE WHEN @CanSeeBalance = 1 THEN COALESCE(pb.balance, 0) + GREATEST(COALESCE(plb.balance_amount, 0), 0) END AS Balance, -- 20260915작1 갈래 E: + 이전 프로그램 이월 미수(partner_balance 는 이관분을 안 담는다)
                              p.is_active AS IsActive,
                              p.created_at AS CreatedAt
                            FROM partners p
-                           LEFT JOIN partner_balance pb
-                             ON pb.tenant_id = p.tenant_id
-                            AND pb.partner_id = p.partner_id
-                           LEFT JOIN partner_legacy_balances plb
-                             ON plb.tenant_id = p.tenant_id
-                            AND plb.partner_id = p.partner_id
                            WHERE p.tenant_id = @TenantId
                              AND (p.is_deleted = 0 OR p.is_deleted IS NULL)
                              AND (@Search IS NULL OR @Search = '' OR
@@ -272,10 +266,28 @@ public sealed class PartnerService : IPartnerService
 
         var rows = await _db.QueryAsync<PartnerListDto>(new CommandDefinition(
             sql,
-            new { TenantId = tenantId, CanSeeBalance = canSeeBalance ? 1 : 0, Search = search?.Trim(), Type = type?.Trim() },
+            new { TenantId = tenantId, Search = search?.Trim(), Type = type?.Trim() },
             cancellationToken: ct)).ConfigureAwait(false);
 
-        return rows.ToList();
+        var list = rows.ToList();
+        if (canSeeBalance) await FillBalancesAsync(list, tenantId, ct).ConfigureAwait(false);
+        return list;
+    }
+
+    private async Task FillBalancesAsync(List<PartnerListDto> list, string tenantId, CancellationToken ct)
+    {
+        var balances = await ReadBalancesAsync(list.Select(x => x.PartnerId).ToArray(), tenantId, ct).ConfigureAwait(false);
+        foreach (var row in list) row.Balance = balances.GetValueOrDefault(row.PartnerId);
+    }
+
+    /// <summary>보이는 업체들의 받을 돈을 한 번에 읽는다. 거래가 없는 업체는 줄이 없다(= 0).</summary>
+    private async Task<Dictionary<string, decimal>> ReadBalancesAsync(string[] partnerIds, string tenantId, CancellationToken ct)
+    {
+        if (partnerIds.Length == 0) return new Dictionary<string, decimal>();
+        return (await _db.QueryAsync<(string PartnerId, decimal Amount)>(new CommandDefinition(
+            $"SELECT t.partner_id, t.amount FROM ({PartnerMoneyFormula.ReceivableByPartnerSql(PartnerMoneyFormula.ManyPartners)}) t",
+            new { TenantId = tenantId, PartnerIds = partnerIds },
+            cancellationToken: ct)).ConfigureAwait(false)).ToDictionary(x => x.PartnerId, x => x.Amount, StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -290,12 +302,6 @@ public sealed class PartnerService : IPartnerService
 
         const string whereSql = """
                                 FROM partners p
-                                LEFT JOIN partner_balance pb
-                                  ON pb.tenant_id = p.tenant_id
-                                 AND pb.partner_id = p.partner_id
-                                LEFT JOIN partner_legacy_balances plb
-                                  ON plb.tenant_id = p.tenant_id
-                                 AND plb.partner_id = p.partner_id
                                 WHERE p.tenant_id = @TenantId
                                   AND (p.is_deleted = 0 OR p.is_deleted IS NULL)
                                   AND (@Search IS NULL OR @Search = '' OR
@@ -321,7 +327,6 @@ public sealed class PartnerService : IPartnerService
                          p.manager_name AS ManagerName,
                          IFNULL(p.price_grade, 'A') AS PriceGrade,
                          IFNULL(p.credit_limit, 0) AS CreditLimit,
-                         CASE WHEN @CanSeeBalance = 1 THEN COALESCE(pb.balance, 0) + GREATEST(COALESCE(plb.balance_amount, 0), 0) END AS Balance, -- 20260915작1 갈래 E: + 이전 프로그램 이월 미수(partner_balance 는 이관분을 안 담는다)
                          p.is_active AS IsActive,
                          p.created_at AS CreatedAt
                        {whereSql}
@@ -332,7 +337,6 @@ public sealed class PartnerService : IPartnerService
         var parameters = new
         {
             TenantId = tenantId,
-            CanSeeBalance = canSeeBalance ? 1 : 0,
             Search = req.Search?.Trim(),
             Type = type?.Trim(),
             req.Skip,
@@ -346,6 +350,7 @@ public sealed class PartnerService : IPartnerService
             ? new List<PartnerListDto>()
             : (await _db.QueryAsync<PartnerListDto>(new CommandDefinition(
                 listSql, parameters, cancellationToken: ct)).ConfigureAwait(false)).ToList();
+        if (canSeeBalance) await FillBalancesAsync(items, tenantId, ct).ConfigureAwait(false);
 
         return new PagedResult<PartnerListDto>
         {
@@ -386,25 +391,21 @@ public sealed class PartnerService : IPartnerService
                              IFNULL(p.payment_terms, 30) AS PaymentTerms,
                              p.memo AS Memo,
                              IFNULL(p.row_version, 0) AS RowVersion,
-                             CASE WHEN @CanSeeBalance = 1 THEN COALESCE(pb.balance, 0) + GREATEST(COALESCE(plb.balance_amount, 0), 0) END AS Balance, -- 20260915작1 갈래 E: + 이전 프로그램 이월 미수(partner_balance 는 이관분을 안 담는다)
                              p.is_active AS IsActive,
                              p.created_at AS CreatedAt
                            FROM partners p
-                           LEFT JOIN partner_balance pb
-                             ON pb.tenant_id = p.tenant_id
-                            AND pb.partner_id = p.partner_id
-                           LEFT JOIN partner_legacy_balances plb
-                             ON plb.tenant_id = p.tenant_id
-                            AND plb.partner_id = p.partner_id
                            WHERE p.partner_id = @PartnerId
                              AND p.tenant_id = @TenantId
                              AND (p.is_deleted = 0 OR p.is_deleted IS NULL)
                            """;
 
-        return await _db.QueryFirstOrDefaultAsync<PartnerDetailDto>(new CommandDefinition(
+        var detail = await _db.QueryFirstOrDefaultAsync<PartnerDetailDto>(new CommandDefinition(
             sql,
-            new { PartnerId = partnerId, TenantId = tenantId, CanSeeBalance = canSeeBalance ? 1 : 0 },
+            new { PartnerId = partnerId, TenantId = tenantId },
             cancellationToken: ct)).ConfigureAwait(false);
+        if (detail is not null && canSeeBalance)
+            detail.Balance = (await ReadBalancesAsync(new[] { partnerId }, tenantId, ct).ConfigureAwait(false)).Values.SingleOrDefault();
+        return detail;
     }
 
     public async Task<string> CreatePartnerAsync(CreatePartnerDto dto, string tenantId, CancellationToken ct = default)

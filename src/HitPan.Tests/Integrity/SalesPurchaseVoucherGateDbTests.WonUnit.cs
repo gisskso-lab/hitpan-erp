@@ -174,6 +174,190 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         Assert.Equal((3, 100m), (rows.Select(r => r.No).Distinct().Count(), rows.Sum(r => r.Vat)));
     }
 
+    // ── 20261230 판정 10 — 적은 금액을 나눠 돌려줄 때의 끝전 ──────────────
+
+    /// <summary>원 거래(단가 · 공급가 · 세금)와 하나씩 돌려주는 단가들, 그때마다 나와야 하는 공급가와 세금.</summary>
+    public static IEnumerable<object[]> TinyReturns()
+    {
+        (string Price, string Supply, string Vat, string Returned, string Supplies, string Vats)[] cases =
+        {
+            ("5", "20", "2", "5 5 5 5", "5 5 5 5", "1 1 0 0"),
+            ("4", "16", "2", "4 4 4 4", "4 4 4 4", "1 1 0 0"),
+            ("0.5", "2", "0", "0.5 0.5 0.5 0.5", "1 1 0 0", "0 0 0 0"),
+            ("15", "90", "9", "15 15 15 15 15 15", "15 15 15 15 15 15", "2 2 2 2 1 0"),
+            ("15", "60", "6", "15 15 15 15", "15 15 15 15", "2 2 2 0"),
+            ("5", "20", "2", "20 20 20 20", "20 20 20 20", "2 2 2 2"),        // 단가를 올려 돌려줌
+            ("5", "20", "2", "6 6 6 6", "6 6 6 6", "1 1 0 0"),
+            ("0.5", "2", "0", "1 1 1 0.5", "1 1 1 0", "0 0 0 0"),
+            ("333", "999", "99.9", "333 333 333", "333 333 333", "33 33 33.9"),   // 세금이 소수인 옛 거래
+        };
+        foreach (var c in cases)
+            foreach (var purchase in new[] { false, true })
+                yield return new object[] { purchase, c.Price, c.Supply, c.Vat, c.Returned, c.Supplies, c.Vats };
+    }
+
+    [Theory(DisplayName = "판정 10 하나씩 나눠 돌려줌 — 남은 몫을 넘지 않고 0원 밑으로 안 내려가 모두 확정됨, 분개 차변 = 대변 = 그 반품의 공급가 + 세금")]
+    [MemberData(nameof(TinyReturns))]
+    public async Task TinySplitReturn(bool purchase, string price, string supply, string vat, string returned, string supplies, string vats)
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(TinySplitReturn));
+        if (w is null) return;
+        var trade = await w.TradedAsync(purchase, Won(returned).Length, Won(price)[0], Won(supply)[0], Won(vat)[0]);
+        var made = await w.ReturnEachAsync(purchase, trade, Won(returned));
+
+        Assert.Equal(Won(supplies), await w.ReturnSuppliesAsync(purchase, made));
+        Assert.Equal(Won(vats), await w.ReturnVatsAsync(purchase, made));
+        foreach (var id in made)
+        {
+            var (s, v, lineSupply, lineVat) = await w.MoneyAsync(purchase, true, id);
+            Assert.Equal((s, v), (lineSupply, lineVat));
+            Assert.Equal((s + v, s + v), await w.BookedAsync(id));
+            Assert.Equal(s + v == 0m ? 0L : 1L, await w.EntriesOfAsync(id));   // 0원 반품은 분개를 안 적는다
+        }
+    }
+
+    private static decimal[] Won(string list)
+        => list.Split(' ').Select(x => decimal.Parse(x, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+
+    [Theory(DisplayName = "판정 10 앞의 옛 반품 셋이 세금을 이미 넘겨 적었으면(1 · 1 · 1, 원래 2) 마지막은 0 — 0원 밑으로 안 내려가 확정됨")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TinyReturn_AfterOldOvershoot_IsZero(bool purchase)
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(TinyReturn_AfterOldOvershoot_IsZero));
+        if (w is null) return;
+        var trade = await w.TradedAsync(purchase, 4m, 5m, 20m, 2m);
+        var made = await w.ReturnEachAsync(purchase, trade, 5m, 5m, 5m);
+        foreach (var id in made) await w.SetReturnVatAsync(purchase, id, 1m);
+
+        made.AddRange(await w.ReturnEachAsync(purchase, trade, 5m));
+        Assert.Equal(new[] { 1m, 1m, 1m, 0m }, await w.ReturnVatsAsync(purchase, made));
+        Assert.Equal((5m, 5m), await w.BookedAsync(made[3]));
+    }
+
+    [Fact(DisplayName = "판정 10 세금이 모두 1로 적힌 판매반품 초안 넷을 거꾸로 확정 — 뒤의 둘이 0이 되어 합 2")]
+    public async Task TinyReturnDrafts_ConfirmedBackwards()
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(TinyReturnDrafts_ConfirmedBackwards));
+        if (w is null) return;
+        var (item, doc, line) = await w.TradedAsync(false, 4m, 5m, 20m, 2m);
+        var made = new List<string>();
+        for (var i = 0; i < 4; i++) made.Add(await w.ReturnOneAsync(false, doc, item, line, 5m));
+        foreach (var id in made) await w.SetReturnVatAsync(false, id, 1m);
+
+        foreach (var id in Enumerable.Reverse(made)) await w.ConfirmReturnAsync(false, id);
+        Assert.Equal(new[] { 1m, 1m, 0m, 0m }, await w.ReturnVatsAsync(false, made));
+    }
+
+    [Theory(DisplayName = "판정 10 세금 1이 남았는데 반품 둘을 동시에 확정(넷째는 안 돌려줌) — 하나만 1을 가져가 셋의 합 2")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TinyReturnConfirms_Overlap(bool purchase)
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(TinyReturnConfirms_Overlap));
+        if (w is null) return;
+        var trade = await w.TradedAsync(purchase, 4m, 5m, 20m, 2m);
+        var made = await w.ReturnEachAsync(purchase, trade, 5m);
+        Assert.Equal(new[] { 1m }, await w.ReturnVatsAsync(purchase, made));
+        made.Add(await w.ReturnOneAsync(purchase, trade.Doc, trade.Item, trade.Line, 5m, confirm: false));
+        made.Add(purchase ? await w.CopyReturnAsync(purchase, made[1]) : await w.ReturnOneAsync(purchase, trade.Doc, trade.Item, trade.Line, 5m));
+        foreach (var id in made.Skip(1)) await w.SetReturnVatAsync(purchase, id, 0m);
+
+        var (first, second) = await w.OverlapAsync(w.HoldStock(trade.Item), await w.ConfirmReturnLaterAsync(purchase, made[1]), await w.ConfirmReturnLaterAsync(purchase, made[2]));
+
+        Assert.Null(first);
+        Assert.Null(second);
+        Assert.Equal(2m, (await w.ReturnVatsAsync(purchase, made)).Sum());
+    }
+
+    [Theory(DisplayName = "판정 10 한 전표에 같은 것을 네 줄로 나눠 돌려줌 — 줄 세금 1 · 1 · 0 · 0, 머리 세금 2, 확정됨")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TinyReturn_FourLinesInOneVoucher(bool purchase)
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(TinyReturn_FourLinesInOneVoucher));
+        if (w is null) return;
+        var (item, doc, line) = await w.TradedAsync(purchase, 4m, 5m, 20m, 2m);
+        string id;
+        if (purchase)
+        {
+            var body = w.PurchaseReturnOf(doc, item, 1m, 5m);
+            for (var i = 0; i < 3; i++) body.Items.AddRange(w.PurchaseReturnOf(doc, item, 1m, 5m).Items);
+            id = (await w.Purchase.CreatePurchaseReturnAsync(body, w.T)).ReturnId;
+        }
+        else
+        {
+            var body = w.SalesReturnOf(doc, item, line, 1m, 5m);
+            for (var i = 0; i < 3; i++) body.Items.AddRange(w.SalesReturnOf(doc, item, line, 1m, 5m).Items);
+            id = (await w.Sales.CreateSalesReturnAsync(body, w.T)).ReturnId;
+        }
+
+        Assert.Equal((20m, 2m, 20m, 2m), await w.MoneyAsync(purchase, true, id));
+        await w.ConfirmReturnAsync(purchase, id);
+        Assert.Equal((20m, 2m, 20m, 2m), await w.MoneyAsync(purchase, true, id));
+        Assert.Equal(new[] { 0m, 0m, 1m, 1m }, await w.ReturnLineVatsAsync(purchase, id));
+        Assert.Equal((22m, 22m), await w.BookedAsync(id));
+    }
+
+    [Theory(DisplayName = "판정 10 다 돌려준 뒤 첫째를 취소하고 다시 돌려줌 — 취소한 1을 다시 가져가 합 2, 0원 반품도 취소됨")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TinyReturn_CancelThenAgain(bool purchase)
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(TinyReturn_CancelThenAgain));
+        if (w is null) return;
+        var trade = await w.TradedAsync(purchase, 4m, 5m, 20m, 2m);
+        var made = await w.ReturnEachAsync(purchase, trade, 5m, 5m, 5m, 5m);
+        await w.CancelReturnAsync(purchase, made[0]);
+        made[0] = (await w.ReturnEachAsync(purchase, trade, 5m))[0];
+        Assert.Equal(new[] { 1m, 1m, 0m, 0m }, await w.ReturnVatsAsync(purchase, made));
+
+        var free = await w.ReturnEachAsync(purchase, await w.TradedAsync(purchase, 4m, 0.5m, 2m, 0m), 0.5m, 0.5m, 0.5m, 0.5m);
+        Assert.Equal((0m, 0m, 0m, 0m), await w.MoneyAsync(purchase, true, free[3]));
+        await w.CancelReturnAsync(purchase, free[3]);
+        Assert.Equal("canceled", purchase ? await w.ReturnStatusAsync(free[3]) : await w.SalesReturnStatusAsync(free[3]));
+        Assert.Equal(0L, await w.EntriesOfAsync(free[3]));
+    }
+
+    [Fact(DisplayName = "판정 10 같은 품목 두 줄을 판 거래 — 줄 번호가 있는 반품과 없는 반품이 섞이면 비율로만 셈해 세금 1 · 1 · 1 · 1, 모두 확정됨")]
+    public async Task TinySalesReturn_LineIdsMixed()
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(TinySalesReturn_LineIdsMixed));
+        if (w is null) return;
+        var (item, doc, lines) = await w.TwoLineTradeAsync(false);
+        var made = new List<string>();
+        foreach (var line in new[] { lines[0], null, lines[1], null })
+        {
+            made.Add((await w.Sales.CreateSalesReturnAsync(w.SalesReturnOf(doc, item, line!, 1m, 5m), w.T)).ReturnId);
+            await w.ConfirmReturnAsync(false, made[^1]);
+        }
+        Assert.Equal(new[] { 1m, 1m, 1m, 1m }, await w.ReturnVatsAsync(false, made));   // 합이 원래(2)를 넘는 것은 받아들인 값
+    }
+
+    [Fact(DisplayName = "판정 10 같은 품목 두 줄을 산 거래 — 한 덩어리로 보아 세금 1 · 1 · 0 · 0")]
+    public async Task TinyPurchaseReturn_TwoSourceLines()
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(TinyPurchaseReturn_TwoSourceLines));
+        if (w is null) return;
+        var (item, doc, lines) = await w.TwoLineTradeAsync(true);
+        var made = await w.ReturnEachAsync(true, (item, doc, lines[0]), 5m, 5m, 5m, 5m);
+        Assert.Equal(new[] { 1m, 1m, 0m, 0m }, await w.ReturnVatsAsync(true, made));
+    }
+
+    [Theory(DisplayName = "판정 10 세금이 0인 반품 · 모두 0인 반품에도 마이너스 계산서가 나감 — −5 · 0 / 0 · 0")]
+    [InlineData("5", 20, 2, -5)]
+    [InlineData("0.5", 2, 0, 0)]
+    public async Task TinyReturn_CreditNote(string price, int supply, int vat, int amount)
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(TinyReturn_CreditNote));
+        if (w is null) return;
+        var p = Won(price)[0];
+        var made = await w.ReturnEachAsync(false, await w.TradedAsync(false, 4m, p, supply, vat), p, p, p, p);
+        var note = await w.IssueCreditNoteAsync(made[2]);
+        Assert.Equal((amount, 0m), (note.AmountTotal, note.VatTotal));
+        Assert.Equal(1L, await w.LiveCreditNotesAsync());
+    }
+
     [Theory(DisplayName = "D9 2번 버림을 고른 회사 — 공급가 12,345 의 세금을 화면이 1,235 로 보내도 1,234 로 저장 · 확정 · 분개, 고르지 않은 회사는 1,235")]
     [InlineData(false, "truncate", 1234)]
     [InlineData(true, "truncate", 1234)]
@@ -317,6 +501,45 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
             if (confirm) await ConfirmReturnAsync(purchase, id);
             return id;
         }
+
+        /// <summary>하나씩 저장하고 바로 확정하기를 단가마다 되풀이한다.</summary>
+        public async Task<List<string>> ReturnEachAsync(bool purchase, (string Item, string Doc, string Line) trade, params decimal[] prices)
+        {
+            var made = new List<string>();
+            foreach (var price in prices)
+            {
+                made.Add(await ReturnOneAsync(purchase, trade.Doc, trade.Item, trade.Line, price, confirm: false));
+                await ConfirmReturnAsync(purchase, made[^1]);
+            }
+            return made;
+        }
+
+        /// <summary>같은 품목이 두 줄(각 5원 × 2, 공급가 10 · 세금 1)인 확정된 거래.</summary>
+        public async Task<(string Item, string Doc, string[] Lines)> TwoLineTradeAsync(bool purchase)
+        {
+            var (item, doc, _) = await TradedAsync(purchase, 2m, 5m, 10m, 1m);
+            await AddLineAsync(purchase, doc, item, 2m, null!);
+            var (head, lines, key, lineKey) = purchase
+                ? ("purchase_receipts", "purchase_receipt_items", "receipt_id", "receipt_item_id")
+                : ("sales_deliveries", "sales_delivery_items", "delivery_id", "delivery_item_id");
+            await Db.ExecuteAsync($"""
+                UPDATE {lines} SET unit_price = 5, supply_amount = 10, vat_amount = 1 WHERE {key} = @Doc;
+                UPDATE {head} SET total_amount = 20, vat_amount = 2 WHERE {key} = @Doc;
+                """, new { Doc = doc });
+            var ids = (await Db.QueryAsync<string>($"SELECT {lineKey} FROM {lines} WHERE {key} = @Doc", new { Doc = doc })).ToArray();
+            Assert.Equal(2, ids.Length);
+            return (item, doc, ids);
+        }
+
+        public Task CancelReturnAsync(bool purchase, string id)
+            => purchase ? Purchase.CancelPurchaseReturnAsync(id, T, null) : Sales.CancelSalesReturnAsync(id, T, null);
+
+        public Task<long> EntriesOfAsync(string doc)
+            => Db.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM journal_entries WHERE tenant_id = @T AND source_id = @Id", new { T, Id = doc });
+
+        /// <summary>반품 한 장의 줄 세금(작은 것부터).</summary>
+        public async Task<decimal[]> ReturnLineVatsAsync(bool purchase, string id) => (await Db.QueryAsync<decimal>(
+            $"SELECT vat_amount FROM {(purchase ? "purchase_return_items" : "sales_return_items")} WHERE return_id = @Id ORDER BY vat_amount", new { Id = id })).ToArray();
 
         /// <summary>임시저장한 반품을 번호만 바꿔 하나 더 만든다. 제품 함수로 저장하면 남은 세금으로 바로잡히므로 옛 자료를 흉내 낼 때 쓴다.</summary>
         public async Task<string> CopyReturnAsync(bool purchase, string from)

@@ -199,6 +199,8 @@ public class ReceivableSummaryModel
     public string PartnerId { get; set; } = string.Empty;
     public string PartnerName { get; set; } = string.Empty;
     public decimal Outstanding { get; set; }
+    /// <summary>전표를 안 정한 몫(0이거나 음수) — <see cref="Outstanding"/> 에 이미 들어 있다.</summary>
+    public decimal Unassigned { get; set; }
     public decimal Aging0_30 { get; set; }
     public decimal Aging31_60 { get; set; }
     public decimal Aging61_90 { get; set; }
@@ -214,6 +216,8 @@ public class ReceivableDocumentModel
     public string DeliveryNo { get; set; } = string.Empty;
     public DateTime DeliveryDate { get; set; }
     public decimal TotalWithVat { get; set; }
+    /// <summary>20261230 결함 55 — 확정한 반품. 금액 − 반품 − 기수금 = 잔액.</summary>
+    public decimal Returned { get; set; }
     public decimal Collected { get; set; }
     public decimal Outstanding { get; set; }
     public string AgingBucket { get; set; } = string.Empty;
@@ -305,6 +309,8 @@ public class PayableSummaryModel
     public string PartnerId { get; set; } = string.Empty;
     public string PartnerName { get; set; } = string.Empty;
     public decimal Outstanding { get; set; }
+    /// <summary>전표를 안 정한 몫(0이거나 음수) — <see cref="Outstanding"/> 에 이미 들어 있다.</summary>
+    public decimal Unassigned { get; set; }
     public decimal Aging0_30 { get; set; }
     public decimal Aging31_60 { get; set; }
     public decimal Aging61_90 { get; set; }
@@ -320,6 +326,8 @@ public class PayableDocumentModel
     public string ReceiptNo { get; set; } = string.Empty;
     public DateTime ReceiptDate { get; set; }
     public decimal TotalWithVat { get; set; }
+    /// <summary>20261230 결함 55 — 확정한 반품. 금액 − 반품 − 기지급 = 잔액.</summary>
+    public decimal Returned { get; set; }
     public decimal Paid { get; set; }
     public decimal Outstanding { get; set; }
     public string AgingBucket { get; set; } = string.Empty;

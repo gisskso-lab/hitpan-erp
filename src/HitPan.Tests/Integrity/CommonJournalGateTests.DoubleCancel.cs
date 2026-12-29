@@ -58,7 +58,7 @@ public sealed partial class CommonJournalGateTests
 
         Assert.True(firstDone, "앞의 취소가 끝나지 않았다");
         var column = kind == "sales_return" ? "total_sales" : "total_purchase";
-        Assert.Equal(10_000m, await db.ExecuteScalarAsync<decimal>(
+        Assert.Equal(10_100m, await db.ExecuteScalarAsync<decimal>(   // 9,000 + 반품 1,000 + 부가세 100 (결함 56)
             $"SELECT {column} FROM partner_balance WHERE tenant_id = @T AND partner_id = @P", new { T = t, P = partner }));
         Assert.Equal(1_000m, await db.ExecuteScalarAsync<decimal>(
             $"SELECT {column} FROM monthly_summary WHERE tenant_id = @T AND `year_month` = '202611'", new { T = t }));

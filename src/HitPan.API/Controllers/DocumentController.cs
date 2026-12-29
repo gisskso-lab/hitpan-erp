@@ -692,7 +692,7 @@ public class DocumentController : ControllerBase
             return "";
 
         return await _db.QueryFirstOrDefaultAsync<string>(
-            "SELECT employee_name FROM employees WHERE employee_id = @EmpId AND tenant_id = @TenantId",
+            "SELECT emp_name FROM employees WHERE employee_id = @EmpId AND tenant_id = @TenantId",
             new { EmpId = employeeId, TenantId = tenantId }) ?? "";
     }
 

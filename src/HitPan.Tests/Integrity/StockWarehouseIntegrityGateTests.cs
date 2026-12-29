@@ -340,7 +340,7 @@ public sealed class StockWarehouseIntegrityGateTests
             CREATE TEMPORARY TABLE employees (
               employee_id varchar(36) NOT NULL PRIMARY KEY,
               tenant_id varchar(36) NOT NULL,
-              employee_name varchar(100) NULL
+              emp_name varchar(50) NULL
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
             """);
 
@@ -380,6 +380,7 @@ public sealed class StockWarehouseIntegrityGateTests
             CREATE TEMPORARY TABLE purchase_receipts (
               receipt_id varchar(36) NOT NULL PRIMARY KEY,
               tenant_id varchar(36) NOT NULL,
+              partner_id varchar(36) NULL, total_amount decimal(15,2) NOT NULL DEFAULT 0, vat_amount decimal(15,2) NOT NULL DEFAULT 0,
               po_id varchar(36) NULL,
               source_type varchar(20) NOT NULL DEFAULT 'po',
               status varchar(20) NOT NULL DEFAULT 'draft',
@@ -391,6 +392,7 @@ public sealed class StockWarehouseIntegrityGateTests
             CREATE TEMPORARY TABLE purchase_returns (
               return_id varchar(36) NOT NULL PRIMARY KEY,
               tenant_id varchar(36) NOT NULL,
+              partner_id varchar(36) NULL, total_amount decimal(15,2) NOT NULL DEFAULT 0, vat_amount decimal(15,2) NOT NULL DEFAULT 0,
               receipt_id varchar(36) NULL,
               status varchar(20) NOT NULL DEFAULT 'draft',
               is_deleted tinyint(1) NOT NULL DEFAULT 0
@@ -421,7 +423,8 @@ public sealed class StockWarehouseIntegrityGateTests
               return_id varchar(36) NOT NULL,
               tenant_id varchar(36) NOT NULL,
               item_id varchar(36) NOT NULL,
-              qty decimal(15,3) NOT NULL DEFAULT 0
+              qty decimal(15,3) NOT NULL DEFAULT 0,
+              supply_amount decimal(15,2) NOT NULL DEFAULT 0, vat_amount decimal(15,2) NOT NULL DEFAULT 0
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
             """);
 
@@ -429,6 +432,7 @@ public sealed class StockWarehouseIntegrityGateTests
             CREATE TEMPORARY TABLE sales_returns (
               return_id varchar(36) NOT NULL PRIMARY KEY,
               tenant_id varchar(36) NOT NULL,
+              partner_id varchar(36) NULL, total_amount decimal(15,2) NOT NULL DEFAULT 0, vat_amount decimal(15,2) NOT NULL DEFAULT 0,
               status varchar(20) NOT NULL DEFAULT 'draft',
               is_deleted tinyint(1) NOT NULL DEFAULT 0
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

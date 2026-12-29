@@ -137,7 +137,7 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         Assert.Equal((6m, "partial"), await w.OrderLineAsync(orderLine));
         Assert.Equal("partial", await w.OrderStatusAsync(order));
         Assert.Equal(94m, await w.StockOfAsync(item, w.Main));
-        Assert.Equal(600m, await w.Db.ExecuteScalarAsync<decimal>("SELECT total_sales FROM partner_balance WHERE tenant_id = @T AND partner_id = @Partner", new { w.T, w.Partner }));
+        Assert.Equal(660m, await w.Db.ExecuteScalarAsync<decimal>("SELECT total_sales FROM partner_balance WHERE tenant_id = @T AND partner_id = @Partner", new { w.T, w.Partner }));
     }
 
     [Fact(DisplayName = "검증 권고 3 같은 매입(10)에 반품 6 둘을 동시에 저장 — 하나만 됨(지킴 시험)")]
@@ -323,7 +323,7 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
                 SELECT COALESCE(SUM(l.debit_amount), 0), COALESCE(SUM(l.credit_amount), 0)
                   FROM journal_entries e JOIN journal_lines l ON l.entry_id = e.entry_id WHERE e.tenant_id = @T AND e.source_id = @Id
                 """, new { T, Id = doc }));
-            Assert.Equal(qty * 100m, await Db.ExecuteScalarAsync<decimal>(
+            Assert.Equal(qty * 110m, await Db.ExecuteScalarAsync<decimal>(   // 결함 56 — 저장값은 공급가 + 부가세
                 $"SELECT {(purchase ? "total_purchase" : "total_sales")} FROM partner_balance WHERE tenant_id = @T AND partner_id = @Partner", new { T, Partner }));
         }
     }

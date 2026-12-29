@@ -267,12 +267,12 @@ public sealed class LegacyBalanceFormulaGateTests : IClassFixture<LegacyBalanceF
         Assert.NotNull(dA);
         Assert.True(dA!.PrevReceivable == 90_000m, $"🔴 #7 전잔액 {dA.PrevReceivable:N0} ≠ 90,000");
 
-        // #8 — PA = R 60,000(사람 명세서는 수금이 붙어 빠짐) · PC 70,000 · PB 없음
+        // #8 — PA = R 60,000 + 사람 명세서에 남은 30,000(결함 55: 일부 수금했다고 통째로 빼지 않는다) · PC 70,000 · PB 없음
         var ctl = new PartnerController(null!, null!, null!) { ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() } };
         ctl.HttpContext.Items["TenantId"] = t;
         var ok = Assert.IsType<OkObjectResult>(await ctl.GetAging(db, CancellationToken.None));
         var aging = ((IEnumerable<object>)ok.Value!).Cast<IDictionary<string, object>>().ToList();
-        Assert.Equal(60_000m, Convert.ToDecimal(aging.Single(r => (string)r["PartnerId"] == PA)["TotalUnpaid"]));
+        Assert.Equal(90_000m, Convert.ToDecimal(aging.Single(r => (string)r["PartnerId"] == PA)["TotalUnpaid"]));
         Assert.Equal(70_000m, Convert.ToDecimal(aging.Single(r => (string)r["PartnerId"] == PC)["TotalUnpaid"]));
         Assert.DoesNotContain(aging, r => (string)r["PartnerId"] == PB);
 
