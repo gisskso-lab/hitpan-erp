@@ -40,6 +40,52 @@ public sealed partial class StaffPermissionDoorGateTests
         svc.VerifyNoOtherCalls();
     }
 
+    // ══ 결함 9 — 본인에게는 확정한 명세만(길마다 같은 판정) ══
+
+    /// <param name="self">본인으로 보는 답에 들어가는가. 담당자 · 대표로 보는 답에는 늘 들어간다.</param>
+    [Theory(DisplayName = "결함 9 🔴 권한 확인 — 목록 · 내 명세 · 한 건 · 받기 · 퇴직금이 같은 때에 보인다")]
+    [InlineData("draft", false)]
+    [InlineData("cancelled", false)]
+    [InlineData("", false)]
+    [InlineData("confirmed", true)]
+    [InlineData("paid", true)]
+    public async Task 본인에게_보이는_때(string status, bool self)
+    {
+        foreach (var (user, seesOthers) in new[] { ("none", false), ("full", true), ("only:PAYROLL:view", true), ("owner", true) })
+        {
+            var slip = new PayrollSlipDto { SlipId = "s-1", EmployeeId = "e-1", Status = status };
+            var svc = new Mock<IPayrollService>();
+            svc.Setup(s => s.GetSlipsAsync(Tenant, 2026, 12, It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => new List<PayrollSlipDto> { slip });
+            svc.Setup(s => s.GetSlipAsync(Tenant, "s-1", It.IsAny<CancellationToken>())).ReturnsAsync(slip);
+            svc.Setup(s => s.GetSeveranceListAsync(Tenant, It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => new List<SeverancePaymentDto> { new() { EmployeeId = "e-1", Status = status } });
+            var mail = new Mock<IPayslipMailService>();
+            mail.Setup(m => m.CanDeliverAsync(Tenant, "s-1", It.IsAny<CancellationToken>())).ReturnsAsync((true, (string?)null));
+            var pdf = new Mock<IPdfRenderService>();
+            pdf.Setup(p => p.RenderDocumentAsync(Tenant, It.IsAny<string>(), "s-1", It.IsAny<CancellationToken>())).ReturnsAsync((new byte[] { 1 }, "a.pdf"));
+            var who = new Mock<ICurrentTenant>();
+            who.Setup(t => t.TenantId).Returns(Tenant);
+            who.Setup(t => t.UserId).Returns(user);
+            who.Setup(t => t.AccountType).Returns(user == "owner" ? "tenant_admin" : "tenant_user");
+            var sut = new PayrollController(svc.Object, PermissionTable().Object, who.Object, mail.Object) { ControllerContext = ScopeCtx(user, "e-1") };
+            var (all, mine) = (seesOthers || self, self);
+
+            int Rows(IActionResult r) => Assert.IsAssignableFrom<System.Collections.ICollection>(Assert.IsType<OkObjectResult>(r).Value).Count;
+            Assert.Equal((user, all ? 1 : 0), (user, Rows(await sut.GetSlips(2026, 12, null, default))));
+            Assert.Equal((user, mine ? 1 : 0), (user, Rows(await sut.GetSlips(2026, 12, null, default, mine: true))));
+            Assert.Equal((user, all ? 1 : 0), (user, Rows(await sut.GetSeverance(null, default))));
+            Assert.Equal((user, all ? 200 : 404), (user, StatusOf(await sut.GetSlip("s-1", default))));
+            var file = await sut.GetSlipPdf("s-1", pdf.Object, default);
+            Assert.Equal((user, all), (user, file is FileContentResult));
+            if (!all) Assert.Equal(404, StatusOf(file));
+
+            // 없는 명세와 글까지 같은 답
+            if (!all)
+                Assert.Equal(System.Text.Json.JsonSerializer.Serialize(Assert.IsType<NotFoundObjectResult>(await sut.GetSlip("s-0", default)).Value),
+                    System.Text.Json.JsonSerializer.Serialize(Assert.IsType<NotFoundObjectResult>(file).Value));
+        }
+    }
+
     [Fact(DisplayName = "결함 11 🔴 그룹웨어 「급여조회」는 내 명세만 부르고 회계 「급여관리」는 전 직원 목록을 부른다")]
     public void 급여_화면_두_길()
     {

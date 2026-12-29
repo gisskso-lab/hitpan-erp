@@ -259,7 +259,7 @@ public sealed class PayrollGuardTests
         // 🔴 그 외에는 **본인 id 로 덮는다.** 화면이 보내온 값을 믿지 않는다 —
         //    주소창에 남의 id 를 넣으면 그대로 새 나간다.
         Assert.Contains("var me = CurrentEmployeeId();", code);
-        Assert.Contains("return (true, me);", code);
+        Assert.Contains("return (true, me, true);", code);   // 결함 9 — 끝 칸 = 본인 것만인가
 
         // 목록·퇴직금이 그 판정을 실제로 써야 한다(안 쓰면 만들어만 둔 것이다).
         foreach (var ep in new[] { "GetSlips", "GetSeverance" })

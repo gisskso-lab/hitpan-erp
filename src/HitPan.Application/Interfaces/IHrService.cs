@@ -6,7 +6,9 @@ namespace HitPan.Application.Interfaces;
 public interface IHrService
 {
     // 출퇴근
-    Task<List<AttendanceDto>> GetAttendanceAsync(string tenantId, DateTime? from, DateTime? to, string? employeeId, CancellationToken ct = default);
+    // 20261229 결함 4 — 목록 둘은 「전부 여부」와 「내 번호」를 따로 받는다. 기본값이 없어 빠뜨리면 빌드가 걸린다. 구현 1 = HrService(#12).
+    Task<List<AttendanceDto>> GetAttendanceAsync(string tenantId, DateTime? from, DateTime? to, string? employeeId,
+        bool seesAll, string? viewerEmployeeId, CancellationToken ct = default);
     Task<string> CheckInAsync(string tenantId, string employeeId, CheckInOutRequest req, CancellationToken ct = default);
     Task CheckOutAsync(string tenantId, string employeeId, CancellationToken ct = default);
 
@@ -25,7 +27,8 @@ public interface IHrService
     Task<List<AttendanceEditHistoryDto>?> GetCheckOutHistoryAsync(string tenantId, string attendanceId, CancellationToken ct = default);
 
     // 초과근무
-    Task<List<OvertimeDto>> GetOvertimeAsync(string tenantId, DateTime? from, DateTime? to, CancellationToken ct = default);
+    Task<List<OvertimeDto>> GetOvertimeAsync(string tenantId, DateTime? from, DateTime? to,
+        bool seesAll, string? viewerEmployeeId, CancellationToken ct = default);
     Task<string> CreateOvertimeAsync(CreateOvertimeRequest req, string tenantId, string employeeId, CancellationToken ct = default);
     Task<bool> ApproveOvertimeAsync(string overtimeId, string tenantId, string action, CancellationToken ct = default,
         string? actorEmployeeId = null, string? actorName = null);

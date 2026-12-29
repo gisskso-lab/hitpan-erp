@@ -31,7 +31,8 @@ public class HrService : IHrService
 
     // ═══ 출퇴근 ═══
 
-    public async Task<List<AttendanceDto>> GetAttendanceAsync(string tenantId, DateTime? from, DateTime? to, string? employeeId, CancellationToken ct = default)
+    public async Task<List<AttendanceDto>> GetAttendanceAsync(string tenantId, DateTime? from, DateTime? to, string? employeeId,
+        bool seesAll, string? viewerEmployeeId, CancellationToken ct = default)
     {
         await EnsureOpenAsync(ct);
         // ⬛ [낡은 줄 · 20260928작4 쿨타임 이전] `a.work_hours AS WorkHours, a.status AS Status, a.memo AS Memo`
@@ -44,6 +45,7 @@ public class HrService : IHrService
             FROM attendance a
             LEFT JOIN employees e ON e.employee_id = a.employee_id
             WHERE a.tenant_id = @TenantId
+              AND (@SeesAll = 1 OR a.employee_id = @Me)
             """;
         if (from.HasValue) sql += " AND a.work_date >= @From";
         if (to.HasValue) sql += " AND a.work_date <= @To";
@@ -51,7 +53,8 @@ public class HrService : IHrService
         sql += " ORDER BY a.work_date DESC, e.emp_name";
 
         return (await _db.QueryAsync<AttendanceDto>(new CommandDefinition(
-            sql, new { TenantId = tenantId, From = from, To = to, EmpId = employeeId }, cancellationToken: ct))).ToList();
+            sql, new { TenantId = tenantId, From = from, To = to, EmpId = employeeId,
+                       SeesAll = seesAll ? 1 : 0, Me = string.IsNullOrEmpty(viewerEmployeeId) ? null : viewerEmployeeId }, cancellationToken: ct))).ToList();
     }
 
     public async Task<string> CheckInAsync(string tenantId, string employeeId, CheckInOutRequest req, CancellationToken ct = default)
@@ -189,7 +192,8 @@ public class HrService : IHrService
 
     // ═══ 초과근무 ═══
 
-    public async Task<List<OvertimeDto>> GetOvertimeAsync(string tenantId, DateTime? from, DateTime? to, CancellationToken ct = default)
+    public async Task<List<OvertimeDto>> GetOvertimeAsync(string tenantId, DateTime? from, DateTime? to,
+        bool seesAll, string? viewerEmployeeId, CancellationToken ct = default)
     {
         await EnsureOpenAsync(ct);
         var sql = """
@@ -199,13 +203,15 @@ public class HrService : IHrService
             FROM overtime o
             LEFT JOIN employees e ON e.employee_id = o.employee_id
             WHERE o.tenant_id = @TenantId
+              AND (@SeesAll = 1 OR o.employee_id = @Me)
             """;
         if (from.HasValue) sql += " AND o.work_date >= @From";
         if (to.HasValue) sql += " AND o.work_date <= @To";
         sql += " ORDER BY o.work_date DESC";
 
         return (await _db.QueryAsync<OvertimeDto>(new CommandDefinition(
-            sql, new { TenantId = tenantId, From = from, To = to }, cancellationToken: ct))).ToList();
+            sql, new { TenantId = tenantId, From = from, To = to,
+                       SeesAll = seesAll ? 1 : 0, Me = string.IsNullOrEmpty(viewerEmployeeId) ? null : viewerEmployeeId }, cancellationToken: ct))).ToList();
     }
 
     public async Task<string> CreateOvertimeAsync(CreateOvertimeRequest req, string tenantId, string employeeId, CancellationToken ct = default)

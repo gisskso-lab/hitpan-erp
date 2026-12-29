@@ -51,6 +51,9 @@ public sealed class PayrollSlipModel
     /// <summary>확정했는데 아직 지급할 수 없는 까닭. null = 지급할 수 있다. 판정은 서버가 한다.</summary>
     public string? PayBlock { get; set; }
 
+    /// <summary>지급이 막힌 까닭과 다음에 할 일(서버가 준 글).</summary>
+    public string? PayBlockText { get; set; }
+
     public string PayBlockDisplay => PayBlock switch
     {
         null => "",

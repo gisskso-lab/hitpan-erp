@@ -315,7 +315,10 @@ public sealed class PayslipMailService : IPayslipMailService
         }
 
         // ② 결재를 쓰는 회사인데 아직 승인 안 됐으면 못 나간다(⑤결재).
-        if (approvalRequired && !r.IsApproved)
+        //    이미 지급한 명세는 결재를 다시 묻지 않는다 — 지급 뒤에 결재를 켜면 직원이 명세서를 영영 못 받는다
+        //    (20261229 결함 67. 지급 자체가 결재를 본다: PayrollPayBlock).
+        var paid = string.Equals(r.Status, "paid", StringComparison.OrdinalIgnoreCase);
+        if (!paid && approvalRequired && !r.IsApproved)
         {
             t.CanSend = false;
             t.BlockReason = PayslipSendBlockReasons.NotApproved;
