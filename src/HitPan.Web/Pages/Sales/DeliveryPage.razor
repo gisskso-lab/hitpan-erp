@@ -936,26 +936,9 @@
         var candidates = await DeliveryService.GetAutoOrderCandidatesAsync(deliveryId);
         if (candidates.Count == 0) return;
 
-        var outOfStock = candidates.Count(c => c.Reason == "out_of_stock");
-        var belowSafety = candidates.Count - outOfStock;
-
-        var msg = new System.Text.StringBuilder();
-        if (outOfStock > 0) msg.AppendLine($"재고가 없는 품목: {outOfStock}건");
-        if (belowSafety > 0) msg.AppendLine($"안전재고 이하 품목: {belowSafety}건");
-        msg.AppendLine();
-        foreach (var c in candidates.Take(5))
-        {
-            msg.AppendLine($"• {c.ItemName}: 현재고 {c.CurrentQty:N0} / 안전재고 {c.SafetyQty:N0}"
-                + (string.IsNullOrWhiteSpace(c.PartnerName) ? " (공급처 미설정)" : $" → {c.PartnerName}"));
-        }
-        if (candidates.Count > 5) msg.AppendLine($"... 외 {candidates.Count - 5}건");
-        msg.AppendLine();
-        msg.AppendLine("[자동발주+매입처리] 발주서 생성 후 매입확정까지 진행 (재고 즉시 +반영)");
-        msg.AppendLine("[발주서만] 발주서만 생성, 매입은 수동");
-
         var choice = await DialogService.ShowMessageBoxAsync(
             "⚠ 안전재고 자동발주",
-            msg.ToString(),
+            AutoOrderPrompt.BuildText(candidates),
             yesText: "자동발주+매입처리",
             noText: "발주서만",
             cancelText: "취소");
@@ -1439,6 +1422,9 @@
                 Snackbar.Add($"확정 실패: {ex.Message}", Severity.Error);
                 return;
             }
+
+            // 20261229 결함 41 — 이 길로 확정해도 안전재고 밑으로 내려간 품목을 묻고 나서 옮겨 간다.
+            if (!string.IsNullOrWhiteSpace(_draft.Id)) await CheckAutoOrderAsync(_draft.Id);
         }
 
         // 세금계산서 화면으로 이동 + 거래처·기간 필터 프리셋.

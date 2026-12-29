@@ -393,21 +393,11 @@
             {
                 var first = resp.Failed[0];
                 Snackbar.Add($"{resp.Failed.Count}건 확정 실패 — {first.Reason ?? "알 수 없는 오류"}", Severity.Error);
-
-                // 사장님 지시 (2026-04-26): 재고 부족으로 확정 실패한 건이 있으면
-                // 자동발주 후보를 모아 한 번에 다이얼로그로 묻고 OK 시 발주서 생성.
-                var stockShortageIds = resp.Failed
-                    .Where(f => (f.Reason ?? string.Empty).Contains("재고")
-                                && (f.Reason ?? string.Empty).Contains("부족"))
-                    .Select(f => f.Id)
-                    .Where(id => !string.IsNullOrWhiteSpace(id))
-                    .Select(id => id!)
-                    .ToList();
-                if (stockShortageIds.Count > 0)
-                {
-                    await PromptAutoOrderForFailedAsync(stockShortageIds);
-                }
             }
+
+            // 사장님 지시 (2026-04-26): 재고 부족으로 확정 실패한 건이 있으면 자동발주 후보를 모아 한 번에 묻는다.
+            // 20261229 결함 41 — 확정돼서 안전재고 밑으로 내려간 건도 함께 묻는다. 창은 한 번만 뜬다.
+            await PromptAutoOrderAsync(AutoOrderPrompt.TargetIds(resp), AutoOrderPrompt.StockShortageIds(resp).Count);
 
             StateHasChanged();
         }
@@ -459,47 +449,22 @@
     }
 
     /// <summary>
-    /// 일괄 확정 실패한 거래명세서들의 자동발주 후보를 합쳐 다이얼로그로 묻고,
+    /// 일괄 확정한 거래명세서들(재고가 모자라 실패한 건 포함)의 자동발주 후보를 합쳐 다이얼로그로 묻고,
     /// OK 시 발주서를 한 번에 생성한다 (§20 워크플로우 끊김 금지).
     /// </summary>
-    private async Task PromptAutoOrderForFailedAsync(List<string> deliveryIds)
+    private async Task PromptAutoOrderAsync(List<string> deliveryIds, int shortageFailedCount)
     {
-        var allCandidates = new List<HitPan.Web.Models.AutoOrderCandidateModel>();
+        var lists = new List<List<HitPan.Web.Models.AutoOrderCandidateModel>>();
         foreach (var id in deliveryIds)
         {
-            var list = await DeliveryService.GetAutoOrderCandidatesAsync(id);
-            foreach (var c in list)
-            {
-                if (!allCandidates.Any(x => x.ItemId == c.ItemId))
-                {
-                    allCandidates.Add(c);
-                }
-            }
+            lists.Add(await DeliveryService.GetAutoOrderCandidatesAsync(id));
         }
+        var allCandidates = AutoOrderPrompt.Merge(lists);
         if (allCandidates.Count == 0) return;
 
-        var outOfStock = allCandidates.Count(c => c.Reason == "out_of_stock");
-        var belowSafety = allCandidates.Count - outOfStock;
-
-        var msg = new System.Text.StringBuilder();
-        msg.AppendLine($"재고 부족으로 확정 실패한 거래명세서 {deliveryIds.Count}건이 있습니다.");
-        msg.AppendLine();
-        if (outOfStock > 0) msg.AppendLine($"재고가 없는 품목: {outOfStock}건");
-        if (belowSafety > 0) msg.AppendLine($"안전재고 이하 품목: {belowSafety}건");
-        msg.AppendLine();
-        foreach (var c in allCandidates.Take(5))
-        {
-            msg.AppendLine($"• {c.ItemName}: 현재고 {c.CurrentQty:N0} / 안전재고 {c.SafetyQty:N0}"
-                + (string.IsNullOrWhiteSpace(c.PartnerName) ? " (공급처 미설정)" : $" → {c.PartnerName}"));
-        }
-        if (allCandidates.Count > 5) msg.AppendLine($"... 외 {allCandidates.Count - 5}건");
-        msg.AppendLine();
-        msg.AppendLine("[자동발주+매입처리] 발주서 생성 후 매입확정까지 진행 (재고 즉시 +반영)");
-        msg.AppendLine("[발주서만] 발주서만 생성, 매입은 수동");
-
         var choice = await DialogService.ShowMessageBoxAsync(
-            "⚠ 재고부족 자동발주",
-            msg.ToString(),
+            shortageFailedCount > 0 ? "⚠ 재고부족 자동발주" : "⚠ 안전재고 자동발주",
+            AutoOrderPrompt.BuildText(allCandidates, shortageFailedCount),
             yesText: "자동발주+매입처리",
             noText: "발주서만",
             cancelText: "취소");
