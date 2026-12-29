@@ -1146,7 +1146,11 @@ public class ApprovalService : IApprovalService
                 {
                     // 20261229 결함 17 — 지출한 달이 마감됐으면 승인을 막는다(반려는 된다). 업무 문서를 바꾸기 전에 본다.
                     if (nextStatus == "approved")
+                    {
+                        // D9 3번 — 경비 승인 권한 확인. 경비가 「승인」으로 바뀌는 마지막 단계에서만 본다.
+                        await ExpenseApproverGuard.EnsureAsync(_db, tx, tenantId, doc.RefId, employeeId, ct);
                         await EnsureExpenseMonthOpenAsync(tx, tenantId, doc.RefId, ct);
+                    }
 
                     // ① 직원 신청 표
                     var hrAffected = await _db.ExecuteAsync(new CommandDefinition(
@@ -1439,23 +1443,8 @@ public class ApprovalService : IApprovalService
     /// 로그인 못 하는 계정은 없는 계정과 같다.
     /// </para>
     /// </remarks>
-    private async Task<bool> IsOwnerEmployeeAsync(string tenantId, string employeeId, CancellationToken ct)
-    {
-        var isParent = await _db.QueryFirstOrDefaultAsync<int?>(new CommandDefinition(
-            """
-            SELECT u.is_parent
-            FROM employees e
-            INNER JOIN users u
-              ON u.user_id = e.user_id
-             AND u.tenant_id = e.tenant_id
-             AND u.is_deleted = 0
-             AND u.is_active = 1
-            WHERE e.tenant_id = @TenantId AND e.employee_id = @EmployeeId
-            """,
-            new { TenantId = tenantId, EmployeeId = employeeId }, cancellationToken: ct));
-
-        return isParent == 1;
-    }
+    private Task<bool> IsOwnerEmployeeAsync(string tenantId, string employeeId, CancellationToken ct)
+        => ExpenseApproverGuard.IsOwnerEmployeeAsync(_db, null, tenantId, employeeId, ct);
 
     /// <summary>
     /// 결재관리 목록 — <b>필터1(scope) × 필터2(docType)</b>.
