@@ -78,6 +78,13 @@ public class PermissionEnforcementGuardTests
                 .Select(m => m.Groups[1].Value))
             .ToHashSet(StringComparer.Ordinal);
 
+        // 20261229 결함 11 — 급여 컨트롤러는 코드를 상수로 적는다: const string Menu = "PAYROLL" + [RequirePermission(Menu, …)].
+        foreach (var src in Directory.EnumerateFiles(controllers, "*.cs", SearchOption.AllDirectories).Select(File.ReadAllText)
+                     .Where(s => Regex.IsMatch(s, @"^\s*\[RequirePermission\(Menu,", RegexOptions.Multiline)))
+        {
+            enforced.Add(Regex.Match(src, @"const string Menu = ""([A-Z_]+)"";").Groups[1].Value);
+        }
+
         // 20261005작5 §5-2 — 「직원 계정 관리」 3단계는 [RequireUsersLevel(n)] 이 강제한다(n 이상 = 그 단계 코드까지).
         //   1 → USERS · 2 → USERS_ACCOUNT · 3 → USERS_SEAT. 위가 아래를 포함하므로 n 이하 코드가 모두 강제된다.
         var levelCodes = new[] { "USERS", "USERS_ACCOUNT", "USERS_SEAT" };
@@ -114,8 +121,32 @@ public class PermissionEnforcementGuardTests
         Assert.Contains("(\"ITEM\", \"상품마스터\")", page);
 
         var employee = Code(ReadSource("src", "HitPan.Web", "Pages", "Settings", "EmployeePage.razor.cs"));
-        Assert.Contains("(\"ITEM\", \"상품마스터\")", employee);
+        // ⬛ [낡은 줄 · 20261229 결함 11 — 사원관리가 제 목록을 갖지 않게 됨] Assert.Contains("(\"ITEM\", \"상품마스터\")", employee);
+        Assert.Contains("PermissionPage.VisibleMenus", employee);
         Assert.DoesNotContain("ITEM_MASTER", employee);
+    }
+
+    /// <summary>결함 11 — 두 화면이 같은 목록 하나를 쓰고, 급여 줄이 서버 · 화면 양쪽에 있다.</summary>
+    [Fact(DisplayName = "결함 11 🔴 사원관리 권한표 = 권한 설정의 목록 그대로(제 목록 없음) · 「급여」 줄이 서버와 화면에 있음")]
+    public void 권한표는_한_벌이고_급여_줄이_있다()
+    {
+        var employee = ReadSource("src", "HitPan.Web", "Pages", "Settings", "EmployeePage.razor.cs");
+        var at = employee.IndexOf("private static void EnsurePermissionMenus", StringComparison.Ordinal);
+        Assert.True(at > 0);
+        var body = employee[at..];
+        Assert.Contains("PermissionPage.VisibleMenus", body);
+        Assert.Empty(Regex.Matches(body, @"\(""[A-Z_]+"",")); // 메뉴를 손으로 적은 줄 0
+        var link = ReadSource("src", "HitPan.Web", "Pages", "Settings", "EmployeePage.AccountLink.cs");
+        Assert.Contains("PermissionPage.IsUsersLevelCode(", link);
+        Assert.Contains("PermissionPage.UsersLevelOf(", link);
+
+        var page = PermissionPageSrc();
+        Assert.Contains("(\"PAYROLL\", \"급여\")", page);
+        var start = page.IndexOf("EnforcedMenus = new(", StringComparison.Ordinal);
+        Assert.Contains("\"PAYROLL\"", page[start..page.IndexOf("};", start, StringComparison.Ordinal)]);
+        var list = (List<(string Code, string Name)>)typeof(HitPan.Application.Services.PermissionService)
+            .GetField("MenuList", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+        Assert.Contains(("PAYROLL", "급여"), list);
     }
 
     // ══ 20261005작5 §8-8 V5-20 — 주소별 단계표 ══

@@ -88,18 +88,14 @@ public partial class EmployeePage
     //   단계를 바꾸는 곳은 권한설정 한 곳. 카드에는 읽기 전용 한 줄만. 저장은 종전 그대로 Permissions 전체(숨긴 줄은 받은 값 그대로 간다).
     // ⬛ [작5 §8-8 U-2 추가 전] { "USERS_ACCOUNT", "USERS_SEAT" } — USERS(사용자관리) 줄은 5칸 체크박스로 남아 단계 1 을 여기서 바꿀 수 있었다
     //   작5 §8-8 PM 결재: USERS 도 뺀다. 단계를 바꾸는 곳 = 권한설정 한 곳. 카드에는 「직원 계정 관리: 단계」 한 줄만.
-    private static readonly string[] HiddenUsersLevelCodes = { "USERS", "USERS_ACCOUNT", "USERS_SEAT" };
+    // 20261229 결함 11 — 코드 목록과 단계 판정은 권한 설정 화면의 함수를 그대로 쓴다(두 벌 두지 않는다).
 
     /// <summary>카드에서 따로 그리지 않는 코드인가.</summary>
     private static bool IsHiddenUsersLevelCode(string? code) =>
-        HiddenUsersLevelCodes.Contains(code ?? "", StringComparer.OrdinalIgnoreCase);
+        PermissionPage.IsUsersLevelCode(code ?? "");
 
     /// <summary>선택한 사원 계정의 단계 — 서버 판정(GetUsersLevelAsync)과 같은 순서: 위 단계가 켜져 있으면 그 단계.</summary>
-    private static int SelectedUsersLevel(UserPermissionModel user)
-    {
-        bool On(string code) => user.Permissions.Any(p => string.Equals(p.MenuCode, code, StringComparison.OrdinalIgnoreCase) && p.CanView);
-        return On("USERS_SEAT") ? 3 : On("USERS_ACCOUNT") ? 2 : On("USERS") ? 1 : 0;
-    }
+    private static int SelectedUsersLevel(UserPermissionModel user) => PermissionPage.UsersLevelOf(user);
 
     private static Color AccountStatusColor(string? status) => status switch
     {

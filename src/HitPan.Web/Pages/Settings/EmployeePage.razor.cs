@@ -639,20 +639,8 @@ public partial class EmployeePage : ComponentBase
             return;
         }
 
-        var menuSeed = new (string Code, string Name)[]
-        {
-            ("DASHBOARD", "대시보드"),
-            // ⬛ [옛 코드 · 20261227 고침] ("ITEM_MASTER", "상품마스터"), — 서버 MenuList 의 코드와 같게(DC-753)
-            ("ITEM", "상품마스터"),
-            ("PARTNER_MASTER", "업체마스터"),
-            ("QUOTATION", "견적서"),
-            ("SALES_ORDER", "수주서"),
-            ("DELIVERY", "거래명세서"),
-            ("PURCHASE_ORDER", "발주서"),
-            ("PURCHASE_RECEIPT", "매입명세서"),
-            ("STOCK", "재고현황"),
-            ("ACCOUNTING", "회계")
-        };
+        // 20261229 결함 11 — 권한 설정 화면의 목록을 그대로 쓴다(종전엔 여기 따로 적은 열 줄 가운데 켜도 안 먹는 줄이 있었다).
+        var menuSeed = PermissionPage.VisibleMenus;
 
         var existing = user.Permissions.ToDictionary(x => x.MenuCode, StringComparer.OrdinalIgnoreCase);
         var normalized = new List<MenuPermissionModel>();

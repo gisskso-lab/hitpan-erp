@@ -32,6 +32,8 @@ public class PermissionService : IPermissionService
         ("COLLECTION", "수금"),
         ("PAYMENT", "지급"),
         ("ACCOUNTING", "회계"),
+        // 20261229 결함 11 — 급여 담당 직원에게 켜 주는 줄. 서버(PayrollController)는 이미 이 코드로 판정하는데 줄이 없어 켤 수 없었다. 기본 꺼짐(#11).
+        ("PAYROLL", "급여"),
         ("APPROVAL", "결재"),
         ("HR", "인사"),
         // 작(2026-08-21) 작10 A — 남의 근태를 대신 넣는 권한. 사장님: "남의 근퇴 넣는건 권한설정에 넣자."

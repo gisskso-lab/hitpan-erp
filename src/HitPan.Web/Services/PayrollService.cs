@@ -37,6 +37,22 @@ public sealed class PayrollService(HttpClient http, ILogger<PayrollService> logg
         }
     }
 
+    /// <summary>20261229 결함 11 — <b>내</b> 명세만. 대표 · 급여 담당이 불러도 서버가 본인으로 좁힌다(그룹웨어 「급여조회」).</summary>
+    public async Task<List<PayrollSlipModel>?> GetMySlipsAsync(int year, int month, CancellationToken ct = default)
+    {
+        try
+        {
+            return await http.GetFromJsonAsync<List<PayrollSlipModel>>(
+                       $"api/payroll/slips?year={year}&month={month}&mine=true", ct).ConfigureAwait(false)
+                   ?? new List<PayrollSlipModel>();
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "내 급여 명세 조회 실패 ({Year}-{Month})", year, month);
+            return null;
+        }
+    }
+
     public async Task<PayrollSlipModel?> GetSlipAsync(string slipId, CancellationToken ct = default)
     {
         try

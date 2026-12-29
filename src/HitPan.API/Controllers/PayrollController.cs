@@ -118,10 +118,19 @@ public sealed class PayrollController : ControllerBase
     /// </remarks>
     [HttpGet("slips")]
     public async Task<IActionResult> GetSlips([FromQuery] int year, [FromQuery] int month,
-        [FromQuery] string? employeeId, CancellationToken ct)
+        [FromQuery] string? employeeId, CancellationToken ct, [FromQuery] bool mine = false)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
         if (string.IsNullOrEmpty(tenantId)) return Forbid();
+
+        // 20261229 결함 11 — 그룹웨어 「급여조회」는 대표 · 급여 담당이 열어도 자기 것만이다. 서버가 본인으로 덮는다.
+        if (mine)
+        {
+            var self = CurrentEmployeeId();
+            if (string.IsNullOrEmpty(self)) return Ok(Array.Empty<PayrollSlipDto>()); // 이어진 사원이 없으면 내 명세도 없다
+            var (my, mm) = Normalize(year, month);
+            return Ok(await _service.GetSlipsAsync(tenantId, my, mm, self, ct).ConfigureAwait(false));
+        }
 
         var (allowed, scoped) = await ResolveScopeAsync(employeeId).ConfigureAwait(false);
         if (!allowed) return Forbid();
