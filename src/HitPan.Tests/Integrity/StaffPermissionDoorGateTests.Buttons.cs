@@ -218,6 +218,38 @@ public sealed partial class StaffPermissionDoorGateTests
         return found;
     }
 
+    [Theory(DisplayName = "결함 10 🔴 권한 확인 — 양식 템플릿 쓰기 여덟 곳은 대표 계정만")]
+    [InlineData("POST", "/api/settings/form-templates")]
+    [InlineData("PUT", "/api/settings/form-templates/x1")]
+    [InlineData("POST", "/api/settings/form-templates/x1/y-template")]
+    [InlineData("DELETE", "/api/settings/form-templates/x1")]
+    [InlineData("POST", "/api/settings/form-templates/seed-defaults")]
+    [InlineData("POST", "/api/settings/form-templates/preview-pdf")]
+    [InlineData("POST", "/api/settings/form-templates/background")]
+    [InlineData("DELETE", "/api/settings/form-templates/background")]
+    public async Task 양식_템플릿_쓰기_문(string verb, string url)
+    {
+        using var host = await StartHostAsync();
+        using var client = host.GetTestClient();
+        foreach (var role in new[] { "TenantAdmin", "tenant_admin", "system_admin" })
+        {
+            Assert.Equal(DoorPassedStatus, await CallAsync(client, verb, url, "owner", role));
+            Assert.Equal(403, await CallAsync(client, verb, url, "full", role));
+        }
+        Assert.Equal(403, await CallAsync(client, verb, url, "full", "User"));
+    }
+
+    [Fact(DisplayName = "결함 10 🔴 양식 템플릿 — 쓰기 함수는 정확히 여덟이고 모두 대표 계정 정책(새 쓰기 함수도 빨강) · 읽기 둘은 로그인만")]
+    public void 양식_템플릿_문_전수()
+    {
+        var doors = ApiDoor.ReadAll().Where(d => d.Key.StartsWith("FormTemplateController.", StringComparison.Ordinal)).ToList();
+        var writes = doors.Where(d => d.Verb != "GET").ToList();
+        Assert.Equal(8, writes.Count);
+        Assert.All(writes, d => Assert.Equal("TenantAdminOnly", d.MethodDoor));
+        Assert.Equal(new[] { "FormTemplateController.GetDefault", "FormTemplateController.List" },
+            doors.Where(d => d.Verb == "GET").Select(d => d.Key));
+    }
+
     [Fact(DisplayName = "결함 10 🔴 대표만 보는 화면 열하나 — 대표의 역할 이름 셋을 모두 받음(대표에게 「권한 없음」이 뜨지 않게)")]
     public void 대표_화면은_대표를_받는다()
     {
