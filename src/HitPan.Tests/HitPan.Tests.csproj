@@ -205,6 +205,8 @@
     <Compile Include="..\HitPan.Web\Services\FinanceService.cs" Link="Linked\WebFinanceService.cs" />
     <Compile Include="..\HitPan.Web\Services\AccountService.cs" Link="Linked\AccountService.cs" />
     <Compile Include="..\HitPan.Web\Services\CashbookSameMoney.cs" Link="Linked\CashbookSameMoney.cs" />
+    <Compile Include="..\HitPan.Web\Models\BillsCardsBankModels.cs" Link="Linked\BillsCardsBankModels.cs" />
+    <Compile Include="..\HitPan.Web\Services\BillsCardsBankService.cs" Link="Linked\WebBillsCardsBankService.cs" />
     <Compile Include="..\HitPan.Web\Models\StockStatusModels.cs" Link="Linked\StockStatusModels.cs" />
     <!-- DF-E-243-⑵ · DF-E-228-⑶ (12-27 · 세부는 비공개) — 전체 받기 도우미(순수 C#)를 실제로 불러 잰다(PagedExportGateTests). -->
     <Compile Include="..\HitPan.Web\Services\PagedFetchAll.cs" Link="Linked\PagedFetchAll.cs" />

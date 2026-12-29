@@ -436,6 +436,9 @@ public class StockService : IStockService
         using var tx = _dbConnection.BeginTransaction();
         try
         {
+            // 20261230 결함 60 — 이송은 분개가 없어 분개 쪽 검사에 안 걸린다. 적기 전에 여기서 막는다.
+            await ApprovalTriggerHelper.EnsureNotClosedAsync(_dbConnection, tx, tenantId, now, ct).ConfigureAwait(false);
+
             // 이송 이벤트 하나의 sourceId 를 쓰고, ledger 2건(out+in)을 같은 id로 묶어 추적성 확보.
             var transferSourceId = Guid.NewGuid().ToString();
 
