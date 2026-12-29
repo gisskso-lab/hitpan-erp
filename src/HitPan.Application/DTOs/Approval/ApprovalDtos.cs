@@ -119,6 +119,12 @@ public class ProcessApprovalRequest
 
     /// <summary>화면이 보고 있던 차례. 그 사이 차례가 바뀌었으면 처리하지 않는다. 안 보내면 확인하지 않는다.</summary>
     public int? ExpectedSeq { get; set; }
+
+    /// <summary>
+    /// 화면이 보고 있던 「올린 때」(목록이 준 <c>RequestedAt</c> 그대로). 그 사이 반려 · 다시 올리기가 있었으면 차례는 같아도 이것이 다르다.
+    /// 안 보내면 확인하지 않는다.
+    /// </summary>
+    public DateTime? ExpectedRequestedAt { get; set; }
 }
 
 // ── 결재 이력 ──

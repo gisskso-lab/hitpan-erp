@@ -115,6 +115,39 @@ public sealed partial class ApprovalLinkDbTests
         Assert.True((await ProcessAsync(db, w, payslip, w.Owner, "approved")).IsFinalApproved);
     }
 
+    // ── 결함 18 낡은 화면 ───────────────────────────────────────────
+
+    [Fact(DisplayName = "결함 18 열어 둔 화면으로 승인 — 그 사이 반려되고 고쳐 다시 올라왔으면 거절, 새 목록으로는 됨")]
+    public async Task StaleScreen_AfterResubmit_Refused()
+    {
+        await using var db = await OpenAsync(nameof(StaleScreen_AfterResubmit_Refused));
+        if (db is null) return;
+        var w = await NewWorldAsync(db, "expense");
+        var (id, approvalId) = await SubmitExpenseAsync(db, w, 11_000m);
+        await db.ExecuteAsync("UPDATE approval_documents SET requested_at = requested_at - INTERVAL 5 MINUTE WHERE approval_id = @Id", new { Id = approvalId });
+        async Task<ProcessApprovalRequest> ScreenAsync()
+        {
+            // 목록이 화면까지 갔다가 돌아오는 길을 그대로 지난다.
+            var shown = System.Text.Json.JsonSerializer.Deserialize<ApprovalDocumentDto>(System.Text.Json.JsonSerializer.Serialize(
+                (await Approval(db).GetDocumentsAsync(w.T, w.Boss, "pending", null)).Single(d => d.ApprovalId == approvalId)))!;
+            return new() { Action = "approved", ExpectedSeq = shown.CurrentSeq, ExpectedRequestedAt = shown.RequestedAt };
+        }
+        var stale = await ScreenAsync();
+
+        await ProcessAsync(db, w, approvalId, w.Boss, "rejected", "금액 다시");
+        await db.ExecuteAsync("UPDATE hr_expense_requests SET status = 'pending', amount = 99000 WHERE request_id = @Id", new { Id = id });
+        await SubmitAsync(db, w, "expense", id, 99_000m);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Approval(db).ProcessAsync(approvalId, stale, w.T, w.Boss, "부장"));
+        Assert.StartsWith("그 사이 다시 올라온 문서입니다.", ex.Message);
+        Assert.Equal(1, await HistoryCountAsync(db, approvalId));
+
+        await Approval(db).ProcessAsync(approvalId, await ScreenAsync(), w.T, w.Boss, "부장");
+        Assert.Equal(2, await HistoryCountAsync(db, approvalId));
+        await ProcessAsync(db, w, approvalId, w.Owner, "approved");   // 값을 안 보내는 옛 화면은 지금처럼 처리된다
+        Assert.Equal("approved", await ApprovalStatusAsync(db, approvalId));
+    }
+
     // ── 결함 25 긴 사직 사유 ────────────────────────────────────────
 
     [Theory(DisplayName = "결함 25 사유가 80자를 넘는 사직서도 수리가 끝나고, 사원 표에는 80자까지, 사직서에는 전문이 남는다")]

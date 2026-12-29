@@ -802,9 +802,9 @@ public class ApprovalService : IApprovalService
 
         // 현재 문서 조회 (RefId 추가 — NEW-A1: doc_type='leave' 최종처리 시 원본 leave_requests 동기화용)
         // 작(2026-08-13) 단계2: Title 추가 — 다음 결재자 알림 본문에 "무엇에 대한 결재인가" 를 담는다.
-        var doc = await _db.QueryFirstOrDefaultAsync<(string Status, int CurrentSeq, int TotalLines, string DocType, string RefId, string Title, string RequesterId)>(
+        var doc = await _db.QueryFirstOrDefaultAsync<(string Status, int CurrentSeq, int TotalLines, string DocType, string RefId, string Title, string RequesterId, DateTime RequestedAt)>(
             new CommandDefinition(
-                "SELECT status AS Status, current_seq AS CurrentSeq, total_lines AS TotalLines, doc_type AS DocType, ref_id AS RefId, title AS Title, requester_id AS RequesterId FROM approval_documents WHERE approval_id = @ApprovalId AND tenant_id = @TenantId",
+                "SELECT status AS Status, current_seq AS CurrentSeq, total_lines AS TotalLines, doc_type AS DocType, ref_id AS RefId, title AS Title, requester_id AS RequesterId, requested_at AS RequestedAt FROM approval_documents WHERE approval_id = @ApprovalId AND tenant_id = @TenantId",
                 new { ApprovalId = approvalId, TenantId = tenantId }, cancellationToken: ct));
 
         // 봉합 (2026-06-20, APPR-02): 문서 미존재(QueryFirstOrDefault → default 튜플, Status=null)를
@@ -815,6 +815,8 @@ public class ApprovalService : IApprovalService
             throw new InvalidOperationException("이미 처리된 결재입니다.");
         if (request.ExpectedSeq is { } seen && seen != doc.CurrentSeq)
             throw new InvalidOperationException("그 사이 결재 차례가 바뀌었습니다. 목록을 다시 열어 확인해 주세요.");
+        if (request.ExpectedRequestedAt is { } seenAt && !IsSameRequestedAt(seenAt, doc.RequestedAt))
+            throw new InvalidOperationException("그 사이 다시 올라온 문서입니다. 목록을 다시 열어 바뀐 내용을 확인해 주세요.");
 
         // 결재 권한 확인 (현재 순서의 결재자 또는 위임자인지)
         // 봉합 (2026-06-23, 19차 P2 위임날짜 시간원 불일치): 종전엔 위임 유효기간을 C# DateTime.Today
@@ -1262,6 +1264,17 @@ public class ApprovalService : IApprovalService
     // ═══════════════════════════════════════════
     // 헬퍼
     // ═══════════════════════════════════════════
+
+    /// <summary>화면이 보던 「올린 때」가 지금 문서의 것과 같은가(20261229 결함 18).</summary>
+    /// <remarks>
+    /// 화면을 오가며 소수 자리가 깎일 수 있어 1초 안의 차이는 같은 것으로 본다. DB 에는 이 PC 의 시각이 적히므로,
+    /// 세계 표준시로 온 값은 이 PC 의 시각으로 바꿔 견준다. 다른 시간대 표시가 붙은 값은 읽을 때 이미 이 PC 의 시각으로 바뀌어 있다.
+    /// </remarks>
+    internal static bool IsSameRequestedAt(DateTime seen, DateTime stored)
+    {
+        if (seen.Kind == DateTimeKind.Utc) seen = seen.ToLocalTime();
+        return (seen - stored).Duration() < TimeSpan.FromSeconds(1);
+    }
 
     /// <summary>직권으로 넘기는 자리 하나. <c>Note</c> 가 null 이면 누른 사람 자신의 자리다.</summary>
     private sealed record OverrideSeat(int SeqNo, string? OriginalApproverId, bool IsDelegated, string? Note);

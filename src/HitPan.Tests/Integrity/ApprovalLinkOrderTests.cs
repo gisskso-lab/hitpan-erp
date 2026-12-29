@@ -18,6 +18,7 @@ namespace HitPan.Tests.Integrity;
 public sealed class ApprovalLinkOrderTests
 {
     private static readonly DateTime Day = new(2026, 11, 10);
+    private static readonly DateTime RequestedAt = new DateTime(2026, 11, 10, 9, 30, 15).AddTicks(1_234_560);
 
     // ── 결함 17 ─────────────────────────────────────────────────────
 
@@ -113,6 +114,30 @@ public sealed class ApprovalLinkOrderTests
             : null);
         await ApprovalTriggerHelper.TryCreateApprovalAsync(db, "report_daily", "R", "", "t", 0m, "T", "E", "직원", default);
         Assert.Equal(expected, string.Join(',', db.Writes.Select(w => w.Sql.TrimStart()[..6])));
+    }
+
+    [Theory(DisplayName = "결함 18 낡은 화면의 승인 — 그 사이 다시 올라왔으면 거절. 소수 자리와 시간대 표시가 달라도 같은 때면 통과, 안 보내면 확인 안 함")]
+    [InlineData("""{"action":"approved","expectedSeq":1}""", true)]
+    [InlineData("""{"action":"approved","expectedSeq":1,"expectedRequestedAt":"2026-11-10T09:30:15.123456"}""", true)]
+    [InlineData("""{"action":"approved","expectedSeq":1,"expectedRequestedAt":"2026-11-10T09:30:15.123"}""", true)]
+    [InlineData("""{"action":"approved","expectedSeq":1,"expectedRequestedAt":"2026-11-10T09:30:15"}""", true)]
+    [InlineData("UTC", true)]
+    [InlineData("OFFSET", true)]
+    [InlineData("""{"action":"approved","expectedSeq":1,"expectedRequestedAt":"2026-11-10T09:25:15.123456"}""", false)]
+    public async Task StaleScreen_ByRequestedAt(string body, bool passes)
+    {
+        // 같은 때를 다른 시간대 표시로 보낸 것. 시험하는 기계의 시간대에 매이지 않게 여기서 만든다.
+        var at = new DateTimeOffset(DateTime.SpecifyKind(RequestedAt, DateTimeKind.Local));
+        if (body is "UTC" or "OFFSET")
+            body = $$"""{"action":"approved","expectedSeq":1,"expectedRequestedAt":"{{(body == "UTC" ? at.UtcDateTime.ToString("O") : at.ToOffset(TimeSpan.FromHours(-5)).ToString("O"))}}"}""";
+        var request = System.Text.Json.JsonSerializer.Deserialize<ProcessApprovalRequest>(body,
+            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!;
+
+        var db = new ScriptDb(Doc("overtime", seq: 1));
+        var ex = await Record.ExceptionAsync(() => new ApprovalService(db, Mock.Of<IAuditService>()).ProcessAsync("A", request, "T", "BOSS", "부장"));
+        if (passes) { Assert.Null(ex); return; }
+        Assert.StartsWith("그 사이 다시 올라온 문서입니다.", Assert.IsType<InvalidOperationException>(ex).Message);
+        Assert.Empty(db.Writes);
     }
 
     // ── 결함 20 ─────────────────────────────────────────────────────
@@ -266,7 +291,7 @@ public sealed class ApprovalLinkOrderTests
     {
         bool Has(string s) => sql.Contains(s, StringComparison.Ordinal);
         if (Has("total_lines AS TotalLines, doc_type"))
-            return Row(("Status", "pending"), ("CurrentSeq", seq), ("TotalLines", 2), ("DocType", docType), ("RefId", "R"), ("Title", "t"), ("RequesterId", requester));
+            return Row(("Status", "pending"), ("CurrentSeq", seq), ("TotalLines", 2), ("DocType", docType), ("RefId", "R"), ("Title", "t"), ("RequesterId", requester), ("RequestedAt", RequestedAt));
         if (Has("AS AwayReason"))
         {
             var t = Row(("SeqNo", 1), ("ApproverId", "BOSS"), ("RoleName", "부장"), ("AwayReason", "퇴사"));
