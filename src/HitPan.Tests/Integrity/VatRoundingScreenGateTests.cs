@@ -100,6 +100,32 @@ public sealed class VatRoundingScreenGateTests : IDisposable
         Assert.Equal(LineTax.Truncate, VatRounding.Current);   // 저장 못 했으면 그대로
     }
 
+    [Theory(DisplayName = "D9 2번 회사 정보에 켜 둘 단추 — 저장된 옛 값도 실제 셈과 같은 쪽, 둘로 나타낼 수 없는 「올림」만 비움")]
+    [InlineData("round", "round")]
+    [InlineData("truncate", "truncate")]
+    [InlineData("floor", "truncate")]
+    [InlineData(" FLOOR ", "truncate")]
+    [InlineData("ceil", null)]
+    [InlineData("모르는 값", "round")]
+    [InlineData("", "round")]
+    public void ChoiceOf_MatchesCalculation(string saved, string? shown)
+    {
+        Assert.Equal(shown, VatRounding.ChoiceOf(saved));
+        var amounts = Enumerable.Range(-30, 61).Select(n => n / 10m).ToList();
+        foreach (var choice in new[] { LineTax.Round, LineTax.Truncate })
+            Assert.Equal(choice == shown, amounts.All(a => LineTax.ToWon(a, saved) == LineTax.ToWon(a, choice)));
+    }
+
+    [Fact(DisplayName = "D9 2번 회사 정보 화면 — 실제 셈과 같은 단추를 켜고, 「올림」이면 지금 셈을 글로 알림(글자)")]
+    public void CompanyInfo_ShowsRealMode()
+    {
+        var page = Web("Pages/Settings/UserInfoPage.razor");
+        Assert.Contains("Value=\"VatRoundChoice\" ValueChanged=\"OnVatRoundChangedAsync\"", page);
+        Assert.Contains("@if (_vatRound is not null && VatRoundChoice is null)", page);
+        Assert.Contains("지금은 1원 미만을 올려서 셈합니다.", page);
+        Assert.Contains("VatRoundChoice => _vatRound is null ? null : VatRounding.ChoiceOf(_vatRound);", Web("Pages/Settings/UserInfoPage.razor.cs"));
+    }
+
     [Theory(DisplayName = "D9 2번 바꾸는 주소는 「반올림 · 버림」만 받음 — 다른 값은 알아들을 글로 거절하고 저장하지 않음")]
     [InlineData("round", true)]
     [InlineData("truncate", true)]

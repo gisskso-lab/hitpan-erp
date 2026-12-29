@@ -204,12 +204,14 @@ public partial class UserInfoPage : ComponentBase, IDisposable
 
     /// <summary>부가세 끝전 설정. 못 읽었으면 null 이고, 그때는 고르지 못하게 한다.</summary>
     private string? _vatRound;
+    /// <summary>두 단추 가운데 켜 둘 것. 옛 값 「올림」이면 둘 다 꺼 두고 지금 셈을 글로 알린다.</summary>
+    private string? VatRoundChoice => _vatRound is null ? null : VatRounding.ChoiceOf(_vatRound);
     private bool _vatRoundSaving;
 
     /// <summary>「반올림 / 버림」을 고르면 그 칸만 바로 저장한다. 저장하지 못하면 앞의 값으로 되돌린다.</summary>
     private async Task OnVatRoundChangedAsync(string? mode)
     {
-        if (string.IsNullOrEmpty(mode) || mode == _vatRound || _vatRoundSaving) return;
+        if (string.IsNullOrEmpty(mode) || mode == VatRoundChoice || _vatRoundSaving) return;
 
         var before = _vatRound;
         _vatRound = mode;

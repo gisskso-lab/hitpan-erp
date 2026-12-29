@@ -396,6 +396,7 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
             var got = new Dictionary<string, decimal> { ["장부 10800"] = opening + await LedgerAsync("10800", true) };
 
             var screen = await Money.GetReceivablesAsync(T);
+            Assert.All(screen.Documents, d => Assert.Equal(d.Outstanding, d.TotalWithVat - d.Returned - d.Collected));   // 화면의 칸끼리 셈이 맞는다
             var row = screen.Summary.SingleOrDefault();
             got["수금 관리"] = row?.Outstanding ?? 0m;
             got["수금 관리 목록 + 안 정한 몫 + 이월"] = screen.Documents.Sum(d => d.Outstanding) + (row?.Unassigned ?? 0m) + screen.LegacyBalances.Sum(l => l.RemainingAmount);
@@ -424,6 +425,7 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
             var want = opening + moved;
             var got = new Dictionary<string, decimal> { ["장부 23200"] = opening + await LedgerAsync("23200", false) };
             var screen = await Money.GetPayablesAsync(T);
+            Assert.All(screen.Documents, d => Assert.Equal(d.Outstanding, d.TotalWithVat - d.Returned - d.Paid));
             var row = screen.Summary.SingleOrDefault();
             got["지급 관리"] = row?.Outstanding ?? 0m;
             got["지급 관리 목록 + 안 정한 몫 + 이월"] = screen.Documents.Sum(d => d.Outstanding) + (row?.Unassigned ?? 0m) + screen.LegacyBalances.Sum(l => l.RemainingAmount);

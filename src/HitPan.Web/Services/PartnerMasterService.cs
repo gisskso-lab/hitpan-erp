@@ -210,4 +210,7 @@ public sealed class PartnerAgingRow
     public decimal Bucket61_90 { get; set; }
     public decimal Bucket90Plus { get; set; }
     public decimal TotalUnpaid { get; set; }
+
+    /// <summary>20261230 결함 59 — 31일 이상 지난 명세서(또는 이월)에 받을 돈이 남아 있나. 대시보드의 「30일 경과」는 이것만 센다.</summary>
+    public bool IsOver30Days => Bucket31_60 + Bucket61_90 + Bucket90Plus > 0m;
 }
