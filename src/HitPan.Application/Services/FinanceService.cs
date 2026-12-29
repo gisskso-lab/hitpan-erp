@@ -1044,18 +1044,16 @@ public class FinanceService : IFinanceService
 
     /// <summary>
     /// 🔴 20260915작1 개정 3판 갈래 R2 (설계 §20 #1·#10) — 미수 스칼라 식(파라미터 <c>@TenantId</c>).
-    /// 20261230 결함 55 — 업체별 합(<see cref="PartnerMoneyFormula.ReceivableByPartnerSql"/>)을 다 더한 값이다. 확정 판매반품과 전표를 안 고른 수금도 빠진다.
+    /// 20261230 결함 55 — 업체별 합(<see cref="PartnerMoneyFormula.ReceivableByPartnerSql"/>)을 다 더한 값과 같다. 확정 판매반품과 전표를 안 고른 수금도 빠진다.
     /// 대시보드 KPI 와 대사표 ⑥(<see cref="MdbReconPosting.ReadBalanceErpAsync"/>)가 <b>이 문자열 하나</b>를 쓴다(복사 식 금지).
     /// </summary>
-    public static readonly string ReceivableBalanceSql =
-        $"COALESCE((SELECT SUM(t_k.amount) FROM ({PartnerMoneyFormula.ReceivableByPartnerSql()}) t_k), 0)";
+    public static readonly string ReceivableBalanceSql = PartnerMoneyFormula.ReceivableTotalSql;
 
     /// <summary>
     /// 🔴 20260915작1 개정 3판 갈래 R2 (설계 §20 #2·#10) — 미지급 스칼라 식(파라미터 <c>@TenantId</c>).
-    /// 업체별 합(<see cref="PartnerMoneyFormula.PayableByPartnerSql"/>)을 다 더한 값이다(20261230 결함 55).
+    /// 업체별 합(<see cref="PartnerMoneyFormula.PayableByPartnerSql"/>)을 다 더한 값과 같다(20261230 결함 55).
     /// </summary>
-    public static readonly string PayableBalanceSql =
-        $"COALESCE((SELECT SUM(t_k.amount) FROM ({PartnerMoneyFormula.PayableByPartnerSql()}) t_k), 0)";
+    public static readonly string PayableBalanceSql = PartnerMoneyFormula.PayableTotalSql;
 
     // ── 대시보드 캐시 (30초 TTL) — DB 부하 90% 감소 ──
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DashboardSummaryDto Data, DateTime ExpiresAt)> _dashCache = new();

@@ -121,66 +121,91 @@ public static class PartnerMoneyFormula
     /// 거래가 하나도 없는 업체는 줄이 없다.
     /// </summary>
     /// <param name="partnerFilter">비우면 회사 전체, <see cref="OnePartner"/> 나 <see cref="ManyPartners"/> 면 그 업체만.</param>
-    public static string ReceivableByPartnerSql(string partnerFilter = "") => $"""
-        SELECT b.partner_id, SUM(b.billed) AS billed, SUM(b.settled) AS settled, SUM(b.legacy) AS legacy,
-               SUM(b.billed) - SUM(b.settled) + SUM(b.legacy) AS amount
-          FROM (
-            SELECT sd_b.partner_id, SUM(sd_b.total_amount + sd_b.vat_amount) AS billed, 0 AS settled, 0 AS legacy
-              FROM sales_deliveries sd_b
+    public static string ReceivableByPartnerSql(string partnerFilter = "") => ByPartner(ReceivableLegs(partnerFilter));
+
+    /// <summary>업체마다 줄 돈. 칸과 쓰는 법은 <see cref="ReceivableByPartnerSql"/> 과 같다(<c>billed</c> = 매입 − 반품, <c>settled</c> = 이관이 아닌 지급 전부).</summary>
+    public static string PayableByPartnerSql(string partnerFilter = "") => ByPartner(PayableLegs(partnerFilter));
+
+    /// <summary>
+    /// 회사의 받을 돈 합(값 하나 · 줄이 없으면 0). 업체마다의 합을 다 더한 값과 같다 — 같은 갈래를 업체로 묶지 않고 더해 빠르다(20261230 판정 9 고침 2).
+    /// </summary>
+    public static readonly string ReceivableTotalSql = CompanyTotal(ReceivableLegs(""));
+
+    /// <summary>회사의 줄 돈 합. 쓰는 법은 <see cref="ReceivableTotalSql"/> 과 같다.</summary>
+    public static readonly string PayableTotalSql = CompanyTotal(PayableLegs(""));
+
+    /// <summary>합의 한 갈래. 어느 표에서 무엇을 고르는지(<paramref name="FromWhere"/>)는 여기 한 번만 적고 업체 합과 회사 합이 같이 쓴다.</summary>
+    /// <param name="Column">들어갈 칸(<c>billed</c> · <c>settled</c> · <c>legacy</c>). <c>settled</c> 만 뺀다.</param>
+    private readonly record struct Leg(string Column, string Alias, string Sum, string FromWhere);
+
+    private static Leg[] ReceivableLegs(string partnerFilter) =>
+    [
+        new("billed", "sd_b", "SUM(sd_b.total_amount + sd_b.vat_amount)", $"""
+            FROM sales_deliveries sd_b
              WHERE sd_b.tenant_id = @TenantId {Only("sd_b", partnerFilter)}
                AND sd_b.status IN ('confirmed', 'invoiced') AND sd_b.is_deleted = 0
                AND NOT (COALESCE(sd_b.source_type, '') = 'migration' AND {MdbLegacyPartnerBalance.HasLegacyBalanceSql})
-             GROUP BY sd_b.partner_id
-            UNION ALL
-            SELECT rt_b.partner_id, -SUM(rti_b.supply_amount + rti_b.vat_amount), 0, 0
-              FROM sales_returns rt_b
+            """),
+        new("billed", "rt_b", "-SUM(rti_b.supply_amount + rti_b.vat_amount)", $"""
+            FROM sales_returns rt_b
               JOIN sales_return_items rti_b ON rti_b.return_id = rt_b.return_id AND rti_b.tenant_id = rt_b.tenant_id
              WHERE rt_b.tenant_id = @TenantId {Only("rt_b", partnerFilter)} AND rt_b.is_deleted = 0 AND rt_b.status = 'confirmed'
-             GROUP BY rt_b.partner_id
-            UNION ALL
-            SELECT c_b.partner_id, 0, SUM(c_b.amount), 0
-              FROM collections c_b
+            """),
+        new("settled", "c_b", "SUM(c_b.amount)", $"""
+            FROM collections c_b
              WHERE c_b.tenant_id = @TenantId {Only("c_b", partnerFilter)} AND c_b.is_active = 1
                AND NOT (COALESCE(c_b.source_type, '') = 'migration' AND {MdbLegacyPartnerBalance.HasLegacyBalanceSql})
-             GROUP BY c_b.partner_id
-            UNION ALL
-            SELECT r_b.partner_id, 0, 0, GREATEST(r_b.balance_amount, 0)
-              FROM partner_legacy_balances r_b
+            """),
+        new("legacy", "r_b", "SUM(GREATEST(r_b.balance_amount, 0))", $"""
+            FROM partner_legacy_balances r_b
              WHERE r_b.tenant_id = @TenantId {Only("r_b", partnerFilter)}
-          ) b
-         GROUP BY b.partner_id
-        """;
+            """),
+    ];
 
-    /// <summary>업체마다 줄 돈. 칸과 쓰는 법은 <see cref="ReceivableByPartnerSql"/> 과 같다(<c>billed</c> = 매입 − 반품, <c>settled</c> = 이관이 아닌 지급 전부).</summary>
-    public static string PayableByPartnerSql(string partnerFilter = "") => $"""
-        SELECT b.partner_id, SUM(b.billed) AS billed, SUM(b.settled) AS settled, SUM(b.legacy) AS legacy,
-               SUM(b.billed) - SUM(b.settled) + SUM(b.legacy) AS amount
-          FROM (
-            SELECT pr_b.partner_id, SUM(pr_b.total_amount + pr_b.vat_amount) AS billed, 0 AS settled, 0 AS legacy
-              FROM purchase_receipts pr_b
+    private static Leg[] PayableLegs(string partnerFilter) =>
+    [
+        new("billed", "pr_b", "SUM(pr_b.total_amount + pr_b.vat_amount)", $"""
+            FROM purchase_receipts pr_b
              WHERE pr_b.tenant_id = @TenantId {Only("pr_b", partnerFilter)}
                AND pr_b.status = 'confirmed'
                AND NOT (COALESCE(pr_b.source_type, '') = 'migration' AND {MdbLegacyPartnerBalance.HasLegacyBalanceSql})
-             GROUP BY pr_b.partner_id
-            UNION ALL
-            SELECT rt_b.partner_id, -SUM(rti_b.supply_amount + rti_b.vat_amount), 0, 0
-              FROM purchase_returns rt_b
+            """),
+        new("billed", "rt_b", "-SUM(rti_b.supply_amount + rti_b.vat_amount)", $"""
+            FROM purchase_returns rt_b
               JOIN purchase_return_items rti_b ON rti_b.return_id = rt_b.return_id AND rti_b.tenant_id = rt_b.tenant_id
              WHERE rt_b.tenant_id = @TenantId {Only("rt_b", partnerFilter)} AND rt_b.is_deleted = 0 AND rt_b.status = 'confirmed'
-             GROUP BY rt_b.partner_id
-            UNION ALL
-            SELECT p_b.partner_id, 0, SUM(p_b.amount), 0
-              FROM payments p_b
+            """),
+        new("settled", "p_b", "SUM(p_b.amount)", $"""
+            FROM payments p_b
              WHERE p_b.tenant_id = @TenantId {Only("p_b", partnerFilter)} AND p_b.is_active = 1
                AND NOT (COALESCE(p_b.source_type, '') = 'migration' AND {MdbLegacyPartnerBalance.HasLegacyBalanceSql})
-             GROUP BY p_b.partner_id
-            UNION ALL
-            SELECT r_b.partner_id, 0, 0, GREATEST(-r_b.balance_amount, 0)
-              FROM partner_legacy_balances r_b
+            """),
+        new("legacy", "r_b", "SUM(GREATEST(-r_b.balance_amount, 0))", $"""
+            FROM partner_legacy_balances r_b
              WHERE r_b.tenant_id = @TenantId {Only("r_b", partnerFilter)}
-          ) b
-         GROUP BY b.partner_id
-        """;
+            """),
+    ];
+
+    private static string ByPartner(Leg[] legs)
+    {
+        static string Col(Leg leg, string column) => $"{(leg.Column == column ? leg.Sum : "0")} AS {column}";
+        var rows = legs.Select(l => $"""
+            SELECT {l.Alias}.partner_id, {Col(l, "billed")}, {Col(l, "settled")}, {Col(l, "legacy")}
+            {l.FromWhere}
+             GROUP BY {l.Alias}.partner_id
+            """);
+        return $"""
+            SELECT b.partner_id, SUM(b.billed) AS billed, SUM(b.settled) AS settled, SUM(b.legacy) AS legacy,
+                   SUM(b.billed) - SUM(b.settled) + SUM(b.legacy) AS amount
+              FROM (
+            {string.Join("\nUNION ALL\n", rows)}
+              ) b
+             GROUP BY b.partner_id
+            """;
+    }
+
+    private static string CompanyTotal(Leg[] legs)
+        => $"(0 {string.Join("\n", legs.Select(l => $"{(l.Column == "settled" ? "-" : "+")} COALESCE((SELECT {l.Sum} {l.FromWhere}), 0)"))})";
 
     /// <summary>
     /// 20261230 결함 56 — 저장값(<c>partner_balance</c>)이 전표와 다른 업체 수. 정합성 검사가 쓴다.
