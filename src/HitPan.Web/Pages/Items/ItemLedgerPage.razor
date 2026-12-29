@@ -128,7 +128,9 @@
         //   SQL 대조실험: partner= 로 보내면 1건(=필터 무시), item= 로 보내면 0건(=제대로 걸림).
         //   ⚠️ 같은 화면인 StockLedgerPage 는 진작 `item=` 로 보내고 있었다(19차 봉합).
         //     **한쪽만 고쳐진 미봉합 잔여물**이다.
-        if (!string.IsNullOrWhiteSpace(_partner)) qs.Add($"item={Uri.EscapeDataString(_partner)}");
+        // 결함 93: 고른 상품은 번호로 찾는다. 이름은 고르지 않았을 때만.
+        if (_selectedItem is not null) qs.Add($"itemId={Uri.EscapeDataString(_selectedItem.ItemId)}");
+        else if (!string.IsNullOrWhiteSpace(_partner)) qs.Add($"item={Uri.EscapeDataString(_partner)}");
         var path = "api/reports/stock-ledger?" + string.Join("&", qs);
         try
         {

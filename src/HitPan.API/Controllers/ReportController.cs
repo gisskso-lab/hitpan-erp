@@ -312,6 +312,8 @@ public class ReportController : ControllerBase
         [FromQuery] DateTime? to = null,
         [FromQuery] string? partner = null,
         [FromQuery] string? item = null,
+        [FromQuery] string? itemId = null,
+        [FromQuery] string? partnerId = null,
         CancellationToken ct = default)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -321,7 +323,7 @@ public class ReportController : ControllerBase
         }
 
         // 봉합 (2026-06-23, 19차): 상품별 수불부는 item= 로 분리 — 종전엔 품목명을 partner= 로 보내 0건이었다.
-        var rows = await _reportService.GetStockLedgerAsync(view, tenantId, from, to, partner, ct, item)
+        var rows = await _reportService.GetStockLedgerAsync(view, tenantId, from, to, partner, ct, item, itemId, partnerId)
             .ConfigureAwait(false);
         return Ok(rows);
     }
