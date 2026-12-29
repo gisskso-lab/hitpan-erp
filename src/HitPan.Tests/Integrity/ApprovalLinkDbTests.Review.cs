@@ -115,6 +115,34 @@ public sealed partial class ApprovalLinkDbTests
         Assert.True((await ProcessAsync(db, w, payslip, w.Owner, "approved")).IsFinalApproved);
     }
 
+    // ── 결함 25 긴 사직 사유 ────────────────────────────────────────
+
+    [Theory(DisplayName = "결함 25 사유가 80자를 넘는 사직서도 수리가 끝나고, 사원 표에는 80자까지, 사직서에는 전문이 남는다")]
+    [InlineData(81, "")]
+    [InlineData(79, "\U0001F600 뒤에 더 있는 글")]
+    [InlineData(78, "\U0001F468\u200D\U0001F469\u200D\U0001F467 뒤에 더 있는 글")]
+    [InlineData(500, "")]
+    public async Task Accept_LongReason_Completes(int hangul, string tail)
+    {
+        await using var db = await OpenAsync(nameof(Accept_LongReason_Completes));
+        if (db is null) return;
+        var w = await NewWorldAsync(db, "resignation");
+        var (id, approvalId) = await SubmitResignationAsync(db, w);
+        var reason = new string('가', hangul) + tail;
+        await db.ExecuteAsync("UPDATE resignation_letters SET reason = @Reason WHERE resignation_id = @Id", new { Reason = reason, Id = id });
+        await OverrideAsync(db, w, approvalId, w.Owner, "approved");
+
+        await Resignation(db).AcceptAsync(id, Leaving, w.T, w.Boss);
+        Assert.Equal("completed", await ResignationStatusAsync(db, id));
+        var (kept, length, full) = await db.QueryFirstAsync<(string, int, string)>("""
+            SELECT e.resign_reason, CHAR_LENGTH(e.resign_reason), r.reason FROM resignation_letters r
+              JOIN employees e ON e.employee_id = r.employee_id WHERE r.resignation_id = @Id
+            """, new { Id = id });
+        Assert.InRange(length, 78, 80);
+        Assert.StartsWith(kept, full, StringComparison.Ordinal);
+        Assert.Equal(reason, full);
+    }
+
     // ── 도우미 ──────────────────────────────────────────────────────
 
     /// <summary>결재선을 대표 한 줄로 바꾼다.</summary>

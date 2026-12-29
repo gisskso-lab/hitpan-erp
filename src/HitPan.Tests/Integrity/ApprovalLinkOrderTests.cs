@@ -204,6 +204,29 @@ public sealed class ApprovalLinkOrderTests
         employees.Verify(e => e.ResignAsync("T", "E", Day, It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Exactly(callsResign ? 1 : 0));
     }
 
+    /// <summary>칸 끝에 걸리는 이모지 셋: 두 조각짜리, 여러 자가 한 글자로 보이는 가족, 피부색이 붙은 손.</summary>
+    public static TheoryData<string, string> LongReasons => new()
+    {
+        { new string('가', 80), new string('가', 80) },
+        { new string('가', 81), new string('가', 80) },
+        { new string('가', 79) + "\U0001F600끝", new string('가', 79) + "\U0001F600" },
+        { new string('가', 78) + "\U0001F468\u200D\U0001F469\u200D\U0001F467끝", new string('가', 78) },
+        { new string('가', 79) + "\U0001F44D\U0001F3FD끝", new string('가', 79) },
+    };
+
+    [Theory(DisplayName = "결함 25 긴 사직 사유 — 사원 표에는 80자까지만 넘기고, 이모지를 반으로 자르지 않음")]
+    [MemberData(nameof(LongReasons))]
+    public async Task Accept_LongReason_Truncated(string reason, string expected)
+    {
+        var employees = new Mock<IEmployeeService>();
+        var db = new ScriptDb(sql =>
+            sql.Contains("FROM resignation_letters", StringComparison.Ordinal) ? Row(("ResignationId", "R"), ("EmployeeId", "E"), ("Status", "approved"), ("Reason", reason))
+            : sql.Contains("is_resigned AS IsResigned", StringComparison.Ordinal) ? Row(("IsResigned", false), ("ResignDate", Day))
+            : null);
+        await new ResignationService(db, employees.Object).AcceptAsync("R", new AcceptResignationRequest { ActualDate = Day }, "T", "BOSS");
+        employees.Verify(e => e.ResignAsync("T", "E", Day, expected, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     // ── 도우미 ──────────────────────────────────────────────────────
 
     private static Task<ProcessApprovalResult> Approve(ScriptDb db, string who)

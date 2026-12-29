@@ -308,7 +308,7 @@ public sealed class ResignationService : IResignationService
         if (emp.IsResigned)
             actualDate = emp.ResignDate ?? actualDate;
         else
-            accountClosed = await _employees.ResignAsync(tenantId, doc.EmployeeId, actualDate, doc.Reason, ct);
+            accountClosed = await _employees.ResignAsync(tenantId, doc.EmployeeId, actualDate, TruncateResignReason(doc.Reason), ct);
 
         var affected = await _db.ExecuteAsync(new CommandDefinition(
             """
@@ -322,6 +322,29 @@ public sealed class ResignationService : IResignationService
         if (affected == 0) throw new InvalidOperationException("이미 처리된 사직서입니다.");
 
         return accountClosed;
+    }
+
+    /// <summary>사원 표의 퇴사 사유 칸(<c>employees.resign_reason</c>) 길이. 사직서의 사유는 500자다.</summary>
+    private const int ResignReasonMaxLength = 80;
+
+    /// <summary>사원 표에 옮겨 적을 만큼만 자른다(20261229 결함 25). 전문은 사직서에 그대로 남는다.</summary>
+    /// <remarks>
+    /// <c>ApprovalService.TruncateRejectReason</c> 처럼 눈에 보이는 글자 단위로 자른다. 다만 이모지 하나가 DB 에서는 여러 자일 수 있어,
+    /// 길이는 DB 가 세는 단위(코드 포인트)로 잰다. 그래야 칸을 넘지 않는다.
+    /// </remarks>
+    internal static string? TruncateResignReason(string? reason)
+    {
+        if (string.IsNullOrEmpty(reason)) return reason;
+
+        int end = 0, used = 0;
+        while (end < reason.Length)
+        {
+            var size = System.Globalization.StringInfo.GetNextTextElementLength(reason, end);
+            foreach (var _ in reason.AsSpan(end, size).EnumerateRunes()) used++;
+            if (used > ResignReasonMaxLength) return reason[..end];
+            end += size;
+        }
+        return reason;
     }
 
     private sealed class ResignedRow
