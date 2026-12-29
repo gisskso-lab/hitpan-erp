@@ -206,5 +206,9 @@ public sealed partial class AccessMapGateTests
         "fc178590739052c0",
         "fd38e1484af1b434",
         "fd6d076f121a2398",
+
+        // 결함 30의 새 입구 둘, 결함 3에서 뺀다
+        "950b3d89c56adf07",
+        "aceb954facb44226",
     };
 }
