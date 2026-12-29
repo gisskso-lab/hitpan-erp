@@ -20,6 +20,9 @@ public class MenuPermissionDto
     public bool CanExport { get; set; }
 }
 
+/// <summary>20261229 결함 13 · 15 — 한 메뉴에서 내가 할 수 있는 동작(「조회」는 viewMenus 가 따로 준다).</summary>
+public sealed record MenuActionsDto(bool Create, bool Update, bool Delete, bool Export);
+
 public class SavePermissionsDto
 {
     public string UserId { get; set; } = "";

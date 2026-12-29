@@ -1,6 +1,7 @@
 using HitPan.Web.Models;
 using HitPan.Web.Services;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.Logging;
 using MudBlazor;
 
@@ -20,6 +21,36 @@ public partial class EmployeePage
     [Inject] private HttpClient Http { get; set; } = default!;
     [Inject] private ILogger<AccountLinkApi> LinkLog { get; set; } = default!;
     [Inject] private ILogger<AccountSeatApi> SeatLog { get; set; } = default!;
+
+    [Inject] private AuthenticationStateProvider AuthState { get; set; } = default!;
+
+    /// <summary>결함 10 · 15 — 대표인가(로그인 정보). 대표만 되는 단추와 대표만 부를 수 있는 읽기를 이것으로 가른다.</summary>
+    private bool _isOwner;
+
+    /// <summary>결함 10 — 권한을 물어봤나. 묻기 전에는 진행 막대만 그린다.</summary>
+    private bool _accessReady;
+
+    /// <summary>이 화면을 볼 수 있나. <c>null</c> = 못 읽음(다시 시도).</summary>
+    private bool? _canOpen;
+
+    /// <summary>「사원 목록」 탭을 그리고 사원 자료를 부를까 — 대표 또는 「인사」 조회.</summary>
+    private bool _canSeeStaff;
+
+    /// <summary>「연차 부여」 탭을 그릴까 — 대표 또는 그 권한의 조회.</summary>
+    private bool _canGrantLeave;
+
+    private async Task LoadAccessAsync()
+    {
+        _isOwner = HitPan.Web.Helpers.AccountTypeHelper.IsTenantAdmin(
+            (await AuthState.GetAuthenticationStateAsync().ConfigureAwait(false)).User);
+        var me = _isOwner ? null : await new AccountLinkApi(Http, LinkLog).GetMyLevelAsync().ConfigureAwait(false);
+        _canOpen = HitPan.Web.Helpers.StaffViewRule.CanOpenEmployeePage(_isOwner, me);
+        _canSeeStaff = HitPan.Web.Helpers.StaffViewRule.ShowStaffList(_isOwner, me);
+        _canGrantLeave = HitPan.Web.Helpers.StaffViewRule.ShowLeaveGrant(_isOwner, me);
+        _accessReady = true;
+    }
+
+    private Task RetryAccessAsync() => OnInitializedAsync();
 
     private AccountLinkApi? _linkApi;
     private AccountSeatApi? _seatApi;
@@ -61,18 +92,14 @@ public partial class EmployeePage
     //   단계를 바꾸는 곳은 권한설정 한 곳. 카드에는 읽기 전용 한 줄만. 저장은 종전 그대로 Permissions 전체(숨긴 줄은 받은 값 그대로 간다).
     // ⬛ [작5 §8-8 U-2 추가 전] { "USERS_ACCOUNT", "USERS_SEAT" } — USERS(사용자관리) 줄은 5칸 체크박스로 남아 단계 1 을 여기서 바꿀 수 있었다
     //   작5 §8-8 PM 결재: USERS 도 뺀다. 단계를 바꾸는 곳 = 권한설정 한 곳. 카드에는 「직원 계정 관리: 단계」 한 줄만.
-    private static readonly string[] HiddenUsersLevelCodes = { "USERS", "USERS_ACCOUNT", "USERS_SEAT" };
+    // 20261229 결함 11 — 코드 목록과 단계 판정은 권한 설정 화면의 함수를 그대로 쓴다(두 벌 두지 않는다).
 
     /// <summary>카드에서 따로 그리지 않는 코드인가.</summary>
     private static bool IsHiddenUsersLevelCode(string? code) =>
-        HiddenUsersLevelCodes.Contains(code ?? "", StringComparer.OrdinalIgnoreCase);
+        PermissionPage.IsUsersLevelCode(code ?? "");
 
     /// <summary>선택한 사원 계정의 단계 — 서버 판정(GetUsersLevelAsync)과 같은 순서: 위 단계가 켜져 있으면 그 단계.</summary>
-    private static int SelectedUsersLevel(UserPermissionModel user)
-    {
-        bool On(string code) => user.Permissions.Any(p => string.Equals(p.MenuCode, code, StringComparison.OrdinalIgnoreCase) && p.CanView);
-        return On("USERS_SEAT") ? 3 : On("USERS_ACCOUNT") ? 2 : On("USERS") ? 1 : 0;
-    }
+    private static int SelectedUsersLevel(UserPermissionModel user) => PermissionPage.UsersLevelOf(user);
 
     private static Color AccountStatusColor(string? status) => status switch
     {

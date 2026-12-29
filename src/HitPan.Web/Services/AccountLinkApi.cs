@@ -19,6 +19,15 @@ public sealed class LinkableEmployeeModel
     public string? Role { get; set; }
 }
 
+/// <summary>20261229 결함 13 · 15 — 한 메뉴에서 내가 할 수 있는 동작(my-level 의 menuActions 한 줄). 서버 MenuActionsDto 와 짝(#12).</summary>
+public sealed class MenuActionsModel
+{
+    public bool Create { get; set; }
+    public bool Update { get; set; }
+    public bool Delete { get; set; }
+    public bool Export { get; set; }
+}
+
 /// <summary>내 「직원 계정 관리」 단계(GET api/users/my-level). 0 없음 · 1 조회 · 2 계정설정 · 3 구독계정추가.</summary>
 public sealed class UsersLevelModel
 {
@@ -52,6 +61,17 @@ public sealed class UsersLevelModel
     private List<string>? _viewMenus;
     // 서버가 칸을 보냈는데 값이 null = 판정을 못 했다. 칸이 아예 없으면(옛 서버) 위 set 이 안 불려 false 그대로다.
     private bool _viewMenusFailed;
+
+    /// <summary>메뉴 코드 → 내가 할 수 있는 동작. <c>null</c>(못 읽음 · 옛 서버)이면 단추를 감춘다.</summary>
+    public Dictionary<string, MenuActionsModel>? MenuActions { get; set; }
+
+    /// <summary>
+    /// 20261229 결함 13 · 15 — 이 메뉴의 단추를 그릴 판정. 대표는 모두 참, 못 읽었거나 줄이 없으면 모두 거짓.
+    /// 화면 편의일 뿐 막는 것은 서버다.
+    /// </summary>
+    public static MenuActionsModel ActionsOf(UsersLevelModel? me, bool isOwner, string menuCode) =>
+        isOwner ? new MenuActionsModel { Create = true, Update = true, Delete = true, Export = true }
+        : me?.MenuActions?.GetValueOrDefault(menuCode) ?? new MenuActionsModel();
 
     /// <summary>
     /// 20261225 — 금액을 그리는 화면용. 참 = 볼 수 있음(칸이 없는 옛 서버 포함 = 옛 동작) · 거짓 = 못 봄 ·
@@ -249,6 +269,22 @@ public sealed class AccountLinkApi(HttpClient http, ILogger logger)
         {
             logger.LogWarning(ex, "메뉴 조회 권한 읽기 실패({Menu}) — 부르고 서버가 판정", menuCode);
             return true;
+        }
+    }
+
+    /// <summary>20261229 결함 13 · 15 — 이 메뉴에서 내가 할 수 있는 동작. 대표는 부르지 않고 모두 참 · 못 읽으면 모두 거짓.</summary>
+    public async Task<MenuActionsModel> GetMenuActionsAsync(AuthenticationStateProvider authState, string menuCode, CancellationToken ct = default)
+    {
+        try
+        {
+            var auth = await authState.GetAuthenticationStateAsync().ConfigureAwait(false);
+            var isOwner = HitPan.Web.Helpers.AccountTypeHelper.IsTenantAdmin(auth.User);
+            return UsersLevelModel.ActionsOf(isOwner ? null : await GetMyLevelAsync(ct).ConfigureAwait(false), isOwner, menuCode);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "메뉴 동작 권한 읽기 실패({Menu}) — 단추를 감춘다", menuCode);
+            return new MenuActionsModel();
         }
     }
 

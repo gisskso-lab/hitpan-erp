@@ -15,6 +15,8 @@ public interface IHrService
     //    🚨 구현체는 대상 사원의 테넌트 소속을 반드시 검증한다(헌법 #2).
     Task<string> CheckInProxyAsync(string tenantId, string targetEmployeeId, string actorEmployeeId, CheckInOutRequest req, CancellationToken ct = default);
     Task CheckOutProxyAsync(string tenantId, string targetEmployeeId, string actorEmployeeId, CancellationToken ct = default);
+    /// <summary>20261229 결함 13 — 대신 넣을 수 있는 재직자 명단(이름과 부서만). 구현 1 = HrService(#12).</summary>
+    Task<List<AttendanceProxyCandidateDto>> GetProxyCandidatesAsync(string tenantId, CancellationToken ct = default);
 
     // 🆕 20260928작4 쿨타임 §6 · C-5 — 자동 로그아웃으로 적힌 퇴근 고치기 · 고치기 이력 (추가 · #1 · #12 구현 1 = HrService).
     //    tenantId = JWT · editorUserId = JWT(고친 사람). attendanceId 는 반드시 WHERE tenant_id 로 가둔다(#2 · G-C12).

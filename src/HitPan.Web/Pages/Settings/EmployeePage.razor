@@ -1,7 +1,8 @@
 @page "/employees"
 @namespace HitPan.Web.Pages.SettingsUi
-@* 사원 관리 = 대표·HR 관리자만 (헌법 #7 정합) *@
-@attribute [Authorize(Roles = "system_admin,tenant_admin,TenantAdmin,hr_manager")]
+@* 사원 관리 = 대표, 또는 「인사」 · 「연차 부여」 조회 가운데 하나를 켠 직원(결함 10). 「인사」가 없으면 「연차 부여」 탭만 그린다. 화면은 로그인만으로 열고 아래에서 권한을 물어 가른다 — 서버 문과 같은 기준. *@
+@* ⬛ [낡은 줄 · 결함 10] @attribute [Authorize(Roles = "system_admin,tenant_admin,TenantAdmin,hr_manager")] *@
+@attribute [Authorize]
 @using HitPan.Web.Models
 @using HitPan.Web.Services
 @* 20261005작5 — 계정 한도 안내 창(작3 공용 컴포넌트) *@
@@ -10,6 +11,20 @@
 
 <PageTitle>사원관리</PageTitle>
 
+@if (!_accessReady)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+else if (_canOpen is null)
+{
+    <LoadFailedState OnRetry="RetryAccessAsync" />
+}
+else if (_canOpen == false)
+{
+    <NoPermissionView />
+}
+else
+{
 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
     <div>
         <MudText Typo="Typo.h6">사원관리</MudText>
@@ -21,12 +36,18 @@
        직원계정 → 계정생성 → 권한설정 → 사원관리(여기) → **HR직원현황**.
        종전에는 HR직원현황에서 이리로 오는 길만 있고, 여기서 나가는 길이 없었다. *@
     <div class="d-flex gap-2">
-        <MudButton Variant="Variant.Text" Size="Size.Small"
-                   StartIcon="@Icons.Material.Filled.ArrowBack"
-                   Href="/users/permissions">권한 설정</MudButton>
-        <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
-                   EndIcon="@Icons.Material.Filled.ArrowForward"
-                   Href="/hr/employees">다음: 직원 현황</MudButton>
+        @if (_isOwner)
+        {
+            <MudButton Variant="Variant.Text" Size="Size.Small"
+                       StartIcon="@Icons.Material.Filled.ArrowBack"
+                       Href="/users/permissions">권한 설정</MudButton>
+        }
+        @if (_canSeeStaff)
+        {
+            <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
+                       EndIcon="@Icons.Material.Filled.ArrowForward"
+                       Href="/hr/employees">다음: 직원 현황</MudButton>
+        }
     </div>
 </div>
 
@@ -37,6 +58,8 @@
       한쪽만 고쳐지는 날이 온다 — 연차는 숫자가 갈리면 바로 사고다.
    🔴 권한은 서버가 판정한다(menu_code='ANNUAL_LEAVE'). 탭을 숨기는 것은 차단이 아니다. *@
 <MudTabs Elevation="0" Rounded="true" ApplyEffectsToContainer="true" PanelClass="pt-4">
+@if (_canSeeStaff)
+{
 <MudTabPanel Text="사원 목록" Icon="@Icons.Material.Filled.People">
 
 @if (_loading)
@@ -46,7 +69,10 @@
 else
 {
     <MudGrid Spacing="3">
-        <MudItem xs="12" md="8">
+        <MudItem xs="12" md="@(_isOwner ? 8 : 12)">
+            @* 결함 10 — 사원 입력 · 추가 · 저장 · 취소 · 퇴사는 서버가 대표만 받는다. 「인사」 조회 직원에게는 목록만 보인다. *@
+            @if (_isOwner)
+            {
             <MudPaper Elevation="0" Class="pa-4 mb-3" Style="border:0.5px solid var(--mud-palette-lines-default);border-radius:12px">
                 <MudText Typo="Typo.subtitle2" Class="mb-3">사원 입력</MudText>
                 <MudGrid Spacing="2">
@@ -159,6 +185,7 @@ else
                    자료가 지워지는 줄 알고 못 누르거나, 반대로 지워진 줄 아는 오해가 생긴다. *@
                 <MudButton Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.PersonOff" OnClick="ResignAsync" Disabled="@string.IsNullOrWhiteSpace(_selectedEmployeeId)">퇴사 처리</MudButton>
             </MudToolBar>
+            }
 
             <MudPaper Elevation="0" Class="pa-2" Style="border:0.5px solid var(--mud-palette-lines-default);border-radius:12px">
                 @* 🔴 작(2026-08-14) — 사장님 지시: "사원관리 메뉴에서 퇴사직원 숨김처리 될 수 있도록"
@@ -190,14 +217,24 @@ else
                         <MudTh Style="text-align:right;min-width:90px">연차 부여</MudTh>
                         <MudTh Style="text-align:right;min-width:90px">연차 사용</MudTh>
                         <MudTh Style="text-align:right;min-width:80px">잔여</MudTh>
-                        <MudTh Style="width:80px;text-align:center">저장</MudTh>
+                        @if (_isOwner)
+                        {
+                            <MudTh Style="width:80px;text-align:center">저장</MudTh>
+                        }
                         <MudTh>상태</MudTh>
                     </HeaderContent>
                     <RowTemplate>
                         <MudTd><MudCheckBox T="bool" /></MudTd>
                         <MudTd DataLabel="No">@(context.EmpNo)</MudTd>
                         <MudTd DataLabel="사번">
-                            <MudLink OnClick="@(() => SelectEmployeeAsync(context.EmployeeId))">@context.EmpNo</MudLink>
+                            @if (_isOwner)
+                            {
+                                <MudLink OnClick="@(() => SelectEmployeeAsync(context.EmployeeId))">@context.EmpNo</MudLink>
+                            }
+                            else
+                            {
+                                @context.EmpNo
+                            }
                         </MudTd>
                         <MudTd DataLabel="이름">@context.EmpName</MudTd>
                         <MudTd DataLabel="부서">@context.DeptName</MudTd>
@@ -220,6 +257,16 @@ else
                                         <MudTooltip Text="퇴사한 사원은 계정을 만들 수 없습니다">
                                             <MudText Typo="Typo.caption" Style="color:var(--hp-text-tertiary)">퇴사</MudText>
                                         </MudTooltip>
+                                    }
+                                    else if (!_isOwner)
+                                    {
+                                        @* 결함 10 — 여기서 계정 만들기는 대표만. 「직원 계정 관리」 2단계 직원은 그 화면에서 지금처럼 만든다. *@
+                                        @if (_usersLevel >= 2)
+                                        {
+                                            <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary"
+                                                       EndIcon="@Icons.Material.Filled.ArrowForward"
+                                                       Href="/users">직원계정 화면으로</MudButton>
+                                        }
                                     }
                                     else if (_usersLevel >= 2 && AccountCreateBlockedByRole(context))
                                     {
@@ -246,14 +293,28 @@ else
                         </MudTd>
                         <MudTd DataLabel="사원계정">@context.LoginId</MudTd>
                         <MudTd DataLabel="연차 부여" Style="text-align:right">
-                            <MudNumericField T="decimal" @bind-Value="context.AnnualLeaveTotal"
-                                             Min="0" Max="365" Step="0.5m" Variant="Variant.Outlined"
-                                             Margin="Margin.Dense" Style="width:90px" HideSpinButtons="true" />
+                            @if (_isOwner)
+                            {
+                                <MudNumericField T="decimal" @bind-Value="context.AnnualLeaveTotal"
+                                                 Min="0" Max="365" Step="0.5m" Variant="Variant.Outlined"
+                                                 Margin="Margin.Dense" Style="width:90px" HideSpinButtons="true" />
+                            }
+                            else
+                            {
+                                @context.AnnualLeaveTotal.ToString("0.#")
+                            }
                         </MudTd>
                         <MudTd DataLabel="연차 사용" Style="text-align:right">
-                            <MudNumericField T="decimal" @bind-Value="context.AnnualLeaveUsed"
-                                             Min="0" Max="365" Step="0.5m" Variant="Variant.Outlined"
-                                             Margin="Margin.Dense" Style="width:90px" HideSpinButtons="true" />
+                            @if (_isOwner)
+                            {
+                                <MudNumericField T="decimal" @bind-Value="context.AnnualLeaveUsed"
+                                                 Min="0" Max="365" Step="0.5m" Variant="Variant.Outlined"
+                                                 Margin="Margin.Dense" Style="width:90px" HideSpinButtons="true" />
+                            }
+                            else
+                            {
+                                @context.AnnualLeaveUsed.ToString("0.#")
+                            }
                         </MudTd>
                         <MudTd DataLabel="잔여" Style="text-align:right">
                             @{
@@ -266,10 +327,13 @@ else
                                 @remain.ToString("0.#")일
                             </span>
                         </MudTd>
-                        <MudTd DataLabel="저장" Style="text-align:center">
-                            <MudIconButton Icon="@Icons.Material.Filled.Save" Size="Size.Small" Color="Color.Primary"
-                                           OnClick="@(() => SaveAnnualLeaveAsync(context))" />
-                        </MudTd>
+                        @if (_isOwner)
+                        {
+                            <MudTd DataLabel="저장" Style="text-align:center">
+                                <MudIconButton Icon="@Icons.Material.Filled.Save" Size="Size.Small" Color="Color.Primary"
+                                               OnClick="@(() => SaveAnnualLeaveAsync(context))" />
+                            </MudTd>
+                        }
                         <MudTd DataLabel="상태">
                             @* 🔴 작(2026-08-14): 퇴사·휴직·연차를 갈라 보여준다.
                                종전엔 "재직/비활성" 둘뿐이라 **퇴사자와 휴직자가 같은 말**이었다.
@@ -287,6 +351,9 @@ else
             </MudPaper>
         </MudItem>
 
+        @* 결함 10 — 상세 · 권한 · 휴가 신청 칸은 대표만 부를 수 있는 읽기로 채워진다. 대표에게만 그린다. *@
+        @if (_isOwner)
+        {
         <MudItem xs="12" md="4">
             <MudPaper Elevation="0" Class="pa-4 mb-3" Style="border:0.5px solid var(--mud-palette-lines-default);border-radius:12px">
                 <MudText Typo="Typo.subtitle2" Class="mb-2">상세 정보</MudText>
@@ -336,6 +403,10 @@ else
                                 <MudCheckBox T="bool" @bind-Value="perm.CanExport" Dense="true" Color="Color.Primary" />
                             </div>
                         </div>
+                        @if (HitPan.Web.Helpers.StaffViewRule.MenuRowNote(perm.MenuCode) is { } rowNote)
+                        {
+                            <MudText Typo="Typo.caption" Style="display:block;color:var(--mud-palette-text-secondary);padding:2px 0 6px">@rowNote</MudText>
+                        }
                     }
                     @* 작5 §8-5 U-2 — 「직원 계정 관리」 단계는 읽기 전용 한 줄. 바꾸는 곳은 권한설정 한 곳. *@
                     <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px;border-bottom:0.5px solid var(--mud-palette-lines-default);padding:6px 0">
@@ -399,10 +470,14 @@ else
                     </RowTemplate>
                 </MudTable>
 
-                <div class="mt-2" style="display:flex;gap:6px">
-                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Disabled="@(_selectedPendingLeaveId is null)" OnClick="ApproveLeaveAsync">승인</MudButton>
-                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error" Disabled="@(_selectedPendingLeaveId is null)" OnClick="RejectLeaveAsync">반려</MudButton>
-                </div>
+                @* 결함 15 — 승인 · 반려는 서버가 대표만 받는다. *@
+                @if (_isOwner)
+                {
+                    <div class="mt-2" style="display:flex;gap:6px">
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Disabled="@(_selectedPendingLeaveId is null)" OnClick="ApproveLeaveAsync">승인</MudButton>
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error" Disabled="@(_selectedPendingLeaveId is null)" OnClick="RejectLeaveAsync">반려</MudButton>
+                    </div>
+                }
             </MudPaper>
 
             <MudPaper Elevation="0" Class="pa-4 mb-3" Style="border:0.5px solid var(--mud-palette-lines-default);border-radius:12px">
@@ -415,17 +490,22 @@ else
                 <MudText Style="font-size:12px;color:var(--mud-palette-text-secondary)">준비중</MudText>
             </MudPaper>
         </MudItem>
+        }
     </MudGrid>
 }
 
 </MudTabPanel>
+}
 
 @* ── 탭 「연차 부여」 — 옛 /hr/annual-leave 를 그대로 부른다 ──
      🔴 복사가 아니라 **호출**이다. 그 화면이 고쳐지면 여기도 같이 고쳐진다.
      ⚠️ /hr/annual-leave 주소는 살아 있다(즐겨찾기·직접입력 404 금지, 헌법 #1). *@
+@if (_canGrantLeave)
+{
 <MudTabPanel Text="연차 부여" Icon="@Icons.Material.Filled.Rule">
     <HitPan.Web.Pages.HrUi.AnnualLeaveGrantPage />
 </MudTabPanel>
+}
 
 </MudTabs>
 
@@ -473,3 +553,4 @@ else
 <AccountSeatNoticeDialog @bind-Visible="_showSeatNotice" Blocked="_seatNoticeBlocked"
                          Active="@(_seats?.Active ?? 0)" Limit="@(_seats?.Limit ?? 0)"
                          CanSubscribe="@(_usersLevel >= 3)" OnSubscribe="OpenSubscribeFromEmployeeAsync" />
+}
