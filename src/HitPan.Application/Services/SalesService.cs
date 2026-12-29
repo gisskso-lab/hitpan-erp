@@ -1693,6 +1693,7 @@ public class SalesService : ISalesService
                                   AND ec.tenant_id = o.tenant_id
                            WHERE o.tenant_id = @TenantId
                              AND o.is_auto = 0
+                             AND o.is_deleted = 0
                              AND (@From IS NULL OR o.order_date >= @From)
                              AND (@To IS NULL OR o.order_date <= @To)
                              AND (@Status IS NULL OR o.status = @Status)
