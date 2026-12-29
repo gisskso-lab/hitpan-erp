@@ -1,5 +1,6 @@
 using Dapper;
 using HitPan.Application.DTOs.Approval;
+using HitPan.Application.Services;
 using MySqlConnector;
 using Xunit;
 
@@ -237,6 +238,72 @@ public sealed partial class ApprovalLinkDbTests
         var (_, ownerDoc) = await SubmitExpenseAsync(db, w with { Emp = w.Owner }, 5_000m);
         Assert.True((await OverrideAsync(db, w, ownerDoc, w.Owner, "approved")).IsFinalApproved);
         Assert.Equal("approved", await ApprovalStatusAsync(db, ownerDoc));
+    }
+
+    // ── 지킴: 두 길에서 동시에 · 차례로 ─────────────────────────────
+
+    [Fact(DisplayName = "결함 21 지킴 — 사직서 철회와 마지막 승인이 동시에. 하나만 되고 사직서와 결재의 결과가 같다")]
+    public async Task ResignationWithdraw_And_FinalApproval_AtOnce()
+    {
+        await using var db = await OpenAsync(nameof(ResignationWithdraw_And_FinalApproval_AtOnce));
+        if (db is null) return;
+        await using var other = await OpenAsync(nameof(ResignationWithdraw_And_FinalApproval_AtOnce));
+        var w = await NewWorldAsync(db, "resignation");
+        for (var i = 0; i < 5; i++)
+        {
+            var (id, approvalId) = await SubmitResignationAsync(db, w);
+            await ProcessAsync(db, w, approvalId, w.Boss, "approved");
+            var results = await Task.WhenAll(
+                Task.Run(() => Record.ExceptionAsync(() => Resignation(db).WithdrawAsync(id, w.T, w.Emp))),
+                Task.Run(() => Record.ExceptionAsync(() => ProcessAsync(other!, w, approvalId, w.Owner, "approved"))));
+
+            Assert.IsType<InvalidOperationException>(Assert.Single(results, r => r is not null));
+            var withdrawn = results[0] is null;
+            Assert.Equal(withdrawn ? "withdrawn" : "approved", await ResignationStatusAsync(db, id));
+            Assert.Equal(withdrawn ? "cancelled" : "approved", await ApprovalStatusAsync(db, approvalId));
+            Assert.Equal(withdrawn ? 1 : 2, await HistoryCountAsync(db, approvalId));
+        }
+    }
+
+    [Fact(DisplayName = "결함 21 지킴 — 휴직을 휴직 화면과 결재관리에서 동시에 승인. 하나만 되고 이력도 한 줄만 는다")]
+    public async Task Absence_TwoPathsAtOnce()
+    {
+        await using var db = await OpenAsync(nameof(Absence_TwoPathsAtOnce));
+        if (db is null) return;
+        await using var other = await OpenAsync(nameof(Absence_TwoPathsAtOnce));
+        var w = await NewWorldAsync(db, "absence");
+        for (var i = 0; i < 5; i++)
+        {
+            var id = await InsertAbsenceAsync(db, w);
+            var approvalId = await SubmitAsync(db, w, "absence", id);
+            await ProcessAsync(db, w, approvalId, w.Boss, "approved");
+            var results = await Task.WhenAll(
+                Task.Run(() => Record.ExceptionAsync(() => new AbsenceService(db).ApproveAsync(w.T, w.Owner, id))),
+                Task.Run(() => Record.ExceptionAsync(() => ProcessAsync(other!, w, approvalId, w.Owner, "approved"))));
+
+            Assert.IsType<InvalidOperationException>(Assert.Single(results, r => r is not null));
+            Assert.Contains(await db.ExecuteScalarAsync<string>("SELECT status FROM employee_leave_of_absence WHERE absence_id = @Id", new { Id = id }),
+                new[] { "approved", "active" });
+            Assert.Equal("approved", await ApprovalStatusAsync(db, approvalId));
+            Assert.Equal(2, await HistoryCountAsync(db, approvalId));
+        }
+    }
+
+    [Fact(DisplayName = "결함 21 지킴 — 회계 화면에서 승인한 뒤 결재관리에서 반려하면 막히고, 경비 · 결재 · 장부가 그대로")]
+    public async Task FinanceApproved_ThenRejectInApproval_Refused()
+    {
+        await using var db = await OpenAsync(nameof(FinanceApproved_ThenRejectInApproval_Refused));
+        if (db is null) return;
+        var w = await NewWorldAsync(db, "expense");
+        var (id, approvalId) = await SubmitExpenseAsync(db, w, 11_000m);
+        await Finance(db).ApproveExpenseAsync(id, w.T, "approved");
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => ProcessAsync(db, w, approvalId, w.Boss, "rejected", "늦음"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => OverrideAsync(db, w, approvalId, w.Owner, "rejected", "늦음"));
+        Assert.Equal("approved", await ApprovalStatusAsync(db, approvalId));
+        Assert.Equal("approved", await ExpenseStatusAsync(db, w, id));
+        Assert.Equal(1, await JournalCountAsync(db, w, id));
+        Assert.Equal(1, await HistoryCountAsync(db, approvalId));
     }
 
     // ── 도우미 ──────────────────────────────────────────────────────
