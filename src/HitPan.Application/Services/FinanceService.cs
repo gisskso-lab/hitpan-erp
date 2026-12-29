@@ -479,6 +479,9 @@ public class FinanceService : IFinanceService
             // 20261229 결함 60 — 지출한 달이 마감됐으면 승인을 막는다. 반려는 안 막는다.
             if (approve)
             {
+                // D9 3번 — 경비 승인 권한 확인. 경비 표를 바꾸기 전에 본다.
+                await ExpenseApproverGuard.EnsureAsync(_db, tx, tenantId, expenseId, actorEmployeeId, ct);
+
                 var spentOn = await _db.QueryFirstOrDefaultAsync<DateTime?>(new CommandDefinition(
                     """
                     SELECT expense_date FROM expenses WHERE tenant_id = @TenantId AND expense_id = @Id AND is_active = 1

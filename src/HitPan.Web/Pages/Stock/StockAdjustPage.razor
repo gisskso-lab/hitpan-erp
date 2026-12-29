@@ -31,7 +31,7 @@
             <MudNumericField T="decimal" @bind-Value="_actualQty" Label="실사수량" Variant="Variant.Outlined" Margin="Margin.Dense" Format="N1" />
         </MudItem>
         <MudItem xs="12" sm="3">
-            <MudTextField @bind-Value="_reason" Label="조정 사유" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            <MudTextField @bind-Value="_reason" Label="조정 사유 (200자까지)" MaxLength="200" Variant="Variant.Outlined" Margin="Margin.Dense" />
         </MudItem>
         <MudItem xs="12" sm="2">
             <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="AdjustAsync" Disabled="_isProcessing">조정</MudButton>

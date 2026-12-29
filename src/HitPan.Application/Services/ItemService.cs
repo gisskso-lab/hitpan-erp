@@ -48,6 +48,8 @@ public sealed class ItemService : IItemService
                              COALESCE(i.sale_price, i.std_price, 0) AS SalePrice,
                              COALESCE(i.purchase_price, i.cost_price, 0) AS PurchasePrice,
                              COALESCE(i.standard_price, i.std_price, 0) AS StandardPrice,
+                             EXISTS (SELECT 1 FROM bom_headers bh
+                                      WHERE bh.tenant_id = i.tenant_id AND bh.product_item_id = i.item_id) AS IsBomProduct,
                              COALESCE(s.qty, 0) AS CurrentStock,
                              COALESCE(i.safety_stock, i.safe_stock, 0) AS SafetyStock,
                              LOWER(IFNULL(i.tax_type, 'taxable')) AS TaxType,
@@ -108,6 +110,8 @@ public sealed class ItemService : IItemService
                              COALESCE(i.sale_price, i.std_price, 0) AS SalePrice,
                              COALESCE(i.purchase_price, i.cost_price, 0) AS PurchasePrice,
                              COALESCE(i.standard_price, i.std_price, 0) AS StandardPrice,
+                             EXISTS (SELECT 1 FROM bom_headers bh
+                                      WHERE bh.tenant_id = i.tenant_id AND bh.product_item_id = i.item_id) AS IsBomProduct,
                              COALESCE(s.qty, 0) AS CurrentStock,
                              COALESCE(i.safety_stock, i.safe_stock, 0) AS SafetyStock,
                              LOWER(IFNULL(i.tax_type, 'taxable')) AS TaxType,

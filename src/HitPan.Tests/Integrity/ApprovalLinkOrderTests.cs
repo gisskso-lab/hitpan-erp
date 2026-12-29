@@ -332,6 +332,7 @@ public sealed partial class ApprovalLinkOrderTests
             return Row(("ExpenseDate", Day), ("EmployeeId", "E"), ("Category", "식대"), ("Description", "점심"),
                 ("Amount", 11_000m), ("VatAmount", 0m), ("PaymentMethod", "personal"));
         if (sql.Contains("SELECT request_date FROM hr_expense_requests", StringComparison.Ordinal)) return Row(("d", Day));
+        if (sql.Contains("SELECT employee_id FROM hr_expense_requests", StringComparison.Ordinal)) return Row(("e", "E"));
         return Doc("expense", seq)(sql);
     };
 

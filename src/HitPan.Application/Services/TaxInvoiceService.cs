@@ -133,8 +133,7 @@ public sealed class TaxInvoiceService : ITaxInvoiceService
                     $"이미 계산서({existing})가 발행된 거래명세서입니다.");
             }
 
-            // 20261229 결함 60 — 분개가 없는 일이라 이 계산서의 작성일(issued_at = 오늘)로 본다. 거래명세서 달이 마감됐어도 이번 달 계산서는 낼 수 있다.
-            await EnsureMonthOpenAsync(conn, dbTx!, tenantId, BusinessDate.Today, ct);
+            // D9 1번 — 월마감은 보지 않는다. 발행은 분개를 안 만들고, 작성일은 거래명세서 날짜라 마감한 달의 숫자가 안 바뀐다.
 
             // 3) 계산서 번호 생성 (세-yyyyMMdd-NNN 패턴, 테넌트 일자별 순번) — WO-11
             // 🔴 20260827작9 W2 — COUNT+1 → MAX+1(DocumentNumberHelper).
@@ -254,7 +253,9 @@ public sealed class TaxInvoiceService : ITaxInvoiceService
                    ti.amount_total AS AmountTotal,
                    ti.vat_total    AS VatTotal,
                    ti.status       AS Status,
-                   ti.etax_status  AS EtaxStatus
+                   ti.etax_status  AS EtaxStatus,
+                   COALESCE(sr.return_date, sd.delivery_date, DATE(ti.issued_at)) AS WrittenDate,   -- D9 1번: 작성일 = 거래명세서(반품) 날짜
+                   COALESCE(ti.source_type, '') AS SourceType
               FROM tax_invoices ti
               LEFT JOIN sales_deliveries sd ON sd.delivery_id = ti.delivery_id
               LEFT JOIN sales_returns sr
@@ -387,8 +388,7 @@ public sealed class TaxInvoiceService : ITaxInvoiceService
                     $"이미 마이너스 계산서({dup})가 발행된 반품입니다.");
             }
 
-            // 20261229 결함 60 — 일반 발행과 같은 까닭으로 작성일(오늘)의 달을 본다. 반품의 분개는 반품 확정 때 이미 적혔다.
-            await EnsureMonthOpenAsync(conn, dbTx!, tenantId, BusinessDate.Today, ct);
+            // D9 1번 — 일반 발행과 같은 까닭으로 월마감은 보지 않는다. 반품의 분개는 반품 확정 때 이미 적혔다.
 
             // 3) 원 계산서 번호 — 사슬연결도 표기용. 없어도 발행은 진행한다(흐름 안 끊는다).
             (string? InvoiceId, string? InvoiceNo) original = default;
@@ -512,7 +512,7 @@ public sealed class TaxInvoiceService : ITaxInvoiceService
             await TaxInvoiceCancelStep.LockDeliveryAsync(conn, dbTx!, tenantId, invoiceRow.DeliveryId, ct);
             var locked = await conn.QueryFirstAsync<LockedInvoiceRow>(
                 new CommandDefinition(
-                    $"SELECT status AS Status, issued_at AS IssuedAt, {TaxInvoiceCancelStep.SentCondition} AS Sent FROM tax_invoices WHERE invoice_id = @InvoiceId AND tenant_id = @TenantId FOR UPDATE",
+                    $"SELECT status AS Status, {TaxInvoiceCancelStep.SentCondition} AS Sent FROM tax_invoices WHERE invoice_id = @InvoiceId AND tenant_id = @TenantId FOR UPDATE",
                     new { InvoiceId = invoiceId, TenantId = tenantId },
                     transaction: dbTx,
                     cancellationToken: ct));
@@ -531,9 +531,6 @@ public sealed class TaxInvoiceService : ITaxInvoiceService
                     : "국세청에 보낸 계산서라 여기서 취소할 수 없습니다. 판매반품을 확정하고 마이너스 계산서를 내세요.");
             }
 
-            //    20261229 결함 60 — 취소가 되돌리는 분개를 계산서 작성일로 적으므로(CancelInTxAsync) 그 달을 본다.
-            await EnsureMonthOpenAsync(conn, dbTx!, tenantId, locked.IssuedAt, ct);
-
             //    원 계산서만 취소되면 마이너스 계산서가 홀로 남아 매출세액이 줄어 신고된다. 마이너스 계산서 자신의 취소는 막지 않는다.
             if (invoiceRow.DeliveryId is not null && !isCreditNote)
             {
@@ -546,7 +543,16 @@ public sealed class TaxInvoiceService : ITaxInvoiceService
             }
 
             // 20261229 결함 32 — 매출취소와 같은 함수를 부른다.
-            await TaxInvoiceCancelStep.CancelInTxAsync(conn, dbTx!, tenantId, invoiceId, userId, ct);
+            // D9 1번 — 월마감은 여기서 미리 보지 않는다. 자기 분개가 있는 옛 계산서만 되돌리는 분개를 적을 때 그 달이 마감됐으면 멈춘다.
+            try
+            {
+                await TaxInvoiceCancelStep.CancelInTxAsync(conn, dbTx!, tenantId, invoiceId, userId, ct);
+            }
+            catch (InvalidOperationException ex)
+            {
+                // 계산서 화면은 이 서비스의 오류 꼴만 읽으므로 까닭이 보이게 바꿔 던진다.
+                throw new TaxInvoiceException("month_closed", ex.Message);
+            }
 
             await tx.CommitAsync(ct);
         }
@@ -559,23 +565,9 @@ public sealed class TaxInvoiceService : ITaxInvoiceService
         return new CancelTaxInvoiceResponse(invoiceId, now, "canceled");
     }
 
-    /// <summary>그 달이 마감됐으면 멈춘다(20261229 결함 60). 계산서 화면은 이 서비스의 오류 꼴만 읽으므로 까닭이 보이게 바꿔 던진다.</summary>
-    private static async Task EnsureMonthOpenAsync(IDbConnection conn, IDbTransaction tx, string tenantId, DateTime date, CancellationToken ct)
-    {
-        try
-        {
-            await ApprovalTriggerHelper.EnsureNotClosedAsync(conn, tx, tenantId, date, ct);
-        }
-        catch (InvalidOperationException ex)
-        {
-            throw new TaxInvoiceException("month_closed", ex.Message);
-        }
-    }
-
     private sealed class LockedInvoiceRow
     {
         public string Status { get; init; } = string.Empty;
-        public DateTime IssuedAt { get; init; }
         public bool Sent { get; init; }
     }
 

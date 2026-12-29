@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
@@ -10,7 +11,7 @@ namespace HitPan.Web.Services;
 
 public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> logger)
 {
-    private static readonly Dictionary<string, int> DailyCounter = new();
+    private static readonly ConcurrentDictionary<string, int> DailyCounter = new();
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
     private static readonly JsonSerializerOptions PostJsonOptions = new(JsonSerializerDefaults.Web)
@@ -22,9 +23,7 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
     {
         var now = DateTime.Now;
         var key = now.ToString("yyyyMMdd");
-        DailyCounter.TryGetValue(key, out var current);
-        var next = current + 1;
-        DailyCounter[key] = next;
+        var next = DailyCounter.AddOrUpdate(key, 1, (_, n) => n + 1);
 
         var draft = new DeliveryDraftModel
         {

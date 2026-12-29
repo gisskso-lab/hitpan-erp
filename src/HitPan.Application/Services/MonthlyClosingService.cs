@@ -3,6 +3,8 @@ using System.Data.Common;
 using Dapper;
 using HitPan.Application.DTOs.Approval;
 using HitPan.Application.Interfaces;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace HitPan.Application.Services;
 
@@ -11,6 +13,7 @@ public class MonthlyClosingService : IMonthlyClosingService
 {
     private readonly IDbConnection _db;
     private readonly IAuditService _audit;
+    private readonly ILogger<MonthlyClosingService> _logger;
 
     // 상태 라벨
     private static readonly Dictionary<string, string> StatusLabels = new()
@@ -20,10 +23,11 @@ public class MonthlyClosingService : IMonthlyClosingService
         ["reopened"] = "재오픈"
     };
 
-    public MonthlyClosingService(IDbConnection db, IAuditService audit)
+    public MonthlyClosingService(IDbConnection db, IAuditService audit, ILogger<MonthlyClosingService>? logger = null)
     {
         _db = db;
         _audit = audit;
+        _logger = logger ?? NullLogger<MonthlyClosingService>.Instance;
     }
 
     public async Task<List<MonthlyClosingDto>> GetStatusAsync(string tenantId, CancellationToken ct = default)
@@ -150,10 +154,74 @@ public class MonthlyClosingService : IMonthlyClosingService
             }
         }
 
+        // 결함 63 — 처음 닫는 달은 위 거래가 적는 중인 수금 · 지급을 못 기다린다. 금액을 한 번 더, 기다렸다가 적는다.
+        // 여기부터는 이미 마감된 뒤라 화면이 끊겨도 끝까지 간다.
+        try
+        {
+            summary = await SettleClosedAmountsAsync(tenantId, ym);
+        }
+        catch (Exception ex)
+        {
+            await LogClosedAsync("금액 확정 실패");
+            throw new InvalidOperationException(
+                "금액을 확정하는 중에 문제가 생겼습니다. 목록에서 그 달이 마감으로 보이면 재오픈한 뒤 다시 마감해 주세요.", ex);
+        }
+        await LogClosedAsync(null);
+
         // 감사로그 — 마감 확정 (DB-16 미실행 환경에서는 서비스 내부에서 스킵)
-        var afterJson = $"{{\"status\":\"closed\",\"sales\":{summary.Sales},\"purchase\":{summary.Purchase},\"receipt\":{summary.Receipt},\"payment\":{summary.Payment}}}";
-        await _audit.LogAsync("state_change", "monthly_closing", ym,
-            beforeJson: "{\"status\":\"open\"}", afterJson: afterJson, ct: ct);
+        Task LogClosedAsync(string? reason) => _audit.LogAsync("state_change", "monthly_closing", ym,
+            beforeJson: "{\"status\":\"open\"}",
+            afterJson: $"{{\"status\":\"closed\",\"sales\":{summary.Sales},\"purchase\":{summary.Purchase},\"receipt\":{summary.Receipt},\"payment\":{summary.Payment}}}",
+            reason: reason, ct: CancellationToken.None);
+    }
+
+    /// <summary>방금 마감한 달의 금액을 새 거래에서 다시 읽어 적는다(결함 63). 실패하면 한 번 더 하고, 또 실패하면 예외를 낸다.</summary>
+    /// <remarks>
+    /// 수금 · 지급 등록은 READ COMMITTED 거래라, 마감 줄이 없던 달에는 그 마감 검사가 마감을 멈춰 세우지 못한다.
+    /// 등록은 「월 집계 더하기 → 마감 검사」 차례라 검사를 지난 등록은 이미 집계 줄을 쥐고 있다. 그 줄을 잠금으로 읽으면 등록이 끝나기를 기다린다.
+    /// 첫 문장이 잠금 읽기여야 하고(그 전에 읽으면 옛 값이 섞인다), 잠금은 다 적을 때까지 쥔다(먼저 놓으면 그 사이 다시 열고 닫은 금액을 옛 값이 덮는다).
+    /// 그 사이 다시 연 달이면 0줄이 바뀌고 그대로 끝난다.
+    /// </remarks>
+    private async Task<(decimal Sales, decimal Purchase, decimal Receipt, decimal Payment)> SettleClosedAmountsAsync(string tenantId, string ym)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await EnsureOpenAsync(CancellationToken.None);
+                using var tx = _db.BeginTransaction();
+                try
+                {
+                    var amounts = await _db.QueryFirstOrDefaultAsync<(decimal Sales, decimal Purchase, decimal Receipt, decimal Payment)>(
+                        new CommandDefinition(
+                            "SELECT total_sales AS Sales, total_purchase AS Purchase, total_receipt AS Receipt, total_payment AS Payment FROM monthly_summary WHERE tenant_id = @TenantId AND `year_month` = @Ym FOR UPDATE",
+                            new { TenantId = tenantId, Ym = ym }, transaction: tx, cancellationToken: CancellationToken.None));
+
+                    await _db.ExecuteAsync(new CommandDefinition(
+                        """
+                        UPDATE monthly_closing SET
+                          sales_amount = @Sales, purchase_amount = @Purchase,
+                          receipt_amount = @Receipt, payment_amount = @Payment
+                        WHERE tenant_id = @TenantId AND `year_month` = @Ym AND status = 'closed'
+                        """,
+                        new { TenantId = tenantId, Ym = ym, amounts.Sales, amounts.Purchase, amounts.Receipt, amounts.Payment },
+                        transaction: tx, cancellationToken: CancellationToken.None));
+
+                    tx.Commit();
+                    return amounts;
+                }
+                catch (Exception)
+                {
+                    try { tx.Rollback(); } catch (Exception rbex) { _logger.LogWarning(rbex, "[월마감] 금액 확정 되돌리기 실패 {YearMonth}", ym); }
+                    throw;
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "[월마감] 금액 확정 실패 {Attempt}번째 {YearMonth}", attempt, ym);
+                if (attempt == 2) throw;
+            }
+        }
     }
 
     /// <summary>
@@ -161,6 +229,7 @@ public class MonthlyClosingService : IMonthlyClosingService
     /// </summary>
     /// <remarks>
     /// 저장만 한 전표도 자료로 본다. 취소한 전표와 이전 프로그램에서 옮겨 온 자료는 안 본다 — 옮겨 온 고객이 지난 몇 해를 다 닫아야 하는 일을 막는다.
+    /// 2000년 전 날짜는 잘못 적힌 것으로 보고 안 본다 — 전표 하나 때문에 마감이 막히지 않게 한다.
     /// 다시 연 달은 자료가 없어도 먼저 닫아야 한다. 달은 숫자로 견준다(글자로 견주면 표와 셈의 글자 차례가 달라 오류가 날 수 있다).
     /// </remarks>
     private async Task<string?> FindFirstUnclosedMonthAsync(string tenantId, string beforeYm, CancellationToken ct)
@@ -193,6 +262,7 @@ public class MonthlyClosingService : IMonthlyClosingService
                 SELECT CAST(`year_month` AS UNSIGNED) FROM monthly_closing
                  WHERE tenant_id = @TenantId AND `year_month` < @BeforeYm AND status <> 'closed'
             ) x
+            WHERE x.ym >= 200001
             """,
             new { TenantId = tenantId, BeforeYm = beforeYm, Before = new DateTime(int.Parse(beforeYm[..4]), int.Parse(beforeYm[4..]), 1) },
             cancellationToken: ct));
