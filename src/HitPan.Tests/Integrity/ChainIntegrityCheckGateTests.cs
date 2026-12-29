@@ -200,6 +200,40 @@ public sealed class ChainIntegrityCheckGateTests
         Assert.Equal("FAIL", Assert.Single(r.Items, x => x.CheckName == "반품수량 ≤ 매입수량").Status);
     }
 
+    /// <summary>
+    /// 20261230 판정 10 — 공급가 · 세금이 모두 0인 확정 반품은 확정할 때 분개를 안 적는다. 「기표 누락」으로 세면 고칠 수 없는 빨간불이 켜진다.
+    /// 금액이 하나라도 있는 확정 반품에 분개가 없으면 전처럼 잡는다.
+    /// </summary>
+    [Theory(DisplayName = "판정 10 0원 확정 반품은 「확정전표 기표 누락」이 아님 — 금액이 있는데 분개가 없으면 FAIL")]
+    [InlineData("sales_returns", 0, 0, null)]
+    [InlineData("purchase_returns", 0, 0, null)]
+    [InlineData("sales_returns", 5, 0, "1건 미기표")]
+    [InlineData("purchase_returns", 5, 0, "1건 미기표")]
+    [InlineData("sales_returns", 0, 1, "1건 미기표")]
+    [InlineData("purchase_returns", 0, 1, "1건 미기표")]
+    public async Task ZeroReturn_IsNotUnposted(string table, int supply, int vat, string? detail)
+    {
+        if (!ServerAvailable()) { Skipped(); return; }
+        using var db = FreshDb();
+        SeedBalanced(db);
+        Exec(db, """
+            CREATE TEMPORARY TABLE sales_returns (
+              return_id varchar(36) NOT NULL PRIMARY KEY, tenant_id varchar(36) NOT NULL,
+              return_no varchar(20) NULL, delivery_id varchar(36) NULL, partner_id varchar(36) NULL,
+              return_date date NOT NULL, status varchar(20) NOT NULL DEFAULT 'draft',
+              total_amount decimal(15,2) NOT NULL DEFAULT 0, vat_amount decimal(15,2) NOT NULL DEFAULT 0,
+              is_deleted tinyint(1) NOT NULL DEFAULT 0
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+            """);
+        Exec(db, $"""
+            INSERT INTO {table} (return_id,tenant_id,return_no,return_date,status,total_amount,vat_amount)
+            VALUES ('R0','{Tid}','반-0','2026-08-20','confirmed',{supply},{vat});
+            """);
+
+        var item = Assert.Single((await NewService(db).CheckIntegrityAsync(Tid)).Items, x => x.CheckName == "확정전표 기표 누락");
+        Assert.Equal((detail is null ? "OK" : "FAIL", detail), (item.Status, item.Detail));
+    }
+
     // ────────────────────────────────────────────────────────────────────
 
     private static readonly string[] ChainChecks =

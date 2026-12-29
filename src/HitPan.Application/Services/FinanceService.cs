@@ -901,6 +901,7 @@ public class FinanceService : IFinanceService
 
         // ④ 확정인데 기표 안 된 전표 — 재고는 움직였는데 장부에 없는 상태.
         //   🔴 이게 "숫자가 안 맞는" 대표 원인이다. 재고와 회계가 갈린다.
+        //   20261230 판정 10 — 공급가 · 세금이 모두 0인 반품은 확정이 분개를 안 적으므로 세지 않는다(확정이 분개를 적는 조건과 같은 글).
         var unpostedConfirmed = await _db.QueryFirstOrDefaultAsync<int>(new CommandDefinition(
             """
             SELECT
@@ -910,12 +911,12 @@ public class FinanceService : IFinanceService
                                    WHERE j.tenant_id=pr.tenant_id AND j.source_type='purchase'
                                      AND j.source_id=pr.receipt_id))
             + (SELECT COUNT(*) FROM purchase_returns r
-                WHERE r.tenant_id=@T AND r.status='confirmed' AND r.is_deleted=0
+                WHERE r.tenant_id=@T AND r.status='confirmed' AND r.is_deleted=0 AND (r.total_amount <> 0 OR r.vat_amount <> 0)
                   AND NOT EXISTS (SELECT 1 FROM journal_entries j
                                    WHERE j.tenant_id=r.tenant_id AND j.source_type='purchase_return'
                                      AND j.source_id=r.return_id))
             + (SELECT COUNT(*) FROM sales_returns sr
-                WHERE sr.tenant_id=@T AND sr.status='confirmed' AND sr.is_deleted=0
+                WHERE sr.tenant_id=@T AND sr.status='confirmed' AND sr.is_deleted=0 AND (sr.total_amount <> 0 OR sr.vat_amount <> 0)
                   AND NOT EXISTS (SELECT 1 FROM journal_entries j
                                    WHERE j.tenant_id=sr.tenant_id AND j.source_type='sales_return'
                                      AND j.source_id=sr.return_id))
