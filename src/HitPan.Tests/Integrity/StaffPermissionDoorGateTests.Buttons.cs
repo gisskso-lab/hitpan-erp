@@ -49,6 +49,7 @@ public sealed partial class StaffPermissionDoorGateTests
     [InlineData("Finance/ExpensesPage.razor", "SaveAsync", "_actions.Create", "POST", "/api/finance/expenses", "ACCOUNTING:create")]
     [InlineData("Finance/ExpensesPage.razor", "ProcessAsync(context.ExpenseId, \"approved\")", "!_actions.Update", "POST", "/api/finance/expenses/x1/process", "ACCOUNTING:update")]
     [InlineData("Finance/ExpensesPage.razor", "ProcessAsync(context.ExpenseId, \"rejected\")", "!_actions.Update", "POST", "/api/finance/expenses/x1/process", "ACCOUNTING:update")]
+    [InlineData("Finance/CashbookPage.razor", "DeleteAsync(context)", "_actions.Delete", "DELETE", "/api/finance/cashbook/x1", "ACCOUNTING:delete")]   // 결함 48
     public async Task 단추와_서버_문이_같다(string page, string click, string condition, string verb, string url, string slot)
     {
         var text = File.ReadAllText(Path.Combine(RepoRoot(), "src", "HitPan.Web", "Pages", page));

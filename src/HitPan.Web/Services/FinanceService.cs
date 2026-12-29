@@ -22,6 +22,42 @@ public sealed class FinanceClientService(HttpClient http)
         catch { return false; }
     }
 
+    /// <summary>
+    /// 현금출납장 등록(20261229 결함 48). 이미 장부에 적힌 돈일 수 있으면 <c>Same</c> 에 후보가 오고 저장은 안 된 것이다.
+    /// </summary>
+    public async Task<(bool Ok, string? Message, List<CashbookSameMoneyModel> Same)> CreateCashbookDetailedAsync(CreateCashbookModel m, CancellationToken ct = default)
+    {
+        try
+        {
+            using var r = await http.PostAsJsonAsync("api/finance/cashbook", m, ct);
+            if (r.IsSuccessStatusCode) return (true, null, new());
+            var body = await r.Content.ReadAsStringAsync(ct);
+            return (false, ApiErrorText.Extract(body, (int)r.StatusCode), CashbookSameMoney.Read(body));
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[FinanceService.CreateCashbookDetailedAsync] {ex.GetType().Name}: {ex.Message}");
+            return (false, ApiErrorText.NewSaveUnknownText, new());
+        }
+    }
+
+    /// <summary>현금출납장 줄 지우기. 안 되면 서버가 알려 준 까닭을 함께 돌려준다(20261229 결함 48).</summary>
+    public async Task<(bool Ok, string? Message)> DeleteCashbookDetailedAsync(string id, CancellationToken ct = default)
+    {
+        try
+        {
+            using var r = await http.DeleteAsync($"api/finance/cashbook/{Uri.EscapeDataString(id)}", ct);
+            return r.IsSuccessStatusCode
+                ? (true, null)
+                : (false, ApiErrorText.Extract(await r.Content.ReadAsStringAsync(ct), (int)r.StatusCode));
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[FinanceService.DeleteCashbookDetailedAsync] {ex.GetType().Name}: {ex.Message}");
+            return (false, ApiErrorText.ServerUnreachableText);
+        }
+    }
+
     public async Task<bool> DeleteCashbookAsync(string id, CancellationToken ct = default)
     {
         try { using var r = await http.DeleteAsync($"api/finance/cashbook/{id}", ct); return r.IsSuccessStatusCode; }

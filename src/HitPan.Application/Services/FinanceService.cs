@@ -37,7 +37,7 @@ public class FinanceService : IFinanceService
                        c.description AS Description, c.income_amount AS IncomeAmount,
                        c.expense_amount AS ExpenseAmount,
                        SUM(c.income_amount - c.expense_amount) OVER (
-                           ORDER BY c.tx_date ASC, c.created_at ASC
+                           ORDER BY c.tx_date ASC, c.created_at ASC, c.cashbook_id ASC
                            ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
                        ) AS Balance,
                        c.payment_method AS PaymentMethod, c.memo AS Memo,
@@ -45,18 +45,52 @@ public class FinanceService : IFinanceService
                 FROM cashbook c
                 LEFT JOIN partners p ON p.partner_id = c.partner_id
                 WHERE c.tenant_id = @TenantId AND c.is_active = 1
+            ) t WHERE 1 = 1
             """;
-        if (from.HasValue) sql += " AND c.tx_date >= @From";
-        if (to.HasValue) sql += " AND c.tx_date <= @To";
-        sql += ") t ORDER BY t.TxDate DESC, t.CreatedAt DESC";
+        // 20261229 결함 54 — 기간은 잔액을 다 쌓은 뒤 바깥에서 거른다. 안에서 거르면 기간 앞의 돈이 잔액에서 빠진다.
+        if (from.HasValue) sql += " AND t.TxDate >= @From";
+        if (to.HasValue) sql += " AND t.TxDate <= @To";
+        sql += " ORDER BY t.TxDate DESC, t.CreatedAt DESC, t.CashbookId DESC";
 
         return (await _db.QueryAsync<CashbookDto>(new CommandDefinition(
             sql, new { TenantId = tenantId, From = from, To = to }, cancellationToken: ct))).ToList();
     }
 
-    public async Task<string> CreateCashbookAsync(CreateCashbookRequest req, string tenantId, string userId, CancellationToken ct = default)
+    /// <summary>[다른 돈]이라고 답한 줄의 표시. 이은 전표가 없어도 정합성 검사가 다시 묻지 않는다.</summary>
+    private const string CheckedDifferentMoney = "checked_different";
+
+    /// <summary>수금 · 지급 · 경비 · 급여가 저절로 적은 분개 가운데, 취소되지 않았고 다른 출납장 줄에 안 이어진 것(20261229 결함 48).</summary>
+    private const string OpenAutoMoneySql = """
+        e.source_type IN ('collection', 'payment', 'expense', 'payroll')
+          AND NOT EXISTS (SELECT 1 FROM journal_entries x
+                           WHERE x.tenant_id = e.tenant_id AND x.source_id = e.source_id AND x.source_type = CONCAT(e.source_type, '_cancel'))
+          AND NOT EXISTS (SELECT 1 FROM cashbook k
+                           WHERE k.tenant_id = e.tenant_id AND k.is_active = 1 AND k.ref_doc_type = e.source_type AND k.ref_doc_id = e.source_id)
+        """;
+
+    /// <summary>같은 날 · 같은 방향 · 같은 금액 · 같은 현금 계정으로 이미 장부에 적힌 돈.</summary>
+    private async Task<List<CashbookSameMoneyDto>> FindSameMoneyAsync(
+        IDbTransaction tx, string tenantId, DateTime date, bool isIncome, decimal amount, string? method, CancellationToken ct)
+        => (await _db.QueryAsync<CashbookSameMoneyDto>(new CommandDefinition(
+            $"""
+            SELECT e.source_type AS DocType, e.source_id AS DocId, e.entry_date AS TxDate, p.partner_name AS PartnerName,
+                   CASE WHEN e.source_type = 'expense' THEN e.description END AS Description, l.debit_amount + l.credit_amount AS Amount
+              FROM journal_entries e
+              JOIN journal_lines l ON l.entry_id = e.entry_id AND l.tenant_id = e.tenant_id
+              LEFT JOIN partners p ON p.partner_id = l.partner_id AND p.tenant_id = l.tenant_id
+             WHERE e.tenant_id = @TenantId AND e.entry_date = @Date AND l.account_code = @Account
+               AND {(isIncome ? "l.debit_amount" : "l.credit_amount")} = @Amount
+               AND {OpenAutoMoneySql}
+             ORDER BY e.created_at
+            """,
+            new { TenantId = tenantId, Date = date.Date, Account = AutoJournalHelper.ResolveCashbookAccount(isIncome, method), Amount = amount },
+            transaction: tx, cancellationToken: ct))).ToList();
+
+    public async Task<CashbookCreateResult> CreateCashbookAsync(CreateCashbookRequest req, string tenantId, string userId, CancellationToken ct = default)
     {
         await EnsureOpenAsync(ct);
+        if (req.TxType is not ("income" or "expense"))
+            throw new InvalidOperationException("입금인지 출금인지 골라 주세요.");
         await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tenantId, req.TxDate, ct);
         using var tx = _db.BeginTransaction();
         var id = Guid.NewGuid().ToString();
@@ -66,6 +100,24 @@ public class FinanceService : IFinanceService
                 "SELECT COALESCE(balance, 0) FROM cashbook WHERE tenant_id = @TenantId AND is_active = 1 ORDER BY tx_date DESC, created_at DESC LIMIT 1 FOR UPDATE",
                 new { TenantId = tenantId }, transaction: tx, cancellationToken: ct));
 
+            // 20261229 결함 48 — 입구 검사와 저장 사이에 그 달이 마감될 수 있어 거래 안에서 다시 본다(분개를 안 만드는 [같은 돈]도 막는다).
+            await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tx, tenantId, req.TxDate, ct);
+
+            // 같은 돈 두 번 적기 막기. 수금 · 지급 · 경비 · 급여는 현금 · 예금 줄을 이미 저절로 적는다.
+            var isIncome = req.TxType == "income";
+            var sameMoney = await FindSameMoneyAsync(tx, tenantId, req.TxDate, isIncome, req.Amount, req.PaymentMethod, ct);
+            CashbookSameMoneyDto? linked = null;
+            if (!string.IsNullOrWhiteSpace(req.SameDocId))
+            {
+                linked = sameMoney.FirstOrDefault(c => c.DocType == req.SameDocType && c.DocId == req.SameDocId)
+                    ?? throw new InvalidOperationException("고른 돈이 그 사이 지워졌거나 다른 줄에 이어졌습니다. 다시 등록해 주세요.");
+            }
+            else if (sameMoney.Count > 0 && !req.DifferentMoney)
+            {
+                tx.Rollback();
+                return new CashbookCreateResult { Candidates = sameMoney };
+            }
+
             var income = req.TxType == "income" ? req.Amount : 0;
             var expense = req.TxType == "expense" ? req.Amount : 0;
             var balance = prevBalance + income - expense;
@@ -73,20 +125,27 @@ public class FinanceService : IFinanceService
             await _db.ExecuteAsync(new CommandDefinition(
                 """
                 INSERT INTO cashbook (cashbook_id, tenant_id, tx_date, tx_type, category, partner_id,
-                       description, income_amount, expense_amount, balance, payment_method, memo, created_by)
+                       description, income_amount, expense_amount, balance, payment_method, memo, created_by, ref_doc_type, ref_doc_id)
                 VALUES (@Id, @TenantId, @TxDate, @TxType, @Category, @PartnerId,
-                       @Description, @Income, @Expense, @Balance, @Method, @Memo, @UserId)
+                       @Description, @Income, @Expense, @Balance, @Method, @Memo, @UserId, @RefType, @RefId)
                 """,
                 new { Id = id, TenantId = tenantId, req.TxDate, req.TxType, req.Category, req.PartnerId,
                       req.Description, Income = income, Expense = expense, Balance = balance,
-                      Method = req.PaymentMethod, req.Memo, UserId = userId }, transaction: tx, cancellationToken: ct));
+                      Method = req.PaymentMethod, req.Memo, UserId = userId,
+                      RefType = linked?.DocType ?? (sameMoney.Count > 0 ? CheckedDifferentMoney : null), RefId = linked?.DocId },
+                transaction: tx, cancellationToken: ct));
+
+            // [같은 돈]은 이미 장부에 있으므로 분개를 만들지 않는다.
+            if (linked is null)
+                await AutoJournalHelper.RecordCashbookAsync(_db, tx, tenantId, id, req.TxDate, req.PartnerId,
+                    isIncome, req.Amount, req.PaymentMethod, userId, req.Description, ct);
             tx.Commit();
 
             // 감사로그 — 현금출납장 생성
             var afterJson = $"{{\"tx_date\":\"{req.TxDate:yyyy-MM-dd}\",\"tx_type\":\"{req.TxType}\",\"amount\":{req.Amount}}}";
             await _audit.LogAsync("create", "cashbook", id, afterJson: afterJson, ct: ct);
 
-            return id;
+            return new CashbookCreateResult { Id = id };
         }
         catch (Exception)
         {
@@ -98,12 +157,42 @@ public class FinanceService : IFinanceService
     public async Task DeleteCashbookAsync(string id, string tenantId, CancellationToken ct = default)
     {
         await EnsureOpenAsync(ct);
-        await _db.ExecuteAsync(new CommandDefinition(
-            "UPDATE cashbook SET is_active = 0 WHERE cashbook_id = @Id AND tenant_id = @TenantId",
-            new { Id = id, TenantId = tenantId }, cancellationToken: ct));
+        // 20261229 결함 48 — 줄 끄기 · 월마감 검사 · 되돌림 분개를 한 거래로 묶는다.
+        using var tx = _db.BeginTransaction();
+        ReverseResult reversed;
+        try
+        {
+            // 첫 문장이 줄을 차지한다. 두 번 눌러도 뒤의 것은 0줄이라 여기서 끝난다.
+            if (await _db.ExecuteAsync(new CommandDefinition(
+                    "UPDATE cashbook SET is_active = 0 WHERE cashbook_id = @Id AND tenant_id = @TenantId AND is_active = 1",
+                    new { Id = id, TenantId = tenantId }, transaction: tx, cancellationToken: ct)) == 0)
+            {
+                tx.Rollback();
+                return;
+            }
 
-        // 감사로그 — 현금출납장 소프트 삭제
-        await _audit.LogAsync("delete", "cashbook", id, ct: ct);
+            var (txDate, description) = await _db.QuerySingleAsync<(DateTime TxDate, string Description)>(new CommandDefinition(
+                "SELECT tx_date, description FROM cashbook WHERE cashbook_id = @Id AND tenant_id = @TenantId",
+                new { Id = id, TenantId = tenantId }, transaction: tx, cancellationToken: ct));
+            await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tx, tenantId, txDate, ct);
+
+            // 옛 줄 · 이관한 줄 · [같은 돈]으로 이은 줄은 제 분개가 없어 되돌릴 것도 없다(NoOriginal).
+            reversed = await AutoJournalHelper.ReverseEntryAsync(_db, tx, tenantId, new[] { "cashbook" }, id,
+                "cashbook_cancel", id, txDate, description.Length > 150 ? description[..150] : description, null, ct);
+            if (reversed == ReverseResult.AlreadyReversed)
+                throw new InvalidOperationException("이미 지운 줄입니다.");
+            tx.Commit();
+        }
+        catch (Exception)
+        {
+            try { tx.Rollback(); }
+            catch (Exception rbex) { System.Diagnostics.Trace.TraceWarning($"[FinanceService] 현금출납장 삭제 롤백 실패: {rbex.Message}"); }
+            throw;
+        }
+
+        // 감사로그 — 현금출납장 소프트 삭제. 되돌릴 분개가 없던 줄은 그렇게 남긴다.
+        await _audit.LogAsync("delete", "cashbook", id,
+            afterJson: reversed == ReverseResult.NoOriginal ? "{\"journal\":\"no_original\"}" : null, ct: ct);
     }
 
     // ═══════════════════════════════════════
@@ -879,6 +968,31 @@ public class FinanceService : IFinanceService
             CheckName = "반려된 급여명세서의 지급",
             Status = paidRejected == 0 ? "OK" : "WARN",
             Detail = paidRejected > 0 ? $"{paidRejected}건이 반려됐는데 지급완료" : null
+        });
+
+        // 20261229 결함 48 — 출납장에 먼저 적고 수금 · 지급을 나중에 넣은 것은 등록할 때 못 잡는다. 여기서 알려만 준다.
+        //   [다른 돈]이라고 답했거나 이미 이은 줄(ref_doc_type 이 찬 줄)과 장부에 없는 옛 줄은 세지 않는다.
+        var sameMoneyTwice = await _db.ExecuteScalarAsync<int>(new CommandDefinition(
+            $"""
+            SELECT COUNT(*) FROM (
+              SELECT DISTINCT c.cashbook_id
+                FROM cashbook c
+                JOIN journal_entries ce ON ce.tenant_id = c.tenant_id AND ce.source_type = 'cashbook' AND ce.source_id = c.cashbook_id
+                JOIN journal_lines cl ON cl.tenant_id = ce.tenant_id AND cl.entry_id = ce.entry_id
+                JOIN journal_entries e ON e.tenant_id = c.tenant_id AND e.entry_date = ce.entry_date
+                JOIN journal_lines l ON l.tenant_id = e.tenant_id AND l.entry_id = e.entry_id AND l.account_code = cl.account_code
+                                    AND l.debit_amount = cl.debit_amount AND l.credit_amount = cl.credit_amount
+               WHERE c.tenant_id = @T AND c.is_active = 1 AND COALESCE(c.ref_doc_type, '') = ''
+                 AND cl.account_code IN ('{AutoJournalHelper.Cash}', '{AutoJournalHelper.BankDeposit}', '{AutoJournalHelper.AccountsPayableOther}')
+                 AND {OpenAutoMoneySql}
+            ) t
+            """, new { T = tenantId }, cancellationToken: ct));
+        items.Add(new IntegrityItem
+        {
+            Category = "회계",
+            CheckName = "현금출납장에 두 번 적힌 돈",
+            Status = sameMoneyTwice == 0 ? "OK" : "WARN",
+            Detail = sameMoneyTwice > 0 ? $"{sameMoneyTwice}건이 같은 날 같은 금액으로 수금 · 지급에도 있음 — 같은 돈이면 출납장 줄을 지워 주세요" : null
         });
 
         var pass = items.Count(x => x.Status == "OK");

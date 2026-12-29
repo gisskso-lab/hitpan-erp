@@ -36,8 +36,15 @@ public class FinanceController : ControllerBase
         var tid = HttpContext.Items["TenantId"]?.ToString();
         var uid = HttpContext.Items["UserId"]?.ToString();
         if (string.IsNullOrEmpty(tid) || string.IsNullOrEmpty(uid)) return Forbid();
-        var id = await _svc.CreateCashbookAsync(req, tid, uid, ct);
-        return Created($"/api/finance/cashbook/{id}", new { id });
+        var result = await _svc.CreateCashbookAsync(req, tid, uid, ct);
+        // 20261229 결함 48 — 이미 장부에 적힌 돈일 수 있으면 저장하지 않고 후보를 돌려준다. 화면이 묻는다.
+        if (result.Candidates.Count > 0)
+            return Conflict(new
+            {
+                error = "같은 날 같은 금액이 회계장부에 이미 적혀 있습니다. 같은 돈인지 확인해 주세요.",
+                candidates = result.Candidates
+            });
+        return Created($"/api/finance/cashbook/{result.Id}", new { id = result.Id });
     }
 
     [HttpDelete("cashbook/{id}")]
