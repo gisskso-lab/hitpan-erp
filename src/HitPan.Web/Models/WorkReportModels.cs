@@ -67,11 +67,14 @@ public sealed class WorkReportListModel
     /// <summary>반려 사유. 🔴 이걸 안 보여주면 반려된 사람이 이유를 모른다.</summary>
     public string? RejectReason { get; set; }
 
+    /// <summary>「결재중」인데 살아 있는 결재가 없는가(결함 27). 서버가 내려준다.</summary>
+    public bool ApprovalMissing { get; set; }
+
     public string ReportTypeLabel => WorkReportTypes.DisplayName(ReportType);
     public string StatusLabel => WorkReportStatuses.DisplayName(Status);
 
     /// <summary>고칠 수 있는 상태인가. 결재중·완료는 못 고친다.</summary>
-    public bool CanEdit => Status is WorkReportStatuses.Draft or WorkReportStatuses.Rejected;
+    public bool CanEdit => Status is WorkReportStatuses.Draft or WorkReportStatuses.Rejected || ApprovalMissing;
 }
 
 /// <summary>업무보고서 상세.</summary>
@@ -95,9 +98,12 @@ public sealed class WorkReportDetailModel
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 
+    /// <summary>「결재중」인데 살아 있는 결재가 없는가(결함 27). 서버가 내려준다.</summary>
+    public bool ApprovalMissing { get; set; }
+
     public string ReportTypeLabel => WorkReportTypes.DisplayName(ReportType);
     public string StatusLabel => WorkReportStatuses.DisplayName(Status);
-    public bool CanEdit => Status is WorkReportStatuses.Draft or WorkReportStatuses.Rejected;
+    public bool CanEdit => Status is WorkReportStatuses.Draft or WorkReportStatuses.Rejected || ApprovalMissing;
 }
 
 /// <summary>업무보고서 저장 요청.</summary>
