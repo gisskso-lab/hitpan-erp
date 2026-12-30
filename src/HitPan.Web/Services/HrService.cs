@@ -136,6 +136,24 @@ public sealed class HrClientService(HttpClient http)
         }
     }
 
+    /// <summary>지각 · 결근 표시를 바꾼다. 됐을 때와 안 됐을 때 모두 서버가 준 글을 돌려준다(20261230 결함 70).</summary>
+    public async Task<(bool Ok, string Message)> MarkAttendanceAsync(string employeeId, DateTime workDate, string status, string reason, CancellationToken ct = default)
+    {
+        try
+        {
+            using var r = await http.PutAsJsonAsync("api/hr/attendance/mark",
+                new { employeeId, workDate = workDate.ToString("yyyy-MM-dd"), status, reason }, ct);
+            if (r.StatusCode == System.Net.HttpStatusCode.Forbidden)
+                return (false, "권한이 없습니다. 관리자에게 [근태 대리입력] 권한을 요청해 주세요.");
+            return (r.IsSuccessStatusCode, await ReadMessageAsync(r, ct) ?? (r.IsSuccessStatusCode ? "표시했습니다." : "표시하지 못했습니다."));
+        }
+        catch (Exception ex)
+        {
+            LogFailure(nameof(MarkAttendanceAsync), ex);
+            return (false, "서버에 연결하지 못했습니다.");
+        }
+    }
+
     /// <summary>퇴근 고치기 이력(최근 것이 앞). 실패하면 빈 목록 — 화면은 「불러오지 못했습니다」 를 따로 띄운다.</summary>
     public async Task<(bool Ok, List<AttendanceEditHistoryModel> Items)> GetCheckOutHistoryAsync(string attendanceId, CancellationToken ct = default)
     {

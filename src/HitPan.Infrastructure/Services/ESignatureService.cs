@@ -316,13 +316,32 @@ public sealed class ESignatureService : IESignatureService
               AND is_void = 0
             """;
 
-        var affected = await _db.ExecuteAsync(new CommandDefinition(
-            sql,
-            new { EsignId = esignId, TenantId = tenantId, UserId = userId, Reason = reason },
-            cancellationToken: ct)).ConfigureAwait(false);
+        // 20261230 결함 75 — 서명과 그 서명으로 맺은 근로계약서를 한 거래로 함께 무효로 한다.
+        const string contractSql = """
+            UPDATE labor_contracts lc
+              JOIN esign_records er ON er.esign_id = lc.esign_id AND er.tenant_id = lc.tenant_id
+            SET lc.status = 'voided'
+            WHERE er.esign_id = @EsignId
+              AND er.tenant_id = @TenantId
+              AND er.document_type = 'labor_contract'
+              AND lc.status = 'signed'
+            """;
 
-        if (affected == 0)
-            throw new InvalidOperationException("무효화할 서명 기록을 찾지 못했거나 이미 무효화된 상태입니다.");
+        using (var tx = _db.BeginTransaction())
+        {
+            var affected = await _db.ExecuteAsync(new CommandDefinition(
+                sql,
+                new { EsignId = esignId, TenantId = tenantId, UserId = userId, Reason = reason },
+                transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+
+            if (affected == 0)
+                throw new InvalidOperationException("무효화할 서명 기록을 찾지 못했거나 이미 무효화된 상태입니다.");
+
+            await _db.ExecuteAsync(new CommandDefinition(
+                contractSql, new { EsignId = esignId, TenantId = tenantId },
+                transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+            tx.Commit();
+        }
 
         await _audit.LogAsync(
             "void",

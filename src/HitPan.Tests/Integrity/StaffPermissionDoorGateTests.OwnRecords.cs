@@ -40,12 +40,13 @@ public sealed partial class StaffPermissionDoorGateTests
     [InlineData("POST", "/api/hr/expense-requests", true, "")]
     [InlineData("POST", "/api/hr/overtime/x1/approve", false, "")]
     [InlineData("GET", "/api/hr/attendance/x1/history", false, "HR:view")]
+    [InlineData("PUT", "/api/hr/attendance/mark", false, "HR_PROXY:update")]   // 20261230 결함 70
     public async Task 근태_문(string verb, string url, bool everyone, string slot)
     {
         using var host = await StartHostAsync();
         using var client = host.GetTestClient();
         Assert.Equal(DoorPassedStatus, await CallAsync(client, verb, url, "owner", "TenantAdmin"));
-        foreach (var user in new[] { "none", "some", OnlyPrefix + "HR:view", OnlyPrefix + "HR:create", OnlyPrefix + "HR:update", "full" })
+        foreach (var user in new[] { "none", "some", OnlyPrefix + "HR:view", OnlyPrefix + "HR:create", OnlyPrefix + "HR:update", OnlyPrefix + "HR_PROXY:create", OnlyPrefix + "HR_PROXY:update", "full" })
         {
             var open = everyone || (slot.Length > 0 && (user == "full" || user == OnlyPrefix + slot));
             Assert.Equal((user, open ? DoorPassedStatus : 403), (user, await CallAsync(client, verb, url, user, "User")));

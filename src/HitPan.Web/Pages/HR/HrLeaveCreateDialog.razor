@@ -1,4 +1,5 @@
 @namespace HitPan.Web.Pages.HrUi
+@using HitPan.Web.Helpers
 @inject HitPan.Web.Services.LeaveRequestService LeaveService
 
 <MudDialog>
@@ -15,22 +16,30 @@
                     </MudSelect>
                 </MudItem>
                 <MudItem xs="6">
-                    <MudDatePicker @bind-Date="_startDate" Label="시작일" Variant="Variant.Outlined" Margin="Margin.Dense"
+                    <MudDatePicker @bind-Date="_startDate" @bind-Date:after="RecalculateDays" Label="시작일" Variant="Variant.Outlined" Margin="Margin.Dense"
                                    Required="true" RequiredError="시작일을 선택하세요." DateFormat="yyyy-MM-dd" Style="min-width:160px" />
                 </MudItem>
                 <MudItem xs="6">
-                    <MudDatePicker @bind-Date="_endDate" Label="종료일" Variant="Variant.Outlined" Margin="Margin.Dense"
+                    <MudDatePicker @bind-Date="_endDate" @bind-Date:after="RecalculateDays" Label="종료일" Variant="Variant.Outlined" Margin="Margin.Dense"
                                    Required="true" RequiredError="종료일을 선택하세요." DateFormat="yyyy-MM-dd" Style="min-width:160px" />
                 </MudItem>
                 <MudItem xs="12">
                     <MudNumericField T="decimal" @bind-Value="_model.LeaveDays" Label="일수" Variant="Variant.Outlined"
-                                     Margin="Margin.Dense" Min="0.5m" Step="0.5m"
-                                     HelperText="반차는 0.5일로 입력하세요." />
+                                     Margin="Margin.Dense" Min="1m" Step="1m" Immediate="true"
+                                     HelperText="@LeaveRule.DaysHelp" />
+                    @if (LeaveRule.OverText(_model.LeaveType, _model.LeaveDays, RemainingDays) is { } over)
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Warning">@over</MudText>
+                    }
                 </MudItem>
                 <MudItem xs="12">
                     <MudTextField @bind-Value="_model.Reason" Label="사유" Variant="Variant.Outlined" Margin="Margin.Dense"
                                   Lines="3" Placeholder="휴가 사유를 입력하세요." />
                 </MudItem>
+                @if (_problem is not null)
+                {
+                    <MudItem xs="12"><MudAlert Severity="Severity.Warning" Dense="true">@_problem</MudAlert></MudItem>
+                }
             </MudGrid>
         </MudForm>
     </DialogContent>
@@ -46,6 +55,12 @@
 @code {
     [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = null!;
 
+    /// <summary>신청하는 본인의 사원 번호. 대표 계정은 서버가 대신 채우지 않아 화면이 보낸다.</summary>
+    [Parameter] public string EmployeeId { get; set; } = string.Empty;
+
+    /// <summary>본인의 남은 연차. 모르면 null(알림을 안 보인다).</summary>
+    [Parameter] public decimal? RemainingDays { get; set; }
+
     private MudForm _form = null!;
     private bool _formValid;
     private bool _submitting;
@@ -53,21 +68,15 @@
     private CreateLeaveRequestModel _model = new();
     private DateTime? _startDate = DateTime.Today;
     private DateTime? _endDate = DateTime.Today;
+    private string? _problem;
 
-    /// <summary>
-    /// 날짜 변경 시 일수를 자동 계산한다.
-    /// </summary>
-    protected override void OnParametersSet()
-    {
-        RecalculateDays();
-    }
+    // 결함 72 — 처음 열 때와 날짜를 바꿨을 때만 일수를 제안한다. 신청할 때는 다시 세지 않는다(사람이 고친 값이 남는다).
+    protected override void OnInitialized() => RecalculateDays();
 
     private void RecalculateDays()
     {
-        if (_startDate.HasValue && _endDate.HasValue && _endDate >= _startDate)
-        {
-            _model.LeaveDays = (decimal)(_endDate.Value - _startDate.Value).TotalDays + 1;
-        }
+        _problem = null;
+        _model.LeaveDays = LeaveRule.SuggestDays(_startDate, _endDate);
     }
 
     private void Cancel() => MudDialog.Cancel();
@@ -79,6 +88,8 @@
     {
         await _form.ValidateAsync();
         if (!_formValid) return;
+        _problem = LeaveRule.Problem(_startDate, _endDate, _model.LeaveDays);
+        if (_problem is not null) return;
 
         _submitting = true;
         StateHasChanged();
@@ -86,19 +97,19 @@
         // 날짜 매핑
         _model.StartDate = _startDate ?? DateTime.Today;
         _model.EndDate = _endDate ?? DateTime.Today;
-        RecalculateDays();
+        _model.EmployeeId = EmployeeId;
 
-        var success = await LeaveService.CreateAsync(_model);
+        var (success, message) = await LeaveService.CreateWithMessageAsync(_model);
 
         _submitting = false;
 
         if (success)
         {
-            MudDialog.Close(DialogResult.Ok(true));
+            MudDialog.Close(DialogResult.Ok(message ?? string.Empty));   // 남은 일수를 넘었으면 그 알림을 부른 화면이 보인다
         }
         else
         {
-            MudDialog.Cancel();
+            _problem = message;   // 창을 닫지 않고 까닭을 보인다
         }
     }
 }
