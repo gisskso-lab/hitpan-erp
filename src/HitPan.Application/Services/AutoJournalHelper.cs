@@ -52,6 +52,9 @@ internal static class AutoJournalHelper
     public const string TemporaryReceiptLiability = "25700";  // 가수금 (현금출납장 입금의 상대 계정)
     public const string InventoryShortageLoss = "95900";      // 재고자산감모손실 (실사에서 모자란 재고)
 
+    // 20261230 결함 65 — DB-153_severance_account.sql 과 CompanyBootstrapProvisioner 가 심는다.
+    public const string SeveranceExpense = "80600";     // 퇴직급여 (비용)
+
     /// <summary>
     /// 자동 분개가 쓰는 계정 전부. 지우거나 끄면 확정이 통째로 실패하므로 계정과목 화면이 이 목록으로 보호한다(결함 53).
     /// 위의 계정 상수를 더하면 여기에도 더한다 — <c>AutoPostAccountSeedGateTests</c> 가 둘을 견준다.
@@ -64,6 +67,7 @@ internal static class AutoJournalHelper
         WelfareExpense, TravelExpense, EntertainmentExpense, CommunicationExpense, SuppliesExpense,
         RawMaterials, WorkInProcess,
         FinishedGoods, TemporaryPaymentAsset, TemporaryReceiptLiability, InventoryShortageLoss,
+        SeveranceExpense,
     };
 
     /// <summary>
@@ -904,6 +908,21 @@ internal static class AutoJournalHelper
             "payroll_cancel", sourceId, entryDate, string.Empty, employeeId, ct);
 
     /// <summary>
+    /// 20261230 결함 65 — 확정한 퇴직금의 취소. <c>source_type='severance_cancel'</c> · <c>source_id</c> = 퇴직금 번호.
+    /// 적힌 줄을 그대로 뒤집는다(<see cref="ReverseEntryAsync"/>).
+    /// </summary>
+    public static Task<ReverseResult> RecordSeveranceCancelAsync(
+        IDbConnection conn,
+        IDbTransaction tx,
+        string tenantId,
+        string sourceId,
+        DateTime entryDate,
+        string? employeeId,
+        CancellationToken ct)
+        => ReverseEntryAsync(conn, tx, tenantId, new[] { "severance" }, sourceId,
+            "severance_cancel", sourceId, entryDate, string.Empty, employeeId, ct);
+
+    /// <summary>
     /// 이미 적힌 분개를 읽어 차변 · 대변만 바꾼 새 분개를 적는다(원장은 INSERT 만). 20261229 결함 46.
     /// </summary>
     /// <param name="originalTypes">찾을 이름표. 앞에서부터 찾아 <b>처음 나온 하나</b>만 뒤집는다.</param>
@@ -994,6 +1013,7 @@ internal static class AutoJournalHelper
         "collection_cancel" => "수금 취소",
         "payment_cancel" => "지급 취소",
         "payroll_cancel" => "급여 지급 취소",
+        "severance_cancel" => "퇴직금 확정 취소",
         "cashbook_cancel" => "현금출납장 삭제",
         _ => "취소",
     };
@@ -1301,6 +1321,50 @@ internal static class AutoJournalHelper
         {
             await InsertLineAsync(conn, tx, entryId, tenantId, ResolveCashAccount(method), "credit",
                 netPay, null, "급여 지급", ct).ConfigureAwait(false);
+        }
+
+        await EnsureEntryBalanceAsync(conn, tx, tenantId, entryId, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 20261230 결함 65 — 확정한 퇴직금의 기표. 차변: 퇴직급여 / 대변: 예수금(공제액) + 보통예금(실지급액).
+    /// <c>source_type='severance'</c> · <c>source_id</c> = 퇴직금 번호.
+    /// </summary>
+    /// <remarks>금액은 사람이 적은 값 그대로다. 여기서는 빼기 하나만 한다. 0원이면 적지 않는다.</remarks>
+    public static async Task RecordSeveranceAsync(
+        IDbConnection conn,
+        IDbTransaction tx,
+        string tenantId,
+        string sourceId,
+        DateTime entryDate,
+        decimal amount,
+        decimal tax,
+        string? employeeId,
+        string? memo,
+        CancellationToken ct)
+    {
+        if (amount == 0m) return;   // CHECK chk_jl_debit_or_credit: 0/0 라인 금지
+
+        var entryId = Guid.NewGuid().ToString();
+        var entryNo = $"JE-{entryDate:yyyyMMdd}-{Guid.NewGuid().ToString()[..8].ToUpperInvariant()}";
+        var netPay = amount - tax;
+        var desc = string.IsNullOrWhiteSpace(memo) ? "퇴직금 자동기표" : $"퇴직금 자동기표: {memo}";
+
+        await InsertEntryAsync(conn, tx, entryId, tenantId, entryNo, entryDate,
+            "severance", sourceId, employeeId, desc, ct).ConfigureAwait(false);
+        await InsertLineAsync(conn, tx, entryId, tenantId, SeveranceExpense, "debit",
+            amount, null, "퇴직금", ct).ConfigureAwait(false);
+
+        if (tax != 0m)
+        {
+            await InsertLineAsync(conn, tx, entryId, tenantId, WithholdingPayable, "credit",
+                tax, null, "퇴직금 원천징수 예수금", ct).ConfigureAwait(false);
+        }
+
+        if (netPay != 0m)
+        {
+            await InsertLineAsync(conn, tx, entryId, tenantId, BankDeposit, "credit",
+                netPay, null, "퇴직금 지급", ct).ConfigureAwait(false);
         }
 
         await EnsureEntryBalanceAsync(conn, tx, tenantId, entryId, ct).ConfigureAwait(false);

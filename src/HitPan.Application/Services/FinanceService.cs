@@ -60,9 +60,9 @@ public class FinanceService : IFinanceService
     /// <summary>[다른 돈]이라고 답한 줄의 표시. 이은 전표가 없어도 정합성 검사가 다시 묻지 않는다.</summary>
     private const string CheckedDifferentMoney = "checked_different";
 
-    /// <summary>수금 · 지급 · 경비 · 급여가 저절로 적은 분개 가운데, 취소되지 않았고 다른 출납장 줄에 안 이어진 것(20261229 결함 48).</summary>
+    /// <summary>수금 · 지급 · 경비 · 급여 · 퇴직금이 저절로 적은 분개 가운데, 취소되지 않았고 다른 출납장 줄에 안 이어진 것(20261229 결함 48).</summary>
     private const string OpenAutoMoneySql = """
-        e.source_type IN ('collection', 'payment', 'expense', 'payroll')
+        e.source_type IN ('collection', 'payment', 'expense', 'payroll', 'severance')
           AND NOT EXISTS (SELECT 1 FROM journal_entries x
                            WHERE x.tenant_id = e.tenant_id AND x.source_id = e.source_id AND x.source_type = CONCAT(e.source_type, '_cancel'))
           AND NOT EXISTS (SELECT 1 FROM cashbook k
@@ -1403,7 +1403,16 @@ public class FinanceService : IFinanceService
                       AND NOT EXISTS (SELECT 1 FROM journal_entries j
                                        WHERE j.tenant_id=o.tenant_id
                                          AND j.source_type='overtime'
-                                         AND j.source_id=o.overtime_id))    AS c5
+                                         AND j.source_id=o.overtime_id))    AS c5,
+                  -- 20261230 결함 65 — 확정한 퇴직금(0원은 적을 것이 없다).
+                  (SELECT COUNT(*) FROM severance_payments v
+                    WHERE v.tenant_id=@TenantId AND v.status='confirmed' AND v.severance_amount>0
+                      AND (@From IS NULL OR v.pay_date >= @From)
+                      AND (@To   IS NULL OR v.pay_date <= @To)
+                      AND NOT EXISTS (SELECT 1 FROM journal_entries j
+                                       WHERE j.tenant_id=v.tenant_id
+                                         AND j.source_type='severance'
+                                         AND j.source_id=v.severance_id))   AS c6
                 """;
 
             var r = await _db.QueryFirstOrDefaultAsync<dynamic>(new CommandDefinition(
@@ -1418,13 +1427,15 @@ public class FinanceService : IFinanceService
             var c3 = Convert.ToInt32(r.c3);
             var c4 = Convert.ToInt32(r.c4);
             var c5 = Convert.ToInt32(r.c5);
+            var c6 = Convert.ToInt32(r.c6);
 
             if (c1 > 0) dto.UnpostedSources.Add($"수금 {c1:N0}건");
             if (c2 > 0) dto.UnpostedSources.Add($"지급 {c2:N0}건");
             if (c3 > 0) dto.UnpostedSources.Add($"경비 {c3:N0}건");
             if (c4 > 0) dto.UnpostedSources.Add($"급여 {c4:N0}건");
             if (c5 > 0) dto.UnpostedSources.Add($"초과근무 {c5:N0}건");
-            dto.UnpostedCount = c1 + c2 + c3 + c4 + c5;
+            if (c6 > 0) dto.UnpostedSources.Add($"퇴직금 {c6:N0}건");
+            dto.UnpostedCount = c1 + c2 + c3 + c4 + c5 + c6;
         }
         catch (Exception ex)
         {
