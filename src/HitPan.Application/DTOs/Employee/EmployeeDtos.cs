@@ -45,8 +45,8 @@ public sealed class EmployeeListDto
     public decimal AnnualLeaveRemaining => AnnualLeaveTotal - AnnualLeaveUsed;
 
     // ── 작20260822작1 G1 결재자 후보 판정 (사장님 결재 2026-08-23) ──
-    // 결재자 후보 조회(GetApproverCandidatesAsync)에서만 채워진다.
-    // 일반 사원 목록에서는 둘 다 false 다 — 그 조회는 이 값을 안 읽는다.
+    // 대표 표시(IsParentAccount)는 결재자 후보와 일반 사원 목록이 모두 채운다(20261230 결함 19).
+    // 결재 권한(HasApprovalPermission)은 결재자 후보 조회(GetApproverCandidatesAsync)만 채운다. 일반 목록에서는 false 다.
 
     /// <summary>
     /// 부모계정(대표이사)인가. <c>users.is_parent = 1</c> 로 판정한다.

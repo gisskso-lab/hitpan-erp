@@ -362,8 +362,15 @@ public class ApprovalService : IApprovalService
 
             var invalid = ids.Where(id => !validIds.Contains(id)).ToList();
             if (invalid.Count > 0)
+            {
+                // 20261230 결함 19 — 이 글이 화면에 그대로 보인다. 사원 번호가 아니라 이름으로 알린다.
+                var gone = (await _db.QueryAsync<string>(new CommandDefinition(
+                    "SELECT emp_name FROM employees WHERE tenant_id = @TenantId AND employee_id IN @Ids ORDER BY emp_name",
+                    new { TenantId = tenantId, Ids = invalid }, cancellationToken: ct))).ToList();
+                if (gone.Count < invalid.Count) gone.Add($"사원 목록에 없는 사람 {invalid.Count - gone.Count}명");
                 throw new InvalidOperationException(
-                    $"결재자/위임자로 지정할 수 없는 사원이 있습니다(미존재 또는 퇴직): {string.Join(", ", invalid)}");
+                    $"퇴사했거나 사원 목록에 없는 사람은 결재자·위임자로 지정할 수 없습니다: {string.Join(", ", gone)}. 다른 분으로 바꾼 뒤 저장해 주세요.");
+            }
 
             // ── 작20260822작1 G1-[B] 서버측 검사 ([3-V] 동시검증 적발) ──
             //
@@ -448,6 +455,8 @@ public class ApprovalService : IApprovalService
 
             foreach (var line in request.Lines)
             {
+                // 20261230 결함 28 — 위임결재자를 비웠으면 이름과 기간도 비운다.
+                var delegated = !string.IsNullOrWhiteSpace(line.DelegateId);
                 await _db.ExecuteAsync(new CommandDefinition(
                     """
                     INSERT INTO approval_doc_lines
@@ -465,10 +474,10 @@ public class ApprovalService : IApprovalService
                         line.ApproverId,
                         line.ApproverName,
                         line.RoleLabel,
-                        line.DelegateId,
-                        line.DelegateName,
-                        line.DelegateStart,
-                        line.DelegateEnd
+                        DelegateId = delegated ? line.DelegateId : null,
+                        DelegateName = delegated ? line.DelegateName : null,
+                        DelegateStart = delegated ? line.DelegateStart : null,
+                        DelegateEnd = delegated ? line.DelegateEnd : null
                     }, transaction: tx, cancellationToken: ct));
             }
 
@@ -589,16 +598,23 @@ public class ApprovalService : IApprovalService
         return approvalId;
     }
 
+    /// <summary>
+    /// 신청자 이름 — 사원 표의 지금 이름을 먼저, 없으면 결재 문서에 적힌 이름을 보인다(20261230 결함 23).
+    /// </summary>
+    /// <remarks>옛 결재 문서에는 「경비신청자」처럼 사람 이름이 아닌 글이 적혀 있다. 표는 고치지 않고 읽을 때만 바꾼다.</remarks>
+    private const string RequesterNameColumn =
+        "COALESCE((SELECT NULLIF(TRIM(rq.emp_name), '') FROM employees rq WHERE rq.tenant_id = ad.tenant_id AND rq.employee_id = ad.requester_id), ad.requester_name) AS RequesterName";
+
     public async Task<List<ApprovalDocumentDto>> GetPendingAsync(string tenantId, string employeeId, CancellationToken ct = default)
     {
         await EnsureOpenAsync(ct);
         // 현재 결재 순서의 결재자가 나인 문서 (위임결재 포함)
         var rows = await _db.QueryAsync<ApprovalDocumentDto>(new CommandDefinition(
-            """
+            $"""
             SELECT ad.approval_id AS ApprovalId, ad.doc_type AS DocType, ad.ref_id AS RefId,
                    ad.ref_no AS RefNo, ad.title AS Title, ad.amount AS Amount,
                    ad.status AS Status, ad.current_seq AS CurrentSeq, ad.total_lines AS TotalLines,
-                   ad.requester_id AS RequesterId, ad.requester_name AS RequesterName,
+                   ad.requester_id AS RequesterId, {RequesterNameColumn},
                    ad.requested_at AS RequestedAt, ad.memo AS Memo,
                    al.approver_name AS CurrentApproverName
             FROM approval_documents ad
@@ -624,13 +640,13 @@ public class ApprovalService : IApprovalService
         await EnsureOpenAsync(ct);
         // 내가 기안한 결재 문서
         var rows = await _db.QueryAsync<ApprovalDocumentDto>(new CommandDefinition(
-            """
+            $"""
             SELECT approval_id AS ApprovalId, doc_type AS DocType, ref_id AS RefId,
                    ref_no AS RefNo, title AS Title, amount AS Amount,
                    status AS Status, current_seq AS CurrentSeq, total_lines AS TotalLines,
-                   requester_id AS RequesterId, requester_name AS RequesterName,
+                   requester_id AS RequesterId, {RequesterNameColumn},
                    requested_at AS RequestedAt, completed_at AS CompletedAt, memo AS Memo
-            FROM approval_documents
+            FROM approval_documents ad
             WHERE tenant_id = @TenantId AND requester_id = @EmployeeId
             ORDER BY requested_at DESC
             """,
@@ -644,11 +660,11 @@ public class ApprovalService : IApprovalService
         await EnsureOpenAsync(ct);
         // 내가 결재한 문서 (이력에 내 기록이 있는 것)
         var rows = await _db.QueryAsync<ApprovalDocumentDto>(new CommandDefinition(
-            """
+            $"""
             SELECT DISTINCT ad.approval_id AS ApprovalId, ad.doc_type AS DocType, ad.ref_id AS RefId,
                    ad.ref_no AS RefNo, ad.title AS Title, ad.amount AS Amount,
                    ad.status AS Status, ad.current_seq AS CurrentSeq, ad.total_lines AS TotalLines,
-                   ad.requester_id AS RequesterId, ad.requester_name AS RequesterName,
+                   ad.requester_id AS RequesterId, {RequesterNameColumn},
                    ad.requested_at AS RequestedAt, ad.completed_at AS CompletedAt, ad.memo AS Memo
             FROM approval_documents ad
             INNER JOIN approval_history ah
@@ -666,13 +682,13 @@ public class ApprovalService : IApprovalService
         await EnsureOpenAsync(ct);
 
         var doc = await _db.QueryFirstOrDefaultAsync<ApprovalDocumentDto>(new CommandDefinition(
-            """
+            $"""
             SELECT approval_id AS ApprovalId, doc_type AS DocType, ref_id AS RefId,
                    ref_no AS RefNo, title AS Title, amount AS Amount,
                    status AS Status, current_seq AS CurrentSeq, total_lines AS TotalLines,
-                   requester_id AS RequesterId, requester_name AS RequesterName,
+                   requester_id AS RequesterId, {RequesterNameColumn},
                    requested_at AS RequestedAt, completed_at AS CompletedAt, memo AS Memo
-            FROM approval_documents
+            FROM approval_documents ad
             WHERE approval_id = @ApprovalId AND tenant_id = @TenantId
             """,
             new { ApprovalId = approvalId, TenantId = tenantId }, cancellationToken: ct));
@@ -704,6 +720,26 @@ public class ApprovalService : IApprovalService
         var lines = await GetLinesAsync(tenantId, doc.DocType, ct);
 
         return new ApprovalDetailDto { Document = doc, History = history, Lines = lines };
+    }
+
+    /// <summary>
+    /// 결재 결과를 알릴 신청자. 결재 문서가 있으면 올린 사람, 없으면(결재를 안 쓰는 회사) 업무 문서의 사원이다(20261230 결함 22).
+    /// </summary>
+    public async Task<ApprovalResultTarget?> GetResultTargetAsync(string tenantId, string docType, string refId, CancellationToken ct = default)
+    {
+        await EnsureOpenAsync(ct);
+        var doc = await _db.QueryFirstOrDefaultAsync<(string? ApprovalId, string? RequesterId, string? Title)>(new CommandDefinition(
+            "SELECT approval_id AS ApprovalId, requester_id AS RequesterId, title AS Title FROM approval_documents WHERE tenant_id = @TenantId AND doc_type = @DocType AND ref_id = @RefId",
+            new { TenantId = tenantId, DocType = docType, RefId = refId }, cancellationToken: ct));
+
+        var employeeId = doc.ApprovalId is null
+            ? await ApprovalLinkHelper.FindSourceEmployeeAsync(_db, tenantId, docType, refId, ct)
+            : doc.RequesterId;
+        if (string.IsNullOrWhiteSpace(employeeId)) return null;
+
+        var name = DocTypeLabels.GetValueOrDefault(docType);
+        if (string.IsNullOrWhiteSpace(name)) name = string.IsNullOrWhiteSpace(doc.Title) ? "결재 문서" : doc.Title;
+        return new ApprovalResultTarget(doc.ApprovalId, employeeId, name);
     }
 
     /// <summary>
@@ -1531,7 +1567,7 @@ public class ApprovalService : IApprovalService
             SELECT ad.approval_id AS ApprovalId, ad.doc_type AS DocType, ad.ref_id AS RefId,
                    ad.ref_no AS RefNo, ad.title AS Title, ad.amount AS Amount,
                    ad.status AS Status, ad.current_seq AS CurrentSeq, ad.total_lines AS TotalLines,
-                   ad.requester_id AS RequesterId, ad.requester_name AS RequesterName,
+                   ad.requester_id AS RequesterId, {RequesterNameColumn},
                    ad.requested_at AS RequestedAt, ad.completed_at AS CompletedAt, ad.memo AS Memo,
                    (SELECT l.approver_name FROM approval_doc_lines l
                      WHERE l.tenant_id = ad.tenant_id AND l.doc_type = ad.doc_type AND l.seq_no = ad.current_seq

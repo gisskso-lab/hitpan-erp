@@ -112,6 +112,15 @@ public static class ApprovalTriggerHelper
             cancellationToken: ct));
     }
 
+    /// <summary>결재를 올리는 사원의 이름. 결재 문서의 신청자 칸에 적는다(20261230 결함 23).</summary>
+    internal static async Task<string> RequesterNameAsync(IDbConnection db, string tenantId, string employeeId, CancellationToken ct)
+    {
+        var name = await db.QueryFirstOrDefaultAsync<string?>(new CommandDefinition(
+            "SELECT emp_name FROM employees WHERE tenant_id = @TenantId AND employee_id = @EmployeeId",
+            new { TenantId = tenantId, EmployeeId = employeeId }, cancellationToken: ct)).ConfigureAwait(false);
+        return string.IsNullOrWhiteSpace(name) ? "직원" : name;
+    }
+
     /// <summary>결재 설정 ON이고 기준금액 이상이면 결재 문서 자동 생성</summary>
     /// <param name="notifier">
     /// 작(2026-08-13) 단계2: 결재가 만들어지면 <b>첫 결재자에게 알린다</b>.

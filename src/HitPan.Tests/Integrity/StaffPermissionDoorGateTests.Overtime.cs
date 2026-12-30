@@ -30,7 +30,7 @@ public sealed partial class StaffPermissionDoorGateTests
         svc.Setup(s => s.CreateOvertimeAsync(It.IsAny<CreateOvertimeRequest>(), Tenant, "e-1", It.IsAny<CancellationToken>())).ThrowsAsync(new InvalidOperationException(same));
         svc.Setup(s => s.ApproveOvertimeAsync("o-1", Tenant, "approved", It.IsAny<CancellationToken>(), It.IsAny<string?>(), It.IsAny<string?>())).ThrowsAsync(new InvalidOperationException(closed));
         var create = await Hr(svc, "none", "e-1").CreateOvertime(new CreateOvertimeRequest(), default);
-        var approve = await Hr(svc, "owner", "e-1").ApproveOvertime("o-1", new(), default);
+        var approve = await Hr(svc, "owner", "e-1").ApproveOvertime("o-1", new(), ApprovalResultMessageTests.Silent(), default);
         Assert.Equal((400, same, 400, closed), (StatusOf(create), MessageOf(create), StatusOf(approve), MessageOf(approve)));
 
         using var http = new HttpClient(new CannedAnswer(400, System.Text.Json.JsonSerializer.Serialize(new { message = closed }))) { BaseAddress = new Uri("http://localhost/") };

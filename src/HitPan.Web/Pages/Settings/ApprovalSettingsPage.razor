@@ -150,7 +150,7 @@ else
                     <MudTd>
                         <MudAutocomplete T="EmployeeListItemModel" Label="위임자"
                             Value="GetEmployee(context.DelegateId)"
-                            ValueChanged="@(e => OnDelegateChanged(context, e))"
+                            ValueChanged="@(e => OnDelegateChanged(context, e))" Clearable="true"
                             SearchFunc="SearchEmployee" ToStringFunc="@(e => e?.EmpName ?? "")"
                             Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" />
                     </MudTd>
@@ -403,8 +403,7 @@ else
     {
         if (emp is null)
         {
-            line.DelegateId = null;
-            line.DelegateName = null;
+            line.ClearDelegate();
             RecomputePermissionLost();   // 지웠으면 그 경고도 사라져야 한다
             return;
         }
@@ -416,13 +415,15 @@ else
     private async Task SaveLinesAsync()
     {
         if (_editingDocType is null) return;
-        var ok = await ApprovalSvc.SaveLinesAsync(new SaveApprovalLinesModel
+        // 결함 28 — 위임결재자 없이 날짜만 고른 줄은 날짜도 비운다. 화면과 저장된 값이 같아야 한다.
+        foreach (var line in _lines.Where(l => string.IsNullOrEmpty(l.DelegateId))) line.ClearDelegate();
+        var error = await ApprovalSvc.SaveLinesAsync(new SaveApprovalLinesModel
         {
             DocType = _editingDocType,
             Lines = _lines
         });
-        if (ok) Snackbar.Add("결재라인 저장됨", Severity.Success);
-        else Snackbar.Add("저장 실패", Severity.Error);
+        if (error is null) Snackbar.Add("결재라인 저장됨", Severity.Success);
+        else Snackbar.Add(error, Severity.Error);   // 결함 19 — 왜 안 됐는지 그대로 보인다
     }
 
     private EmployeeListItemModel? GetEmployee(string? id)

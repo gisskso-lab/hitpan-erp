@@ -1,5 +1,6 @@
 using HitPan.API.Authorization;
 using HitPan.API.Security;
+using HitPan.API.Services;
 using HitPan.Application.DTOs.Employee;
 using HitPan.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
@@ -109,7 +110,8 @@ public sealed class LeaveRequestController : ControllerBase
 
     [HttpPost("{id}/approve")]
     [Authorize(Policy = "TenantAdminOnly")]
-    public async Task<IActionResult> Approve(string id, [FromBody] ApproveLeaveRequest request, CancellationToken ct)
+    public async Task<IActionResult> Approve(string id, [FromBody] ApproveLeaveRequest request,
+        [FromServices] ApprovalResultNotifier resultNotifier, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
         if (string.IsNullOrEmpty(tenantId))
@@ -128,12 +130,14 @@ public sealed class LeaveRequestController : ControllerBase
         {
             return Conflict(new { error = "이미 처리되었거나 존재하지 않는 연차 신청입니다." });
         }
+        await resultNotifier.NotifyAsync(tenantId, "leave", id, approverId, approved: true, ct).ConfigureAwait(false);   // 결함 22
         return Ok();
     }
 
     [HttpPost("{id}/reject")]
     [Authorize(Policy = "TenantAdminOnly")]
-    public async Task<IActionResult> Reject(string id, [FromBody] ApproveLeaveRequest request, CancellationToken ct)
+    public async Task<IActionResult> Reject(string id, [FromBody] ApproveLeaveRequest request,
+        [FromServices] ApprovalResultNotifier resultNotifier, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
         if (string.IsNullOrEmpty(tenantId))
@@ -151,6 +155,7 @@ public sealed class LeaveRequestController : ControllerBase
         {
             return Conflict(new { error = "이미 처리되었거나 존재하지 않는 연차 신청입니다." });
         }
+        await resultNotifier.NotifyAsync(tenantId, "leave", id, approverId, approved: false, ct).ConfigureAwait(false);   // 결함 22
         return Ok();
     }
 
