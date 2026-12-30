@@ -44,10 +44,19 @@ public sealed class ApprovalService(HttpClient http, ILogger<ApprovalService> lo
         catch (Exception ex) { logger.LogWarning(ex, "GetLinesAsync failed docType={DocType}", docType); return new(); }
     }
 
-    public async Task<bool> SaveLinesAsync(SaveApprovalLinesModel model, CancellationToken ct = default)
+    /// <summary>결재선을 저장한다. 성공이면 null, 실패면 화면에 그대로 보일 까닭을 돌려준다(20261230 결함 19).</summary>
+    public async Task<string?> SaveLinesAsync(SaveApprovalLinesModel model, CancellationToken ct = default)
     {
-        try { using var r = await http.PostAsJsonAsync("api/approval/lines", model, ct); return r.IsSuccessStatusCode; }
-        catch (Exception ex) { logger.LogWarning(ex, "SaveLinesAsync failed"); return false; }
+        try
+        {
+            using var r = await http.PostAsJsonAsync("api/approval/lines", model, ct);
+            return r.IsSuccessStatusCode ? null : ApiErrorText.Extract(await r.Content.ReadAsStringAsync(ct), (int)r.StatusCode);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "결재선 저장 실패 docType={DocType}", model.DocType);
+            return ApiErrorText.SaveConnectionText;
+        }
     }
 
     // ── 결재 문서 ──

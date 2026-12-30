@@ -362,8 +362,15 @@ public class ApprovalService : IApprovalService
 
             var invalid = ids.Where(id => !validIds.Contains(id)).ToList();
             if (invalid.Count > 0)
+            {
+                // 20261230 결함 19 — 이 글이 화면에 그대로 보인다. 사원 번호가 아니라 이름으로 알린다.
+                var gone = (await _db.QueryAsync<string>(new CommandDefinition(
+                    "SELECT emp_name FROM employees WHERE tenant_id = @TenantId AND employee_id IN @Ids ORDER BY emp_name",
+                    new { TenantId = tenantId, Ids = invalid }, cancellationToken: ct))).ToList();
+                if (gone.Count < invalid.Count) gone.Add($"사원 목록에 없는 사람 {invalid.Count - gone.Count}명");
                 throw new InvalidOperationException(
-                    $"결재자/위임자로 지정할 수 없는 사원이 있습니다(미존재 또는 퇴직): {string.Join(", ", invalid)}");
+                    $"퇴사했거나 사원 목록에 없는 사람은 결재자·위임자로 지정할 수 없습니다: {string.Join(", ", gone)}. 다른 분으로 바꾼 뒤 저장해 주세요.");
+            }
 
             // ── 작20260822작1 G1-[B] 서버측 검사 ([3-V] 동시검증 적발) ──
             //

@@ -94,6 +94,8 @@ public sealed class EmployeeService : IEmployeeService
                    WHEN ua.is_parent = 1 THEN 'owner'
                    WHEN ua.is_active = 1 THEN 'active'
                    ELSE 'suspended' END AS AccountStatus,
+              -- 20261230 결함 19 — 대표인가. 위 u(살아 있는 계정)로 본다. 결재가 대표를 가리는 판정(ExpenseApproverGuard)과 같은 조건이다.
+              COALESCE(u.is_parent, 0) AS IsParentAccount,
               -- 퇴사 판별(C-1) — MDB 이관 퇴사자(is_active=1 · is_resigned=1)도 퇴사. [계정 만들기] 금지에만 쓴다.
               --   [3-V] P3-11 — MDB 이관은 SW_OUT(is_resigned)·SW_OUTDT(resign_date)를 따로 옮긴다(MdbMigrationService:1918-1919)
               --   ⇒ 퇴사일만 찬 사원이 있을 수 있다. 지난 퇴사일이면 퇴사로 본다(앞날 퇴사일 = 예정 · 아직 재직).
