@@ -41,7 +41,7 @@ public sealed partial class ApprovalLinkDbTests
             Assert.Equal($"{LastMonth.Year}년 {LastMonth.Month}월 근태 마감 (지각 1건 · 결근 1건)", doc.Title);
             Assert.Equal(new[] { $"마감할 달={LastMonth.Year}년 {LastMonth.Month}월", "지각=1건", "결근=1건" },
                 (await ApprovalContentReader.ReadAsync(db, w.T, doc.DocType, closingId, default)).Select(c => $"{c.Name}={c.Value}"));
-            Assert.True((await Assert.ThrowsAsync<InvalidOperationException>(() => Closing(db).SubmitAsync(w.T, Ym(LastMonth), w.Other))).Message.Contains("이미 올린"));
+            Assert.Contains("이미 올린", (await Assert.ThrowsAsync<InvalidOperationException>(() => Closing(db).SubmitAsync(w.T, Ym(LastMonth), w.Other))).Message);
 
             await ProcessAsync(db, w, approvalId, w.Boss, "approved");
             Assert.Equal("pending", (await SeenAsync(w.Other)).Status);
