@@ -93,7 +93,7 @@
             <MudTd Style="text-align:right">@context.VatAmount.ToString("N0")</MudTd>
             <MudTd>@context.PaymentMethodText</MudTd>
             <MudTd>
-                <HitPan.Web.Components.Common.ReceiptCell Source="@context.Source" ExpenseId="@context.ExpenseId" HasReceipt="@context.HasReceipt" OldMark="@context.ReceiptYn"
+                <HitPan.Web.Components.Common.ReceiptCell Source="@context.Source" ExpenseId="@context.ExpenseId" HasReceipt="@context.HasReceipt" OldMark="@context.ReceiptYn" Locked="@context.ReceiptLocked"
                              CanChange="@(context.Source == "acc" && context.ApprovalStatus == "pending" && (_actions.Update || context.IsRegistrant))" OnChanged="ReloadAsync" />
             </MudTd>
             <MudTd>

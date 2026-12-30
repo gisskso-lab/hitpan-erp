@@ -120,6 +120,8 @@ public class ExpenseModel
     public bool ReceiptYn { get; set; }
     /// <summary>영수증 파일이 실제로 있는가.</summary>
     public bool HasReceipt { get; set; }
+    /// <summary>한 단계라도 승인돼 영수증을 못 바꾸는가(서버가 내려준다).</summary>
+    public bool ReceiptLocked { get; set; }
     /// <summary>acc = 회계 경비, hr = 직원 경비 신청.</summary>
     public string Source { get; set; } = string.Empty;
     /// <summary>이 회계 경비를 등록한 본인인가(서버가 내려준다).</summary>

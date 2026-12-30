@@ -409,7 +409,7 @@ public class FinanceService : IFinanceService
         if (limit <= 0 || limit > 5000) limit = 500;
 
         // 경리 직접 등록 경비
-        var sql1 = """
+        var sql1 = $"""
             SELECT e.expense_id AS ExpenseId, e.expense_date AS ExpenseDate,
                    e.employee_id AS EmployeeId, emp.emp_name AS EmployeeName,
                    e.category AS Category, e.description AS Description,
@@ -417,6 +417,7 @@ public class FinanceService : IFinanceService
                    e.payment_method AS PaymentMethod, e.receipt_yn AS ReceiptYn,
                    EXISTS (SELECT 1 FROM expense_receipts f
                       WHERE f.tenant_id = e.tenant_id AND f.source = 'acc' AND f.expense_id = e.expense_id) AS HasReceipt, 'acc' AS Source,
+                   {ExpenseReceiptService.LockedSql("e", "expense_id")} AS ReceiptLocked,
                    (@Viewer <> '' AND COALESCE(e.created_by, e.employee_id) = @Viewer) AS IsRegistrant,
                    e.approval_status AS ApprovalStatus, e.memo AS Memo,
                    (e.approval_status = 'pending' AND EXISTS (SELECT 1 FROM approval_documents d
@@ -429,7 +430,7 @@ public class FinanceService : IFinanceService
         if (to.HasValue) sql1 += " AND e.expense_date <= @To";
 
         // HR 경비신청 데이터도 포함
-        var sql2 = """
+        var sql2 = $"""
             SELECT r.request_id AS ExpenseId, r.request_date AS ExpenseDate,
                    r.employee_id AS EmployeeId, emp.emp_name AS EmployeeName,
                    r.category AS Category, r.description AS Description,
@@ -437,6 +438,7 @@ public class FinanceService : IFinanceService
                    'personal' AS PaymentMethod, 0 AS ReceiptYn,
                    EXISTS (SELECT 1 FROM expense_receipts f
                       WHERE f.tenant_id = r.tenant_id AND f.source = 'hr' AND f.expense_id = r.request_id) AS HasReceipt, 'hr' AS Source,
+                   {ExpenseReceiptService.LockedSql("r", "request_id")} AS ReceiptLocked,
                    0 AS IsRegistrant,
                    r.status AS ApprovalStatus, '경비신청' AS Memo,
                    (r.status = 'pending' AND EXISTS (SELECT 1 FROM approval_documents d

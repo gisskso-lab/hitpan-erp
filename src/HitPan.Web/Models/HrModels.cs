@@ -104,6 +104,8 @@ public class HrExpenseModel
     public string? RejectReason { get; set; }
     /// <summary>영수증 파일이 실제로 있는가.</summary>
     public bool HasReceipt { get; set; }
+    /// <summary>한 단계라도 승인돼 영수증을 못 바꾸는가(서버가 내려준다).</summary>
+    public bool ReceiptLocked { get; set; }
 }
 
 public class CreateHrExpenseModel
