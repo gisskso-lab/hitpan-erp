@@ -242,7 +242,7 @@ public sealed class TaxInvoiceService : ITaxInvoiceService
     {
         // 20261229 결함 34 — 원 거래명세서 없이 받은 반품의 마이너스 계산서도 보인다(안 보이면 취소할 자리가 없다).
         //   거래명세서가 없는 옛 가져온 계산서는 전처럼 안 보인다.
-        var sql = """
+        var sql = $"""
             SELECT ti.invoice_id  AS InvoiceId,
                    COALESCE(ti.delivery_id, '') AS DeliveryId,
                    COALESCE(sd.delivery_no, '') AS DeliveryNo,
@@ -255,7 +255,10 @@ public sealed class TaxInvoiceService : ITaxInvoiceService
                    ti.status       AS Status,
                    ti.etax_status  AS EtaxStatus,
                    COALESCE(sr.return_date, sd.delivery_date, DATE(ti.issued_at)) AS WrittenDate,   -- D9 1번: 작성일 = 거래명세서(반품) 날짜
-                   COALESCE(ti.source_type, '') AS SourceType
+                   COALESCE(ti.source_type, '') AS SourceType,
+                   ti.remark1 AS Remark,
+                   (SELECT o.invoice_no FROM tax_invoices o WHERE o.invoice_id = ti.amendment_of AND o.tenant_id = ti.tenant_id) AS OriginalInvoiceNo,
+                   IF(EXISTS (SELECT 1 FROM tax_invoices s WHERE s.invoice_id = ti.invoice_id AND {TaxInvoiceCancelStep.SentCondition}), 1, 0) AS Sent
               FROM tax_invoices ti
               LEFT JOIN sales_deliveries sd ON sd.delivery_id = ti.delivery_id
               LEFT JOIN sales_returns sr

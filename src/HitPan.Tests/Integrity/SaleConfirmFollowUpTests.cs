@@ -161,6 +161,25 @@ public sealed partial class SaleConfirmFollowUpTests
         Assert.Contains("TaxInvoiceCancelText.Confirm(item.ApprovalNumber, item.IsCreditNote)", page);
     }
 
+    [Fact(DisplayName = "결함 44 발행이력 화면(글자만 봄) — 공급가 · 부가세 · 합계 · 비고 칸이 있고, 보낸 계산서에는 [취소]가 없고, 개발 글이 없고, 읽는 이름이 서버의 것과 같음")]
+    public void HistoryPage_AmountsAndNoDevText()
+    {
+        var page = SourceText.StripComments(TestSource.Read("src", "HitPan.Web", "Pages", "Sales", "TaxInvoiceHistoryPage.razor"));
+        foreach (var head in new[] { "계산서번호", "공급가", "부가세", "합계", "비고" }) Assert.Contains($">{head}</MudTh>", page);
+        Assert.Matches(@"@context\.SupplyAmount[\s\S]*?@context\.VatAmount[\s\S]*?@context\.TotalAmount[\s\S]*?@context\.Remark", page);
+        Assert.Matches(@"_invoice\.Actions\.Delete[^{]*&& !context\.Sent\)\s*\{\s*<MudButton[^>]*OnCancelClick", page.Replace("@(() => ", ""));
+        Assert.Contains("TaxInvoiceDetailDialog>(", page);
+        foreach (var bad in new[] { "W3", "방식 A", "승인번호", ">공급자<", "재발행", "ex.Message" }) Assert.DoesNotContain(bad, page);
+
+        // 이름이 하나라도 어긋나면 그 칸이 늘 비어 보인다.
+        var server = typeof(HitPan.Contracts.Sales.TaxInvoiceListItem).GetProperties().Select(p => char.ToLowerInvariant(p.Name[0]) + p.Name[1..]).ToHashSet();
+        var read = System.Text.RegularExpressions.Regex.Matches(page, @"JsonPropertyName\(""(\w+)""\)").Select(m => m.Groups[1].Value).ToList();
+        Assert.Contains("remark", read);
+        Assert.Contains("originalInvoiceNo", read);
+        Assert.Contains("sent", read);
+        Assert.All(read, name => Assert.Contains(name, server));
+    }
+
     [Fact(DisplayName = "결함 34 화면 서비스 — 반품 번호와 받은 열쇠를 그대로 보내고, 거절되면 서버의 글을 보여 줌")]
     public async Task IssueCreditNote_SendsKey()
     {

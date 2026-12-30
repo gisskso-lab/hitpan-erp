@@ -1,0 +1,26 @@
+@* 20261230 결함 44 — 발행이력의 [상세]. 목록이 이미 받은 줄을 그대로 보인다(서버를 다시 부르지 않는다). *@
+<MudDialog>
+    <DialogContent>
+        <MudSimpleTable Dense="true" Elevation="0">
+            <tbody>
+                @foreach (var (name, value) in Rows)
+                {
+                    <tr>
+                        <td style="width:120px"><MudText Typo="Typo.body2" Color="Color.Secondary">@name</MudText></td>
+                        <td><MudText Typo="Typo.body2">@value</MudText></td>
+                    </tr>
+                }
+            </tbody>
+        </MudSimpleTable>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@(() => MudDialog.Close())">닫기</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    /// <summary>이름과 값. 비어 있는 것은 부르는 쪽이 뺀다.</summary>
+    [Parameter] public IReadOnlyList<(string Name, string Value)> Rows { get; set; } = Array.Empty<(string, string)>();
+}
