@@ -344,6 +344,16 @@ public class ApprovalService : IApprovalService
     {
         await EnsureOpenAsync(ct);
 
+        // 20261231 — 결재자를 안 고른 줄은 문서가 그 차례에서 멈추고, 기간이 없는 위임은 걸리지 않는다. 저장하지 않고 몇 번째 줄인지 알린다.
+        // 이미 저장된 옛 줄은 고치지 않는다. 화면에서 다시 저장할 때 여기서 걸린다.
+        foreach (var (line, no) in request.Lines.OrderBy(l => l.SeqNo).Select((l, i) => (l, i + 1)))
+        {
+            if (string.IsNullOrWhiteSpace(line.ApproverId))
+                throw new InvalidOperationException($"{no}번째 줄의 결재자를 고르지 않았습니다. 결재자를 고르거나 그 줄을 지운 뒤 저장해 주세요.");
+            if (!string.IsNullOrWhiteSpace(line.DelegateId) && (line.DelegateStart is null || line.DelegateEnd is null))
+                throw new InvalidOperationException($"{no}번째 줄에 대신 결재할 사람은 있는데 기간이 없습니다. 위임시작일과 위임종료일을 넣어 주세요.");
+        }
+
         // P1-7 봉합(2026-06-20): 결재자 유효성 검증. 종전엔 존재하지 않거나 퇴직한 사원도
         // 결재자/위임자로 설정 가능해, 결재 진행 시 "현재 결재자 없음"으로 막혔다. 저장 전에
         // 모든 결재자·위임자 ID 가 활성 사원인지 확인한다.
