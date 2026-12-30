@@ -308,21 +308,48 @@ public static class PayrollStatusLabels
         => string.IsNullOrWhiteSpace(code) ? "" : (Map.TryGetValue(code, out var v) ? v : code);
 }
 
-/// <summary>퇴직금 지급 방식 이름표. 회사가 고른다 — 우리가 판정하지 않는다.</summary>
+/// <summary>퇴직금 지급 방식 두 가지. 퇴직금 한 건마다 회사가 고른다. 장부에 적을지는 여기서만 정한다.</summary>
 public static class SeverancePayTypeLabels
 {
+    /// <summary>자사관리 — 회사 통장에서 나간 돈(IRP 계좌로 보낸 것 포함). 확정하면 회계장부에 적는다.</summary>
+    public const string Company = "direct";
+
+    /// <summary>운용기관관리 — 퇴직연금 운용기관이 준 돈. 기록만 하고 회계장부에 적지 않는다.</summary>
+    public const string Fund = "fund";
+
+    /// <summary>운용기관관리로 보는 값 전부(옛 값 포함). 조회문의 <c>IN (…)</c> 에 쓴다. 모르는 값은 여기 없으므로 회사가 낸 돈처럼 센다.</summary>
+    public const string FundValuesSql = "'fund', 'db', 'dc'";
+
+    /// <summary>고를 수 있는 둘.</summary>
     private static readonly Dictionary<string, string> Map = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["direct"] = "회사 직접지급",
-        ["db"] = "퇴직연금 DB형",
-        ["dc"] = "퇴직연금 DC형",
-        ["irp"] = "IRP 계좌",
+        ["direct"] = "자사관리",
+        ["fund"] = "운용기관관리",
+    };
+
+    /// <summary>옛 값이 지금의 어느 방식인가. 저장된 옛 값은 고치지 않고 읽을 때만 잇는다.</summary>
+    private static readonly Dictionary<string, string> Old = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["irp"] = Company,
+        ["db"] = Fund,
+        ["dc"] = Fund,
     };
 
     public static IReadOnlyDictionary<string, string> All => Map;
 
+    /// <summary>지금의 두 값 가운데 하나로 바꾼다. 모르는 값 · 빈 값이면 null.</summary>
+    public static string? Normalize(string? code)
+        => string.IsNullOrWhiteSpace(code) ? null
+            : Old.TryGetValue(code, out var now) ? now
+            : string.Equals(code, Fund, StringComparison.OrdinalIgnoreCase) ? Fund
+            : string.Equals(code, Company, StringComparison.OrdinalIgnoreCase) ? Company : null;
+
+    /// <summary>회사가 낸 돈인가(= 회계장부에 적는가). 모르는 값 · 빈 값이면 null 이고, 어느 쪽으로도 보지 않는다.</summary>
+    public static bool? IsCompanyPaid(string? code) => Normalize(code) switch { Company => true, Fund => false, _ => null };
+
+    /// <summary>모르는 값은 그대로 돌려준다 — 뭉개면 잘못된 값이 정상으로 보인다.</summary>
     public static string Of(string? code)
-        => string.IsNullOrWhiteSpace(code) ? "" : (Map.TryGetValue(code, out var v) ? v : code);
+        => string.IsNullOrWhiteSpace(code) ? "" : (Map.TryGetValue(Normalize(code) ?? code, out var v) ? v : code);
 }
 
 /// <summary>급여 항목 구분 이름표.</summary>

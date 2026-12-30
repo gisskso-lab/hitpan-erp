@@ -1513,9 +1513,10 @@ public class FinanceService : IFinanceService
               (SELECT COUNT(*) FROM overtime o
                 WHERE o.tenant_id = @T AND o.status = 'approved' AND o.amount > 0
                   AND {Within("o.work_date")} AND {Missing("overtime", "o.overtime_id")}) AS Overtime,
-              -- 20261230 결함 65 — 확정한 퇴직금(0원은 적을 것이 없다).
+              -- 20261230 결함 65 — 확정한 퇴직금(0원은 적을 것이 없다). 운용기관관리는 장부에 안 적는 것이 맞아 뺀다.
               (SELECT COUNT(*) FROM severance_payments v
                 WHERE v.tenant_id = @T AND v.status = 'confirmed' AND v.severance_amount > 0
+                  AND v.pay_type NOT IN ({DTOs.Payroll.SeverancePayTypeLabels.FundValuesSql})
                   AND {Within("v.pay_date")} AND {Missing("severance", "v.severance_id")}) AS Severance
             """;
         return _db.QuerySingleAsync<UnpostedCounts>(new CommandDefinition(

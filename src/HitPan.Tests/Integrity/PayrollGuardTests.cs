@@ -561,10 +561,15 @@ public sealed class PayrollGuardTests
             Assert.Contains($"[\"{t}\"]", webModel);
         }
 
-        foreach (var p in new[] { "direct", "db", "dc", "irp" })
+        // 퇴직금 지급 방식 — 고르는 것은 둘뿐이고, 옛 값도 같은 이름으로 읽는다. 글자가 아니라 두 벌의 답을 견준다.
+        Assert.Equal(new[] { "direct=자사관리", "fund=운용기관관리" },
+            HitPan.Application.DTOs.Payroll.SeverancePayTypeLabels.All.Select(p => $"{p.Key}={p.Value}"));
+        Assert.Equal(HitPan.Application.DTOs.Payroll.SeverancePayTypeLabels.All, HitPan.Web.Models.SeverancePayTypeLabels.All);
+        foreach (var p in new[] { "direct", "fund", "irp", "db", "dc", "FUND", "", "모름", null })
         {
-            Assert.Contains($"\"{p}\"", appDto);
-            Assert.Contains($"[\"{p}\"]", webModel);
+            Assert.Equal(HitPan.Application.DTOs.Payroll.SeverancePayTypeLabels.Of(p), HitPan.Web.Models.SeverancePayTypeLabels.Of(p));
+            Assert.Equal(HitPan.Application.DTOs.Payroll.SeverancePayTypeLabels.IsCompanyPaid(p), HitPan.Web.Models.SeverancePayTypeLabels.IsCompanyPaid(p));
+            Assert.Equal(HitPan.Application.DTOs.Payroll.SeverancePayTypeLabels.Normalize(p), HitPan.Web.Models.SeverancePayTypeLabels.Normalize(p));
         }
 
         // 모르는 값은 그대로 보여준다 — 뭉개면 잘못된 값이 정상으로 보인다.
