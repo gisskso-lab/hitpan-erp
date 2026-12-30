@@ -504,13 +504,13 @@ public partial class EmployeePage : ComponentBase
             return;
         }
 
-        var ok = await PermSvc.SaveAsync(new SavePermissionsModel
+        var (ok, message) = await PermSvc.SaveAsync(new SavePermissionsModel
         {
             UserId = _selectedPermUser.UserId,
             Permissions = _selectedPermUser.Permissions
         }).ConfigureAwait(false);
 
-        Snackbar.Add(ok ? "권한이 저장되었습니다." : "권한 저장 실패.", ok ? Severity.Success : Severity.Error);
+        Snackbar.Add(ok ? "권한이 저장되었습니다." : message ?? "권한 저장 실패.", ok ? Severity.Success : Severity.Error);
     }
 
     private void ToggleLeaveForm()

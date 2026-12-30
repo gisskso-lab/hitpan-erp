@@ -543,6 +543,7 @@ public sealed class StaffPermissionViewGateTests
                 return Table(["EmployeeId", "UserId", "EmpName", "EmpNo", "Position", "Role"], typeof(string),
                     [[key, key, "시험 직원", "E-1", DBNull.Value, "User"]]);
             }
+            if (sql.Contains("FROM users", StringComparison.Ordinal)) return Table(["n"], typeof(int), []);   // 없어진 계정이 아니다
             if (!sql.Contains("FROM user_permissions", StringComparison.Ordinal)) throw new NotSupportedException(sql);
 
             var mine = _rows.Where(r => r.Key.Tenant == (string)arg("TenantId")! && r.Key.User == (string)arg("UserId")!).Select(r => r.Value);

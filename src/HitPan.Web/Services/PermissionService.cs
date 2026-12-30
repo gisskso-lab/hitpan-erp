@@ -44,19 +44,22 @@ public sealed class PermissionService(HttpClient http, ILogger<PermissionService
         }
     }
 
-    public async Task<bool> SaveAsync(SavePermissionsModel model, CancellationToken ct = default)
+    /// <summary>권한을 저장한다. 안 되면 서버가 알려 준 까닭을 함께 돌려준다.</summary>
+    public async Task<(bool Ok, string? Message)> SaveAsync(SavePermissionsModel model, CancellationToken ct = default)
     {
         try
         {
             using var res = await http
                 .PostAsJsonAsync("api/permissions", model, ct)
                 .ConfigureAwait(false);
-            return res.IsSuccessStatusCode;
+            return res.IsSuccessStatusCode
+                ? (true, null)
+                : (false, ApiErrorText.Extract(await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false), (int)res.StatusCode));
         }
         catch (Exception ex)
         {
             logger.LogWarning(ex, "권한 저장 실패 (userId={UserId})", model.UserId);
-            return false;
+            return (false, ApiErrorText.ServerUnreachableText);
         }
     }
 }
