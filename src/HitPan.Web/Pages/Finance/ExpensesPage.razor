@@ -47,8 +47,8 @@
                 <MudSelectItem Value="@("personal")">개인카드</MudSelectItem>
             </MudSelect>
         </MudItem>
-        @* 결함 71 — 회계 경비의 영수증은 「회계」 수정 권한이 있어야 올린다(서버와 같은 권한) *@
-        <MudItem xs="12" md="2"><HitPan.Web.Components.Common.ReceiptPicker @bind-Value="_receipt" Visible="@_actions.Update" /></MudItem>
+        @* 결함 71 — 회계 경비의 영수증은 등록하는 본인이 함께 올린다(서버와 같은 판정) *@
+        <MudItem xs="12" md="2"><HitPan.Web.Components.Common.ReceiptPicker @bind-Value="_receipt" Visible="@_actions.Create" /></MudItem>
         <MudItem xs="12" md="2">
             <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Class="mt-1" FullWidth="true">등록</MudButton>
         </MudItem>
@@ -94,7 +94,7 @@
             <MudTd>@context.PaymentMethod</MudTd>
             <MudTd>
                 <HitPan.Web.Components.Common.ReceiptCell Source="@context.Source" ExpenseId="@context.ExpenseId" HasReceipt="@context.HasReceipt" OldMark="@context.ReceiptYn"
-                             CanChange="@(context.Source == "acc" && context.ApprovalStatus == "pending" && _actions.Update)" OnChanged="ReloadAsync" />
+                             CanChange="@(context.Source == "acc" && context.ApprovalStatus == "pending" && (_actions.Update || context.IsRegistrant))" OnChanged="ReloadAsync" />
             </MudTd>
             <MudTd>
                 @* 결함 15 — 승인 · 반려는 「회계」 수정이 있는 분에게만. 없으면 상태만 보인다. *@

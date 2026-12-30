@@ -1390,8 +1390,12 @@ public class ApprovalService : IApprovalService
             new { TenantId = tenantId, EmployeeId = employeeId }, cancellationToken: ct)) > 0;
 
     /// <summary>대표가 준 「직권 결재」 권한이 있는가(20261229 결함 20 · 권한 확인).</summary>
-    private async Task<bool> HasOverridePermissionAsync(string tenantId, string employeeId, CancellationToken ct)
-        => await _db.ExecuteScalarAsync<int>(new CommandDefinition(
+    private Task<bool> HasOverridePermissionAsync(string tenantId, string employeeId, CancellationToken ct)
+        => HasOverridePermissionAsync(_db, tenantId, employeeId, ct);
+
+    /// <summary>같은 판정. 영수증 보기도 이것을 쓴다.</summary>
+    internal static async Task<bool> HasOverridePermissionAsync(IDbConnection db, string tenantId, string employeeId, CancellationToken ct)
+        => await db.ExecuteScalarAsync<int>(new CommandDefinition(
             """
             SELECT COUNT(*)
               FROM employees e

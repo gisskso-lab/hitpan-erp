@@ -123,6 +123,8 @@ public class ExpenseDto : IApprovalRow
     public bool HasReceipt { get; set; }
     /// <summary>어느 경비 표의 줄인가. <c>acc</c> = 회계 경비, <c>hr</c> = 직원 경비 신청.</summary>
     public string Source { get; set; } = string.Empty;
+    /// <summary>보는 사람이 이 회계 경비를 등록한 본인인가. 본인은 대기일 때 영수증을 올리고 바꾼다.</summary>
+    public bool IsRegistrant { get; set; }
     public string ApprovalStatus { get; set; } = string.Empty;
     public string? Memo { get; set; }
     /// <summary>대기 중인 결재 문서가 걸려 있는가. 참이면 대표가 아닌 사람은 결재관리에서 처리한다.</summary>
