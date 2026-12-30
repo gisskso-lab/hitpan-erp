@@ -457,7 +457,12 @@ public sealed class ChatService : IChatService
             new { tenantId, ids = new[] { actorEmployeeId, targetEmployeeId } },
             cancellationToken: ct)).ConfigureAwait(false);
 
-        if (accountCount < 2) return;   // 계정 없는 결재자·기안자는 메신저로 못 받는다.
+        if (accountCount < 2)   // 계정 없는 결재자·기안자는 메신저로 못 받는다.
+        {
+            // 「메시지가 안 왔다」는 문의에 답할 근거. 이름과 내용은 적지 않는다(20261231).
+            _logger?.LogInformation("계정이 없는 사원이 있어 결재 메시지를 보내지 않았습니다 — 회사 {TenantId} · 문서 {RefId}", tenantId, refId);
+            return;
+        }
 
         var roomId = await EnsureDirectRoomAsync(tenantId, actorEmployeeId, targetEmployeeId, ct)
             .ConfigureAwait(false);

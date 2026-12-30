@@ -955,7 +955,7 @@ public sealed class EmployeeService : IEmployeeService
 
             tx.Commit();
 
-            await NotifyRecalledAsync(tenantId, employeeId, recalled, ct).ConfigureAwait(false);
+            await NotifyRecalledAsync(tenantId, employeeId, recalled).ConfigureAwait(false);
 
             // 몇 행이 꺼졌는지 돌려준다. 화면이 "계정도 차단했다"고 단정하지 않게 하기 위해서다
             // (검증팀 P1-5 — 계정 없는 사원에게도 차단했다고 안내하던 거짓 표시).
@@ -969,8 +969,9 @@ public sealed class EmployeeService : IEmployeeService
     }
 
     /// <summary>회수된 문서를 올린 사람에게 알린다(결함 24). 퇴사는 이미 저장됐으므로 알림이 실패해도 되돌리지 않는다.</summary>
+    /// <remarks>요청의 취소 표를 받지 않는다. 저장 직후 누른 사람의 연결이 끊겨도 알림은 간다(20261231).</remarks>
     private async Task NotifyRecalledAsync(
-        string tenantId, string resignedId, List<(string RequesterId, string DocType, string Title)> recalled, CancellationToken ct)
+        string tenantId, string resignedId, List<(string RequesterId, string DocType, string Title)> recalled)
     {
         if (_notifier is null) return;
         foreach (var doc in recalled.Where(d => d.RequesterId != resignedId))
@@ -983,7 +984,7 @@ public sealed class EmployeeService : IEmployeeService
                     Title = "결재자가 퇴사해 결재가 회수됐습니다",
                     Body = $"{ApprovalService.GetDocTypeLabel(doc.DocType)} — {doc.Title}. 결재관리에서 [다시 올리기]를 눌러 주세요.",
                     Link = "/approval"
-                }, ct).ConfigureAwait(false);
+                }, CancellationToken.None).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
