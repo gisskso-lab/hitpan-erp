@@ -26,10 +26,12 @@ public sealed class ExpenseReceiptBackupGateDbTests : IClassFixture<LegacyBalanc
         var restored = _fx.DbName + "_back";
         var folder = Directory.CreateTempSubdirectory("hitpan_receipt_").FullName;
         var saved = new Dictionary<string, string?>();
+        var savedPath = Environment.GetEnvironmentVariable("PATH");
         await using var db = new MySqlConnection(_fx.DbConnString());
         await db.OpenAsync();
         try
         {
+            if (!OperatingSystem.IsWindows()) PutWindowsClientNamesOnPath(folder + "/bin", savedPath);
             foreach (var (key, value) in new[]
                      {
                          ("DB_HOST", settings.Server), ("DB_PORT", settings.Port.ToString()), ("DB_NAME", _fx.DbName),
@@ -89,9 +91,26 @@ public sealed class ExpenseReceiptBackupGateDbTests : IClassFixture<LegacyBalanc
         finally
         {
             foreach (var (key, value) in saved) Environment.SetEnvironmentVariable(key, value);
+            Environment.SetEnvironmentVariable("PATH", savedPath);
             await db.ExecuteAsync($"DROP DATABASE IF EXISTS `{restored}`");
             Directory.Delete(folder, recursive: true);
         }
+    }
+
+    /// <summary>제품의 복원은 Windows 의 이름(where · mysql.exe)으로만 실행 파일을 찾는다. 리눅스에서 도는 DB 게이트에서도 제품의 복원 명령줄을 그대로 돌리려고, 같은 이름이 진짜 클라이언트를 가리키게 한다.</summary>
+    private static void PutWindowsClientNamesOnPath(string bin, string? path)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var client = (path ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+            .SelectMany(d => new[] { Path.Combine(d, "mariadb"), Path.Combine(d, "mysql") })
+            .FirstOrDefault(File.Exists);
+        Assert.True(client is not null, "PATH 에 MariaDB 클라이언트가 없어 복원을 잴 수 없다.");
+        Directory.CreateDirectory(bin);
+        var where = Path.Combine(bin, "where");
+        File.WriteAllText(where, "#!/bin/sh\ncommand -v \"$1\"\n");
+        File.SetUnixFileMode(where, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        File.CreateSymbolicLink(Path.Combine(bin, "mysql.exe"), client!);
+        Environment.SetEnvironmentVariable("PATH", bin + Path.PathSeparator + path);
     }
 
     /// <summary>담기 까다로운 것부터. 첫 파일은 모든 글자를 두 배로 늘려 적어야 하는 3MB 라 한 번에 보내는 크기가 가장 크다.</summary>
