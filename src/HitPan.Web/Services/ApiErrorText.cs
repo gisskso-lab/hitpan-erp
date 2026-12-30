@@ -42,6 +42,9 @@ public static class ApiErrorText
     /// </summary>
     public const string ConvertUnknownText = "매입명세서가 만들어졌는지 확인하지 못했습니다. 매입명세서 목록을 먼저 본 뒤 없을 때만 다시 눌러 주세요.";
 
+    /// <summary>20261230 결함 36 — <b>확정</b>이 끊겼을 때 쓰는 글. 이미 확정됐을 수 있으므로 상태부터 보게 한다.</summary>
+    public const string ConfirmUnknownText = "확정되었는지 확인하지 못했습니다. 전표를 다시 열어 확정 전일 때만 다시 눌러 주세요.";
+
     /// <summary>20261230 — <b>삭제</b>가 끊겼을 때 쓰는 글.</summary>
     public const string DeleteUnknownText = "삭제되었는지 확인하지 못했습니다. 목록에 남아 있는지 본 뒤 남아 있을 때만 다시 시도해 주세요.";
 

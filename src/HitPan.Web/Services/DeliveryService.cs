@@ -595,6 +595,31 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
         }
     }
 
+    /// <summary>
+    /// 매입명세서를 확정한다. 실패하면 사람이 읽을 까닭을 돌려준다(20261230 결함 36). 매입 화면과 목록의 하나 · 일괄 확정이 함께 쓴다.
+    /// </summary>
+    public async Task<(bool Success, string? Error)> ConfirmPurchaseReceiptAsync(string receiptId, CancellationToken ct = default)
+    {
+        try
+        {
+            using var content = new StringContent("{}", Encoding.UTF8, "application/json");
+            using var req = new HttpRequestMessage(HttpMethod.Post, $"api/purchase/receipts/{Uri.EscapeDataString(receiptId)}/confirm") { Content = content };
+            // 열쇠는 여기 한 번만 붙인다. 본문 쪽에도 붙이면 서버가 둘을 이어 읽어 길이 제한(64자)을 넘는다.
+            req.Headers.TryAddWithoutValidation("Idempotency-Key", receiptId);
+            using var resp = await http.SendAsync(req, ct);
+            if (resp.IsSuccessStatusCode) return (true, null);
+            var body = await resp.Content.ReadAsStringAsync(ct);
+            return (false, ApiErrorText.MayHaveReachedServer((int)resp.StatusCode)
+                ? ApiErrorText.ConfirmUnknownText
+                : ApiErrorText.Extract(body, (int)resp.StatusCode));
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "매입 확정의 답을 받지 못했습니다");
+            return (false, ApiErrorText.ConfirmUnknownText);
+        }
+    }
+
     /// <summary>발주서를 매입명세서(입고)로 전환한다.</summary>
     public async Task<ConvertToReceiptResponse?> ConvertOrderToReceiptAsync(string poId, CancellationToken ct = default)
     {

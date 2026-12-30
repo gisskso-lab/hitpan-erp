@@ -417,7 +417,8 @@ public partial class PurchaseReceiptPage : ComponentBase
         }
         catch (Exception ex)
         {
-            Snackbar.Add($"매입명세서 저장 실패: {ex.Message}. 저장되지 않았습니다. 다시 시도해주세요.", Severity.Error);
+            LinkLog.LogWarning(ex, "매입명세서 저장의 답을 받지 못했습니다");
+            Snackbar.Add(_isNew ? ApiErrorText.NewSaveUnknownText : ApiErrorText.SaveConnectionText, Severity.Error);
         }
     }
 
@@ -501,7 +502,8 @@ public partial class PurchaseReceiptPage : ComponentBase
             }
             catch (Exception ex)
             {
-                Snackbar.Add($"삭제 중 오류: {ex.Message}", Severity.Error);
+                LinkLog.LogWarning(ex, "매입명세서 삭제의 답을 받지 못했습니다");
+                Snackbar.Add(ApiErrorText.DeleteUnknownText, Severity.Error);
                 return;
             }
         }
@@ -576,7 +578,12 @@ public partial class PurchaseReceiptPage : ComponentBase
             Snackbar.Add("먼저 매입명세서를 저장해주세요.", Severity.Warning);
             return;
         }
-        _isConfirming = true;
+        // 20261230 결함 36 — 확정은 서버에 저장된 줄로 한다. 고친 것이 남아 있으면 먼저 저장하게 한다(반품 확정과 같은 글).
+        if (_hasUnsavedChanges)
+        {
+            Snackbar.Add(ReturnConfirmGuard.UnsavedText, Severity.Warning);
+            return;
+        }
 
         var itemCount = _draft.Lines.Count(x => !x.IsPlaceholder);
         var totalQty = _draft.Lines.Where(x => !x.IsPlaceholder).Sum(x => x.Qty);
@@ -586,30 +593,24 @@ public partial class PurchaseReceiptPage : ComponentBase
             "매입 확정",
             $"공급처: {_draft.SalesCompany}\n문서번호: {_draft.DocumentNumber}\n품목: {itemCount}건 · 수량 {totalQty:N1}\n금액: {totalAmount:N0}원\n\n→ 재고 원장(IN) 기록 + 재고 증가\n→ 거래처 미지급금 증가\n→ 월요약 반영\n\n확정하시겠습니까?",
             yesText: "확정", cancelText: "취소");
-        if (confirm != true) return;
+        if (confirm != true || _isConfirming) return;
 
+        // 확인 창에서 [취소]하면 위에서 끝난다 — 잠금은 여기부터라 다시 누를 수 있다(결함 36).
+        _isConfirming = true;
         try
         {
-            using var content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json");
-            content.Headers.TryAddWithoutValidation("Idempotency-Key", _draft.Id);
-            using var req = new HttpRequestMessage(HttpMethod.Post,
-                $"api/purchase/receipts/{Uri.EscapeDataString(_draft.Id)}/confirm") { Content = content };
-            req.Headers.TryAddWithoutValidation("Idempotency-Key", _draft.Id);
-            using var resp = await Http.SendAsync(req);
-            if (!resp.IsSuccessStatusCode)
+            var (success, error) = await DeliveryService.ConfirmPurchaseReceiptAsync(_draft.Id);
+            if (!success)
             {
-                var body = await resp.Content.ReadAsStringAsync();
-                Snackbar.Add($"확정 실패: {(string.IsNullOrWhiteSpace(body) ? $"HTTP {(int)resp.StatusCode}" : body)}", Severity.Error);
+                Snackbar.Add($"매입을 확정하지 못했습니다. {error}", Severity.Error);
                 return;
             }
 
             _status = "Confirmed";
-            Snackbar.Add("매입 확정 완료 — 재고 반영되었습니다.", Severity.Success);
             RefreshWorkflow();
-        }
-        catch (Exception ex)
-        {
-            Snackbar.Add($"확정 중 오류: {ex.Message}", Severity.Error);
+            Snackbar.Add("매입 확정 완료 — 재고에 반영되었습니다.", Severity.Success);
+            // 확정하면서 서버가 정한 세금 · 상태를 화면에 담는다.
+            await LoadReceiptAsync(_draft.Id, announce: false);
         }
         finally
         {
@@ -682,7 +683,16 @@ public partial class PurchaseReceiptPage : ComponentBase
         var options = new DialogOptions { MaxWidth = MaxWidth.ExtraLarge, FullWidth = true, CloseButton = true };
         var dlg = await DialogService.ShowAsync<PurchaseReceiptList>("매입명세서 목록", options);
         var result = await dlg.Result;
-        if (result is null || result.Canceled) return;
+        if (result is null || result.Canceled)
+        {
+            // 20261230 결함 36 — 목록에서 확정한 것이 지금 연 전표일 수 있다. 고르지 않고 닫아도 다시 읽어 상태와 단추를 맞춘다.
+            if (!_isNew && !_hasUnsavedChanges && _status == "Draft" && !string.IsNullOrWhiteSpace(_draft?.Id))
+            {
+                await LoadReceiptAsync(_draft.Id, announce: false);
+            }
+
+            return;
+        }
 
         var receiptId = result.Data as string;
         if (string.IsNullOrWhiteSpace(receiptId)) return;
