@@ -254,6 +254,9 @@ public sealed partial class StaffPermissionDoorGateTests
     [InlineData("{\"viewMenus\":[],\"menuActions\":{\"PARTNER\":{}}}", false, true)]
     [InlineData("{\"viewMenus\":[],\"menuActions\":{}}", false, true)]
     [InlineData("{\"viewMenus\":null,\"menuActions\":null}", false, false)]
+    // 결함 14 — 한쪽 판정만 못 받은 때도 「없습니다」라고 하지 않는다
+    [InlineData("{\"viewMenus\":[],\"menuActions\":null}", false, false)]
+    [InlineData("{\"viewMenus\":null,\"menuActions\":{}}", false, false)]
     [InlineData(null, false, false)]
     public void 결함97_첫_화면(string? json, bool card, bool nothing)
     {

@@ -16,6 +16,7 @@ public static class MenuDenied
         ["PURCHASE_ORDER"] = "발주서",
         ["PURCHASE"] = "매입명세서",
         ["STOCK"] = "재고현황",
+        ["ACCOUNTING"] = "회계",
         ["PARTNER"] = "업체마스터"
     };
 

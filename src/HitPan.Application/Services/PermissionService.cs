@@ -166,7 +166,7 @@ public class PermissionService : IPermissionService
         var result = new List<UserPermissionDto>();
         foreach (var emp in employees)
         {
-            var permKey = emp.UserId ?? emp.EmployeeId;
+            var permKey = PermKeyOf(emp);
             var dto = await GetByKeyAsync(permKey, tenantId, ct).ConfigureAwait(false);
 
             result.Add(new UserPermissionDto
@@ -209,7 +209,7 @@ public class PermissionService : IPermissionService
             return null;
         }
 
-        var permKey = emp.UserId ?? emp.EmployeeId;
+        var permKey = PermKeyOf(emp);
         var dto = await GetByKeyAsync(permKey, tenantId, ct).ConfigureAwait(false);
 
         return new UserPermissionDto
@@ -220,6 +220,29 @@ public class PermissionService : IPermissionService
             Role = emp.Role,
             Permissions = dto?.Permissions ?? BuildDefaultMenus()
         };
+    }
+
+    /// <summary>권한 줄의 주인 — 계정이 있으면 계정번호, 없으면(빈 글자 포함) 사원번호.</summary>
+    private static string PermKeyOf(EmployeeRow emp) =>
+        string.IsNullOrEmpty(emp.UserId) ? emp.EmployeeId : emp.UserId;
+
+    /// <summary>
+    /// 결함 12 — 저장 직전에 주인을 다시 푼다. 권한 화면을 열어 둔 사이 계정이 생겼으면 화면은 옛 사원번호를 보낸다.
+    /// 사원 줄을 잠가, 계정 만들기(<c>UserService.CreateForEmployeeAsync</c>)와 겹쳐도 어느 한쪽이 먼저 끝난 뒤 이어진다.
+    /// </summary>
+    private async Task<string> ResolveSaveKeyAsync(string key, string tenantId, IDbTransaction tx, CancellationToken ct)
+    {
+        var accountId = await _db.QueryFirstOrDefaultAsync<string?>(new CommandDefinition(
+            """
+            SELECT e.user_id
+            FROM employees e
+            WHERE e.tenant_id = @TenantId
+              AND e.employee_id = @Key
+            FOR UPDATE
+            """,
+            new { TenantId = tenantId, Key = key },
+            transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+        return string.IsNullOrEmpty(accountId) ? key : accountId;
     }
 
     private async Task<UserPermissionDto?> GetByKeyAsync(string permKey, string tenantId, CancellationToken ct)
@@ -289,6 +312,7 @@ public class PermissionService : IPermissionService
 
         // 20261227 DF-E-009-② — 한 번의 저장은 한 거래다. 모든 줄이 저장되거나 하나도 바뀌지 않는다(실패 · 취소면 확정 전에 끝나 되돌아간다).
         using var tx = _db.BeginTransaction();
+        var permKey = await ResolveSaveKeyAsync(dto.UserId, tenantId, tx, ct).ConfigureAwait(false);
 
         foreach (var p in dto.Permissions)
         {
@@ -317,7 +341,7 @@ public class PermissionService : IPermissionService
                 new
                 {
                     TenantId = tenantId,
-                    UserId = dto.UserId,
+                    UserId = permKey,
                     MenuCode = p.MenuCode,
                     CanView = p.CanView ? 1 : 0,
                     CanCreate = p.CanCreate ? 1 : 0,
