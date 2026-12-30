@@ -388,6 +388,12 @@ public class PurchaseService : IPurchaseService
     /// <summary>초안을 처리하려는데 그 사이 다른 사람이 먼저 처리했을 때의 글. 매입 · 판매의 고쳐 저장 · 확정 · 삭제가 같이 쓴다.</summary>
     internal const string DraftTakenMessage = "그 사이 다른 사람이 처리한 전표입니다. 목록에서 다시 열어 주세요.";
 
+    /// <summary>확정한 매입을 지우려 할 때의 글(20261230 결함 45). 매입에는 확정을 되돌리는 단추가 없다.</summary>
+    private const string ReceiptBookedMessage = "이미 확정된 매입입니다. 지우지 말고 [반품전환]으로 되돌리세요.";
+
+    /// <summary>확정한 매입반품을 지우려 할 때 뒤에 붙는 안내. 단추 이름은 반품 처리 화면의 것과 같아야 한다.</summary>
+    private const string ReturnBookedHint = "지우지 말고 [반품취소]로 되돌리세요.";
+
     /// <summary>발주에서 넘어온 줄이 발주에 남은 수량을 넘으면 거절한다. 확정이 「넘게 받기」를 허용하면 여기서도 허용한다.</summary>
     private static async Task EnsureWithinOrderRemainingAsync(
         IDbConnection conn, IDbTransaction tx, string tenantId, IEnumerable<(string? PoItemId, decimal Qty)> lines, CancellationToken ct)
@@ -988,6 +994,15 @@ public class PurchaseService : IPurchaseService
         var poRepo = _unitOfWork.Repository<PurchaseOrder>();
         var poItemRepo = _unitOfWork.Repository<PurchaseOrderItem>();
 
+        // 20261230 결함 35 — 발주 머리를 먼저 잠근다. 같은 발주의 전환 · 확정(ConfirmReceiptAsync)이 한 번에 하나씩만 돌아,
+        //   두 사람이 함께 눌러도 뒤에 온 쪽은 앞에서 만든 매입과 늘어난 받은 수량을 본다. 거절되면 커밋 없이 닫혀 되돌아간다.
+        using var tx = await _unitOfWork.BeginTransactionAsync(ct);
+        var conn = _unitOfWork.GetDbConnection();
+        var dbTx = tx.DbTransaction;
+        await conn.ExecuteScalarAsync<string?>(new CommandDefinition(
+            "SELECT po_id FROM purchase_orders WHERE po_id=@PoId AND tenant_id=@Tid FOR UPDATE",
+            new { PoId = poId, Tid = tenantId }, transaction: dbTx, cancellationToken: ct));
+
         var po = await poRepo.GetByIdAsync(poId)
             ?? throw new InvalidOperationException("발주서를 찾을 수 없습니다.");
 
@@ -1011,23 +1026,24 @@ public class PurchaseService : IPurchaseService
         //      남은 방어는 `receiptItems.Count == 0` 뿐인데 그건 received_qty 가
         //      제대로 올라갔을 때만 듣는다.
         //
-        //   ⇒ **취소분만 빼고 전부 센다.** 살아있는 매입명세서가 하나라도 있으면 막는다.
-        //     번호를 알려준다 — 담당자가 무엇을 정리할지 알아야 한다(사장님 지시).
-        var existingReceiptNo = await _db.QueryFirstOrDefaultAsync<string?>(new CommandDefinition(
+        //   ⇒ (그때는) 취소분만 빼고 전부 세어, 살아있는 매입명세서가 하나라도 있으면 막았다.
+        //
+        // 20261230 결함 35 — 그 막이는 나눠 받기까지 막았다(매3 「100개 발주에 60개 먼저, 40개 나중」).
+        //   확정한 매입은 received_qty 에 이미 들어 있어 아래 남은 수량 셈이 두 번 들어오는 것을 막는다.
+        //   셈에 안 들어간 것은 저장만 한 매입뿐이므로 그것만 막는다(판매 ConvertOrderToDeliveryAsync 와 같은 꼴 · 중복 생성 금지 DC-215).
+        var draftReceiptNo = await conn.QueryFirstOrDefaultAsync<string?>(new CommandDefinition(
             """
             SELECT receipt_no FROM purchase_receipts
              WHERE po_id = @PoId AND tenant_id = @TenantId
-               AND status <> 'cancelled'
+               AND status = 'draft'
              ORDER BY receipt_no
              LIMIT 1
             """,
             new { PoId = poId, TenantId = tenantId },
-            cancellationToken: ct));
-        if (existingReceiptNo is not null)
+            transaction: dbTx, cancellationToken: ct));
+        if (draftReceiptNo is not null)
         {
-            throw new InvalidOperationException(
-                $"이미 매입명세서({existingReceiptNo})가 발행된 발주서입니다. " +
-                "기존 매입명세서를 확인하세요.");
+            throw new InvalidOperationException($"저장만 한 매입({draftReceiptNo})이 있습니다. 먼저 확정하거나 지우세요.");
         }
 
         var items = await poItemRepo.FindAsync(x => x.PoId == poId);
@@ -1051,7 +1067,7 @@ public class PurchaseService : IPurchaseService
             // 자동 매입처리(autoReceive) 로 이미 끝난 PO. 사용자가 발주서 목록에서 또 누른 경우.
             var allClosed = items.Any() && items.All(x => x.OrderedQty - x.ReceivedQty <= 0);
             var msg = allClosed
-                ? "이미 매입이 완료된 발주서입니다. 매입명세서 목록에서 확인해 주세요."
+                ? "다 받은 발주입니다. 매입명세서 목록에서 확인해 주세요."
                 : "전환 가능한 미입고 품목이 없습니다.";
             throw new InvalidOperationException(msg);
         }
@@ -1100,6 +1116,7 @@ public class PurchaseService : IPurchaseService
         };
 
         var receiptId = await CreateReceiptAsync(request, ct);
+        await tx.CommitAsync(ct);
 
         // 생성된 입고 전표의 번호를 조회한다.
         var receiptRepo = _unitOfWork.Repository<PurchaseReceipt>();
@@ -2102,12 +2119,11 @@ public class PurchaseService : IPurchaseService
         if (status is null) throw new InvalidOperationException("반품 문서를 찾을 수 없습니다.");
 
         // 🔴 사장님이 정한 기준: *"반품이 임시확정된 건을 삭제하면?? 그건 반품전표만 삭제지"*
-        //   ⇒ 임시저장(draft)만 지울 수 있다. 확정분은 원장이 움직였으므로 「확정취소」가 정답이다.
+        //   ⇒ 임시저장(draft)만 지울 수 있다. 확정분은 원장이 움직였으므로 [반품취소]가 정답이다.
         if (!string.Equals(status, "draft", StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException(
-                $"「{PurchaseStatusLabels.Return(status)}」 상태의 반품전표는 삭제할 수 없습니다. " +
-                "「확정취소」로 되돌린 뒤 삭제하세요.");
+                $"「{PurchaseStatusLabels.Return(status)}」 상태의 반품전표는 삭제할 수 없습니다. " + ReturnBookedHint);
         }
 
         // 🔴 W1-4 — 원장 가드. 판정 기준은 **원장이 움직였느냐**(사장님).
@@ -2127,8 +2143,7 @@ public class PurchaseService : IPurchaseService
         if (ledgerRows > 0)
         {
             throw new InvalidOperationException(
-                "재고·회계에 이미 반영된 반품전표라 삭제할 수 없습니다. " +
-                "「확정취소」로 되돌린 뒤 삭제하세요.");
+                "재고·회계에 이미 반영된 반품전표라 삭제할 수 없습니다. " + ReturnBookedHint);
         }
 
         await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tenantId, returnDate, ct);   // 결함 60
@@ -2418,8 +2433,8 @@ public class PurchaseService : IPurchaseService
         if (status is null) throw new InvalidOperationException("매입명세서를 찾을 수 없습니다.");
 
         // 🔴 20260915작1 갈래 G (R-B2 · 매입 대응 경로) — 이관 매입명세서는 삭제하지 않는다.
-        //   사슬 검사보다도 먼저 본다 — 이관분은 반품을 정리해도, 확정취소를 해도 지울 수 없으므로
-        //   아래 안내(「반품을 먼저 정리」·「확정취소 후 삭제」)가 막다른 길이 된다. 정정은 새 전표로.
+        //   사슬 검사보다도 먼저 본다 — 이관분은 반품을 정리해도 지울 수 없으므로
+        //   아래 안내(「반품을 먼저 정리」)가 막다른 길이 된다. 정정은 새 전표로.
         //   ⚠️ 매입명세서 수정·확정취소는 서버 경로가 없다(grep 전수 — 개발명세서 §2). 판매만 잠그면 한쪽만 고친 것이다.
         await MigratedDocumentLock.EnsureReceiptEditableAsync(_db, receiptId, tenantId, ct);
 
@@ -2431,7 +2446,7 @@ public class PurchaseService : IPurchaseService
         //
         //   사장님 요구: *"해당 사슬로 인해 삭제가 불가하다고 **메시지를 띄우면** 되"*
         //   ⇒ 둘 다 삭제를 막지만, **알려줘야 할 정보량이 다르다.**
-        //     · "확정이라 안 된다"      → 확정취소만 하면 지울 수 있다
+        //     · "확정이라 안 된다"      → 지우지 않고 [반품전환]으로 되돌린다(결함 45)
         //     · "반품 매반-…가 걸렸다" → 그 반품을 먼저 정리해야 한다 (더 무거운 사실)
         //   담당자가 무엇을 해야 하는지 알려면 **사슬 쪽이 먼저** 나와야 한다.
 
@@ -2465,7 +2480,7 @@ public class PurchaseService : IPurchaseService
         // 사슬이 깨끗할 때에만 상태를 따진다 (위 주석 참조 — 순서가 뒤바뀌면 사유가 가려진다).
         if (!string.Equals(status, "draft", StringComparison.OrdinalIgnoreCase))
         {
-            throw new InvalidOperationException("확정된 매입명세서는 삭제할 수 없습니다. 「확정취소」 후 삭제하세요.");
+            throw new InvalidOperationException(ReceiptBookedMessage);
         }
 
         // 🔴 W1-2 — 원장 가드. draft 인데 원장이 있으면 **그 자체가 이상 상태**다.
@@ -2484,9 +2499,7 @@ public class PurchaseService : IPurchaseService
 
         if (ledgerRows > 0)
         {
-            throw new InvalidOperationException(
-                "재고·회계에 이미 반영된 매입명세서라 삭제할 수 없습니다. " +
-                "「확정취소」로 되돌린 뒤 삭제하세요.");
+            throw new InvalidOperationException(ReceiptBookedMessage);
         }
 
         await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tenantId, receiptDate, ct);   // 20261229 결함 60
