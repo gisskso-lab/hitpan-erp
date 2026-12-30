@@ -557,7 +557,7 @@ public sealed class MasterDeleteGuardGateBomNameTests
         var who = Mock.Of<ICurrentTenant>(w => w.UserId == (staff ?? "대표-1") && w.AccountType == (staff == null ? "tenant_admin" : "tenant_user"));
         var services = new Mock<IServiceProvider>();
         services.Setup(s => s.GetService(typeof(ICurrentTenant))).Returns(who);
-        services.Setup(s => s.GetService(typeof(IPermissionService))).Returns(new PermissionService(db, who));
+        services.Setup(s => s.GetService(typeof(IPermissionService))).Returns(new HitPan.Application.Services.PermissionService(db, who));
         return services.Object;
     }
 

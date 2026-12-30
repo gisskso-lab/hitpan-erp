@@ -49,7 +49,7 @@ public sealed class SeveranceTwoWaysGateTests
     [Theory(DisplayName = "퇴직금 지급 방식 — 확정 · 취소를 묻는 글이 방식에 맞다")]
     [InlineData("direct", 1_000_000, "2026-11-10 날짜로 회계장부에 기록됩니다.", "회계장부에 반대 기록이 남습니다.")]
     [InlineData("irp", 1_000_000, "2026-11-10 날짜로 회계장부에 기록됩니다.", "회계장부에 반대 기록이 남습니다.")]
-    [InlineData("direct", 0, "0원이라 회계장부에는 적지 않습니다.", "회계장부에 반대 기록이 남습니다.")]
+    [InlineData("direct", 0, "0원이라 회계장부에는 적지 않습니다.", "0원이라 회계장부에 적힌 것이 없어 반대 기록도 없습니다.")]
     [InlineData("fund", 1_000_000, "기록만 하고 회계장부에는 적지 않습니다.", "회계장부에 적힌 기록이 있으면 반대 기록이 남습니다.")]
     [InlineData("db", 1_000_000, "기록만 하고 회계장부에는 적지 않습니다.", "회계장부에 적힌 기록이 있으면 반대 기록이 남습니다.")]
     public void 확인창_글(string payType, int amount, string confirm, string cancel)

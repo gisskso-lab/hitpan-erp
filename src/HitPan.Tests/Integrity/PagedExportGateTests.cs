@@ -210,7 +210,7 @@ public sealed class PagedExportGateWebTests
             Assert.Contains("await PagedFetchAll.GetAsync(", page, StringComparison.Ordinal);
             Assert.Contains("Snackbar.Add(all.Error!, Severity.Warning);", page, StringComparison.Ordinal);
         }
-        Assert.Contains("<MudTablePager PageSizeOptions=\"new[]{50,100,200,500}\" />", collections, StringComparison.Ordinal);
+        Assert.Contains("PageSizeOptions=\"new[]{50,100,200,500}\" />", collections, StringComparison.Ordinal);
         Assert.Contains("if (ct.IsCancellationRequested) return _historyData;", collections, StringComparison.Ordinal);
         // 쪽 단추로 고른 크기가 화면 변수에 남는가(고정값이면 다시 그릴 때 처음 값으로 돌아간다).
         Assert.Contains("@bind-RowsPerPage=\"_historyPageSize\"", collections, StringComparison.Ordinal);

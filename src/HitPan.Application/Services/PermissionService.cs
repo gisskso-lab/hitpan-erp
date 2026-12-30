@@ -226,6 +226,9 @@ public class PermissionService : IPermissionService
     private static string PermKeyOf(EmployeeRow emp) =>
         string.IsNullOrEmpty(emp.UserId) ? emp.EmployeeId : emp.UserId;
 
+    /// <summary>권한 화면을 열어 둔 사이 그 직원의 계정이 없어졌을 때 알리는 글.</summary>
+    internal const string AccountChangedText = "그 사이 계정이 바뀌었습니다. 화면을 다시 열어 주세요.";
+
     /// <summary>
     /// 결함 12 — 저장 직전에 주인을 다시 푼다. 권한 화면을 열어 둔 사이 계정이 생겼으면 화면은 옛 사원번호를 보낸다.
     /// 사원 줄을 잠가, 계정 만들기(<c>UserService.CreateForEmployeeAsync</c>)와 겹쳐도 어느 한쪽이 먼저 끝난 뒤 이어진다.
@@ -242,7 +245,19 @@ public class PermissionService : IPermissionService
             """,
             new { TenantId = tenantId, Key = key },
             transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
-        return string.IsNullOrEmpty(accountId) ? key : accountId;
+        if (!string.IsNullOrEmpty(accountId)) return accountId;
+
+        // 화면이 들고 있던 계정이 그 사이 없어졌으면 저장하지 않는다. 저장된 것처럼 알리면 안 된다.
+        var gone = await _db.QueryFirstOrDefaultAsync<int?>(new CommandDefinition(
+            """
+            SELECT 1
+            FROM users
+            WHERE tenant_id = @TenantId AND user_id = @Key AND is_deleted = 1
+              AND NOT EXISTS (SELECT 1 FROM employees WHERE tenant_id = @TenantId AND user_id = @Key)
+            """,
+            new { TenantId = tenantId, Key = key },
+            transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+        return gone is null ? key : throw new InvalidOperationException(AccountChangedText);
     }
 
     private async Task<UserPermissionDto?> GetByKeyAsync(string permKey, string tenantId, CancellationToken ct)

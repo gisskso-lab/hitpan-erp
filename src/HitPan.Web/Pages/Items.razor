@@ -204,7 +204,7 @@ else
                 </MudText>
             </NoRecordsContent>
             <PagerContent>
-                <MudTablePager PageSizeOptions="new int[] { 25, 50, 100, 200 }" />
+                <MudTablePager RowsPerPageString="@HitPan.Web.Helpers.PagerText.RowsPerPage" InfoFormat="@HitPan.Web.Helpers.PagerText.Info" PageSizeOptions="new int[] { 25, 50, 100, 200 }" />
             </PagerContent>
         </MudTable>
     </MudPaper>

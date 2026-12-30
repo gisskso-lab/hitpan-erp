@@ -94,4 +94,52 @@ public sealed partial class StaffPermissionDoorGateTests
         Assert.All(values, v => Assert.StartsWith("(_denied ? \"-\" : ", v, StringComparison.Ordinal));
         if (cards == 0) Assert.Contains("표시: @(_denied ? \"-\" : ", page, StringComparison.Ordinal);
     }
+
+    [Fact(DisplayName = "결함 16 🔴 회계장부 — 거절은 오류 기록 없이 「못 봄」이고 까닭을 보인다 · 다른 고장은 지금처럼 오류 기록 · 진짜 0건은 「못 봄」이 아님")]
+    public async Task 결함16_회계장부()
+    {
+        const string mark = "[AccountService.GetTrialBalanceAsync]";
+        static async Task<(int? Rows, bool Denied, string Error)> ReadAsync(int status, string body)
+        {
+            using var http = new HttpClient(new CannedAnswer(status, body)) { BaseAddress = new Uri("http://localhost/") };
+            var before = Console.Error;
+            using var captured = new StringWriter();
+            Console.SetError(TextWriter.Synchronized(captured));
+            try
+            {
+                var (data, denied) = await new AccountService(http).GetTrialBalanceAsync(DateTime.Today, DateTime.Today);
+                return (data?.Rows.Count, denied, captured.ToString());
+            }
+            finally
+            {
+                Console.SetError(before);
+            }
+        }
+
+        foreach (var body in new[] { "", "{\"message\":\"회계를 볼 권한이 없습니다.\"}" })
+        {
+            var denied = await ReadAsync(403, body);
+            Assert.Equal((null, true), (denied.Rows, denied.Denied));
+            Assert.DoesNotContain(mark, denied.Error, StringComparison.Ordinal);
+            Assert.DoesNotContain("시산표", denied.Error, StringComparison.Ordinal);
+        }
+        foreach (var (status, body) in new[] { (500, ""), (502, "<html></html>"), (401, ""), (0, ""), (200, "{") })
+        {
+            var broken = await ReadAsync(status, body);
+            Assert.Equal((null, false), (broken.Rows, broken.Denied));
+            Assert.Contains(mark, broken.Error, StringComparison.Ordinal);
+        }
+        Assert.Equal((0, false, ""), await ReadAsync(200, "{\"rows\":[]}"));
+
+        using var host = await StartHostAsync();
+        using var client = host.GetTestClient();
+        Assert.Equal(403, await CallAsync(client, "GET", "/api/finance/trial-balance", "none", "User"));
+        Assert.Equal(DoorPassedStatus, await CallAsync(client, "GET", "/api/finance/trial-balance", OnlyPrefix + "ACCOUNTING:view", "User"));
+
+        // 화면 — 거절이면 표도 숫자도 없이 안내만. 고장 글에는 권한 이야기를 섞지 않는다
+        var page = WebText("Pages", "Finance", "TrialBalancePage.razor");
+        Assert.Contains("(_data, _denied) = await AccSvc.GetTrialBalanceAsync(_from, _to);", page, StringComparison.Ordinal);
+        Assert.Matches(@"else if \(_denied\)\s*\{\s*<HitPan\.Web\.Components\.Common\.NoPermissionView Text=""@\(HitPan\.Web\.Helpers\.MenuDenied\.View\(""ACCOUNTING""\)\)"" InDialog=""true"" />\s*\}\s*else if \(_data is null\)", page);
+        Assert.DoesNotContain("권한이 없거나", page, StringComparison.Ordinal);
+    }
 }

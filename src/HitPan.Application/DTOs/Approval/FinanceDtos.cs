@@ -121,6 +121,8 @@ public class ExpenseDto : IApprovalRow
     public bool ReceiptYn { get; set; }
     /// <summary>영수증 파일이 실제로 있는가(20261230 결함 71).</summary>
     public bool HasReceipt { get; set; }
+    /// <summary>한 단계라도 승인돼 영수증을 못 바꾸는가. 화면이 단추를 숨기는 데 쓰고, 막는 것은 <c>ExpenseReceiptService</c> 다.</summary>
+    public bool ReceiptLocked { get; set; }
     /// <summary>어느 경비 표의 줄인가. <c>acc</c> = 회계 경비, <c>hr</c> = 직원 경비 신청.</summary>
     public string Source { get; set; } = string.Empty;
     /// <summary>보는 사람이 이 회계 경비를 등록한 본인인가. 본인은 대기일 때 영수증을 올리고 바꾼다.</summary>

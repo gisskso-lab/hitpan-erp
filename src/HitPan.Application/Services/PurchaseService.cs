@@ -646,6 +646,8 @@ public class PurchaseService : IPurchaseService
             }
 
             // 4-B) stock_alerts 닫기 — 이번 매입에 포함된 품목의 ordered 알림을 received로 전환
+            //   결함 96 — 그냥 부족 알림(pending)은 dismissed 로 닫는다. received 는 화면이 「자동발주 → 매입까지 끝났다」로 읽는다.
+            //   아직 모자라면 다음 조회 때 새 알림이 생긴다.
             // 자동사슬로 생성된 발주가 매입 확정되면 알림이 사라져야 반복 발주를 막는다(§20 워크플로우 끊김 금지).
             var confirmedItemIds = receiptItems.Select(x => x.ItemId).Distinct().ToList();
             if (confirmedItemIds.Count > 0)
@@ -659,7 +661,7 @@ public class PurchaseService : IPurchaseService
                 await conn.ExecuteAsync(new CommandDefinition(
                     $"""
                     UPDATE stock_alerts
-                    SET status = 'received', updated_at = NOW(6)
+                    SET status = CASE status WHEN 'ordered' THEN 'received' ELSE 'dismissed' END, updated_at = NOW(6)
                     WHERE tenant_id = @TenantId
                       AND item_id IN ({inClause})
                       AND status IN ('pending', 'ordered')

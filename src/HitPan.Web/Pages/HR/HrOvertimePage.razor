@@ -29,7 +29,7 @@
         </MudItem>
         <MudItem xs="12" md="2">
             <MudNumericField T="decimal" Label="수당 금액(원)" @bind-Value="_edit.Amount" Min="0" Format="N0" HideSpinButtons="true"
-                             Variant="Variant.Outlined" Margin="Margin.Dense" HelperText="비워 두어도 됩니다." />
+                             Variant="Variant.Outlined" Margin="Margin.Dense" HelperText="적으면 승인될 때 회계장부에 적힙니다. 비워 두어도 됩니다." />
         </MudItem>
         <MudItem xs="12" md="10"><MudTextField T="string" Label="사유" @bind-Value="_edit.Reason" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
         <MudItem xs="12" md="2"><MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Class="mt-1" FullWidth="true">신청</MudButton></MudItem>

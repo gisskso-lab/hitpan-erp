@@ -16,7 +16,11 @@
     {
         <span>@(OldMark ? "파일 없음" : "X")</span>
     }
-    @if (CanChange)
+    @if (CanChange && Locked)
+    {
+        <MudText Typo="Typo.caption" Color="Color.Secondary">승인한 결재자가 있어 영수증을 바꿀 수 없습니다</MudText>
+    }
+    else if (CanChange)
     {
         <MudFileUpload T="IBrowserFile" FilesChanged="ReplaceAsync" Accept=".jpg,.jpeg,.png,.pdf" MaximumFileCount="1">
             <ActivatorContent>
@@ -51,6 +55,8 @@
     [Parameter] public bool OldMark { get; set; }
     /// <summary>올리고 지우는 단추를 보일지. 막는 것은 서버다.</summary>
     [Parameter] public bool CanChange { get; set; }
+    /// <summary>한 단계라도 승인됐나(서버가 내려준다). 바꾸는 단추 대신 까닭을 보인다.</summary>
+    [Parameter] public bool Locked { get; set; }
     [Parameter] public EventCallback OnChanged { get; set; }
 
     private bool _busy;
