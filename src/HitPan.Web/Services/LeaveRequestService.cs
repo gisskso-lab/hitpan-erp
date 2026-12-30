@@ -54,6 +54,41 @@ public sealed class LeaveRequestService(HttpClient http)
         }
     }
 
+    /// <summary>
+    /// 휴가를 신청하고 서버가 준 글까지 돌려준다. 됐으면 남은 일수를 넘었다는 알림(없으면 null), 안 됐으면 까닭. 20261230 결함 72.
+    /// </summary>
+    public async Task<(bool Ok, string? Message)> CreateWithMessageAsync(CreateLeaveRequestModel request, CancellationToken ct = default)
+    {
+        try
+        {
+            using var res = await http.PostAsJsonAsync("api/leave-requests", request, ct).ConfigureAwait(false);
+            var body = await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            return (res.IsSuccessStatusCode, ReadText(body, res.IsSuccessStatusCode ? "notice" : "message")
+                                             ?? (res.IsSuccessStatusCode ? null : "신청하지 못했습니다. 잠시 뒤 다시 해 주세요."));
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[LeaveRequestService.CreateWithMessageAsync] {ex.GetType().Name}: {ex.Message}");
+            return (false, "서버에 연결하지 못했습니다.");
+        }
+    }
+
+    private static string? ReadText(string body, string name)
+    {
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(body);
+            return doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object
+                   && doc.RootElement.TryGetProperty(name, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String
+                ? v.GetString() : null;
+        }
+        catch (System.Text.Json.JsonException ex)
+        {
+            Console.Error.WriteLine($"[LeaveRequestService] 응답을 읽지 못함: {ex.Message}");
+            return null;
+        }
+    }
+
     public async Task<bool> ApproveAsync(string id, CancellationToken ct = default)
     {
         try

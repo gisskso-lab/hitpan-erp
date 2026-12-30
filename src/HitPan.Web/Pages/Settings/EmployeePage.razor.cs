@@ -176,9 +176,8 @@ public partial class EmployeePage : ComponentBase
     private bool _showLeaveForm;
     private CreateLeaveRequestModel _leaveForm = new();
 
-    private decimal _annualTotal = 15m;
-    private decimal _annualUsed;
-    private decimal _annualRemain = 15m;
+    // 20261230 결함 73 — 「휴가 현황」 카드는 고른 사원의 총 · 사용 · 남은 연차. 고른 사원이 없으면 「-」.
+    private EmployeeListItemModel? SelectedLeaveRow => _employees.FirstOrDefault(e => e.EmployeeId == _selectedEmployeeId);
     private string? _selectedPendingLeaveId;
 
     /// <summary>
@@ -481,13 +480,19 @@ public partial class EmployeePage : ComponentBase
     private async Task ReloadLeaveAsync(string employeeId)
     {
         _leaveRequests = await LeaveSvc.GetListAsync(employeeId).ConfigureAwait(false);
-        _annualUsed = _leaveRequests
-            .Where(x => x.Status.Equals("approved", StringComparison.OrdinalIgnoreCase))
-            .Sum(x => x.LeaveDays);
-        _annualRemain = Math.Max(0, _annualTotal - _annualUsed);
         _selectedPendingLeaveId = _leaveRequests
             .FirstOrDefault(x => x.Status.Equals("pending", StringComparison.OrdinalIgnoreCase))
             ?.RequestId;
+    }
+
+    /// <summary>승인하면 사용 연차가 늘어난다. 그 사원의 값만 다시 받는다(표에서 고치던 다른 줄은 그대로 둔다).</summary>
+    private async Task RefreshSelectedLeaveAsync()
+    {
+        if (SelectedLeaveRow is not { } row) return;
+        var fresh = (await EmployeeSvc.GetListAsync(_includeResigned).ConfigureAwait(false)).FirstOrDefault(e => e.EmployeeId == row.EmployeeId);
+        if (fresh is null) return;
+        row.AnnualLeaveTotal = fresh.AnnualLeaveTotal;
+        row.AnnualLeaveUsed = fresh.AnnualLeaveUsed;
     }
 
     private async Task SavePermissionsAsync()
@@ -516,7 +521,7 @@ public partial class EmployeePage : ComponentBase
             {
                 EmployeeId = _selectedEmployeeId,
                 LeaveType = "annual",
-                LeaveDays = 1m,
+                LeaveDays = HitPan.Web.Helpers.LeaveRule.SuggestDays(DateTime.Today, DateTime.Today),
                 StartDate = DateTime.Today,
                 EndDate = DateTime.Today
             };
@@ -531,15 +536,22 @@ public partial class EmployeePage : ComponentBase
             return;
         }
 
+        if (HitPan.Web.Helpers.LeaveRule.Problem(_leaveForm.StartDate, _leaveForm.EndDate, _leaveForm.LeaveDays) is { } problem)
+        {
+            Snackbar.Add(problem, Severity.Warning);
+            return;
+        }
+
         _leaveForm.EmployeeId = _selectedEmployeeId;
-        var ok = await LeaveSvc.CreateAsync(_leaveForm).ConfigureAwait(false);
+        var (ok, message) = await LeaveSvc.CreateWithMessageAsync(_leaveForm).ConfigureAwait(false);
         if (!ok)
         {
-            Snackbar.Add("연차 신청 실패.", Severity.Error);
+            Snackbar.Add(message ?? "연차 신청 실패.", Severity.Error);
             return;
         }
 
         Snackbar.Add("연차 신청을 등록했습니다.", Severity.Success);
+        if (!string.IsNullOrEmpty(message)) Snackbar.Add(message, Severity.Warning);
         _showLeaveForm = false;
         await ReloadLeaveAsync(_selectedEmployeeId).ConfigureAwait(false);
     }
@@ -560,6 +572,7 @@ public partial class EmployeePage : ComponentBase
         }
 
         Snackbar.Add("연차 신청을 승인했습니다.", Severity.Success);
+        await RefreshSelectedLeaveAsync().ConfigureAwait(false);
         if (_selectedEmployeeId is not null)
         {
             await ReloadLeaveAsync(_selectedEmployeeId).ConfigureAwait(false);
@@ -624,14 +637,20 @@ public partial class EmployeePage : ComponentBase
     private Task OnLeaveStartChanged(DateTime? date)
     {
         _leaveForm.StartDate = date ?? DateTime.Today;
+        SuggestLeaveDays();
         return Task.CompletedTask;
     }
 
     private Task OnLeaveEndChanged(DateTime? date)
     {
         _leaveForm.EndDate = date ?? DateTime.Today;
+        SuggestLeaveDays();
         return Task.CompletedTask;
     }
+
+    /// <summary>결함 72 — 날짜를 바꿨을 때만 일수를 다시 제안한다.</summary>
+    private void SuggestLeaveDays() =>
+        _leaveForm.LeaveDays = HitPan.Web.Helpers.LeaveRule.SuggestDays(_leaveForm.StartDate, _leaveForm.EndDate);
 
     private static void EnsurePermissionMenus(UserPermissionModel? user)
     {

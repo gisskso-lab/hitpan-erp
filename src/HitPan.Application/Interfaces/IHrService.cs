@@ -23,6 +23,8 @@ public interface IHrService
     // 🆕 20260928작4 쿨타임 §6 · C-5 — 자동 로그아웃으로 적힌 퇴근 고치기 · 고치기 이력 (추가 · #1 · #12 구현 1 = HrService).
     //    tenantId = JWT · editorUserId = JWT(고친 사람). attendanceId 는 반드시 WHERE tenant_id 로 가둔다(#2 · G-C12).
     Task<EditCheckOutResult> EditCheckOutAsync(string tenantId, string attendanceId, string editorUserId, EditCheckOutRequest req, CancellationToken ct = default);
+    /// <summary>20261230 결함 70 — 사람이 하루의 표시(정상 · 지각 · 결근)를 바꾼다. 기록이 없는 날이면 출근 시각이 빈 줄을 만든다. 사유와 이력이 남는다.</summary>
+    Task<EditCheckOutResult> MarkAttendanceAsync(string tenantId, string editorUserId, MarkAttendanceRequest req, CancellationToken ct = default);
     /// <summary>이력. <c>null</c> = 우리 회사에 그런 근태 행이 없다(404).</summary>
     Task<List<AttendanceEditHistoryDto>?> GetCheckOutHistoryAsync(string tenantId, string attendanceId, CancellationToken ct = default);
 

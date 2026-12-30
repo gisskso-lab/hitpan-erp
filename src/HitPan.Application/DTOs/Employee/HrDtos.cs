@@ -60,6 +60,17 @@ public enum EditCheckOutOutcome
 /// <summary>퇴근 고치기 결과와 화면에 보여 줄 문구.</summary>
 public sealed record EditCheckOutResult(EditCheckOutOutcome Outcome, string Message);
 
+/// <summary>20261230 결함 70 — 지각 · 결근 표시 요청. 회사와 표시한 사람은 로그인 정보로만 정한다(#2).</summary>
+public class MarkAttendanceRequest
+{
+    public string EmployeeId { get; set; } = string.Empty;
+    public DateTime? WorkDate { get; set; }
+    /// <summary><c>normal</c>(정상) · <c>late</c>(지각) · <c>absent</c>(결근).</summary>
+    public string Status { get; set; } = string.Empty;
+    /// <summary>사유 — 필수.</summary>
+    public string? Reason { get; set; }
+}
+
 /// <summary>퇴근 고치기 이력 한 줄 — <c>audit_trail</c>(entity_type='attendance') 을 화면 말로 풀어 둔 것.</summary>
 public class AttendanceEditHistoryDto
 {
@@ -70,6 +81,9 @@ public class AttendanceEditHistoryDto
     public DateTime? AfterCheckOut { get; set; }
     /// <summary>고치기 전 출처(<c>cooltime</c> · <c>cooltime_blank</c>).</summary>
     public string? BeforeSource { get; set; }
+    /// <summary>지각 · 결근 표시를 바꾼 줄이면 바꾸기 전과 뒤의 표시. 퇴근을 고친 줄이면 둘 다 빈 값(20261230 결함 70).</summary>
+    public string? BeforeStatus { get; set; }
+    public string? AfterStatus { get; set; }
     public string? Reason { get; set; }
 }
 

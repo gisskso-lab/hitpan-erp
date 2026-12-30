@@ -464,9 +464,9 @@ else
             <MudPaper Elevation="0" Class="pa-4 mb-3" Style="border:0.5px solid var(--mud-palette-lines-default);border-radius:12px">
                 <MudText Typo="Typo.subtitle2" Class="mb-2">휴가 현황</MudText>
                 <MudGrid Spacing="1" Class="mb-2">
-                    <MudItem xs="4"><MudPaper Elevation="0" Class="pa-2" Style="background:#F2F8FF;text-align:center"><MudText Typo="Typo.caption">연차</MudText><MudText Typo="Typo.subtitle2">@_annualTotal</MudText></MudPaper></MudItem>
-                    <MudItem xs="4"><MudPaper Elevation="0" Class="pa-2" Style="background:#FFF8E1;text-align:center"><MudText Typo="Typo.caption">사용</MudText><MudText Typo="Typo.subtitle2">@_annualUsed</MudText></MudPaper></MudItem>
-                    <MudItem xs="4"><MudPaper Elevation="0" Class="pa-2" Style="background:#E8F5E9;text-align:center"><MudText Typo="Typo.caption">잔여</MudText><MudText Typo="Typo.subtitle2">@_annualRemain</MudText></MudPaper></MudItem>
+                    <MudItem xs="4"><MudPaper Elevation="0" Class="pa-2" Style="background:#F2F8FF;text-align:center"><MudText Typo="Typo.caption">연차</MudText><MudText Typo="Typo.subtitle2">@HitPan.Web.Helpers.LeaveRule.Days(SelectedLeaveRow?.AnnualLeaveTotal)</MudText></MudPaper></MudItem>
+                    <MudItem xs="4"><MudPaper Elevation="0" Class="pa-2" Style="background:#FFF8E1;text-align:center"><MudText Typo="Typo.caption">사용</MudText><MudText Typo="Typo.subtitle2">@HitPan.Web.Helpers.LeaveRule.Days(SelectedLeaveRow?.AnnualLeaveUsed)</MudText></MudPaper></MudItem>
+                    <MudItem xs="4"><MudPaper Elevation="0" Class="pa-2" Style="background:#E8F5E9;text-align:center"><MudText Typo="Typo.caption">잔여</MudText><MudText Typo="Typo.subtitle2">@HitPan.Web.Helpers.LeaveRule.Days(SelectedLeaveRow?.AnnualLeaveRemaining)</MudText></MudPaper></MudItem>
                 </MudGrid>
 
                 <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" OnClick="ToggleLeaveForm">연차신청서 작성</MudButton>
@@ -478,14 +478,18 @@ else
                             <MudItem xs="6">
                                 <MudSelect T="string" Label="유형" @bind-Value="_leaveForm.LeaveType" Margin="Margin.Dense">
                                     <MudSelectItem Value="@("annual")">연차</MudSelectItem>
-                                    <MudSelectItem Value="@("half")">반차</MudSelectItem>
                                     <MudSelectItem Value="@("sick")">병가</MudSelectItem>
                                 </MudSelect>
                             </MudItem>
-                            <MudItem xs="6"><MudNumericField T="decimal" Label="일수" @bind-Value="_leaveForm.LeaveDays" Margin="Margin.Dense" /></MudItem>
+                            <MudItem xs="6"><MudNumericField T="decimal" Label="일수" @bind-Value="_leaveForm.LeaveDays" Margin="Margin.Dense"
+                                                                 Min="1m" Step="1m" Immediate="true" HelperText="@HitPan.Web.Helpers.LeaveRule.DaysHelp" /></MudItem>
                             <MudItem xs="6"><MudDatePicker Label="시작일" Date="_leaveForm.StartDate" DateChanged="OnLeaveStartChanged" Margin="Margin.Dense" /></MudItem>
                             <MudItem xs="6"><MudDatePicker Label="종료일" Date="_leaveForm.EndDate" DateChanged="OnLeaveEndChanged" Margin="Margin.Dense" /></MudItem>
                             <MudItem xs="12"><MudTextField T="string" Label="사유" @bind-Value="_leaveForm.Reason" Margin="Margin.Dense" /></MudItem>
+                            @if (HitPan.Web.Helpers.LeaveRule.OverText(_leaveForm.LeaveType, _leaveForm.LeaveDays, SelectedLeaveRow?.AnnualLeaveRemaining) is { } over)
+                            {
+                                <MudItem xs="12"><MudText Typo="Typo.caption" Color="Color.Warning">@over</MudText></MudItem>
+                            }
                         </MudGrid>
                         <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="CreateLeaveAsync">신청</MudButton>
                     </MudPaper>
@@ -499,7 +503,7 @@ else
                     </HeaderContent>
                     <RowTemplate>
                         <MudTd>@context.StartDate.ToString("MM/dd") ~ @context.EndDate.ToString("MM/dd")</MudTd>
-                        <MudTd>@context.LeaveType</MudTd>
+                        <MudTd>@HitPan.Web.Helpers.LeaveRule.TypeLabel(context.LeaveType)</MudTd>
                         <MudTd>
                             <MudChip T="string" Size="Size.Small" Color="@GetLeaveColor(context.Status)">@GetLeaveLabel(context.Status)</MudChip>
                         </MudTd>

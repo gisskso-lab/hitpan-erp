@@ -24,6 +24,17 @@ public sealed class LaborContractService : ILaborContractService
         _audit = audit;
     }
 
+    // 20261230 결함 75 — 서명만 무효로 남은 옛 계약서는 읽을 때 「무효」로 본다(표는 안 고친다). 회사 이름은 회사정보에서 읽는다.
+    internal const string EffectiveStatusSql = """
+        (CASE WHEN labor_contracts.status = 'signed' AND EXISTS (
+                  SELECT 1 FROM esign_records er
+                  WHERE er.esign_id = labor_contracts.esign_id AND er.tenant_id = labor_contracts.tenant_id
+                    AND er.document_type = 'labor_contract' AND er.is_void = 1)
+              THEN 'voided' ELSE labor_contracts.status END)
+        """;
+    private const string CompanyNameSql =
+        "(SELECT NULLIF(TRIM(c.company_name), '') FROM local_company c WHERE c.tenant_id = labor_contracts.tenant_id)";
+
     public async Task<List<LaborContractDto>> GetListAsync(
         string tenantId,
         string? employeeId,
@@ -34,8 +45,9 @@ public sealed class LaborContractService : ILaborContractService
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
 
-        const string sql = """
+        const string sql = $"""
             SELECT
+              {CompanyNameSql}  AS CompanyName,
               contract_id       AS ContractId,
               employee_id       AS EmployeeId,
               employee_name     AS EmployeeName,
@@ -51,7 +63,7 @@ public sealed class LaborContractService : ILaborContractService
               social_insurance  AS SocialInsurance,
               annual_leave      AS AnnualLeave,
               extra_terms       AS ExtraTerms,
-              status            AS Status,
+              {EffectiveStatusSql} AS Status,
               sent_at           AS SentAt,
               signed_at         AS SignedAt,
               esign_id          AS EsignId,
@@ -59,7 +71,7 @@ public sealed class LaborContractService : ILaborContractService
             FROM labor_contracts
             WHERE tenant_id = @TenantId
               AND (@EmployeeId IS NULL OR employee_id = @EmployeeId)
-              AND (@Status IS NULL OR status = @Status)
+              AND (@Status IS NULL OR {EffectiveStatusSql} = @Status)
               AND (@SeesAll = 1 OR (employee_id = @Viewer AND status IN ('sent','signed','voided')))
             ORDER BY created_at DESC
             """;
@@ -76,8 +88,9 @@ public sealed class LaborContractService : ILaborContractService
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
 
-        const string sql = """
+        const string sql = $"""
             SELECT
+              {CompanyNameSql}  AS CompanyName,
               contract_id       AS ContractId,
               employee_id       AS EmployeeId,
               employee_name     AS EmployeeName,
@@ -93,7 +106,7 @@ public sealed class LaborContractService : ILaborContractService
               social_insurance  AS SocialInsurance,
               annual_leave      AS AnnualLeave,
               extra_terms       AS ExtraTerms,
-              status            AS Status,
+              {EffectiveStatusSql} AS Status,
               sent_at           AS SentAt,
               signed_at         AS SignedAt,
               esign_id          AS EsignId,

@@ -93,8 +93,18 @@ public sealed class LeaveRequestController : ControllerBase
             request.EmployeeId = myEmployeeId; // 일반 사용자는 본인 신청만 — 서버가 강제
         }
 
-        var requestId = await _leaveRequestService.CreateAsync(tenantId, request, ct).ConfigureAwait(false);
-        return Ok(new { requestId });
+        try
+        {
+            var requestId = await _leaveRequestService.CreateAsync(tenantId, request, ct).ConfigureAwait(false);
+            // 20261230 결함 72 — 남은 일수를 넘어도 신청은 된다. 넘었다는 알림만 함께 준다.
+            var notice = await _leaveRequestService.GetOverRemainingNoticeAsync(
+                tenantId, request.EmployeeId, request.LeaveType, request.LeaveDays, ct).ConfigureAwait(false);
+            return Ok(new { requestId, notice });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
     }
 
     [HttpPost("{id}/approve")]

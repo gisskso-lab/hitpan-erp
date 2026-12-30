@@ -1,8 +1,6 @@
 @page "/hr/labor-contracts/{Id}/sign"
 @namespace HitPan.Web.Pages.HrUi
 @attribute [AllowAnonymous]
-@using System.Security.Cryptography
-@using System.Text
 @using HitPan.Web.Components.Common
 @using HitPan.Web.Models
 @using HitPan.Web.Services
@@ -190,6 +188,13 @@
                     </div>
                 </MudStack>
             </MudPaper>
+        }
+        else if (_contract.Status == "voided")
+        {
+            @* 20261230 결함 75 — 무효가 된 계약서에는 다시 서명할 수 없다 *@
+            <MudAlert Severity="Severity.Warning" Class="mb-3" Dense="true">
+                무효가 된 계약서입니다. 다시 계약하려면 새 계약서를 작성해 주세요.
+            </MudAlert>
         }
         else if (!_canSign)
         {
@@ -474,7 +479,7 @@
             DocumentType = "labor_contract",
             DocumentId = Id,
             DocumentTitle = $"{_contract?.EmployeeName} 근로계약서",
-            DocumentHash = ComputeDocumentHash(),
+            DocumentHash = HitPan.Web.Helpers.LaborContractHash.Of(_contract!),
             Provider = provider,
             SignerName = auth.Name,
             SignerPhone = auth.Phone,
@@ -540,7 +545,7 @@
             DocumentType = "labor_contract",
             DocumentId = Id,
             DocumentTitle = $"{_contract?.EmployeeName} 근로계약서",
-            DocumentHash = ComputeDocumentHash(),
+            DocumentHash = HitPan.Web.Helpers.LaborContractHash.Of(_contract!),
             Provider = provider,
             SignerName = _signerName,
             SignerPhone = _signerPhone,
@@ -582,18 +587,6 @@
 
         Snackbar.Add("계약이 완료되었습니다.", Severity.Success);
         StateHasChanged();
-    }
-
-    // ── 문서 해시 (간단한 SHA256) ──
-
-    private string ComputeDocumentHash()
-    {
-        if (_contract is null) return "";
-        var text = $"{_contract.ContractId}|{_contract.EmployeeId}|{_contract.StartDate:yyyy-MM-dd}|" +
-                   $"{_contract.EndDate:yyyy-MM-dd}|{_contract.Salary}|{_contract.SalaryType}";
-        using var sha = SHA256.Create();
-        var bytes = sha.ComputeHash(Encoding.UTF8.GetBytes(text));
-        return Convert.ToHexString(bytes).ToLowerInvariant();
     }
 
     // ── 라벨 ──

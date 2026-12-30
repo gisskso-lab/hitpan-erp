@@ -124,6 +124,9 @@
     /// </summary>
     [Parameter] public bool EmbeddedInTab { get; set; }
 
+    /// <summary>무효로 한 뒤 부른다. 계약서 목록도 「무효」로 바뀌기 때문이다(결함 75).</summary>
+    [Parameter] public EventCallback OnVoided { get; set; }
+
     private bool _loading;
     private bool _isTenantAdmin;
     private List<ESignHistoryModel> _all = new();
@@ -175,6 +178,7 @@
         {
             Snackbar.Add("서명이 무효화되었습니다.", Severity.Success);
             await LoadAsync();
+            await OnVoided.InvokeAsync();
         }
         else
         {

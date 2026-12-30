@@ -52,6 +52,8 @@ public sealed class ESignRecordDto
 /// </summary>
 public sealed class LaborContractDto
 {
+    /// <summary>회사정보의 이름. 비어 있으면 null(20261230 결함 75).</summary>
+    public string? CompanyName { get; set; }
     public string ContractId { get; set; } = "";
     public string EmployeeId { get; set; } = "";
     public string EmployeeName { get; set; } = "";

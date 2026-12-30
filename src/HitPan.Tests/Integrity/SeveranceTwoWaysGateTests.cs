@@ -60,7 +60,7 @@ public sealed class SeveranceTwoWaysGateTests
         Assert.Equal(payType is "direct" or "irp", row.ConfirmQuestion.Contains("날짜로", StringComparison.Ordinal) || amount == 0);
     }
 
-    [Fact(DisplayName = "퇴직금 화면 — 지급 방식에 맞는 도움말만 보이고, 옛 건은 이은 방식이 골라진 채 열린다")]
+    [Fact(DisplayName = "퇴직금 화면 — 두 방식의 설명을 함께 보이고, 옛 건은 이은 방식이 골라진 채 열린다")]
     public void 화면_이음()
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
@@ -72,5 +72,8 @@ public sealed class SeveranceTwoWaysGateTests
         Assert.Contains("item.ConfirmQuestion", page);
         Assert.Contains("item.CancelQuestion", page);
         Assert.DoesNotContain("연금기관이 내는 돈이 아니라", page);
+        // 두 방식의 설명은 고르기 전부터 함께 보인다
+        Assert.Contains("<div><b>자사관리</b> — 회사 통장에서 나간 돈입니다. 회사가 직원의 IRP 계좌로 보낸 것도", page);
+        Assert.Contains("<div><b>운용기관관리</b> — 퇴직연금(DB · DC) 운용기관이 준 돈입니다. 운용기관이 직원의 IRP 계좌로 보낸 것도", page);
     }
 }

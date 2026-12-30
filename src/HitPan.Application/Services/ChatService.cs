@@ -613,7 +613,12 @@ public sealed class ChatService : IChatService
             "contract" =>
                 """
                 SELECT 'contract' AS RefType, contract_id AS RefId,
-                       '근로계약서' AS Title, status AS Status, start_date AS DocDate
+                       '근로계약서' AS Title, start_date AS DocDate,
+                       CASE WHEN status = 'signed' AND EXISTS (   -- 결함 75: 계약서 목록과 같은 상태
+                                SELECT 1 FROM esign_records er
+                                WHERE er.esign_id = labor_contracts.esign_id AND er.tenant_id = labor_contracts.tenant_id
+                                  AND er.document_type = 'labor_contract' AND er.is_void = 1)
+                            THEN 'voided' ELSE status END AS Status
                 FROM labor_contracts
                 WHERE tenant_id = @tenantId AND employee_id = @employeeId
                   AND status IN ('sent','signed','voided')
