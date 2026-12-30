@@ -37,7 +37,11 @@ public sealed class EmailClientService(HttpClient http)
                 return new SendEmailResultModel { Success = false, Error = ApiErrorText.Extract(await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false), (int)res.StatusCode) };
             return await res.Content.ReadFromJsonAsync<SendEmailResultModel>(cancellationToken: ct).ConfigureAwait(false) ?? new();
         }
-        catch (Exception ex) { return new SendEmailResultModel { Success = false, Error = ex.Message }; }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[Email.SendDocument] {ex.Message}");
+            return new SendEmailResultModel { Success = false, Error = ApiErrorText.ServerUnreachableText }; // 내려받기와 같은 글
+        }
     }
 
     public async Task<List<EmailHistoryRowModel>> GetHistoryAsync(string? documentType, int limit = 100, CancellationToken ct = default)
