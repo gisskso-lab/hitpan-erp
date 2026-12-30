@@ -43,6 +43,17 @@ public sealed class PurchaseConvertScreenGateTests
     public void PageStatus_FollowsServerWords(string? server, string page)
         => Assert.Equal(page, StatusLabel.PurchaseOrderPageStatus(server));
 
+    [Theory(DisplayName = "결함 45 지우기를 거절하는 글이 [ ]로 가리키는 단추가 그 화면에 정말 있다")]
+    [InlineData("ReceiptBookedMessage", "PurchaseReceiptPage.razor")]
+    [InlineData("ReturnBookedHint", "ReturnPage.razor")]
+    public void GuidedButton_ExistsOnScreen(string message, string page)
+    {
+        var service = TestSource.Read("src", "HitPan.Application", "Services", "PurchaseService.cs");
+        var button = System.Text.RegularExpressions.Regex.Match(service, $@"const string {message} = ""[^""]*\[([^\]]+)\]");
+        Assert.True(button.Success, $"{message} 에 [단추] 안내가 없다.");
+        Assert.Contains($">{button.Groups[1].Value}</MudButton>", TestSource.Read("src", "HitPan.Web", "Pages", "Purchase", page));
+    }
+
     private sealed class Reply(string body) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)

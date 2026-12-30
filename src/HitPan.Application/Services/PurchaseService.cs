@@ -389,7 +389,10 @@ public class PurchaseService : IPurchaseService
     internal const string DraftTakenMessage = "그 사이 다른 사람이 처리한 전표입니다. 목록에서 다시 열어 주세요.";
 
     /// <summary>확정한 매입을 지우려 할 때의 글(20261230 결함 45). 매입에는 확정을 되돌리는 단추가 없다.</summary>
-    private const string ReceiptBookedMessage = "이미 확정된 매입입니다. 지우지 말고 [매입반품]으로 되돌리세요.";
+    private const string ReceiptBookedMessage = "이미 확정된 매입입니다. 지우지 말고 [반품전환]으로 되돌리세요.";
+
+    /// <summary>확정한 매입반품을 지우려 할 때 뒤에 붙는 안내. 단추 이름은 반품 처리 화면의 것과 같아야 한다.</summary>
+    private const string ReturnBookedHint = "지우지 말고 [반품취소]로 되돌리세요.";
 
     /// <summary>발주에서 넘어온 줄이 발주에 남은 수량을 넘으면 거절한다. 확정이 「넘게 받기」를 허용하면 여기서도 허용한다.</summary>
     private static async Task EnsureWithinOrderRemainingAsync(
@@ -2116,12 +2119,11 @@ public class PurchaseService : IPurchaseService
         if (status is null) throw new InvalidOperationException("반품 문서를 찾을 수 없습니다.");
 
         // 🔴 사장님이 정한 기준: *"반품이 임시확정된 건을 삭제하면?? 그건 반품전표만 삭제지"*
-        //   ⇒ 임시저장(draft)만 지울 수 있다. 확정분은 원장이 움직였으므로 「확정취소」가 정답이다.
+        //   ⇒ 임시저장(draft)만 지울 수 있다. 확정분은 원장이 움직였으므로 [반품취소]가 정답이다.
         if (!string.Equals(status, "draft", StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException(
-                $"「{PurchaseStatusLabels.Return(status)}」 상태의 반품전표는 삭제할 수 없습니다. " +
-                "「확정취소」로 되돌린 뒤 삭제하세요.");
+                $"「{PurchaseStatusLabels.Return(status)}」 상태의 반품전표는 삭제할 수 없습니다. " + ReturnBookedHint);
         }
 
         // 🔴 W1-4 — 원장 가드. 판정 기준은 **원장이 움직였느냐**(사장님).
@@ -2141,8 +2143,7 @@ public class PurchaseService : IPurchaseService
         if (ledgerRows > 0)
         {
             throw new InvalidOperationException(
-                "재고·회계에 이미 반영된 반품전표라 삭제할 수 없습니다. " +
-                "「확정취소」로 되돌린 뒤 삭제하세요.");
+                "재고·회계에 이미 반영된 반품전표라 삭제할 수 없습니다. " + ReturnBookedHint);
         }
 
         await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tenantId, returnDate, ct);   // 결함 60
@@ -2445,7 +2446,7 @@ public class PurchaseService : IPurchaseService
         //
         //   사장님 요구: *"해당 사슬로 인해 삭제가 불가하다고 **메시지를 띄우면** 되"*
         //   ⇒ 둘 다 삭제를 막지만, **알려줘야 할 정보량이 다르다.**
-        //     · "확정이라 안 된다"      → 지우지 않고 매입반품으로 되돌린다(결함 45)
+        //     · "확정이라 안 된다"      → 지우지 않고 [반품전환]으로 되돌린다(결함 45)
         //     · "반품 매반-…가 걸렸다" → 그 반품을 먼저 정리해야 한다 (더 무거운 사실)
         //   담당자가 무엇을 해야 하는지 알려면 **사슬 쪽이 먼저** 나와야 한다.
 

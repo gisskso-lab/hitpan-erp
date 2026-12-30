@@ -113,7 +113,7 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         Assert.Equal(4m, (await w.ReceiptLineAsync(made)).Qty);
     }
 
-    [Theory(DisplayName = "결함 45 확정했거나 장부에 적힌 매입을 지우면 — 없는 「확정취소」가 아니라 「매입반품」을 안내하고 그대로 둠")]
+    [Theory(DisplayName = "결함 45 확정했거나 장부에 적힌 매입을 지우면 — 없는 「확정취소」가 아니라 화면의 [반품전환]을 안내하고 그대로 둠")]
     [InlineData(false)]
     [InlineData(true)]
     public async Task DeleteConfirmedReceipt_PointsToReturn(bool draftWithLedger)
@@ -127,9 +127,27 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         if (draftWithLedger) await w.Db.ExecuteAsync("UPDATE purchase_receipts SET status = 'draft' WHERE receipt_id = @Id", new { Id = receipt });
 
         var ex = await Rejects(() => w.Purchase.DeletePurchaseReceiptAsync(receipt, w.T));
-        Assert.Contains("[매입반품]", ex.Message);
+        Assert.Contains("[반품전환]", ex.Message);
         Assert.DoesNotContain("확정취소", ex.Message);
         Assert.Equal(10m, (await w.ReceiptLineAsync(receipt)).Qty);
+    }
+
+    [Theory(DisplayName = "결함 45 확정했거나 장부에 적힌 매입반품을 지우면 — 화면의 [반품취소]를 안내하고 그대로 둠")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DeleteConfirmedReturn_PointsToCancel(bool draftWithLedger)
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(DeleteConfirmedReturn_PointsToCancel));
+        if (w is null) return;
+        var item = await w.ItemAsync(stock: 100m);
+        var back = await w.CreateReturnAsync(null, (item, 2m, w.Main));
+        await w.Purchase.ConfirmPurchaseReturnAsync(back, w.T, null);
+        if (draftWithLedger) await w.Db.ExecuteAsync("UPDATE purchase_returns SET status = 'draft' WHERE return_id = @Id", new { Id = back });
+
+        var ex = await Rejects(() => w.Purchase.DeletePurchaseReturnAsync(back, w.T));
+        Assert.Contains("[반품취소]", ex.Message);
+        Assert.DoesNotContain("확정취소", ex.Message);
+        Assert.Equal(2m, await w.ReturnQtyAsync(back));
     }
 
     private sealed partial class World
