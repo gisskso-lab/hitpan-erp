@@ -863,6 +863,10 @@ public class ApprovalService : IApprovalService
     public async Task<ProcessApprovalResult> ProcessAsync(string approvalId, ProcessApprovalRequest request, string tenantId,
         string employeeId, string employeeName, CancellationToken ct = default)
     {
+        // 20261231 — 화면만 막던 것을 서버도 막는다. 까닭이 없으면 올린 사람이 무엇을 고칠지 모른다(경비 화면과 같은 글).
+        if (request.Action == "rejected" && string.IsNullOrWhiteSpace(request.Comment))
+            throw new InvalidOperationException("반려 사유를 입력해 주세요.");
+
         await EnsureOpenAsync(ct);
 
         // 현재 문서 조회 (RefId 추가 — NEW-A1: doc_type='leave' 최종처리 시 원본 leave_requests 동기화용)

@@ -74,6 +74,14 @@ public sealed class AttendanceClosingService : IAttendanceClosingService
         await ApprovalTriggerHelper.TryCreateApprovalAsync(_db, DocType, id, month,
             $"{MonthLabel(first)} 근태 마감 (지각 {late}건 · 결근 {absent}건)", 0m, tenantId, requesterEmployeeId, requesterName, ct, _notifier);
 
+        // 20261231 — 올리는 사이 대표님이 먼저 처리했을 수 있다. 결재 문서가 없다고 「결재를 쓰지 않는 회사」라고 하지 않고 지금 상태를 말한다.
+        var now = await _db.QueryFirstOrDefaultAsync<(string? Status, string? Reason)>(new CommandDefinition(
+            "SELECT status AS Status, reject_reason AS Reason FROM attendance_closing WHERE tenant_id = @TenantId AND closing_id = @Id",
+            new { TenantId = tenantId, Id = id }, cancellationToken: ct));
+        if (now.Status == "closed") return $"{MonthLabel(first)} 근태 마감을 올렸고, 이미 승인되어 마감되었습니다.";
+        if (now.Status == "rejected")
+            return $"{MonthLabel(first)} 근태 마감을 올렸지만 이미 반려되었습니다." + (string.IsNullOrWhiteSpace(now.Reason) ? "" : $" 사유: {now.Reason}");
+
         // 「올렸다」만 말하면 결재를 안 쓰는 회사에서는 누가 마감하는지 모른다. 실제로 결재 문서가 생겼는지 보고 말한다.
         return await ApprovalLinkHelper.GetStateAsync(_db, null, tenantId, DocType, id, ct) == ApprovalLinkState.Pending
             ? $"{MonthLabel(first)} 근태 마감을 결재에 올렸습니다. 결재가 끝나면 마감됩니다."
