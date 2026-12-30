@@ -160,6 +160,8 @@ public class HrExpenseRequestDto
     public string Description { get; set; } = string.Empty;
     public decimal Amount { get; set; }
     public string Status { get; set; } = string.Empty;
+    /// <summary>영수증 파일이 실제로 있는가(20261230 결함 71).</summary>
+    public bool HasReceipt { get; set; }
 }
 
 public class CreateHrExpenseRequest

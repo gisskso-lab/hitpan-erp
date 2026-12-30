@@ -324,6 +324,7 @@ public static class ApprovalTriggerHelper
         //   ApprovalService.DocTypeLabels 와 **두 곳을 함께** 고쳐야 한다.
         //   빠뜨리면 알림이 "결재 문서" 로 뭉개진다(고객 노출 — 헌법 #23).
         "payslip"         => "급여명세서",
+        "attendance_closing" => "근태 마감",   // 20261230 결함 69
         _                 => "결재 문서"
     };
 }

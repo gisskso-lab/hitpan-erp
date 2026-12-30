@@ -108,7 +108,12 @@ public class ExpenseModel
     public decimal Amount { get; set; }
     public decimal VatAmount { get; set; }
     public string PaymentMethod { get; set; } = string.Empty;
+    /// <summary>옛 「영수증 있음」 표시.</summary>
     public bool ReceiptYn { get; set; }
+    /// <summary>영수증 파일이 실제로 있는가.</summary>
+    public bool HasReceipt { get; set; }
+    /// <summary>acc = 회계 경비, hr = 직원 경비 신청.</summary>
+    public string Source { get; set; } = string.Empty;
     public string ApprovalStatus { get; set; } = string.Empty;
     public string? Memo { get; set; }
     /// <summary>대기 중인 결재 문서가 걸려 있는가(서버가 내려준다).</summary>
@@ -129,7 +134,7 @@ public class CreateExpenseModel
     public decimal Amount { get; set; }
     public decimal VatAmount { get; set; }
     public string PaymentMethod { get; set; } = "card";
-    public bool ReceiptYn { get; set; } = true;
+    public bool ReceiptYn { get; set; }
     public string? Memo { get; set; }
 }
 

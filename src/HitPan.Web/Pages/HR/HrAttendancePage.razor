@@ -83,6 +83,49 @@
     </MudPaper>
 }
 
+@* 20261230 결함 69 — 근태 월마감. 근태 대리의 「수정」 권한이 있는 분과 대표님에게만 보인다. *@
+@if (_canEditCheckOut)
+{
+    <MudPaper Class="pa-3 mb-3" Elevation="0" Style="border:1px solid var(--mud-palette-lines-default);border-radius:12px">
+        <MudGrid Spacing="2" Class="align-center">
+            <MudItem xs="12" md="2">
+                <MudSelect T="string" Value="_closingMonth" ValueChanged="LoadClosingAsync" Label="근태 마감" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    @foreach (var (month, label) in _closingMonths)
+                    {
+                        <MudSelectItem Value="@month">@label</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            @if (_closing is null)
+            {
+                <MudItem xs="12" md="10"><MudText Typo="Typo.body2">마감 상태를 불러오지 못했습니다. 달을 다시 골라 주세요.</MudText></MudItem>
+            }
+            else
+            {
+                <MudItem xs="12" md="5">
+                    <MudText Typo="Typo.body2"><b>@_closing.StatusLabel</b> · 지각 @(_closing.LateCount)건 · 결근 @(_closing.AbsentCount)건</MudText>
+                    <MudText Typo="Typo.caption" Style="color:var(--hitpan-text-faint)">@_closing.Detail</MudText>
+                </MudItem>
+                <MudItem xs="12" md="5" Class="d-flex justify-end gap-2">
+                    @if (_closing.CanSubmit)
+                    {
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" Disabled="@_closingBusy"
+                                   OnClick="@(() => RunClosingAsync(HrSvc.SubmitAttendanceClosingAsync(_closingMonth)))">마감 올리기</MudButton>
+                    }
+                    @if (_closing.CanProcess)
+                    {
+                        <MudTextField @bind-Value="_closingReason" Label="반려 사유 (선택)" Variant="Variant.Outlined" Margin="Margin.Dense" MaxLength="500" />
+                        <MudButton Variant="Variant.Filled" Color="Color.Success" Size="Size.Small" Disabled="@_closingBusy"
+                                   OnClick="@(() => RunClosingAsync(HrSvc.DecideAttendanceClosingAsync(_closingMonth, "approved", null)))">승인</MudButton>
+                        <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" Disabled="@_closingBusy"
+                                   OnClick="@(() => RunClosingAsync(HrSvc.DecideAttendanceClosingAsync(_closingMonth, "rejected", _closingReason)))">반려</MudButton>
+                    }
+                </MudItem>
+            }
+        </MudGrid>
+    </MudPaper>
+}
+
 @* 필터 *@
 <MudPaper Class="pa-3 mb-3" Elevation="0" Style="border:1px solid var(--mud-palette-lines-default);border-radius:12px">
     <MudGrid Spacing="2" Class="align-center">
@@ -313,6 +356,35 @@
     private string _markStatus = "late";
     private string? _markReason;
 
+    // ── 20261230 결함 69 — 근태 월마감 ──
+    private readonly IReadOnlyList<(string Month, string Label)> _closingMonths = AttendanceClosingModel.Months(DateTime.Today);
+    private string _closingMonth = string.Empty;
+    private AttendanceClosingModel? _closing;
+    private string? _closingReason;
+    private bool _closingBusy;
+
+    private async Task LoadClosingAsync(string month)
+    {
+        _closingMonth = month;
+        _closing = await HrSvc.GetAttendanceClosingAsync(month);
+    }
+
+    private async Task RunClosingAsync(Task<(bool Ok, string Message)> work)
+    {
+        _closingBusy = true;
+        try
+        {
+            var (ok, msg) = await work;
+            Snackbar.Add(msg, ok ? Severity.Success : Severity.Error);
+            if (ok) _closingReason = null;
+            await LoadClosingAsync(_closingMonth);
+        }
+        finally
+        {
+            _closingBusy = false;
+        }
+    }
+
     private static Color StatusColor(string status) => status switch
     {
         "normal" => Color.Success,
@@ -353,6 +425,7 @@
             if (!ok) return;
             _markOpen = false;
             await LoadAsync();
+            if (_closingMonth.Length > 0) await LoadClosingAsync(_closingMonth);   // 지각 · 결근 건수가 바뀐다
         }
         finally
         {
@@ -379,6 +452,7 @@
         }
         await LoadProxyStateAsync();
         await LoadAsync();
+        if (_canEditCheckOut) await LoadClosingAsync(_closingMonths[0].Month);
     }
 
     private async Task LoadAsync() { _items = await HrSvc.GetAttendanceAsync(_from, _to); }

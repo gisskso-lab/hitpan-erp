@@ -335,7 +335,9 @@ public class HrService : IHrService
         var sql = """
             SELECT r.request_id AS RequestId, r.employee_id AS EmployeeId, e.emp_name AS EmployeeName,
                    r.request_date AS RequestDate, r.category AS Category, r.description AS Description,
-                   r.amount AS Amount, r.status AS Status
+                   r.amount AS Amount, r.status AS Status,
+                   EXISTS (SELECT 1 FROM expense_receipts f
+                      WHERE f.tenant_id = r.tenant_id AND f.source = 'hr' AND f.expense_id = r.request_id) AS HasReceipt
             FROM hr_expense_requests r
             LEFT JOIN employees e ON e.employee_id = r.employee_id
             WHERE r.tenant_id = @TenantId
@@ -493,9 +495,9 @@ public class HrService : IHrService
             ? await dbc.BeginTransactionAsync(ct)
             : _db.BeginTransaction();
 
-        var row = await _db.QueryFirstOrDefaultAsync<(string Id, DateTime? CheckIn, DateTime? CheckOut, string? Source)>(
+        var row = await _db.QueryFirstOrDefaultAsync<(string Id, DateTime? CheckIn, DateTime? CheckOut, string? Source, DateTime WorkDate)>(
             new CommandDefinition(
-                @"SELECT attendance_id AS Id, check_in AS CheckIn, check_out AS CheckOut, check_out_source AS Source
+                @"SELECT attendance_id AS Id, check_in AS CheckIn, check_out AS CheckOut, check_out_source AS Source, work_date AS WorkDate
                     FROM attendance
                    WHERE tenant_id = @TenantId AND attendance_id = @Id
                    FOR UPDATE",
@@ -531,6 +533,8 @@ public class HrService : IHrService
             new { CheckOut = newOut, Hours = hours, TenantId = tenantId, Id = attendanceId }, tx, cancellationToken: ct));
         if (changed != 1)
             return new EditCheckOutResult(EditCheckOutOutcome.NotEditable, "자동 로그아웃으로 적힌 퇴근만 고칠 수 있습니다.");
+
+        reason = await AttendanceClosingService.NoteAfterClosingAsync(_db, tx, tenantId, row.WorkDate, reason, ct);   // 20261230 결함 69
 
         // 🔴 JSON 키 고정 — 이력 조회(`GetCheckOutHistoryAsync`)가 같은 키로 읽는다. 설계 §6: {"check_out","source"}.
         var beforeValue = System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, string?>
@@ -614,6 +618,8 @@ public class HrService : IHrService
                 "UPDATE attendance SET status = @Status WHERE tenant_id = @TenantId AND attendance_id = @Id",
                 new { req.Status, TenantId = tenantId, row.Id }, tx, cancellationToken: ct));
         }
+
+        reason = await AttendanceClosingService.NoteAfterClosingAsync(_db, tx, tenantId, picked, reason, ct);   // 20261230 결함 69
 
         static string Json(string? status) => System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, string?> { ["status"] = status });
         await _db.ExecuteAsync(new CommandDefinition(

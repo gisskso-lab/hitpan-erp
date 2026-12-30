@@ -70,6 +70,7 @@ public class ErpApprovalSeparationGateTests
     [InlineData("report_incident")]
     [InlineData("resignation")]     // 작20260823작1 [D] 신규 등재
     [InlineData("labor_contract")]  // 작20260823작1 [D] 신규 등재
+    [InlineData("attendance_closing")]  // 20261230 결함 69
     public void 그룹웨어_문서종류는_결재창구에_남는다(string docType)
     {
         Assert.False(ApprovalService.IsErpDocType(docType),

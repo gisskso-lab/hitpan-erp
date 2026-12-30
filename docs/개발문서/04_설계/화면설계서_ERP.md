@@ -147,7 +147,7 @@
 | `SalesRankingPage` 205줄 | 판매순위표 | `/sales/ranking` | Authorize | 1 · 6 | 조회 · 엑셀 · 인쇄 | — | `api/reports/sales-ranking` | 213 |
 | `SalesStatisticsPage` 250줄 | 판매통계 | `/sales/statistics` | Authorize | 2 · 6 | 조회 · 엑셀 · 인쇄 | — | `api/reports/sales-statistics` | 213 |
 | `SalesSummaryPage` 276줄 | 판매현황 | `/sales/summary` | Authorize | 1 · 6 | 조회 · 엑셀 · 인쇄 | — | `api/reports/sales` | 213 |
-| `TaxInvoiceHistoryPage` 259줄 | 전자세금계산서 발행 이력 | `/sales/tax-invoice-history` | Authorize | 1 · 0 | 새로고침 | — | `api/sales/tax-invoices` · `api/sales/tax-invoices/{}/cancel` | 222 |
+| `TaxInvoiceHistoryPage` 259줄 | 전자세금계산서 발행 이력 | `/sales/tax-invoice-history` | Authorize | 1 · 0 | 새로고침 · 취소 · 상세 | — | `api/sales/tax-invoices` · `api/sales/tax-invoices/{}/cancel` | 222 |
 | `TaxInvoicePage` 384줄 | 세금계산서 | `/tax-invoice` | Authorize | 2 · 6 | 조회 · 인쇄 · 엑셀 · PDF · 이메일 · 팩스 | `EmailSendDialog` | (서비스 경유) | 221 |
 
 ### Pages/Settings
