@@ -18,7 +18,7 @@ public sealed class ReturnCanceledScreenGateTests
     public void ListLabel() => Assert.Equal("취소", StatusLabel.Document("canceled"));
 
     [Theory(DisplayName = "반품 화면 둘 — 서버 상태를 그 함수로 읽고, 취소한 반품이면 안내를 보이고 [저장] · [삭제]를 안 그림. [반품확정]은 임시저장일 때만")]
-    [InlineData("Purchase", "ReturnPage", "@if (CanSaveReturn && _status != \"Canceled\")", "@if (CanDeleteReturn && _status != \"Canceled\")")]
+    [InlineData("Purchase", "ReturnPage", "@if (_status != \"Canceled\" && CanSaveReturn)", "@if (_status != \"Canceled\" && CanDeleteReturn)")]
     [InlineData("Sales", "SalesReturnPage", "@if (_delivery.CanSave(_isNew) && _status != \"Canceled\")", "@if (_delivery.CanDelete(_isNew) && _status != \"Canceled\")")]
     public void Screen(string folder, string page, string save, string delete)
     {

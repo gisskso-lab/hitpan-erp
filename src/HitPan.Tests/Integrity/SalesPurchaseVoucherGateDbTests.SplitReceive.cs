@@ -277,8 +277,9 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         var item = await w.ItemAsync();
         var (po, _) = await w.PurchaseOrderAsync(item, 10m);
         var (receipt, no) = await w.Purchase.ConvertOrderToReceiptAsync(po, w.T);
-        await w.Purchase.UpdatePurchaseReceiptAsync(receipt, w.ReceiptBody((null, item, 10m, w.Main)), w.T);
-        Assert.True(string.IsNullOrEmpty((await w.ReceiptLineAsync(receipt)).PoItemId));
+        await w.Purchase.UpdatePurchaseReceiptAsync(receipt, w.ReceiptBody((null, item, 5m, w.Main), (null, item, 5m, w.Main)), w.T);
+        Assert.Equal(2, await w.Db.ExecuteScalarAsync<int>(
+            "SELECT COUNT(*) FROM purchase_receipt_items WHERE receipt_id = @Id AND COALESCE(po_item_id, '') = ''", new { Id = receipt })); // 한 줄로 바꾸면 발주 줄과 다시 이어진다
         if (confirmed) await w.Purchase.ConfirmReceiptAsync(receipt, new ConfirmReceiptRequest());
 
         var ex = await Rejects(() => w.Purchase.DeletePurchaseOrderAsync(po, w.T));
