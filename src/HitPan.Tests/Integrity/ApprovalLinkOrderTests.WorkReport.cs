@@ -18,6 +18,7 @@ public sealed partial class ApprovalLinkOrderTests
         Assert.DoesNotContain("@bind-ActivePanelIndex", page, StringComparison.Ordinal);
         var handler = page[page.IndexOf("Task OnTabChangedAsync(int index)", StringComparison.Ordinal)..page.IndexOf("private async Task LoadAsync()", StringComparison.Ordinal)];
         Assert.Contains("await LoadAsync()", handler, StringComparison.Ordinal);
+        Assert.Contains("if (_edit.Written == _openedText) _editing = false;", handler, StringComparison.Ordinal);   // 적던 글은 지우지 않는다
         Assert.Contains("if (type != CurrentType) return;", page, StringComparison.Ordinal);
         Assert.Contains("keptAsDraft ? \"임시 저장했습니다. \"", page, StringComparison.Ordinal);
         Assert.Contains("@if (context.ApprovalMissing)", page, StringComparison.Ordinal);

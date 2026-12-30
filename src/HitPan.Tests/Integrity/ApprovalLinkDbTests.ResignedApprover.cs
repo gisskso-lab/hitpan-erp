@@ -59,6 +59,7 @@ public sealed partial class ApprovalLinkDbTests
             """, new { w.T, w.Other });
         var (oldId, oldApproval) = await SubmitExpenseAsync(db, w, 1_000m);
         await ProcessAsync(db, w, oldApproval, w.Boss, "approved");
+        await SubmitExpenseByAsync(db, w, w.Boss, finance: false);   // 퇴사하는 사람이 올린 것도 회수되지만 그 사람에게는 알리지 않는다
 
         var bell = new Mock<INotificationService>();
         await new EmployeeService(db, Mock.Of<IAuditService>(), bell.Object).ResignAsync(w.T, w.Boss, Day, "개인 사정");

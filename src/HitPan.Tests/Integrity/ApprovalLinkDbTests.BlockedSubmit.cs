@@ -81,6 +81,11 @@ public sealed partial class ApprovalLinkDbTests
 
         Assert.All(await Reports(db).GetListAsync(w.T, w.Emp, null, null, null), r => Assert.Equal(("pending", true), (r.Status, r.ApprovalMissing)));
         Assert.False((await Reports(db).SubmitAsync(w.T, stuck, w.Other, "다른직원")).Saved);   // 본인 것만
+        // 아직 결재를 못 쓰면 「결재중」에서 풀려 작성중이 된다.
+        await db.ExecuteAsync("UPDATE approval_settings SET is_enabled = 0 WHERE tenant_id = @T", new { w.T });
+        Assert.False((await Reports(db).SubmitAsync(w.T, stuck, w.Emp, "직원")).ApprovalCreated);
+        Assert.Equal("draft", (await Reports(db).GetAsync(w.T, stuck))!.Status);
+        await db.ExecuteAsync("UPDATE approval_settings SET is_enabled = 1 WHERE tenant_id = @T", new { w.T });
         Assert.True((await Reports(db).SubmitAsync(w.T, stuck, w.Emp, "직원")).ApprovalCreated);
         Assert.True((await Reports(db).UpdateAsync(w.T, recalled, w.Emp, Daily("고쳐 올린 글", submit: true))).ApprovalCreated);
         Assert.Equal(2, (await Approval(db).GetPendingAsync(w.T, w.Boss)).Count);
