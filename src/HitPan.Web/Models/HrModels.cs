@@ -13,6 +13,7 @@ public sealed class AttendanceProxyCandidateModel
 public class AttendanceModel
 {
     public string AttendanceId { get; set; } = string.Empty;
+    public string EmployeeId { get; set; } = string.Empty;
     public string EmployeeName { get; set; } = string.Empty;
     public DateTime WorkDate { get; set; }
     public DateTime? CheckIn { get; set; }
@@ -36,6 +37,9 @@ public class AttendanceEditHistoryModel
     public DateTime? BeforeCheckOut { get; set; }
     public DateTime? AfterCheckOut { get; set; }
     public string? BeforeSource { get; set; }
+    /// <summary>지각 · 결근 표시를 바꾼 줄이면 바꾸기 전과 뒤의 표시(20261230 결함 70).</summary>
+    public string? BeforeStatus { get; set; }
+    public string? AfterStatus { get; set; }
     public string? Reason { get; set; }
 }
 

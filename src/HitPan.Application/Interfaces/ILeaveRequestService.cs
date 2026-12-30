@@ -14,6 +14,9 @@ public interface ILeaveRequestService
     Task<List<LeaveRequestListDto>> GetListAsync(string tenantId, string? employeeId,
         bool seesAll, string? viewerEmployeeId, CancellationToken ct = default);
     Task<string> CreateAsync(string tenantId, CreateLeaveRequest request, CancellationToken ct = default);
+
+    /// <summary>연차가 남은 일수를 넘으면 알리는 글, 아니면 null. 신청을 막지 않는다(20261230 결함 72).</summary>
+    Task<string?> GetOverRemainingNoticeAsync(string tenantId, string employeeId, string? leaveType, decimal days, CancellationToken ct = default);
     // P1-3 봉합(2026-06-20): 실제 처리한 결재자(approverId)를 받아 기록한다.
     // 종전엔 "첫 TenantAdmin"을 서브쿼리로 자동 선택해, 관리자 여럿일 때 실제 승인자 추적이 불가했다.
     // 봉합 (2026-06-20, LV-01): 반환 bool — 실제로 'pending' 건을 처리했으면 true, 대상 없음(미존재/이미 처리)이면 false.

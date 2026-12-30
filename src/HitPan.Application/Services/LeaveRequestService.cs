@@ -66,8 +66,32 @@ public sealed class LeaveRequestService : ILeaveRequestService
         return rows.ToList();
     }
 
+    /// <summary>20261230 결함 74 — 휴가는 하루 단위로만 받는다(DC-173 K24). 옛 반차 기록은 읽기만 한다.</summary>
+    private static void EnsureWholeDays(CreateLeaveRequest request)
+    {
+        if (string.Equals(request.LeaveType?.Trim(), "half", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("반차는 신청할 수 없습니다. 휴가는 1일 단위로 신청해 주세요.");
+        if (request.LeaveDays != decimal.Truncate(request.LeaveDays))
+            throw new InvalidOperationException("휴가는 1일 단위로 신청합니다. 일수를 고쳐 주세요.");
+    }
+
+    public async Task<string?> GetOverRemainingNoticeAsync(string tenantId, string employeeId, string? leaveType, decimal days,
+        CancellationToken ct = default)
+    {
+        if (!string.IsNullOrWhiteSpace(leaveType) && leaveType != "annual") return null;
+        await EnsureOpenAsync(ct).ConfigureAwait(false);
+        var left = await _db.QueryFirstOrDefaultAsync<decimal?>(new CommandDefinition(
+            "SELECT annual_leave_total - annual_leave_used FROM employees WHERE tenant_id = @TenantId AND employee_id = @EmpId",
+            new { TenantId = tenantId, EmpId = employeeId }, cancellationToken: ct)).ConfigureAwait(false);
+        if (left is not { } remaining || days <= remaining) return null;
+        return remaining > 0m
+            ? $"남은 {remaining:0.#}일보다 {days - remaining:0.#}일 많습니다. 신청은 됩니다."
+            : "남은 연차가 없습니다. 신청은 됩니다.";
+    }
+
     public async Task<string> CreateAsync(string tenantId, CreateLeaveRequest request, CancellationToken ct = default)
     {
+        EnsureWholeDays(request);
         await EnsureOpenAsync(ct).ConfigureAwait(false);
 
         // 봉합 (2026-06-23, 5차 전수조사 LV-W-03 P2): 종전엔 request.EmployeeId 를 활성사원 검증 없이

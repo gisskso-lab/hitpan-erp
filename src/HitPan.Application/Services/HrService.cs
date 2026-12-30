@@ -62,19 +62,27 @@ public class HrService : IHrService
         await EnsureOpenAsync(ct);
         var id = Guid.NewGuid().ToString();
         var now = DateTime.Now;
-        // 오늘 이미 출근했는지 확인
-        var existing = await _db.QueryFirstOrDefaultAsync<string>(new CommandDefinition(
-            "SELECT attendance_id FROM attendance WHERE tenant_id = @TenantId AND employee_id = @EmpId AND work_date = @Today",
-            new { TenantId = tenantId, EmpId = employeeId, Today = now.Date }, cancellationToken: ct));
-        if (existing is not null) throw new InvalidOperationException("오늘 이미 출근 처리되었습니다.");
-
         await _db.ExecuteAsync(new CommandDefinition(
             """
             INSERT INTO attendance (attendance_id, tenant_id, employee_id, work_date, check_in, status, memo)
             VALUES (@Id, @TenantId, @EmpId, @Today, @Now, 'normal', @Memo)
+            ON DUPLICATE KEY UPDATE attendance_id = attendance_id
             """,
             new { Id = id, TenantId = tenantId, EmpId = employeeId, Today = now.Date, Now = now, Memo = req.Memo }, cancellationToken: ct));
-        return id;
+        var today = await _db.QuerySingleAsync<string>(new CommandDefinition(
+            "SELECT attendance_id FROM attendance WHERE tenant_id = @TenantId AND employee_id = @EmpId AND work_date = @Today",
+            new { TenantId = tenantId, EmpId = employeeId, Today = now.Date }, cancellationToken: ct));
+        if (today == id) return id;
+
+        // 오늘 줄이 이미 있다. 20261230 결함 70 — 지각 · 결근으로 먼저 표시한 날이면 출근 시각이 비어 있으니 그 줄을 채운다. 표시는 사람이 바꾼다.
+        var filled = await _db.ExecuteAsync(new CommandDefinition(
+            """
+            UPDATE attendance SET check_in = @Now, memo = COALESCE(@Memo, memo)
+            WHERE tenant_id = @TenantId AND attendance_id = @Id AND check_in IS NULL
+            """,
+            new { Now = now, req.Memo, TenantId = tenantId, Id = today }, cancellationToken: ct));
+        if (filled == 0) throw new InvalidOperationException("오늘 이미 출근 처리되었습니다.");
+        return today;
     }
 
     public async Task CheckOutAsync(string tenantId, string employeeId, CancellationToken ct = default)
@@ -82,7 +90,7 @@ public class HrService : IHrService
         await EnsureOpenAsync(ct);
         var now = DateTime.Now;
         var att = await _db.QueryFirstOrDefaultAsync<(string Id, DateTime CheckIn)>(new CommandDefinition(
-            "SELECT attendance_id AS Id, check_in AS CheckIn FROM attendance WHERE tenant_id = @TenantId AND employee_id = @EmpId AND work_date = @Today AND check_out IS NULL",
+            "SELECT attendance_id AS Id, check_in AS CheckIn FROM attendance WHERE tenant_id = @TenantId AND employee_id = @EmpId AND work_date = @Today AND check_out IS NULL AND check_in IS NOT NULL",
             new { TenantId = tenantId, EmpId = employeeId, Today = now.Date }, cancellationToken: ct));
         if (string.IsNullOrEmpty(att.Id)) throw new InvalidOperationException("출근 기록이 없거나 이미 퇴근 처리되었습니다.");
 
@@ -549,6 +557,97 @@ public class HrService : IHrService
         return new EditCheckOutResult(EditCheckOutOutcome.Saved, "퇴근 시각을 고쳤습니다.");
     }
 
+    // ── 20261230 결함 70 — 지각 · 결근 표시. 사람이 고르고 사유와 이력을 남긴다. 안 찍은 날을 저절로 결근으로 만들지 않는다(DC-204). ──
+
+    /// <summary>사람이 고를 수 있는 표시와 이름.</summary>
+    private static readonly Dictionary<string, string> MarkableStatuses = new(StringComparer.Ordinal)
+        { ["normal"] = "정상", ["late"] = "지각", ["absent"] = "결근" };
+
+    public async Task<EditCheckOutResult> MarkAttendanceAsync(
+        string tenantId, string editorUserId, MarkAttendanceRequest req, CancellationToken ct = default)
+    {
+        static EditCheckOutResult Invalid(string message) => new(EditCheckOutOutcome.Invalid, message);
+
+        var reason = (req.Reason ?? string.Empty).Trim();
+        if (!MarkableStatuses.TryGetValue(req.Status ?? string.Empty, out var label)) return Invalid("정상 · 지각 · 결근 가운데 하나를 골라 주세요.");
+        if (req.WorkDate is not { } picked) return Invalid("날짜를 골라 주세요.");
+        if (picked.Date > DateTime.Today) return Invalid("아직 오지 않은 날은 표시할 수 없습니다.");
+        if (reason.Length == 0) return Invalid("사유를 적어 주세요.");
+        if (reason.Length > EditCheckOutReasonMax) reason = reason[..EditCheckOutReasonMax];
+
+        await EnsureOpenAsync(ct);
+        if (string.IsNullOrWhiteSpace(req.EmployeeId) || await _db.ExecuteScalarAsync<int>(new CommandDefinition(
+                "SELECT COUNT(*) FROM employees WHERE tenant_id = @TenantId AND employee_id = @EmpId AND is_active = 1",
+                new { TenantId = tenantId, EmpId = req.EmployeeId }, cancellationToken: ct)) == 0)
+            return new EditCheckOutResult(EditCheckOutOutcome.NotFound, "대상 직원을 찾을 수 없습니다.");
+
+        using var tx = _db is DbConnection dbc ? await dbc.BeginTransactionAsync(ct) : _db.BeginTransaction();
+
+        // 그날 줄이 없으면 출근 시각이 빈 줄을 만든다. 같은 순간에 본인이 출근해도 하루에 한 줄뿐이다(uq_att_date).
+        var newId = Guid.NewGuid().ToString();
+        await _db.ExecuteAsync(new CommandDefinition(
+            """
+            INSERT INTO attendance (attendance_id, tenant_id, employee_id, work_date, status)
+            VALUES (@Id, @TenantId, @EmpId, @Day, @Status)
+            ON DUPLICATE KEY UPDATE attendance_id = attendance_id
+            """,
+            new { Id = newId, TenantId = tenantId, EmpId = req.EmployeeId, Day = picked.Date, req.Status }, tx, cancellationToken: ct));
+        var row = await _db.QuerySingleAsync<(string Id, string Status)>(new CommandDefinition(
+            """
+            SELECT attendance_id AS Id, status AS Status FROM attendance
+            WHERE tenant_id = @TenantId AND employee_id = @EmpId AND work_date = @Day FOR UPDATE
+            """,
+            new { TenantId = tenantId, EmpId = req.EmployeeId, Day = picked.Date }, tx, cancellationToken: ct));
+
+        var created = row.Id == newId;
+        if (!created)
+        {
+            if (row.Status == req.Status) return Invalid($"이미 「{label}」으로 표시되어 있습니다.");
+            await _db.ExecuteAsync(new CommandDefinition(
+                "UPDATE attendance SET status = @Status WHERE tenant_id = @TenantId AND attendance_id = @Id",
+                new { req.Status, TenantId = tenantId, row.Id }, tx, cancellationToken: ct));
+        }
+
+        static string Json(string? status) => System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, string?> { ["status"] = status });
+        await _db.ExecuteAsync(new CommandDefinition(
+            """
+            INSERT INTO audit_trail
+                (log_id, tenant_id, user_id, action_type, entity_type, entity_id, before_value, after_value, reason)
+            VALUES (UUID(), @TenantId, @UserId, 'update', @EntityType, @EntityId, @Before, @After, @Reason)
+            """,
+            new
+            {
+                TenantId = tenantId,
+                UserId = editorUserId,
+                EntityType = AuditEntityAttendance,
+                EntityId = row.Id,
+                Before = Json(created ? null : row.Status),
+                After = Json(req.Status),
+                Reason = reason
+            }, tx, cancellationToken: ct));
+
+        tx.Commit();
+        return new EditCheckOutResult(EditCheckOutOutcome.Saved, $"「{label}」으로 표시했습니다.");
+    }
+
+    /// <summary>이력 JSON <c>{"status"}</c>. 지각 · 결근 표시를 바꾼 줄이 아니면 빈 값.</summary>
+    private static string? ReadStatusJson(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            return doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object
+                   && doc.RootElement.TryGetProperty("status", out var s) && s.ValueKind == System.Text.Json.JsonValueKind.String
+                ? s.GetString() : null;
+        }
+        catch (System.Text.Json.JsonException ex)
+        {
+            System.Diagnostics.Trace.TraceWarning("근태 표시 이력 JSON 모양이 다릅니다: {0}", ex.Message);
+            return null;
+        }
+    }
+
     public async Task<List<AttendanceEditHistoryDto>?> GetCheckOutHistoryAsync(
         string tenantId, string attendanceId, CancellationToken ct = default)
     {
@@ -586,6 +685,8 @@ public class HrService : IHrService
                 BeforeCheckOut = before.CheckOut,
                 AfterCheckOut = after.CheckOut,
                 BeforeSource = before.Source,
+                BeforeStatus = ReadStatusJson(r.BeforeValue),
+                AfterStatus = ReadStatusJson(r.AfterValue),
                 Reason = r.Reason
             });
         }

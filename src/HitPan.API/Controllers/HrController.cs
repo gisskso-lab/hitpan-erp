@@ -161,6 +161,24 @@ public class HrController : ControllerBase
         };
     }
 
+    // ── 20261230 결함 70 — 지각 · 결근 표시. 남의 근태를 고치는 일이라 퇴근 고치기와 같은 권한을 쓴다. ──
+    [HttpPut("attendance/mark")]
+    [RequirePermission("HR_PROXY", "update")]
+    public async Task<IActionResult> MarkAttendance([FromBody] MarkAttendanceRequest req, CancellationToken ct)
+    {
+        var tid = HttpContext.Items["TenantId"]?.ToString();
+        var uid = HttpContext.Items["UserId"]?.ToString();
+        if (string.IsNullOrEmpty(tid) || string.IsNullOrEmpty(uid)) return Forbid();
+
+        var result = await _svc.MarkAttendanceAsync(tid, uid, req ?? new MarkAttendanceRequest(), ct);
+        return result.Outcome switch
+        {
+            EditCheckOutOutcome.Saved => Ok(new { message = result.Message }),
+            EditCheckOutOutcome.NotFound => NotFound(new { message = result.Message }),
+            _ => BadRequest(new { message = result.Message })
+        };
+    }
+
     [HttpGet("attendance/{attendanceId}/history")]
     [RequirePermission("HR", "view")]
     public async Task<IActionResult> GetCheckOutHistory(string attendanceId, CancellationToken ct)

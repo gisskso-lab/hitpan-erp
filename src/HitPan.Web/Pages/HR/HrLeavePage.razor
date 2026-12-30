@@ -15,6 +15,7 @@
 @page "/hr/leave-request"
 @namespace HitPan.Web.Pages.HrUi
 @attribute [Authorize]
+@using HitPan.Web.Helpers
 @using HitPan.Web.Models
 @using HitPan.Web.Services
 @using Microsoft.AspNetCore.Components.Authorization
@@ -68,7 +69,7 @@ else
             <MudItem xs="6" md="3">
                 <MudPaper Elevation="0" Class="pa-3 hitpan-card text-center d-flex align-center justify-center">
                     <MudButton Variant="Variant.Filled" Color="Color.Primary"
-                               StartIcon="@Icons.Material.Filled.Add" OnClick="@(() => _myDialogOpen = true)">
+                               StartIcon="@Icons.Material.Filled.Add" OnClick="OpenMyDialog">
                         연차 신청
                     </MudButton>
                 </MudPaper>
@@ -324,7 +325,7 @@ else
 }
 
 @* ── 연차 신청 다이얼로그 (옛 /hr/leave-request 에서 그대로 옮겼다) ── *@
-<MudDialog @bind-IsVisible="_myDialogOpen">
+<MudDialog @bind-Visible="_myDialogOpen">
     <TitleContent>
         <MudText Typo="Typo.h6">연차 신청</MudText>
     </TitleContent>
@@ -334,22 +335,26 @@ else
                 <MudSelect T="string" @bind-Value="_myReq.LeaveType" Label="휴가 종류"
                            Variant="Variant.Outlined" Margin="Margin.Dense">
                     <MudSelectItem Value="@("annual")">연차</MudSelectItem>
-                    <MudSelectItem Value="@("half")">반차</MudSelectItem>
                     <MudSelectItem Value="@("sick")">병가</MudSelectItem>
                     <MudSelectItem Value="@("special")">특별휴가</MudSelectItem>
                 </MudSelect>
             </MudItem>
             <MudItem xs="6">
-                <MudDatePicker @bind-Date="_myStartDate" Label="시작일"
+                <MudDatePicker @bind-Date="_myStartDate" @bind-Date:after="SuggestMyDays" Label="시작일"
                                Variant="Variant.Outlined" Margin="Margin.Dense" DateFormat="yyyy-MM-dd" />
             </MudItem>
             <MudItem xs="6">
-                <MudDatePicker @bind-Date="_myEndDate" Label="종료일"
+                <MudDatePicker @bind-Date="_myEndDate" @bind-Date:after="SuggestMyDays" Label="종료일"
                                Variant="Variant.Outlined" Margin="Margin.Dense" DateFormat="yyyy-MM-dd" />
             </MudItem>
             <MudItem xs="12">
                 <MudNumericField T="decimal" @bind-Value="_myReq.LeaveDays" Label="신청 일수"
-                                 Variant="Variant.Outlined" Margin="Margin.Dense" Min="0.5m" Step="0.5m" />
+                                 Variant="Variant.Outlined" Margin="Margin.Dense" Min="1m" Step="1m" Immediate="true"
+                                 HelperText="@LeaveRule.DaysHelp" />
+                @if (LeaveRule.OverText(_myReq.LeaveType, _myReq.LeaveDays, _myEmployee?.AnnualLeaveRemaining) is { } over)
+                {
+                    <MudText Typo="Typo.caption" Color="Color.Warning">@over</MudText>
+                }
             </MudItem>
             <MudItem xs="12">
                 <MudTextField @bind-Value="_myReq.Reason" Label="신청 사유 (선택)"
@@ -370,7 +375,7 @@ else
 
     // 20261229 결함 5 — 집계 칸 셋은 「내 연차」 탭과 같은 값(서버의 내 연차 한 줄)을 쓴다. 사원 연결이 없으면 「-」.
     // ⬛ 이전: 총 연차 = 고정값 15 · 사용 = 받은 목록의 승인 일수 합 · 잔여 = 그 차이
-    private static string LeaveNumber(decimal? days) => days?.ToString("0.#") ?? "-";
+    private static string LeaveNumber(decimal? days) => LeaveRule.Days(days);
 
     // 필터
     private string _filterStatus = "";
@@ -483,6 +488,15 @@ else
         _myRequests = reqTask.Result;
     }
 
+    /// <summary>신청 창을 연다. 일수는 오늘 날짜로 한 번 제안하고, 그 뒤로는 날짜를 바꿀 때만 다시 제안한다(결함 72).</summary>
+    private void OpenMyDialog()
+    {
+        SuggestMyDays();
+        _myDialogOpen = true;
+    }
+
+    private void SuggestMyDays() => _myReq.LeaveDays = LeaveRule.SuggestDays(_myStartDate, _myEndDate);
+
     /// <summary>내 연차를 신청한다. 옛 <c>/hr/leave-request</c> 의 <c>SubmitAsync</c> 그대로.</summary>
     private async Task SubmitMyLeaveAsync()
     {
@@ -491,20 +505,21 @@ else
             Snackbar.Add("직원 정보가 없습니다. 사원관리에서 직원을 등록하세요.", Severity.Warning);
             return;
         }
-        if (_myStartDate is null || _myEndDate is null)
+        if (LeaveRule.Problem(_myStartDate, _myEndDate, _myReq.LeaveDays) is { } problem)
         {
-            Snackbar.Add("시작일과 종료일을 선택하세요.", Severity.Warning);
+            Snackbar.Add(problem, Severity.Warning);
             return;
         }
 
         _myReq.EmployeeId = _myEmployeeId;
-        _myReq.StartDate = _myStartDate.Value;
-        _myReq.EndDate = _myEndDate.Value;
+        _myReq.StartDate = _myStartDate!.Value;
+        _myReq.EndDate = _myEndDate!.Value;
 
-        var ok = await LeaveService.CreateAsync(_myReq);
+        var (ok, message) = await LeaveService.CreateWithMessageAsync(_myReq);
         if (ok)
         {
             Snackbar.Add("연차 신청이 완료됐습니다.", Severity.Success);
+            if (!string.IsNullOrEmpty(message)) Snackbar.Add(message, Severity.Warning);
             _myDialogOpen = false;
             _myReq = new CreateLeaveRequestModel();
             _myStartDate = _myEndDate = DateTime.Today;
@@ -516,7 +531,7 @@ else
         }
         else
         {
-            Snackbar.Add("신청에 실패했습니다. 다시 시도해주세요.", Severity.Error);
+            Snackbar.Add(message ?? "신청에 실패했습니다. 다시 시도해주세요.", Severity.Error);
         }
     }
 
@@ -552,15 +567,8 @@ else
 
     // 🔴 합치며 세 화면의 유형 목록을 합집합으로 모았다. 옛 [휴가 달력]에만 있던
     // 'half'(반차)가 빠지면 반차가 화면에 'half' 라는 날글자로 뜬다.
-    private static string GetLeaveTypeLabel(string type) => type switch
-    {
-        "annual" => "연차",
-        "half" => "반차",
-        "sick" => "병가",
-        "personal" => "개인사유",
-        "bereavement" => "경조사",
-        _ => type
-    };
+    // 20261230 결함 74 — 이름표는 사원관리와 함께 쓰는 LeaveRule 에 있다.
+    private static string GetLeaveTypeLabel(string type) => LeaveRule.TypeLabel(type);
 
     private static string GetStatusLabel(string status) => status switch
     {
@@ -585,7 +593,11 @@ else
     /// </summary>
     private async Task OpenCreateDialog()
     {
-        var parameters = new DialogParameters<HrLeaveCreateDialog>();
+        var parameters = new DialogParameters<HrLeaveCreateDialog>
+        {
+            { x => x.EmployeeId, _myEmployeeId },
+            { x => x.RemainingDays, _myEmployee?.AnnualLeaveRemaining }
+        };
         var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
         var dialog = await DialogService.ShowAsync<HrLeaveCreateDialog>("연차 신청", parameters, options);
         var result = await dialog.Result;
@@ -593,7 +605,9 @@ else
         if (result is not null && !result.Canceled)
         {
             Snackbar.Add("연차 신청이 완료되었습니다.", Severity.Success);
+            if (result.Data is string { Length: > 0 } over) Snackbar.Add(over, Severity.Warning);
             await LoadDataAsync();
+            await LoadMyLeaveAsync();   // 이 창으로 내는 것은 내 신청이다 — 「내 연차」 목록에도 보여야 한다
         }
     }
 

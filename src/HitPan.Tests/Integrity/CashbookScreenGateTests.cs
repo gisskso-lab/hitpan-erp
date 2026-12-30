@@ -207,9 +207,7 @@ public sealed class CashbookScreenGateTests
 
     // ── 화면 글자 ────────────────────────────────────────────────────
 
-    /// <summary>MudBlazor 9 의 창에는 IsVisible 이 없어 말없이 안 뜬다. 아래 두 화면은 결함 묶음 D6 이 고친다 — 고쳐지면 여기서 뺀다.</summary>
-    private static readonly string[] WaitingForD6 = { "HrLeavePage.razor", "HrLeaveRequestPage.razor" };
-
+    // MudBlazor 9 의 창에는 IsVisible 이 없어 말없이 안 뜬다. 남아 있던 연차 화면 둘은 20261230 D6d 에서 고쳤다.
     [Fact(DisplayName = "결함 52 창을 여는 이름이 틀린 화면이 없다(글자)")]
     public void Dialogs_UseVisible()
     {
@@ -220,7 +218,7 @@ public sealed class CashbookScreenGateTests
         var wrong = Directory.EnumerateFiles(web, "*.razor", SearchOption.AllDirectories)
             .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
             .Where(f => File.ReadAllText(f).Contains("bind-IsVisible", StringComparison.Ordinal))
-            .Select(Path.GetFileName).Except(WaitingForD6).ToList();
+            .Select(Path.GetFileName).ToList();
         Assert.True(wrong.Count == 0, string.Join(" · ", wrong));
 
         var page = TestSource.Read("src", "HitPan.Web", "Pages", "Finance", "AccountsPage.razor");
