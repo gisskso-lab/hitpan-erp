@@ -1058,6 +1058,14 @@ public class ApprovalService : IApprovalService
                 }
             }
 
+            // 20261230 결함 69 — 근태 마감. 반려는 바로, 승인은 마지막 결재에서만 반영한다.
+            if (doc.DocType == AttendanceClosingService.DocType && !string.IsNullOrEmpty(doc.RefId)
+                && (request.Action == "rejected" || doc.CurrentSeq >= doc.TotalLines))
+            {
+                sourceAffected = await AttendanceClosingService.ApplyDecisionAsync(
+                    _db, tx, tenantId, doc.RefId, request.Action, employeeId, request.Comment, ct);
+            }
+
             // ── 초과근무(overtime) 원본 반영 ────────────────────────────────────
             // 작(2026-08-21) V2 — 사장님 결재: "결재로 일원화".
             //
@@ -1075,14 +1083,6 @@ public class ApprovalService : IApprovalService
             //    급여 명세는 고객이 직접 넣는다.
             //
             // ⚠️ status='pending' 가드로 멱등 — 화면 자체 승인이 먼저 처리했으면 0행이라 무해하다.
-            // 20261230 결함 69 — 근태 마감. 반려는 바로, 승인은 마지막 결재에서만 반영한다.
-            if (doc.DocType == AttendanceClosingService.DocType && !string.IsNullOrEmpty(doc.RefId)
-                && (request.Action == "rejected" || doc.CurrentSeq >= doc.TotalLines))
-            {
-                sourceAffected = await AttendanceClosingService.ApplyDecisionAsync(
-                    _db, tx, tenantId, doc.RefId, request.Action, employeeId, request.Comment, ct);
-            }
-
             if (doc.DocType == "overtime" && !string.IsNullOrEmpty(doc.RefId))
             {
                 if (request.Action == "rejected")
