@@ -122,6 +122,7 @@ public static class ApiErrorText
     private static string NoReadableText(int? statusCode) => statusCode switch
     {
         null => "요청을 처리하지 못했습니다.",
+        403 => ForbiddenText,   // 20261230 결함 97 — 권한 거절인데 읽을 까닭이 없으면 늘 쓰던 글(빈 객체 · 영문 이름표 포함)
         502 or 503 or 504 or (>= 520 and <= 530) => ServerUnreachableText,
         _ => $"요청을 처리하지 못했습니다. ({statusCode})"
     };
@@ -194,7 +195,7 @@ public static class ApiErrorText
         if (raw.StartsWith('{') || raw.StartsWith('[') || raw.StartsWith('<'))
             return NoReadableText(statusCode);
         if (!HasHangul(raw))
-            return statusCode == 403 ? ForbiddenText : NoReadableText(statusCode);
+            return NoReadableText(statusCode);
 
         return raw.Length > 200 ? raw[..200] : raw;
     }
