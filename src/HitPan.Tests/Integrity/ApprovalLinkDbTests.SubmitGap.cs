@@ -26,7 +26,7 @@ public sealed partial class ApprovalLinkDbTests
             await using var tx = await other!.BeginTransactionAsync();
             await other.ExecuteAsync("UPDATE employee_leave_of_absence SET status = @S WHERE absence_id = @Id", new { S = done, Id = id }, tx);
             var submit = Task.Run(() => Record.ExceptionAsync(() => new AbsenceService(db).SubmitAsync(w.T, w.Emp, "직원", id)));
-            await WaitForLockAsync(watch!, submit);
+            await WaitForLockAsync(watch!, db, submit);
             await tx.CommitAsync();
 
             Assert.Contains("이미 처리", Assert.IsType<InvalidOperationException>(await submit).Message);
@@ -98,7 +98,7 @@ public sealed partial class ApprovalLinkDbTests
                 await ApprovalLinkHelper.EnsureLineOrderAsync(other, tx, w.T, docType, id, w.Other, default);
                 await other.ExecuteAsync(write, new { S = done, Id = id }, tx);
                 var create = Task.Run(Create);
-                await WaitForLockAsync(watch!, create);
+                await WaitForLockAsync(watch!, db, create);
                 await tx.CommitAsync();
                 await create;
             }
@@ -127,7 +127,7 @@ public sealed partial class ApprovalLinkDbTests
         await using var tx = await other!.BeginTransactionAsync();
         await other.ExecuteAsync("SELECT status FROM approval_documents WHERE approval_id = @Id FOR UPDATE", new { Id = approvalId }, tx);
         var submit = Task.Run(() => new AbsenceService(db).SubmitAsync(w.T, w.Emp, "직원", id));
-        await WaitForLockAsync(watch!, submit);
+        await WaitForLockAsync(watch!, db, submit);
         await other.ExecuteAsync("UPDATE employee_leave_of_absence SET status = 'approved' WHERE absence_id = @Id AND status = 'pending'", new { Id = id }, tx);
         await tx.CommitAsync();
 
@@ -140,12 +140,18 @@ public sealed partial class ApprovalLinkDbTests
     private static Task<int> ApprovalCountAsync(MySqlConnection db, World w)
         => db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM approval_documents WHERE tenant_id = @T", new { w.T });
 
-    /// <summary>다른 연결이 잠금에서 기다릴 때까지 본다. 기다리지 않고 끝나 버려도 돌아온다(그때는 뒤의 확인이 잡는다).</summary>
-    private static async Task WaitForLockAsync(MySqlConnection watch, Task running)
+    /// <summary>그 연결(<paramref name="waiter"/>)이 잠금에서 기다릴 때까지 본다. 기다리지 않고 끝나 버려도 돌아온다(그때는 뒤의 확인이 잡는다).</summary>
+    /// <remarks>
+    /// <c>information_schema.innodb_trx</c>는 서버가 잠깐 담아 둔 값이라 앞 바퀴의 기다림이 보일 수 있고, 함께 도는 다른 시험의 기다림도 보인다.
+    /// 그래서 담아 두지 않는 엔진 상태에서 그 연결의 거래만 본다.
+    /// </remarks>
+    private static async Task WaitForLockAsync(MySqlConnection watch, MySqlConnection waiter, Task running)
     {
+        var mark = $"MariaDB thread id {waiter.ServerThread},";
         for (var i = 0; i < 100 && !running.IsCompleted; i++)
         {
-            if (await watch.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM information_schema.innodb_trx WHERE trx_state = 'LOCK WAIT'") > 0) return;
+            var status = (await watch.QueryFirstAsync<(string Type, string Name, string Status)>("SHOW ENGINE INNODB STATUS")).Status;
+            if (status.Split("---TRANSACTION ").Skip(1).Any(b => b.Contains(mark, StringComparison.Ordinal) && b.Contains("\nLOCK WAIT ", StringComparison.Ordinal))) return;
             await Task.Delay(100);
         }
         Assert.True(running.IsCompleted, "10초 안에 잠금에서 기다리지도 끝나지도 않았다");
@@ -161,7 +167,7 @@ public sealed class AbsenceScreenReloadGateTests
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (!File.Exists(Path.Combine(dir!.FullName, "src", "HitPan.sln"))) dir = dir.Parent;
         var page = File.ReadAllText(Path.Combine(dir.FullName, "src", "HitPan.Web", "Pages", "HR", "AbsencePage.razor")).Replace("\r\n", "\n");
-        foreach (var name in new[] { "SubmitAsync(AbsenceModel item)", "ApproveAsync(AbsenceModel item)", "RejectAsync(AbsenceModel item)", "CancelAsync(AbsenceModel item)", "ReturnAsync(AbsenceModel item)" })
+        foreach (var name in new[] { "SubmitAsync(AbsenceModel item)", "ApproveAsync(AbsenceModel item)", "ConfirmRejectAsync()", "CancelAsync(AbsenceModel item)", "ReturnAsync(AbsenceModel item)" })
         {
             var body = page[page.IndexOf("private async Task " + name, StringComparison.Ordinal)..];
             body = body[..body.IndexOf("\n    }\n", StringComparison.Ordinal)];

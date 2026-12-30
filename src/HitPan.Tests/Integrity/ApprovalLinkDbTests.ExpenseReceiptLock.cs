@@ -64,7 +64,7 @@ public sealed partial class ApprovalLinkDbTests
         await using var tx = await other!.BeginTransactionAsync();
         await other.ExecuteAsync("UPDATE approval_documents SET current_seq = current_seq + 1 WHERE approval_id = @Id", new { Id = approvalId }, tx);
         var upload = Task.Run(() => UploadAsync(db, w, w.Emp, "hr", id, "b.png", Png));
-        await WaitForLockAsync(watch!, upload);
+        await WaitForLockAsync(watch!, db, upload);
         await tx.CommitAsync();
         Assert.Equal(400, await upload);
         Assert.Equal("a.jpg", await db.ExecuteScalarAsync<string>("SELECT original_name FROM expense_receipts WHERE expense_id = @Id", new { Id = id }));
