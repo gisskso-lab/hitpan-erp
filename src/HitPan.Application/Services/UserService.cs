@@ -619,6 +619,16 @@ public sealed class UserService : IUserService
             new { UserId = userId, TenantId = tenantId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
         if (affected == 0) throw new InvalidOperationException("사용자를 찾을 수 없습니다.");
 
+        // 결함 12 — 계정이 있는 동안 사원번호로 남아 있던 줄은 권한 화면에 안 보인다. 연결을 끊기 전에 같은 거래에서 지워, 새 계정으로 따라가지 않게 한다.
+        await _db.ExecuteAsync(new CommandDefinition(
+            """
+            DELETE FROM user_permissions
+            WHERE tenant_id = @TenantId
+              AND user_id IN (SELECT e.employee_id FROM employees e
+                               WHERE e.tenant_id = @TenantId AND e.user_id = @UserId)
+            """,
+            new { UserId = userId, TenantId = tenantId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+
         // ⬛ [20261005작5 전] "UPDATE employees SET user_id = NULL, updated_at = NOW(6) WHERE tenant_id = @TenantId AND user_id = @UserId"
         //   사원계정 칸(login_id · DB-137)도 같은 UPDATE 에서 비운다(설계 §2-2).
         await _db.ExecuteAsync(new CommandDefinition(
