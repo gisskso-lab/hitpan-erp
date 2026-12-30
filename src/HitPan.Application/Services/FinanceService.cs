@@ -1228,8 +1228,9 @@ public class FinanceService : IFinanceService
               {{PayableBalanceSql}}
             UNION ALL
             SELECT 'low_stock',
-              (SELECT COUNT(*) FROM item_stock s INNER JOIN items i ON i.item_id=s.item_id AND i.tenant_id=s.tenant_id
-               WHERE s.tenant_id=@TenantId AND i.is_deleted=0 AND i.safety_stock>0 AND s.current_qty<i.safety_stock)
+              -- 20261230 결함 94 — 창고 줄이 아니라 상품을 센다. 알림과 같은 식(StockQty) · 같은 상품 범위.
+              (SELECT COUNT(*) FROM items i LEFT JOIN ({{StockQty.NowByItem}}) q ON q.tenant_id=i.tenant_id AND q.item_id=i.item_id
+               WHERE i.tenant_id=@TenantId AND i.is_deleted=0 AND i.is_active=1 AND {{StockQty.IsShort}})
             UNION ALL
             SELECT 'pending_approval',
               (SELECT COUNT(*) FROM approval_documents WHERE tenant_id=@TenantId AND status='pending')
@@ -1356,14 +1357,14 @@ public class FinanceService : IFinanceService
 
         // ── 안전재고 미달 품목 (최대 10건) ──
         dto.LowStockItems = (await _db.QueryAsync<LowStockItem>(new CommandDefinition(
-            """
+            $"""
             SELECT i.item_name AS ItemName, i.spec AS Spec,
-                   s.current_qty AS CurrentQty, i.safety_stock AS SafetyStock
-            FROM item_stock s
-            INNER JOIN items i ON i.item_id = s.item_id AND i.tenant_id = s.tenant_id
-            WHERE s.tenant_id = @TenantId AND i.is_deleted = 0
-              AND i.safety_stock > 0 AND s.current_qty < i.safety_stock
-            ORDER BY (s.current_qty - i.safety_stock) ASC
+                   COALESCE(q.qty, 0) AS CurrentQty, {StockQty.SafetyValue} AS SafetyStock
+            FROM items i
+            LEFT JOIN ({StockQty.NowByItem}) q ON q.tenant_id = i.tenant_id AND q.item_id = i.item_id
+            WHERE i.tenant_id = @TenantId AND i.is_deleted = 0 AND i.is_active = 1
+              AND {StockQty.IsShort}
+            ORDER BY (COALESCE(q.qty, 0) - {StockQty.SafetyValue}) ASC, i.item_id
             LIMIT 10
             """,
             new { TenantId = tenantId }, cancellationToken: ct)).ConfigureAwait(false)).ToList();

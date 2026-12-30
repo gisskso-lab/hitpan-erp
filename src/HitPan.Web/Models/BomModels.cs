@@ -143,4 +143,8 @@ public class OrderAlertResultModel
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public bool Denied { get; set; }
+
+    /// <summary>20261230 결함 94 — 서버가 발주를 거절한 까닭(「이제 재고가 충분합니다…」). 화면이 그대로 보인다.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? FailReason { get; set; }
 }

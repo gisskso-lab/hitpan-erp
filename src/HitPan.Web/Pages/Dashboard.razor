@@ -144,7 +144,11 @@
     <div class="hp-kpi-card" @onclick="@(() => Nav.NavigateTo("/stock"))">
         <div class="hp-kpi-label">재고 자산</div>
         <div class="hp-kpi-value">@(_data.LowStockCount > 0 ? $"⚠️ {_data.LowStockCount}건 부족" : "정상")</div>
+        @* 20261230 결함 94 — 모자란 것이 있는데 「위」라고 하지 않는다. *@
+        @if (_data.LowStockCount == 0)
+        {
         <span class="hp-kpi-delta hp-up">▲ 안전재고 위</span>
+        }
     </div>
 
     @* 작7 (2026-06-26) D-4: 이번달매입 카드 신설 → 당월 매입현황 목록(기간 프리필터). KPI 3→4장 *@
