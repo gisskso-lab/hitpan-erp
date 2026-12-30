@@ -120,6 +120,8 @@ public class ExpenseDto
     public bool ReceiptYn { get; set; }
     public string ApprovalStatus { get; set; } = string.Empty;
     public string? Memo { get; set; }
+    /// <summary>대기 중인 결재 문서가 걸려 있는가. 참이면 대표가 아닌 사람은 결재관리에서 처리한다.</summary>
+    public bool InApproval { get; set; }
 }
 
 public class CreateExpenseRequest

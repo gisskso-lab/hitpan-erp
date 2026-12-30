@@ -111,6 +111,11 @@ public class ExpenseModel
     public bool ReceiptYn { get; set; }
     public string ApprovalStatus { get; set; } = string.Empty;
     public string? Memo { get; set; }
+    /// <summary>대기 중인 결재 문서가 걸려 있는가(서버가 내려준다).</summary>
+    public bool InApproval { get; set; }
+
+    /// <summary>승인 · 반려 단추 대신 「결재 중」으로 보일 줄인가. 대표에게는 단추를 그대로 보인다. 막는 것은 서버다.</summary>
+    public bool ShowInApproval(bool isOwner) => ApprovalStatus == "pending" && InApproval && !isOwner;
 }
 
 public class CreateExpenseModel

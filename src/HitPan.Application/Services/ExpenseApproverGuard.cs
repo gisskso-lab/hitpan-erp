@@ -12,6 +12,9 @@ public static class ExpenseApproverGuard
     /// <summary>화면에 그대로 보이는 글.</summary>
     public const string RefusedMessage = "본인이 올린 경비는 승인할 수 없습니다. 대표님이나 다른 결재자에게 요청해 주세요.";
 
+    /// <summary>결재가 진행 중인 경비를 회계 화면에서 처리하려 할 때 보이는 글.</summary>
+    public const string InApprovalMessage = "결재가 진행 중인 경비입니다. 결재관리에서 결재선대로 처리해 주세요.";
+
     /// <summary>누른 사람이 이 경비를 승인할 수 없으면 멈춘다. 대표는 지나간다.</summary>
     /// <param name="actorEmployeeId">누른 사람의 사원 번호. 경비를 올리려면 사원 번호가 있어야 하므로, 없으면 볼 것이 없다.</param>
     public static async Task EnsureAsync(
