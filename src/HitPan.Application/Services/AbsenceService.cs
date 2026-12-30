@@ -85,7 +85,13 @@ public sealed class AbsenceService : IAbsenceService
           (a.status = 'pending' AND EXISTS (SELECT 1 FROM approval_documents ad
                       WHERE ad.tenant_id = a.tenant_id AND ad.doc_type = 'absence' AND ad.ref_id = a.absence_id AND ad.status = 'pending')) AS InApproval,
           (SELECT ad.requester_id FROM approval_documents ad
-            WHERE ad.tenant_id = a.tenant_id AND ad.doc_type = 'absence' AND ad.ref_id = a.absence_id AND ad.status = 'pending') AS ApprovalRequesterId
+            WHERE ad.tenant_id = a.tenant_id AND ad.doc_type = 'absence' AND ad.ref_id = a.absence_id AND ad.status = 'pending') AS ApprovalRequesterId,
+          (a.status = 'pending'
+           AND EXISTS (SELECT 1 FROM approval_settings st
+                        WHERE st.tenant_id = a.tenant_id AND st.doc_type = 'absence' AND st.is_enabled = 1)
+           AND NOT EXISTS (SELECT 1 FROM approval_documents ad
+                            WHERE ad.tenant_id = a.tenant_id AND ad.doc_type = 'absence' AND ad.ref_id = a.absence_id
+                              AND ad.status IN ('pending', 'approved'))) AS ApprovalMissing
         FROM employee_leave_of_absence a
         LEFT JOIN employees e  ON e.employee_id = a.employee_id AND e.tenant_id = a.tenant_id
         LEFT JOIN departments d ON d.dept_id = e.dept_id        AND d.tenant_id = a.tenant_id

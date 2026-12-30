@@ -35,6 +35,7 @@
                GetDate="@(r => r.OrderDate)"
                GetAmount="@(r => r.TotalAmount)"
                GetStatus="@(r => r.Status)"
+               StatusText="@(r => HitPan.Web.Helpers.StatusLabel.SalesOrder(r.Status, r.IsAuto))"
                DocType="sales-order"
                GetId="@(r => r.OrderId)" />
 

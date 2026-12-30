@@ -35,6 +35,7 @@
                GetDate="@(r => r.ReceiptDate)"
                GetAmount="@(r => r.TotalAmount)"
                GetStatus="@(r => r.Status)"
+               StatusText="@(r => HitPan.Web.Helpers.StatusLabel.PurchaseReceipt(r.Status))"
                DocType="purchase-receipt"
                GetId="@(r => r.ReceiptId)" />
 

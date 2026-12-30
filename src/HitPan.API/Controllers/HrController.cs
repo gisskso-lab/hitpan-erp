@@ -219,8 +219,16 @@ public class HrController : ControllerBase
         {
             var message = await closing.DecideAsync(tid, req, eid, HttpContext.Items["UserName"]?.ToString(), ct);
             // 저장이 끝난 뒤 올린 사람에게 한 번 알린다. 본인이 올린 것이면 보내지 않는다(메신저가 거른다).
-            if (await closing.FindIdAsync(tid, req.Month, CancellationToken.None) is { } id)
-                await resultNotifier.NotifyAsync(tid, "attendance_closing", id, eid, approved: req.Action == "approved");
+            try
+            {
+                if (await closing.FindIdAsync(tid, req.Month, CancellationToken.None) is { } id)
+                    await resultNotifier.NotifyAsync(tid, "attendance_closing", id, eid, approved: req.Action == "approved");
+            }
+            catch (Exception ex)
+            {
+                // 처리는 이미 저장됐다. 알리지 못한 것을 처리 실패로 보이지 않는다(20261231).
+                _logger.LogWarning(ex, "근태 마감 결과를 알리지 못했습니다 — {Month} 처리는 저장됨", req.Month);
+            }
             return Ok(new { message });
         }
         catch (InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }

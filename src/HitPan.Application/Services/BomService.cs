@@ -1072,7 +1072,7 @@ public class BomService : IBomService
               --   'ordered' 를 가드에 포함해 "이미 조치된 품목"을 다시 만들지 않는다.
               --   · 'dismissed' 는 넣지 않는다 — 사용자가 닫은 뒤 다시 미달이면 알려야 한다
               --   · 'received' 도 넣지 않는다 — 입고로 닫힌 뒤 재차 미달이면 새 알림이 맞다
-              --   (매입확정 시 PurchaseService:398-408 이 pending·ordered 를 'received' 로 닫는다)
+              --   (매입을 확정하면 자동발주한 알림('ordered')만 'received' 로 닫고, 그 밖의 알림('pending')은 'dismissed' 로 닫는다)
               AND NOT EXISTS (
                 SELECT 1 FROM stock_alerts sa
                 WHERE sa.tenant_id = i.tenant_id

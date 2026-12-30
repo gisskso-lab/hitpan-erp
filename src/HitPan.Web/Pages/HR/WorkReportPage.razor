@@ -49,6 +49,14 @@ else if (_editing)
     <MudPaper Elevation="0" Class="pa-4 mb-3"
               Style="border:0.5px solid var(--mud-palette-lines-default);border-radius:12px">
 
+        @if (_edit.ReportType != CurrentType)
+        {
+            @* 창을 연 채 다른 탭을 눌렀다. 종류는 창을 열 때 것이다. *@
+            <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
+                적던 @WorkReportTypes.DisplayName(_edit.ReportType)입니다. 저장하면 @WorkReportTypes.DisplayName(_edit.ReportType)로 저장됩니다.
+            </MudAlert>
+        }
+
         @if (!string.IsNullOrWhiteSpace(_edit.RejectReasonView))
         {
             @* 🔴 반려 사유를 보여준다. 없으면 왜 반려됐는지 몰라 같은 내용을 다시 올린다. *@
@@ -59,19 +67,19 @@ else if (_editing)
 
         <MudGrid Spacing="2">
             @* 일일보고서·경위서는 하루짜리라 기간을 하나만 받는다. *@
-            <MudItem xs="12" md="@(IsSinglePeriod ? 4 : 3)">
-                <MudDatePicker Label="@(IsSinglePeriod ? "일자" : "시작일")"
+            <MudItem xs="12" md="@(_edit.IsSinglePeriod ? 4 : 3)">
+                <MudDatePicker Label="@(_edit.IsSinglePeriod ? "일자" : "시작일")"
                                @bind-Date="_edit.PeriodStart"
                                Variant="Variant.Outlined" Margin="Margin.Dense" />
             </MudItem>
-            @if (!IsSinglePeriod)
+            @if (!_edit.IsSinglePeriod)
             {
                 <MudItem xs="12" md="3">
                     <MudDatePicker Label="종료일" @bind-Date="_edit.PeriodEnd"
                                    Variant="Variant.Outlined" Margin="Margin.Dense" />
                 </MudItem>
             }
-            <MudItem xs="12" md="@(IsSinglePeriod ? 8 : 6)">
+            <MudItem xs="12" md="@(_edit.IsSinglePeriod ? 8 : 6)">
                 <MudTextField T="string" Label="제목" @bind-Value="_edit.Title"
                               Variant="Variant.Outlined" Margin="Margin.Dense"
                               Placeholder="비워 두면 날짜로 자동 생성됩니다" />
@@ -80,11 +88,11 @@ else if (_editing)
             <MudItem xs="12">
                 <MudTextField T="string" Label="@ContentLabel" @bind-Value="_edit.Content"
                               Variant="Variant.Outlined" Margin="Margin.Dense"
-                              Lines="@(CurrentType == WorkReportTypes.Monthly ? 12 : 8)" />
+                              Lines="@(_edit.ReportType == WorkReportTypes.Monthly ? 12 : 8)" />
             </MudItem>
 
             @* 경위서만 원인·대책을 따로 받는다. 사건 설명과 재발방지는 다른 이야기다. *@
-            @if (CurrentType == WorkReportTypes.Incident)
+            @if (_edit.ReportType == WorkReportTypes.Incident)
             {
                 <MudItem xs="12" md="6">
                     <MudTextField T="string" Label="원인" @bind-Value="_edit.Cause"
@@ -199,7 +207,7 @@ else
     private int _loadedTabIndex = -1;
 
     private List<WorkReportListModel> _list = new();
-    private EditState _edit = new();
+    private WorkReportEditModel _edit = new();
     private bool _loading = true;
     private bool _saving;
     private bool _editing;
@@ -207,11 +215,7 @@ else
 
     private string CurrentType => _types[Math.Clamp(_tabIndex, 0, _types.Length - 1)];
 
-    /// <summary>일일보고서·경위서는 하루짜리다.</summary>
-    private bool IsSinglePeriod =>
-        CurrentType is WorkReportTypes.Daily or WorkReportTypes.Incident;
-
-    private string ContentLabel => CurrentType == WorkReportTypes.Incident
+    private string ContentLabel => _edit.ReportType == WorkReportTypes.Incident
         ? "경위 (무슨 일이 있었는지)"
         : "내용";
 
@@ -252,11 +256,7 @@ else
 
     private void StartCreate()
     {
-        _edit = new EditState
-        {
-            PeriodStart = DateTime.Today,
-            PeriodEnd = DateTime.Today
-        };
+        _edit = WorkReportEditModel.New(CurrentType);
         _openedText = _edit.Written;
         _editing = true;
     }
@@ -276,19 +276,7 @@ else
             Snackbar.Add($"{detail.StatusLabel} 상태라 수정할 수 없습니다.", Severity.Info);
         }
 
-        _edit = new EditState
-        {
-            ReportId = detail.ReportId,
-            PeriodStart = detail.PeriodStart,
-            PeriodEnd = detail.PeriodEnd,
-            Title = detail.Title,
-            Content = detail.Content,
-            Cause = detail.Cause,
-            ActionPlan = detail.ActionPlan,
-            RejectReasonView = detail.Status == WorkReportStatuses.Rejected
-                ? detail.RejectReason
-                : null
-        };
+        _edit = WorkReportEditModel.From(detail);
         _openedText = _edit.Written;
         _editing = true;
     }
@@ -296,7 +284,7 @@ else
     private void CancelEdit()
     {
         _editing = false;
-        _edit = new EditState();
+        _edit = new WorkReportEditModel();
     }
 
     private async Task SaveAsync(bool submit)
@@ -310,21 +298,7 @@ else
         _saving = true;
         StateHasChanged();
 
-        var model = new SaveWorkReportModel
-        {
-            ReportType = CurrentType,
-            PeriodStart = _edit.PeriodStart ?? DateTime.Today,
-            PeriodEnd = IsSinglePeriod
-                ? (_edit.PeriodStart ?? DateTime.Today)
-                : (_edit.PeriodEnd ?? _edit.PeriodStart ?? DateTime.Today),
-            Title = _edit.Title ?? string.Empty,
-            Content = _edit.Content ?? string.Empty,
-            Cause = _edit.Cause,
-            ActionPlan = _edit.ActionPlan,
-            Submit = submit
-        };
-
-        var outcome = await ReportSvc.SaveAsync(_edit.ReportId, model).ConfigureAwait(false);
+        var outcome = await ReportSvc.SaveAsync(_edit.ReportId, _edit.ToSave(submit)).ConfigureAwait(false);
 
         _saving = false;
 
@@ -420,22 +394,4 @@ else
         WorkReportStatuses.Rejected => Color.Error,
         _ => Color.Default
     };
-
-    /// <summary>작성 화면이 들고 있는 값.</summary>
-    private sealed class EditState
-    {
-        public string? ReportId { get; set; }
-        public DateTime? PeriodStart { get; set; } = DateTime.Today;
-        public DateTime? PeriodEnd { get; set; } = DateTime.Today;
-        public string? Title { get; set; }
-        public string? Content { get; set; }
-        public string? Cause { get; set; }
-        public string? ActionPlan { get; set; }
-
-        /// <summary>사람이 적은 것 모두. 창을 연 뒤 바뀌었는지 볼 때 쓴다.</summary>
-        public string Written => string.Join('|', PeriodStart, PeriodEnd, Title, Content, Cause, ActionPlan);
-
-        /// <summary>반려됐을 때만 채운다. 사유를 화면 위에 띄운다.</summary>
-        public string? RejectReasonView { get; set; }
-    }
 }

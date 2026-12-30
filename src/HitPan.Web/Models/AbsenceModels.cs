@@ -44,6 +44,8 @@ public sealed class AbsenceModel
     public bool InApproval { get; set; }
     /// <summary>결재 중이어도 이 화면에서 처리할 수 있는가(서버가 내려준다).</summary>
     public bool CanProcess { get; set; }
+    /// <summary>결재를 쓰는 회사인데 「대기」인 채 살아 있는 결재가 없는가(서버가 내려준다).</summary>
+    public bool ApprovalMissing { get; set; }
     /// <summary>대기 중인 결재를 올린 사람(서버가 내려준다).</summary>
     public string? ApprovalRequesterId { get; set; }
     /// <summary>승인 · 반려 단추 대신 「결재 중」으로 보일 줄인가. 막는 것은 서버다.</summary>
