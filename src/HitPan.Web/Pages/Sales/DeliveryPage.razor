@@ -20,6 +20,15 @@
 @inject ItemMasterService ItemsApi
 @inject NavigationManager Nav
 @inject ILogger<DeliveryPage> Logger
+@inject HttpClient Http
+@inject ILogger<AccountLinkApi> LinkLog
+
+@if (!_delivery.CanOpen)
+{
+    @* 20261230 결함 97 — 볼 권한이 없으면 부르지 않고 켤 칸을 알리는 안내 한 장만 보인다. *@
+    <HitPan.Web.Components.Common.NoPermissionView Text="@(HitPan.Web.Helpers.MenuDenied.View("DELIVERY"))" />
+    return;
+}
 
 <NavigationLock ConfirmExternalNavigation="@_hasUnsavedChanges" OnBeforeInternalNavigation="OnBeforeInternalNavigation" />
 
@@ -86,32 +95,33 @@
             @* 20261229 결함 38 — 체크한 줄을 지운다. 일부만 반품할 때 쓴다. *@
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.PlaylistRemove"
                        OnClick="RemoveCheckedLines" Disabled="@(!CanEditLines)">줄 지우기</MudButton>
+            @* 20261230 결함 97 — 단추는 서버가 받아 주는 칸이 켜진 사람에게만: 저장 = 등록(새 전표) · 수정, 삭제 · 매출취소 · 반품취소 = 삭제, 반품하기 = 등록, 반품확정 = 수정.
+               마이너스 계산서 = 「세금계산서」 등록, [세금] = 「세금계산서」 조회. *@
+            @if (_delivery.CanSave(_isNew))
+            {
             <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" OnClick="Save">저장</MudButton>
-            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Undo" OnClick="Cancel">취소</MudButton>
-            <MudButton Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.Delete" OnClick="DeleteConfirm">삭제</MudButton>
-            @* 20261229 결함 39 — 연 반품에는 매출취소 대신 반품취소를 보인다. *@
-            @if (_draft?.Status == "confirmed" && !_isReturnMode)
-            {
-                <AuthorizeView Roles="tenant_admin,sales_manager">
-                    <Authorized>
-                        <MudButton Variant="Variant.Outlined" Color="Color.Warning"
-                                   StartIcon="@Icons.Material.Filled.ReplayCircleFilled"
-                                   OnClick="CancelConfirmedAsync">매출취소</MudButton>
-                    </Authorized>
-                </AuthorizeView>
             }
-            @if (_isOpenedReturn && _draft?.Status == "confirmed")
+            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Undo" OnClick="Cancel">취소</MudButton>
+            @if (_delivery.CanDelete(_isNew))
             {
-                <AuthorizeView Roles="tenant_admin,sales_manager">
-                    <Authorized>
-                        <MudButton Variant="Variant.Outlined" Color="Color.Warning"
-                                   StartIcon="@Icons.Material.Filled.ReplayCircleFilled"
-                                   OnClick="CancelReturnAsync">반품취소</MudButton>
-                    </Authorized>
-                </AuthorizeView>
+            <MudButton Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.Delete" OnClick="DeleteConfirm">삭제</MudButton>
+            }
+            @* 20261229 결함 39 — 연 반품에는 매출취소 대신 반품취소를 보인다. *@
+            @if (_draft?.Status == "confirmed" && !_isReturnMode && _delivery.Actions.Delete)
+            {
+                <MudButton Variant="Variant.Outlined" Color="Color.Warning"
+                           StartIcon="@Icons.Material.Filled.ReplayCircleFilled"
+                           OnClick="CancelConfirmedAsync">매출취소</MudButton>
+            }
+            @if (_isOpenedReturn && _draft?.Status == "confirmed" && _delivery.Actions.Delete)
+            {
+                <MudButton Variant="Variant.Outlined" Color="Color.Warning"
+                           StartIcon="@Icons.Material.Filled.ReplayCircleFilled"
+                           OnClick="CancelReturnAsync">반품취소</MudButton>
             }
             @* 20261229 결함 34 — 확정된 판매반품을 연 화면에서 마이너스 계산서를 낸다. 이미 냈으면 그 번호를 보인다. *@
-            @if (_isOpenedReturn && _draft?.Status == "confirmed" && _openedReturn is not null)
+            @if (_isOpenedReturn && _draft?.Status == "confirmed" && _openedReturn is not null
+                 && (_invoice.Actions.Create || !string.IsNullOrEmpty(_openedReturn.CreditNoteNo)))
             {
                 <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.ReceiptLong"
                            OnClick="IssueCreditNoteAsync"
@@ -123,11 +133,14 @@
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.TableChart" OnClick="DownloadExcel">엑셀</MudButton>
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.PictureAsPdf" OnClick="DownloadPdf">PDF</MudButton>
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Email" OnClick="EmailAsync">이메일</MudButton>
+            @if (_invoice.CanView)
+            {
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Receipt" OnClick="OpenTaxInvoice">세금</MudButton>
+            }
             @* 🔴 20260828작14 W6 (사장님 결재 5) — 반품하기.
                화면을 새로 만들지 않는다. 이 화면(거래명세서)으로 되돌아오되 수량·금액이 (−)로 채워진다.
                담당자가 이미 아는 화면이라 교육이 필요 없고, 원전표에서 눌러 들어오므로 사슬 근거가 자동으로 걸린다. *@
-            @if (!_isReturnMode)
+            @if (!_isReturnMode && _delivery.Actions.Create)
             {
                 <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.AssignmentReturn"
                            OnClick="OpenReturn" Disabled="@(_isNew || _draft?.Status != "confirmed")">반품하기</MudButton>
@@ -135,14 +148,17 @@
             @* 🔴 20260903작17 — 반품 확정.
                이 버튼이 없어서 반품이 draft 로만 쌓이고 **재고가 영원히 안 들어왔다**.
                확정해야 재고 IN · 미수금 ↓ · 역분개가 일어난다. *@
-            @if (_isOpenedReturn && _draft?.Status == "draft")
+            @if (_isOpenedReturn && _draft?.Status == "draft" && _delivery.Actions.Update)
             {
                 <MudButton Variant="Variant.Filled" Color="Color.Warning"
                            StartIcon="@Icons.Material.Filled.CheckCircle"
                            OnClick="ConfirmReturnAsync">반품확정</MudButton>
             }
             <MudSpacer />
+            @if (_delivery.CanView)
+            {
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.FormatListBulleted" OnClick="OpenListPopup">목록</MudButton>
+            }
         </MudToolBar>
 
         <div class="delivery-grid-wrap">
@@ -176,6 +192,10 @@
     private int _selectedCount;
     private bool _canBulkDelete;
     private ClaimsPrincipal? _user;
+    // 20261230 결함 97 — 「거래명세서」 · 「세금계산서」 · 「발주서」 칸. 단추를 역할 이름으로 가르지 않는다.
+    private MenuAccessModel _delivery = new();
+    private MenuAccessModel _invoice = new();
+    private bool _canOrder;
     private bool _isNew = true;
     private List<PartnerListRow>? _partnerCache;
     private List<ItemListModel>? _itemCache;
@@ -183,10 +203,12 @@
     protected override async Task OnInitializedAsync()
     {
         await SettingsSvc.LoadVatRoundingAsync();   // 화면의 세금 셈을 회사 설정에 맞춘다(20261230 D9 2번)
+        var access = await new AccountLinkApi(Http, LinkLog).GetMenuAccessAsync(AuthStateProvider, "DELIVERY", "TAX_INVOICE", "PURCHASE_ORDER");
+        (_delivery, _invoice, _canOrder) = (access[0], access[1], access[2].Actions.Create);
+        if (!_delivery.CanOpen) return;
         var state = await AuthStateProvider.GetAuthenticationStateAsync();
         _user = state.User;
-        _canBulkDelete = HitPanRoleHelper.IsInHitPanRole(_user, "TenantAdmin")
-                         || HitPanRoleHelper.IsInHitPanRole(_user, "Manager");
+        _canBulkDelete = _delivery.Actions.Delete;
 
         var manager = _user.FindFirst("name")?.Value
                       ?? _user.FindFirst(ClaimTypes.Name)?.Value
@@ -995,6 +1017,11 @@
     {
         var candidates = await DeliveryService.GetAutoOrderCandidatesAsync(deliveryId);
         if (candidates.Count == 0) return;
+        if (!_canOrder)
+        {
+            await DialogService.ShowMessageBoxAsync("⚠ 안전재고 부족", AutoOrderPrompt.BuildNoticeText(candidates), yesText: "확인");
+            return;
+        }
 
         var choice = await DialogService.ShowMessageBoxAsync(
             "⚠ 안전재고 자동발주",
@@ -1006,23 +1033,18 @@
 
         var autoReceive = choice == true;
         var results = await DeliveryService.CreateAutoOrdersAsync(candidates, autoReceive);
-        var success = results.Where(r => r.Success).ToList();
-        var failed = results.Where(r => !r.Success).ToList();
-
-        if (success.Count > 0)
-        {
-            var noList = string.Join(", ", success.Select(r => r.PoNo));
-            Snackbar.Add($"자동발주서 {success.Count}건 생성 완료: {noList}", Severity.Success);
-        }
-        if (failed.Count > 0)
-        {
-            var firstReason = failed[0].Reason ?? "사유 미상";
-            Snackbar.Add($"{failed.Count}건 자동발주 실패: {firstReason[..Math.Min(150, firstReason.Length)]}", Severity.Warning);
-        }
+        foreach (var (text, isOk) in AutoOrderPrompt.ResultNotices(results, autoReceive))
+            Snackbar.Add(text, isOk ? Severity.Success : Severity.Warning);
     }
 
     private async Task IssueTaxInvoiceForCurrentAsync()
     {
+        if (!_invoice.Actions.Create)
+        {
+            Snackbar.Add("계산서를 발행할 권한이 없습니다. 대표님께 「권한 설정」에서 「세금계산서」 등록을 켜 달라고 말씀해 주세요.", Severity.Warning);
+            return;
+        }
+
         if (_draft is null || string.IsNullOrWhiteSpace(_draft.Id))
         {
             Snackbar.Add("저장된 거래명세서에서만 계산서를 발행할 수 있습니다.", Severity.Warning);
@@ -1294,7 +1316,7 @@
         if (confirm != true) return;
 
         // 🔴 20260828작14 W7 — 2단 통제 (사장님 결재 8).
-        //   1단 권한 검사는 서버에 이미 있다([Authorize(Policy="SalesManager")]).
+        //   1단 권한 검사는 서버에 이미 있다(「거래명세서」 삭제 · 결함 97).
         //   2단이 이번에 신설하는 것 — 권한 가진 사람이 맞는지 **본인 비밀번호**로 한 번 더 확인한다.
         //   사장님: "권한가진자 패스워드 한번 더 입력." · 방식 확정: 로그인한 본인(권한가진자) 비밀번호.
         //   ⚠️ 이 확인은 편의가 아니라 통제다 — 판매확정 시점에 이미 재고가 나가고 미수가 잡혔다.
@@ -1465,6 +1487,13 @@
             return;
         }
 
+        // 20261230 결함 97 — 확정할 권한이 없는 직원에게는 「확정하고 이동」을 묻지 않는다.
+        if (_draft.Status != "confirmed" && !_delivery.Actions.Update)
+        {
+            Snackbar.Add(HitPan.Web.Helpers.MenuDenied.ConfirmFirst, Severity.Info);
+            return;
+        }
+
         if (_draft.Status != "confirmed")
         {
             var proceed = await DialogService.ShowMessageBoxAsync(
@@ -1483,7 +1512,7 @@
             }
             catch (Exception ex)
             {
-                Snackbar.Add($"확정 실패: {ex.Message}", Severity.Error);
+                Snackbar.Add(ex.Message, Severity.Error); // 글이 이미 「확정하지 못했습니다」로 시작한다
                 return;
             }
 

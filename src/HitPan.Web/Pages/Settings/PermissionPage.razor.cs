@@ -39,6 +39,7 @@ public partial class PermissionPage : ComponentBase
     private static readonly List<(string Code, string Name)> ErpMenus = new()
     {
         ("DELIVERY", "거래명세서"),
+        ("TAX_INVOICE", "세금계산서"), // 20261230 결함 97
         ("QUOTATION", "견적서"),
         ("SALES_ORDER", "수주서"),
         ("PURCHASE_ORDER", "발주서"),
@@ -110,7 +111,9 @@ public partial class PermissionPage : ComponentBase
         // 20261229 결함 11 — 서버가 강제한다(PayrollController · const Menu = "PAYROLL").
         "PAYROLL",
         // 20261229 결함 3 — 서버가 강제한다(PurchaseController 21곳 · ReportController 매입 쪽 5곳).
-        "PURCHASE_ORDER", "PURCHASE"
+        "PURCHASE_ORDER", "PURCHASE",
+        // 20261230 결함 97 — 서버가 강제한다(판매 · 견적 · 계산서 · 재고 · 업체 특별단가 · 현황).
+        "QUOTATION", "SALES_ORDER", "DELIVERY", "TAX_INVOICE", "STOCK", "PARTNER"
     };
 
     /// <summary>화면에 보여줄 메뉴 — 실제로 먹는 것만.</summary>

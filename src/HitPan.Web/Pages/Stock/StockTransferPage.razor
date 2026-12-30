@@ -6,7 +6,16 @@
 @inject HttpClient Http
 @inject IJSRuntime Js
 @inject ISnackbar Snackbar
+@inject AuthenticationStateProvider AuthState
+@inject ILogger<AccountLinkApi> LinkLog
 @inject ItemMasterService ItemsApi
+
+@if (!_stock.CanOpen)
+{
+    @* 20261230 결함 97 — 볼 권한이 없으면 부르지 않고 켤 칸을 알리는 안내 한 장만 보인다. *@
+    <HitPan.Web.Components.Common.NoPermissionView Text="@(HitPan.Web.Helpers.MenuDenied.View("STOCK"))" />
+    return;
+}
 
 <PageTitle>재고이송</PageTitle>
 <PageHeader Title="재고 이송" Subtitle="창고 간 재고 이동 처리" />
@@ -55,7 +64,11 @@
     }
 
     <div class="d-flex justify-end mt-3">
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="TransferAsync" Disabled="_isProcessing">이송</MudButton>
+        @* 결함 97 — 「재고현황」 등록이 있을 때만 *@
+        @if (_stock.Actions.Create)
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="TransferAsync" Disabled="_isProcessing">이송</MudButton>
+        }
     </div>
 </MudPaper>
 
@@ -63,6 +76,12 @@
 @if (_isLoading)
 {
     <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="mb-2" />
+}
+
+@if (!_stock.CanView)
+{
+    <HitPan.Web.Components.Common.NoPermissionView Text="@(HitPan.Web.Helpers.MenuDenied.View("STOCK"))" InDialog="true" />
+    return;
 }
 
 @* 최근 이송 이력 *@
@@ -104,8 +123,12 @@
     private List<TransferRow> _recentTransfers = new();
     private List<ItemListModel>? _itemCache;
 
+    private MenuAccessModel _stock = new(); // 결함 97 — 「재고현황」 칸
+
     protected override async Task OnInitializedAsync()
     {
+        _stock = (await new AccountLinkApi(Http, LinkLog).GetMenuAccessAsync(AuthState, "STOCK"))[0];
+        if (!_stock.CanOpen) return;
         await LoadWarehousesAsync();
         await LoadRecentTransfersAsync();
     }
@@ -157,7 +180,7 @@
     /// </summary>
     private async Task AutoFillFromWarehouseAsync()
     {
-        if (string.IsNullOrWhiteSpace(_selectedItem)) return;
+        if (!_stock.CanView || string.IsNullOrWhiteSpace(_selectedItem)) return;
         try
         {
             // 전체 balance 받아 클라이언트에서 매칭 — 백엔드 API 변경 회피.
@@ -207,7 +230,7 @@
     /// <summary>선택된 품목+출고창고 기준 가용 재고를 조회한다.</summary>
     private async Task LoadAvailableQtyAsync()
     {
-        if (string.IsNullOrWhiteSpace(_selectedItem) || string.IsNullOrWhiteSpace(_fromWarehouse))
+        if (!_stock.CanView || string.IsNullOrWhiteSpace(_selectedItem) || string.IsNullOrWhiteSpace(_fromWarehouse))
         {
             _availableQty = null;
             return;
@@ -301,6 +324,7 @@
     /// <summary>최근 이송 이력을 로드한다.</summary>
     private async Task LoadRecentTransfersAsync()
     {
+        if (!_stock.CanView) return; // 결함 97 — 등록만 켠 직원: 이력은 부르지 않는다
         _isLoading = true;
         StateHasChanged();
         try

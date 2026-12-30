@@ -23,6 +23,12 @@
             </MudStack>
         </MudPaper>
 
+        @if (!_canView)
+        {
+            <HitPan.Web.Components.Common.NoPermissionView Text="@(HitPan.Web.Helpers.MenuDenied.View("QUOTATION"))" InDialog="true" />
+        }
+        else
+        {
         <MudTable T="QuotationListItem" Items="_rows" Dense="true" Hover="true" Striped="true" FixedHeader="true" Height="420px">
             <HeaderContent>
                 <MudTh Style="width:48px">
@@ -58,11 +64,15 @@
                 <MudText Typo="Typo.body2" Class="pa-4">조회된 견적서가 없습니다.</MudText>
             </NoRecordsContent>
         </MudTable>
+        }
     </DialogContent>
     <DialogActions>
+        @if (_canConvertToOrder)
+        {
         <MudButton Variant="Variant.Outlined" Color="Color.Tertiary" StartIcon="@Icons.Material.Filled.SwapHoriz" OnClick="BulkConvertToOrderAsync" Disabled="@(!_selectedRows.Any())">
             수주로 전환
         </MudButton>
+        }
         <MudSpacer />
         <MudButton Variant="Variant.Outlined" OnClick="Close">닫기</MudButton>
     </DialogActions>

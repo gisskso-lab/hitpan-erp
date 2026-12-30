@@ -31,6 +31,8 @@ public partial class PurchaseReturnList : ComponentBase
     [Inject] private ILogger<AccountLinkApi> LinkLog { get; set; } = default!;
     [Inject] private HttpClient Http { get; set; } = default!;
     private MenuAccessModel _purchase = new();
+    private MenuAccessModel _delivery = new(); // 20261230 결함 97 — 판매반품은 「거래명세서」 칸
+    private MenuAccessModel ReturnAccess => IsSalesReturn ? _delivery : _purchase;
     private bool _denied; // 볼 권한이 없음(0건과 다르다)
 
     [CascadingParameter]
@@ -45,7 +47,8 @@ public partial class PurchaseReturnList : ComponentBase
 
     protected override async Task OnInitializedAsync()
     {
-        _purchase = (await new AccountLinkApi(Http, LinkLog).GetMenuAccessAsync(AuthState, "PURCHASE"))[0];
+        var access = await new AccountLinkApi(Http, LinkLog).GetMenuAccessAsync(AuthState, "PURCHASE", "DELIVERY");
+        (_purchase, _delivery) = (access[0], access[1]);
         await LoadAsync();
     }
 
@@ -67,7 +70,8 @@ public partial class PurchaseReturnList : ComponentBase
         _loading = true;
         if (IsSalesReturn)
         {
-            _rows = await DeliveryService.GetSalesReturnListAsync(_startDate, _endDate);
+            _denied = !_delivery.CanView; // 볼 권한이 없으면 부르지 않고 그 까닭을 보인다(결함 97)
+            _rows = _denied ? new() : await DeliveryService.GetSalesReturnListAsync(_startDate, _endDate);
         }
         else
         {

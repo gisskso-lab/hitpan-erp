@@ -30,15 +30,24 @@
 
             @* LoadAsync(CancellationToken) 는 선택적 인자가 있어 메서드 그룹이 EventCallback 과 맞지 않는다(CS1503). *@
             <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@(() => LoadAsync())">조회</MudButton>
+            @if (_delivery.Actions.Update)
+            {
             <MudButton Variant="Variant.Outlined" Color="Color.Success" OnClick="BulkConfirmAsync" Disabled="@(!_selectedRows.Any())">
                 선택 일괄 확정
             </MudButton>
+            }
+            @if (_delivery.Actions.Create)
+            {
             <MudButton Variant="Variant.Outlined" Color="Color.Tertiary" StartIcon="@Icons.Material.Filled.SwapHoriz" OnClick="BulkConvertToDeliveryAsync" Disabled="@(!_selectedRows.Any())">
                 판매로 전환
             </MudButton>
+            }
+            @if (_order.Actions.Delete)
+            {
             <MudButton Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.Delete" OnClick="BulkDeleteAsync" Disabled="@(!_selectedRows.Any())">
                 선택 삭제
             </MudButton>
+            }
             <MudSpacer />
             <MudText Typo="Typo.caption" Style="color:#888">행을 <b>더블클릭</b>하면 작성창에 불러옵니다</MudText>
         </MudStack>
@@ -52,6 +61,12 @@
         </MudStack>
     </MudPaper>
 
+    @if (!_order.CanView)
+    {
+        <HitPan.Web.Components.Common.NoPermissionView Text="@(HitPan.Web.Helpers.MenuDenied.View("SALES_ORDER"))" InDialog="true" />
+    }
+    else
+    {
     <MudTable T="SalesListItem" Items="_rows" Dense="true" Hover="true" Striped="true" FixedHeader="true" Height="calc(100vh - 430px)">
         <HeaderContent>
             <MudTh Style="width:48px">
@@ -83,6 +98,8 @@
             <MudTd @ondblclick="@(() => SelectRowAsync(context))" style="cursor:pointer">@HitPan.Web.Helpers.StatusLabel.SalesOrder(context.Status, context.IsAuto)</MudTd>
             <MudTd Class="text-right" @ondblclick="@(() => SelectRowAsync(context))" style="cursor:pointer">@context.TotalAmount.ToString("N0")</MudTd>
             <MudTd>
+                @if (_order.Actions.Delete)
+                {
                 <div @onclick:stopPropagation="true">
                     <MudIconButton Icon="@Icons.Material.Filled.Delete"
                                    Color="Color.Error"
@@ -90,10 +107,12 @@
                                    Disabled="@(!string.Equals(context.Status, "draft", StringComparison.OrdinalIgnoreCase))"
                                    OnClick="@(() => DeleteOneAsync(context))" />
                 </div>
+                }
             </MudTd>
         </RowTemplate>
         <NoRecordsContent>
             <MudText Typo="Typo.body2" Class="pa-4">조회된 수주서가 없습니다.</MudText>
         </NoRecordsContent>
     </MudTable>
+    }
 </div>

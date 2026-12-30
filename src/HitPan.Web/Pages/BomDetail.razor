@@ -188,6 +188,7 @@ else
 @code {
     [Parameter] public string? Id { get; set; }
 
+    private bool _canOrder; // 결함 97 — 「발주서」 등록이 있을 때만 발주 단추
     private bool _isNew;
     private bool _loading = true;
     private bool _saving;
@@ -245,6 +246,7 @@ else
                 return;
             }
 
+            _canOrder = (await new AccountLinkApi(Http, LinkLog).GetMenuAccessAsync(AuthState, "PURCHASE_ORDER"))[0].Actions.Create;
             var detail = await BomApi.GetAsync(Id!);
             if (detail is null)
             {
@@ -546,6 +548,12 @@ else
                 $"• {m.ItemName} ({m.ShortageQty:N0}{m.Unit} 부족) → {m.AutoOrderPartnerName} {m.AutoOrderQty:N0}{m.Unit}"));
             var more = matShortages.Count > 5 ? $"\n... 외 {matShortages.Count - 5}건" : "";
 
+            if (!_canOrder)
+            {
+                await DialogService.ShowMessageBoxAsync("⚠ 자재 부족", $"아래 자재가 부족합니다.\n\n{matLines}{more}\n\n{HitPan.Web.Helpers.MenuDenied.OrderByOthers}", yesText: "확인");
+                return;
+            }
+
             string title, body, yesText, noText;
             if (allAutoReceive)
             {
@@ -581,15 +589,13 @@ else
             var autoReceive = allAutoReceive && choice == true;
             var results = await DeliveryService.CreateAutoOrdersAsync(candidates, autoReceive);
             var success = results.Where(r => r.Success).ToList();
-            var failed = results.Where(r => !r.Success).ToList();
+            foreach (var (text, isOk) in AutoOrderPrompt.ResultNotices(results, autoReceive))
+                Snackbar.Add(text, isOk ? Severity.Success : Severity.Warning);
 
             if (success.Count > 0)
             {
-                var noList = string.Join(", ", success.Select(r => r.PoNo));
-                var label = autoReceive ? "자동발주+매입확정" : "자동발주서";
-                Snackbar.Add($"{label} {success.Count}건 완료: {noList}", Severity.Success);
-
-                if (autoReceive)
+                // 결함 97 — 발주서까지만 된 줄이 있으면 자재가 아직 안 들어왔다. 생산으로 넘어가지 않는다.
+                if (autoReceive && AutoOrderPrompt.OnlyOrdered(results).Count == 0)
                 {
                     // 자동 사슬: 매입확정까지 끝났으니 자재 +반영 완료. 곧바로 BOM 생산 자동 진행.
                     var (ok, err) = await BomApi.AssembleWithErrorAsync(Id, _produceQty, _assembleMemo);
@@ -607,11 +613,6 @@ else
                 {
                     Snackbar.Add("발주서가 생성됐습니다. 발주목록 → 매입처리 → 매입확정 후 BOM 생산을 다시 시도해주세요.", Severity.Info);
                 }
-            }
-            if (failed.Count > 0)
-            {
-                var firstReason = failed[0].Reason ?? "사유 미상";
-                Snackbar.Add($"{failed.Count}건 실패: {firstReason[..Math.Min(150, firstReason.Length)]}", Severity.Warning);
             }
         }
         finally
@@ -660,20 +661,8 @@ else
 
         var autoReceive = choice == true;
         var results = await DeliveryService.CreateAutoOrdersAsync(candidates, autoReceive);
-        var success = results.Where(r => r.Success).ToList();
-        var failed = results.Where(r => !r.Success).ToList();
-
-        if (success.Count > 0)
-        {
-            var noList = string.Join(", ", success.Select(r => r.PoNo));
-            var label = autoReceive ? "자동발주+매입확정" : "자동발주서";
-            Snackbar.Add($"{label} {success.Count}건 완료: {noList}", Severity.Success);
-        }
-        if (failed.Count > 0)
-        {
-            var firstReason = failed[0].Reason ?? "사유 미상";
-            Snackbar.Add($"{failed.Count}건 실패: {firstReason[..Math.Min(150, firstReason.Length)]}", Severity.Warning);
-        }
+        foreach (var (text, isOk) in AutoOrderPrompt.ResultNotices(results, autoReceive))
+            Snackbar.Add(text, isOk ? Severity.Success : Severity.Warning);
     }
 
     private async Task ConfirmRegister()

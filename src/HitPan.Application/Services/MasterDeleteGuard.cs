@@ -37,6 +37,22 @@ public static class MasterDeleteGuard
         ("purchase_return", "매입반품"),
     };
 
+    /// <summary>20261230 결함 97 — 전표 종류를 볼 수 있는 권한 줄(「조회」). 못 보는 종류는 안내 글에 건수만 적는다.</summary>
+    private static readonly IReadOnlyDictionary<string, string> MenuOfKind = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["bom"] = "BOM",
+        ["quotation"] = "QUOTATION",
+        ["sales_order"] = "SALES_ORDER",
+        ["sales_delivery"] = "DELIVERY",
+        ["sales_return"] = "DELIVERY",
+        ["purchase_order"] = "PURCHASE_ORDER",
+        ["purchase_receipt"] = "PURCHASE",
+        ["purchase_return"] = "PURCHASE",
+    };
+
+    /// <summary>상품 삭제 안내가 이름 · 번호를 적기 전에 물어야 하는 권한 줄.</summary>
+    public static IEnumerable<string> ItemNoticeMenus => MenuOfKind.Values.Distinct(StringComparer.Ordinal);
+
     private const string PartnerDocumentsSql = $"""
         SELECT 'quotation' AS Kind, COUNT(*) AS Cnt, MIN(h.quote_no) AS Sample
           FROM quotations h
@@ -129,20 +145,20 @@ public static class MasterDeleteGuard
     }
 
     /// <summary>재고 · BOM · 진행 중인 전표가 남은 상품이면 던진다.</summary>
-    /// <param name="showBomNames">거짓이면 BOM 은 건수만 적는다. 막는지는 이 값과 상관없다.</param>
+    /// <param name="viewableMenus">지우는 사람이 볼 수 있는 권한 줄. 없는 줄의 BOM 이름 · 전표 번호는 빼고 건수만 적는다. 막는지는 이 값과 상관없다.</param>
     public static async Task EnsureItemDeletableAsync(
-        IDbConnection db, IDbTransaction tx, string tenantId, string itemId, string itemName, bool showBomNames, CancellationToken ct = default)
+        IDbConnection db, IDbTransaction tx, string tenantId, string itemId, string itemName, IReadOnlySet<string> viewableMenus, CancellationToken ct = default)
     {
         var found = await ReadAsync(db, tx, ItemRemainsSql, new { TenantId = tenantId, ItemId = itemId }, ct).ConfigureAwait(false);
 
         var remains = new List<string>();
         if (found.TryGetValue("stock", out var stock))
             remains.Add(stock.Cnt == 1 ? $"재고 {Number(stock.Qty)}개" : $"창고 {stock.Cnt}곳의 재고(합계 {Number(stock.Qty)}개)");
-        if (found.TryGetValue("bom", out var bom))
+        foreach (var (kind, row) in found)
         {
-            if (!showBomNames) bom.Sample = null;
-            remains.Add(CountText("BOM", bom));
+            if (MenuOfKind.TryGetValue(kind, out var menu) && !viewableMenus.Contains(menu)) row.Sample = null;
         }
+        if (found.TryGetValue("bom", out var bom)) remains.Add(CountText("BOM", bom));
         remains.AddRange(DocumentTexts(found));
 
         // 재고 하나뿐이고 「…개」로 끝날 때만 「가」, 나머지는 「건」 · 「)」 앞말에 맞춰 「이」.

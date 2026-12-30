@@ -7,9 +7,18 @@
 @inject HttpClient Http
 @inject IJSRuntime Js
 @inject ISnackbar Snackbar
+@inject AuthenticationStateProvider AuthState
+@inject ILogger<AccountLinkApi> LinkLog
 @inject GridExportService GridExport
 @inject PartnerMasterService PartnersApi
 @inject ItemMasterService ItemsApi
+
+@if (!_canView)
+{
+    @* 20261230 결함 97 — 볼 권한이 없으면 부르지 않고 켤 칸을 알리는 안내 한 장만 보인다. *@
+    <HitPan.Web.Components.Common.NoPermissionView Text="@(HitPan.Web.Helpers.MenuDenied.View("DELIVERY"))" />
+    return;
+}
 
 <PageTitle>반품확인현황</PageTitle>
 <MudText Typo="Typo.h6" Class="mb-3">반품확인현황</MudText>
@@ -100,7 +109,14 @@
     private string _viewType = "period";
     private List<ReportRow> _reportData = new();
 
-    protected override async Task OnInitializedAsync() => await SearchAsync();
+    private bool _canView = true; // 결함 97 — 조회가 없으면 자료를 부르지 않는다
+
+    protected override async Task OnInitializedAsync()
+    {
+        _canView = await new AccountLinkApi(Http, LinkLog).CanViewMenuAsync(AuthState, "DELIVERY");
+        if (!_canView) return;
+        await SearchAsync();
+    }
 
     /// <summary>
     /// 조회유형 변경 시 즉시 재조회한다 (20260825작2 봉합 계승).

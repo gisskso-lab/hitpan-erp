@@ -25,7 +25,7 @@ namespace HitPan.Tests.Integrity;
 /// </para>
 /// <para>
 /// ⚠️ <b>권한이 사라지는 게 아니다.</b> 서버가 강제한다 —
-/// <c>POST sales/returns/{id}/confirm</c> 은 <c>[Authorize(Policy = "SalesManager")]</c> 다.
+/// <c>POST sales/returns/{id}/confirm</c> 은 서버가 권한을 본다(20261230 결함 97 = 「거래명세서」 수정).
 /// 화면은 항상 보이고, 권한이 없으면 403 이 내려와 사용자에게 문장으로 안내된다.
 /// </para>
 /// <para>
@@ -181,19 +181,20 @@ public class DialogAuthorizeViewGateTests
     /// 서버 정책이 없으면 화면만 열어둔 꼴이 된다.
     /// </summary>
     [Fact]
-    public void 매출반품_확정_취소_API_가_SalesManager_정책을_요구해야_한다()
+    public void 매출반품_확정_취소_API_가_거래명세서_권한을_요구해야_한다()
     {
         var controller = File.ReadAllText(
             RepoPath("src", "HitPan.API", "Controllers", "SalesController.cs"));
 
-        foreach (var route in new[] { "returns/{id}/confirm", "returns/{id}/cancel" })
+        // 20261230 결함 97 — 역할이 아니라 권한 표: 확정 = 수정 · 취소 = 삭제
+        foreach (var (route, action) in new[] { ("returns/{id}/confirm", "update"), ("returns/{id}/cancel", "delete") })
         {
             var at = controller.IndexOf($"HttpPost(\"{route}\")", StringComparison.Ordinal);
             Assert.True(at > 0, $"{route} 엔드포인트가 있어야 한다");
 
             // 라우트 바로 뒤 200자 안에 정책이 붙어 있어야 한다.
             var window = controller.Substring(at, Math.Min(200, controller.Length - at));
-            Assert.Contains("Policy = \"SalesManager\"", window, StringComparison.Ordinal);
+            Assert.Contains($"[RequirePermission(\"DELIVERY\", \"{action}\")]", window, StringComparison.Ordinal);
         }
     }
 }

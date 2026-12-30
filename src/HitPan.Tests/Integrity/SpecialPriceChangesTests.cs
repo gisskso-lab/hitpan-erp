@@ -154,13 +154,13 @@ public sealed class SpecialPriceChangesTests
             .Where(l => !l.TrimStart().StartsWith("//", StringComparison.Ordinal)));
 
         Assert.Matches(@"var changed = SpecialPriceChanges\.PickToSave\(ready, _originals\);", code);
-        Assert.Matches(@"foreach \(var item in changed\)\s*\{\s*await SpService\.SaveAsync\(", code);
-        Assert.Single(Regex.Matches(code, @"SpService\.SaveAsync\("));
+        Assert.Matches(@"foreach \(var item in changed\)\s*\{\s*var reason = await SpService\.SaveWithMessageAsync\(", code);
+        Assert.Single(Regex.Matches(code, @"SpService\.Save\w*Async\("));
 
-        // 목록을 받는 곳은 하나이고, 그 자리에서 원래 값을 적는다.
-        Assert.Single(Regex.Matches(code, @"SpService\.GetAsync\("));
-        Assert.Matches(
-            @"var rows = await SpService\.GetAsync\(SelectedPartnerId\);\s*Items = rows;\s*_originals = SpecialPriceChanges\.Remember\(rows\);",
-            code);
+        // 20261230 결함 97 — 목록을 받는 곳은 둘이다(통째로 받기 · 못 저장한 줄의 적은 값을 남기고 받기). 둘 다 그 자리에서 원래 값을 적는다.
+        Assert.DoesNotContain("SpService.GetAsync(", code, StringComparison.Ordinal);
+        Assert.Equal(2, Regex.Matches(code, @"var rows = await SpService\.TryGetAsync\(SelectedPartnerId\);").Count);
+        Assert.Matches(@"Items = rows;\s*_originals = SpecialPriceChanges\.Remember\(rows\);", code);
+        Assert.Matches(@"if \(rows is null\) return;\s*_originals = SpecialPriceChanges\.Remember\(rows\);\s*Items = SpecialPriceChanges\.KeepTyped\(rows, notSaved\);", code);
     }
 }

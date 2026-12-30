@@ -56,4 +56,36 @@ public static class SpecialPriceChanges
                        || !originals.TryGetValue(row.Id, out var original)
                        || original != SpecialPriceOriginal.From(row))
             .ToList();
+
+    /// <summary>
+    /// 일부만 저장됐을 때 화면에 남길 줄 — 서버에서 다시 받은 목록에, 저장하지 못한 줄은 <b>적은 값 그대로</b> 얹는다
+    /// (20261230 결함 97). 서버 목록에 없는 줄(새 줄)은 뒤에 붙인다.
+    /// </summary>
+    public static List<SpecialPriceItem> KeepTyped(
+        IEnumerable<SpecialPriceItem> fromServer,
+        IEnumerable<SpecialPriceItem> notSaved)
+    {
+        var rows = fromServer.ToList();
+        foreach (var typed in notSaved)
+        {
+            var at = string.IsNullOrEmpty(typed.Id) ? -1 : rows.FindIndex(r => r.Id == typed.Id);
+            if (at >= 0) rows[at] = typed;
+            else rows.Add(typed);
+        }
+
+        return rows;
+    }
+
+    /// <summary>[저장] 뒤에 보일 글. 하나라도 못 했으면 까닭을 싣고, 하나도 못 했으면 「저장했습니다」를 말하지 않는다.</summary>
+    public static (string Text, bool Ok) SaveNotice(int saved, int skipped, IReadOnlyCollection<string> reasons)
+    {
+        var noItem = skipped > 0 ? $" 품목을 안 고른 {skipped}건은 저장하지 않았습니다." : string.Empty;
+        if (reasons.Count == 0) return ($"{saved}건 저장했습니다.{noItem}", skipped == 0);
+
+        var why = string.Join(" ", reasons.Distinct(StringComparer.Ordinal));
+        var head = saved == 0
+            ? "특별단가를 저장하지 못했습니다."
+            : $"{saved}건만 저장되고 {reasons.Count}건은 저장하지 못했습니다.";
+        return ($"{head} {why}{noItem} 적은 값은 화면에 남아 있습니다.", false);
+    }
 }

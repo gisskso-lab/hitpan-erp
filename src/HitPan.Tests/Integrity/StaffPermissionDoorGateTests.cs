@@ -45,6 +45,9 @@ internal sealed record ApiDoor(string Key, string Verb, string ClassDoor, string
     public bool Closed =>
         !Has("Anonymous") && (Marks.Length > 0 || Has("TenantAdminOnly"));
 
+    /// <summary>표식이 보는 칸 「메뉴:동작」 전부(하나라도 표식 안의 칸 포함 · 단계 표식은 빼고).</summary>
+    public IEnumerable<string> Slots => Regex.Matches(Marks, "[A-Z_]+:(?:view|create|update|delete|export)").Select(m => m.Value);
+
     private bool Has(string door) =>
         (ClassDoor + "," + MethodDoor).Split(',').Contains(door, StringComparer.Ordinal);
 
@@ -77,6 +80,7 @@ internal sealed record ApiDoor(string Key, string Verb, string ClassDoor, string
         .Select(a => a switch
         {
             RequirePermissionAttribute p => string.Join(":", p.Arguments!),
+            RequireAnyPermissionAttribute any => "ANY(" + string.Join("|", any.Slots) + ")", // 20261230 결함 97 — 안 읽으면 거짓 초록이다
             RequireUsersLevelAttribute l => "LEVEL:" + l.Level,
             _ => null
         })
@@ -188,7 +192,7 @@ public sealed partial class StaffPermissionDoorGateTests
         new("BomController.RegisterBomAsItem", "POST", "/api/bom/11111111-1111-1111-1111-111111111111/register-item", "TenantOnly", "", "BOM:create", "OOXX"),
         new("BomController.Assemble", "POST", "/api/bom/assemble", "TenantOnly", "", "BOM:create", "OOXX"),
         new("BomController.Disassemble", "POST", "/api/bom/disassemble", "TenantOnly", "", "BOM:create", "OOXX"),
-        new("BomController.Order", "POST", "/api/bom/alerts/x1/order", "TenantOnly", "", "BOM:create", "OOXX"),
+        new("BomController.Order", "POST", "/api/bom/alerts/x1/order", "TenantOnly", "", "BOM:create,PURCHASE_ORDER:create", "OOXX"),
         new("BomController.Update", "PUT", "/api/bom/11111111-1111-1111-1111-111111111111", "TenantOnly", "", "BOM:update", "OOXX"),
         new("BomController.Dismiss", "POST", "/api/bom/alerts/x1/dismiss", "TenantOnly", "", "BOM:update", "OOXX"),
         new("BomController.Delete", "DELETE", "/api/bom/11111111-1111-1111-1111-111111111111", "TenantOnly", "", "BOM:delete", "OOXX"),
@@ -232,6 +236,65 @@ public sealed partial class StaffPermissionDoorGateTests
         new("ReportController.GetReturnReport", "GET", "/api/reports/returns", "Login", "TenantOnly", "PURCHASE:view", "OOXX"),
         new("ReportController.GetPurchaseRanking", "GET", "/api/reports/purchase-ranking", "Login", "TenantOnly", "PURCHASE:view", "OOXX"),
         new("ReportController.GetPurchaseStatistics", "GET", "/api/reports/purchase-statistics", "Login", "TenantOnly", "PURCHASE:view", "OOXX"),
+        // 20261230 결함 97 — 판매 24 · 견적 6 · 일괄 저장 1 · 계산서 5 · 재고 7 · 업체 6 · 챗봇 승인 1 = 50, 판매 · 재고 현황 8(판매손익은 닫힌 함수라 따로 본다)
+        new("SalesController.CreateOrder", "POST", "/api/sales/orders", "TenantOnly", "", "SALES_ORDER:create", "OOXX"),
+        new("SalesController.GetOrders", "GET", "/api/sales/orders", "TenantOnly", "", "SALES_ORDER:view", "OOXX"),
+        new("SalesController.GetOrder", "GET", "/api/sales/orders/x1", "TenantOnly", "", "SALES_ORDER:view", "OOXX"),
+        new("SalesController.UpdateOrder", "PUT", "/api/sales/orders/x1", "TenantOnly", "", "SALES_ORDER:update", "OOXX"),
+        new("SalesController.DeleteOrder", "DELETE", "/api/sales/orders/x1", "TenantOnly", "", "SALES_ORDER:delete", "OOXX"),
+        new("SalesController.ConvertOrderToDelivery", "POST", "/api/sales/orders/x1/convert-to-delivery", "TenantOnly", "", "DELIVERY:create", "OOXX"),
+        new("SalesController.GetAutoOrderCandidates", "GET", "/api/sales/deliveries/x1/auto-order-candidates", "TenantOnly", "", "DELIVERY:view", "OOXX"),
+        new("SalesController.CreateAutoOrders", "POST", "/api/sales/auto-orders", "TenantOnly", "", "PURCHASE_ORDER:create", "OOXX"),
+        new("SalesController.GetDeliveries", "GET", "/api/sales/deliveries", "TenantOnly", "", "DELIVERY:view", "OOXX"),
+        new("SalesController.GetDelivery", "GET", "/api/sales/deliveries/x1", "TenantOnly", "", "DELIVERY:view", "OOXX"),
+        new("SalesController.CreateDelivery", "POST", "/api/sales/deliveries", "TenantOnly", "", "DELIVERY:create", "OOXX"),
+        new("SalesController.ConfirmDelivery", "POST", "/api/sales/deliveries/x1/confirm", "TenantOnly", "", "DELIVERY:update", "OOXX"),
+        new("SalesController.BulkConfirmDeliveries", "POST", "/api/sales/deliveries/bulk-confirm", "TenantOnly", "", "DELIVERY:update", "OOXX"),
+        new("SalesController.UpdateDelivery", "PUT", "/api/sales/deliveries/x1", "TenantOnly", "", "DELIVERY:update", "OOXX"),
+        new("SalesController.DeleteDelivery", "DELETE", "/api/sales/deliveries/x1", "TenantOnly", "", "DELIVERY:delete", "OOXX"),
+        new("SalesController.CancelConfirmedDelivery", "POST", "/api/sales/deliveries/x1/cancel", "TenantOnly", "", "DELIVERY:delete", "OOXX"),
+        new("SalesController.GetSalesReturns", "GET", "/api/sales/returns", "TenantOnly", "", "DELIVERY:view", "OOXX"),
+        new("SalesController.GetSalesReturnReasons", "GET", "/api/sales/returns/reasons", "TenantOnly", "", "DELIVERY:view", "OOXX"),
+        new("SalesController.GetSalesReturnDetail", "GET", "/api/sales/returns/x1", "TenantOnly", "", "DELIVERY:view", "OOXX"),
+        new("SalesController.CreateSalesReturn", "POST", "/api/sales/returns", "TenantOnly", "", "DELIVERY:create", "OOXX"),
+        new("SalesController.UpdateSalesReturn", "PUT", "/api/sales/returns/x1", "TenantOnly", "", "DELIVERY:update", "OOXX"),
+        new("SalesController.ConfirmSalesReturn", "POST", "/api/sales/returns/x1/confirm", "TenantOnly", "", "DELIVERY:update", "OOXX"),
+        new("SalesController.CancelSalesReturn", "POST", "/api/sales/returns/x1/cancel", "TenantOnly", "", "DELIVERY:delete", "OOXX"),
+        new("SalesController.DeleteSalesReturn", "DELETE", "/api/sales/returns/x1", "TenantOnly", "", "DELIVERY:delete", "OOXX"),
+        new("QuotationController.GetList", "GET", "/api/quotations", "TenantOnly", "", "QUOTATION:view", "OOXX"),
+        new("QuotationController.Get", "GET", "/api/quotations/x1", "TenantOnly", "", "QUOTATION:view", "OOXX"),
+        new("QuotationController.Create", "POST", "/api/quotations", "TenantOnly", "", "QUOTATION:create", "OOXX"),
+        new("QuotationController.Update", "PUT", "/api/quotations/x1", "TenantOnly", "", "QUOTATION:update", "OOXX"),
+        new("QuotationController.Delete", "DELETE", "/api/quotations/x1", "TenantOnly", "", "QUOTATION:delete", "OOXX"),
+        new("QuotationController.ConvertToSalesOrder", "POST", "/api/quotations/x1/convert", "TenantOnly", "", "SALES_ORDER:create", "OOXX"),
+        new("DeliveryBatchController.BatchSave", "POST", "/api/delivery/batch", "TenantOnly", "", "DELIVERY:create", "OOXX"),
+        new("TaxInvoiceController.List", "GET", "/api/sales/tax-invoices", "TenantOnly", "", "TAX_INVOICE:view", "OOXX"),
+        new("TaxInvoiceController.Get", "GET", "/api/sales/tax-invoices/x1", "TenantOnly", "", "TAX_INVOICE:view", "OOXX"),
+        new("TaxInvoiceController.Issue", "POST", "/api/sales/tax-invoices", "TenantOnly", "", "TAX_INVOICE:create", "OOXX"),
+        new("TaxInvoiceController.IssueCreditNote", "POST", "/api/sales/tax-invoices/credit-notes", "TenantOnly", "", "TAX_INVOICE:create", "OOXX"),
+        new("TaxInvoiceController.Cancel", "POST", "/api/sales/tax-invoices/x1/cancel", "TenantOnly", "", "TAX_INVOICE:delete", "OOXX"),
+        new("StockController.GetBalance", "GET", "/api/stock/balance", "TenantOnly", "", "STOCK:view", "OOXX"),
+        new("StockController.GetLedger", "POST", "/api/stock/ledger", "TenantOnly", "", "STOCK:view", "OOXX"),
+        new("StockController.AdjustStock", "POST", "/api/stock/adjust", "TenantOnly", "", "STOCK:create", "OOXX"),
+        new("StockController.GetAdjustHistory", "GET", "/api/stock/adjust/history", "TenantOnly", "", "STOCK:view", "OOXX"),
+        new("StockController.TransferStock", "POST", "/api/stock/transfer", "TenantOnly", "", "STOCK:create", "OOXX"),
+        new("StockController.GetTransferHistory", "GET", "/api/stock/transfer/history", "TenantOnly", "", "STOCK:view", "OOXX"),
+        new("StockController.GetWarehouseSplit", "GET", "/api/stock/warehouse-split", "TenantOnly", "", "STOCK:view", "OOXX"),
+        new("PartnerController.SearchPartners", "GET", "/api/partners/search?q=a", "Login", "TenantOnly", "", "OOOO"),
+        new("PartnerController.GetSpecialPrices", "GET", "/api/partners/x1/special-prices", "Login", "TenantOnly", "ANY(QUOTATION:view|SALES_ORDER:view|DELIVERY:view|PURCHASE_ORDER:view|PURCHASE:view|PARTNER:update|PARTNER:delete)", "OOXX"),
+        new("PartnerController.GetMasterSpecialPrices", "GET", "/api/partners/x1/master-special-prices", "Login", "TenantOnly", "ANY(QUOTATION:view|SALES_ORDER:view|DELIVERY:view|PURCHASE_ORDER:view|PURCHASE:view|PARTNER:update|PARTNER:delete)", "OOXX"),
+        new("PartnerController.GetPriceHint", "GET", "/api/partners/x1/price-hint/i1", "Login", "TenantOnly", "ANY(QUOTATION:view|SALES_ORDER:view|DELIVERY:view|PURCHASE_ORDER:view|PURCHASE:view)", "OOXX"),
+        new("PartnerController.UpsertSpecialPrice", "POST", "/api/partners/x1/special-prices", "Login", "TenantOnly", "PARTNER:update", "OOXX"),
+        new("PartnerController.DeleteSpecialPrice", "DELETE", "/api/partners/x1/special-prices/i1", "Login", "TenantOnly", "PARTNER:delete", "OOXX"),
+        new("ChatbotController.ApproveAction", "POST", "/api/chatbot/approve-action", "TenantOnly", "", "DELIVERY:update", "OOXX"),
+        new("ReportController.GetQuotationReport", "GET", "/api/reports/quotations", "Login", "TenantOnly", "QUOTATION:view", "OOXX"),
+        new("ReportController.GetSalesOrderReport", "GET", "/api/reports/sales-orders", "Login", "TenantOnly", "SALES_ORDER:view", "OOXX"),
+        new("ReportController.GetSalesReport", "GET", "/api/reports/sales", "Login", "TenantOnly", "DELIVERY:view", "OOXX"),
+        new("ReportController.GetSalesReturnReport", "GET", "/api/reports/sales-returns", "Login", "TenantOnly", "DELIVERY:view", "OOXX"),
+        new("ReportController.GetSalesRanking", "GET", "/api/reports/sales-ranking", "Login", "TenantOnly", "DELIVERY:view", "OOXX"),
+        new("ReportController.GetSalesStatistics", "GET", "/api/reports/sales-statistics", "Login", "TenantOnly", "DELIVERY:view", "OOXX"),
+        new("ReportController.GetStockLedger", "GET", "/api/reports/stock-ledger", "Login", "TenantOnly", "STOCK:view", "OOXX"),
+        new("ReportController.GetStockStatus", "GET", "/api/reports/stock-status", "Login", "TenantOnly", "STOCK:view", "OOXX"),
     };
 
     private static readonly string[] FixedControllers =
@@ -240,22 +303,26 @@ public sealed partial class StaffPermissionDoorGateTests
         nameof(DepartmentController), nameof(PositionController), nameof(EmployeeController), nameof(MonthlyClosingController),
         nameof(CertificateController), nameof(LeaveRequestController),
         nameof(BomController), nameof(ItemController), nameof(ItemSpecController), // 20261227
-        nameof(PurchaseController) // 20261229 결함 3
+        nameof(PurchaseController), // 20261229 결함 3
+        // 20261230 결함 97 — 현황은 이제 모든 함수를 이 표가 본다
+        nameof(SalesController), nameof(QuotationController), nameof(DeliveryBatchController), nameof(TaxInvoiceController), nameof(StockController), nameof(ReportController)
     };
 
-    /// <summary>현황 컨트롤러에서는 매입 쪽 다섯만 이 표가 본다(판매 · 재고 쪽은 G-10 목록).</summary>
-    private static readonly string[] PurchaseReports =
+    /// <summary>컨트롤러 전부가 아니라 이 함수만 이 표가 본다(나머지는 G-10 목록).</summary>
+    private static readonly string[] NamedDoors =
     {
-        "ReportController.GetPurchaseOrderReport", "ReportController.GetPurchaseReport", "ReportController.GetReturnReport",
-        "ReportController.GetPurchaseRanking", "ReportController.GetPurchaseStatistics"
+        "PartnerController.GetAging",
+        // 20261230 결함 97
+        "PartnerController.SearchPartners", "PartnerController.GetSpecialPrices", "PartnerController.GetMasterSpecialPrices",
+        "PartnerController.GetPriceHint", "PartnerController.UpsertSpecialPrice", "PartnerController.DeleteSpecialPrice",
+        "ChatbotController.ApproveAction"
     };
 
     [Fact(DisplayName = "G-1 🔴 이번에 고친 컨트롤러의 함수마다 클래스 문 · 함수 문 · 권한 표식이 기대표와 정확히 같다(표에 없는 새 함수도 빨강)")]
     public void G1_문_전수표()
     {
-        var aging = nameof(PartnerController) + "." + nameof(PartnerController.GetAging);
         var actual = ApiDoor.ReadAll()
-            .Where(d => d.Key == aging || PurchaseReports.Contains(d.Key, StringComparer.Ordinal) || FixedControllers.Contains(d.Key.Split('.')[0], StringComparer.Ordinal))
+            .Where(d => NamedDoors.Contains(d.Key, StringComparer.Ordinal) || FixedControllers.Contains(d.Key.Split('.')[0], StringComparer.Ordinal))
             .Select(d => $"{d.Key} {d.Verb} [{d.ClassDoor}] [{d.MethodDoor}] [{d.Marks}]").ToList();
         var expected = Table.Select(r => $"{r.Key} {r.Verb} [{r.ClassDoor}] [{r.MethodDoor}] [{r.Marks}]").ToList();
 
@@ -263,7 +330,8 @@ public sealed partial class StaffPermissionDoorGateTests
         // ⬛ [낡은 수 · 20261229 결함 5 내 연차 +1] Assert.Equal(98, Table.Length);
         // ⬛ [낡은 수 · 20261229 결함 17 회계 입구 +2] Assert.Equal(99, Table.Length);
         // ⬛ [낡은 수 · 20261229 결함 3 매입 21 · 현황 5] Assert.Equal(101, Table.Length);
-        Assert.Equal(127, Table.Length);
+        // ⬛ [낡은 수 · 20261230 결함 97 입구 50 · 현황 8] Assert.Equal(127, Table.Length);
+        Assert.Equal(185, Table.Length);
         var missing = expected.Except(actual, StringComparer.Ordinal).ToList();
         var extra = actual.Except(expected, StringComparer.Ordinal).ToList();
         Assert.True(missing.Count == 0 && extra.Count == 0 && actual.Count == expected.Count,
@@ -290,7 +358,7 @@ public sealed partial class StaffPermissionDoorGateTests
     private static readonly Dictionary<string, string[]> OneSlot = new(StringComparer.Ordinal)
     {
         ["BOM:view"] = new[] { "BomController.GetList", "BomController.Get", "BomController.GetByItem", "BomController.GetAssembleAutoOrderCandidates", "BomController.CheckAssemble", "BomController.GetAlerts" },
-        ["BOM:create"] = new[] { "BomController.Create", "BomController.RegisterBomAsItem", "BomController.Assemble", "BomController.Disassemble", "BomController.Order" },
+        ["BOM:create"] = new[] { "BomController.Create", "BomController.RegisterBomAsItem", "BomController.Assemble", "BomController.Disassemble" },
         ["BOM:update"] = new[] { "BomController.Update", "BomController.Dismiss" },
         ["BOM:delete"] = new[] { "BomController.Delete" },
         ["ITEM:view"] = new[] { "ItemController.Get", "ItemController.GetSpecialPrices" },
@@ -298,14 +366,40 @@ public sealed partial class StaffPermissionDoorGateTests
         ["ITEM:update"] = new[] { "ItemController.Update", "ItemController.UpsertSpecialPrice", "ItemSpecController.Update" },
         ["ITEM:delete"] = new[] { "ItemController.Delete", "ItemController.DeleteSpecialPrice", "ItemSpecController.Deactivate" },
         // 20261229 결함 3 — 확정 = 수정, 매입반품 취소 = 삭제
-        ["PURCHASE_ORDER:view"] = new[] { "PurchaseController.GetOrders", "PurchaseController.GetOrder", "ReportController.GetPurchaseOrderReport" },
-        ["PURCHASE_ORDER:create"] = new[] { "PurchaseController.CreateOrder" },
+        ["PURCHASE_ORDER:view"] = new[] { "PurchaseController.GetOrders", "PurchaseController.GetOrder", "ReportController.GetPurchaseOrderReport", "PartnerController.GetSpecialPrices", "PartnerController.GetMasterSpecialPrices", "PartnerController.GetPriceHint" },
+        ["PURCHASE_ORDER:create"] = new[] { "PurchaseController.CreateOrder", "SalesController.CreateAutoOrders" },
         ["PURCHASE_ORDER:update"] = new[] { "PurchaseController.UpdateOrder" },
         ["PURCHASE_ORDER:delete"] = new[] { "PurchaseController.DeleteOrder" },
-        ["PURCHASE:view"] = new[] { "PurchaseController.GetReceipts", "PurchaseController.GetReceipt", "PurchaseController.GetReturns", "PurchaseController.GetReturn", "PurchaseController.GetPurchaseReturnReasons", "ReportController.GetPurchaseReport", "ReportController.GetReturnReport", "ReportController.GetPurchaseRanking", "ReportController.GetPurchaseStatistics" },
+        ["PURCHASE:view"] = new[] { "PurchaseController.GetReceipts", "PurchaseController.GetReceipt", "PurchaseController.GetReturns", "PurchaseController.GetReturn", "PurchaseController.GetPurchaseReturnReasons", "ReportController.GetPurchaseReport", "ReportController.GetReturnReport", "ReportController.GetPurchaseRanking", "ReportController.GetPurchaseStatistics", "PartnerController.GetSpecialPrices", "PartnerController.GetMasterSpecialPrices", "PartnerController.GetPriceHint" },
         ["PURCHASE:create"] = new[] { "PurchaseController.CreateReceipt", "PurchaseController.CreateReturn", "PurchaseController.ConvertOrderToReceipt", "PurchaseController.ConvertReceiptToReturn" },
         ["PURCHASE:update"] = new[] { "PurchaseController.UpdateReceipt", "PurchaseController.UpdateReturn", "PurchaseController.ConfirmReceipt", "PurchaseController.ConfirmReturn" },
         ["PURCHASE:delete"] = new[] { "PurchaseController.DeleteReceipt", "PurchaseController.DeleteReturn", "PurchaseController.CancelReturn" },
+        // 20261230 결함 97 — 확정 = 수정 · 되돌리기 = 삭제 · 계산서 발행 = 등록. BOM 화면의 발주는 두 칸이 다 있어야 해서 여기 없다.
+        ["QUOTATION:view"] = new[] { "QuotationController.GetList", "QuotationController.Get", "ReportController.GetQuotationReport", "PartnerController.GetSpecialPrices", "PartnerController.GetMasterSpecialPrices", "PartnerController.GetPriceHint" },
+        ["QUOTATION:create"] = new[] { "QuotationController.Create" },
+        ["QUOTATION:update"] = new[] { "QuotationController.Update" },
+        ["QUOTATION:delete"] = new[] { "QuotationController.Delete" },
+        ["SALES_ORDER:view"] = new[] { "SalesController.GetOrders", "SalesController.GetOrder", "ReportController.GetSalesOrderReport", "PartnerController.GetSpecialPrices", "PartnerController.GetMasterSpecialPrices", "PartnerController.GetPriceHint" },
+        ["SALES_ORDER:create"] = new[] { "SalesController.CreateOrder", "QuotationController.ConvertToSalesOrder" },
+        ["SALES_ORDER:update"] = new[] { "SalesController.UpdateOrder" },
+        ["SALES_ORDER:delete"] = new[] { "SalesController.DeleteOrder" },
+        ["DELIVERY:view"] = new[] { "SalesController.GetAutoOrderCandidates", "SalesController.GetDeliveries", "SalesController.GetDelivery", "SalesController.GetSalesReturns", "SalesController.GetSalesReturnReasons", "SalesController.GetSalesReturnDetail", "ReportController.GetSalesReport", "ReportController.GetSalesReturnReport", "ReportController.GetSalesRanking", "ReportController.GetSalesStatistics", "PartnerController.GetSpecialPrices", "PartnerController.GetMasterSpecialPrices", "PartnerController.GetPriceHint" },
+        ["DELIVERY:create"] = new[] { "SalesController.ConvertOrderToDelivery", "SalesController.CreateDelivery", "SalesController.CreateSalesReturn", "DeliveryBatchController.BatchSave" },
+        ["DELIVERY:update"] = new[] { "SalesController.ConfirmDelivery", "SalesController.BulkConfirmDeliveries", "SalesController.UpdateDelivery", "SalesController.UpdateSalesReturn", "SalesController.ConfirmSalesReturn", "ChatbotController.ApproveAction" },
+        ["DELIVERY:delete"] = new[] { "SalesController.DeleteDelivery", "SalesController.CancelConfirmedDelivery", "SalesController.CancelSalesReturn", "SalesController.DeleteSalesReturn" },
+        ["TAX_INVOICE:view"] = new[] { "TaxInvoiceController.List", "TaxInvoiceController.Get" },
+        ["TAX_INVOICE:create"] = new[] { "TaxInvoiceController.Issue", "TaxInvoiceController.IssueCreditNote" },
+        ["TAX_INVOICE:delete"] = new[] { "TaxInvoiceController.Cancel" },
+        ["STOCK:view"] = new[] { "StockController.GetBalance", "StockController.GetLedger", "StockController.GetAdjustHistory", "StockController.GetTransferHistory", "StockController.GetWarehouseSplit", "ReportController.GetStockLedger", "ReportController.GetStockStatus" },
+        ["STOCK:create"] = new[] { "StockController.AdjustStock", "StockController.TransferStock" },
+        ["PARTNER:update"] = new[] { "PartnerController.UpsertSpecialPrice", "PartnerController.GetSpecialPrices", "PartnerController.GetMasterSpecialPrices" },
+        ["PARTNER:delete"] = new[] { "PartnerController.DeleteSpecialPrice", "PartnerController.GetSpecialPrices", "PartnerController.GetMasterSpecialPrices" },
+        // 여는 일이 없는 칸 — 권한 화면에서 안 그리는 근거다. 여는 함수가 생기면 빨강이 된다.
+        ["TAX_INVOICE:update"] = Array.Empty<string>(),
+        ["STOCK:update"] = Array.Empty<string>(),
+        ["STOCK:delete"] = Array.Empty<string>(),
+        ["PARTNER:view"] = Array.Empty<string>(),
+        ["PARTNER:create"] = Array.Empty<string>(),
     };
 
     /// <summary>문(정책 · 권한 표식)을 다 지난 요청을 컨트롤러 본문 앞에서 끝낸다. 자원 거르개는 권한 거르개 다음에 돈다.</summary>
@@ -431,18 +525,18 @@ public sealed partial class StaffPermissionDoorGateTests
         Assert.True(wrong.Count == 0, $"틀린 문 {wrong.Count}:\n" + string.Join("\n", wrong));
     }
 
-    [Fact(DisplayName = "G-2 🔴 실제 요청 — 고친 함수 전부를 네 사람 × 역할 User · Manager · sales_user 로 부르면 권한 표대로만 열린다(어느 화면에서 만든 직원이든 같다)")]
+    [Fact(DisplayName = "G-2 🔴 실제 요청 — 고친 함수 전부를 네 사람 × 역할 다섯으로 부르면 권한 표대로만 열린다(어느 화면에서 만든 직원이든 같다)")]
     public Task G2_권한만_보는_문() =>
-        AssertDoorsAsync(Table.Select(r => (r.Verb, r.Url, r.Who)), "User", "Manager", "sales_user");
+        AssertDoorsAsync(Table.Select(r => (r.Verb, r.Url, r.Who)), "User", "Manager", "sales_user", "sales_manager", "TenantAdmin"); // 97-3 — 역할이 「관리자」여도 권한 표대로
 
-    [Fact(DisplayName = "G-13 🔴 실제 요청 — 권한 한 칸만 켠 직원(열여섯 칸) · 켠 칸의 함수만 열린다(세부는 비공개)")]
+    [Fact(DisplayName = "G-13 🔴 실제 요청 — 권한 한 칸만 켠 직원(칸마다) · 켠 칸의 함수만 열린다(세부는 비공개)")]
     public async Task G13_한_칸만_켠_직원()
     {
-        var doors = Table.Where(r => r.Marks.StartsWith("BOM:", StringComparison.Ordinal) || r.Marks.StartsWith("ITEM:", StringComparison.Ordinal)
-                                     || r.Marks.StartsWith("PURCHASE", StringComparison.Ordinal)).ToList();
-        // ⬛ [낡은 수 · 20261229 결함 3 매입 26] 24 · 24
-        Assert.Equal(50, doors.Count);
-        Assert.Equal(50, OneSlot.Values.Sum(v => v.Length));
+        var menus = OneSlot.Keys.Select(k => k.Split(':')[0]).ToHashSet(StringComparer.Ordinal);
+        var doors = Table.Where(r => new ApiDoor(r.Key, r.Verb, "", "", r.Marks).Slots.Any(x => menus.Contains(x.Split(':')[0]))).ToList();
+        // ⬛ [낡은 수 · 20261229 결함 3 매입 26] 24 · 24 → [20261230 결함 97] 50 · 50
+        Assert.Equal(107, doors.Count);
+        Assert.Equal(122, OneSlot.Values.Sum(v => v.Length)); // 하나라도 표식 셋은 여러 칸에 되풀이되고(19), 두 칸이 다 있어야 하는 BOM 화면의 발주는 없다
 
         using var host = await StartHostAsync();
         using var client = host.GetTestClient();
@@ -479,12 +573,7 @@ public sealed partial class StaffPermissionDoorGateTests
         ("PUT", "/api/settings/vat-rounding", "OXXX"),
     }, "User", "sales_user");
 
-    [Fact(DisplayName = "G-3 🔴 실제 요청 — 역할 User 직원은 전체허용이어도 견적 등록이 403 그대로(역할 값 · 정책 명단을 넓히지 않았다)")]
-    public Task G3_역할_문은_그대로() => AssertDoorsAsync(new[]
-    {
-        // ⬛ [낡은 기대값 · 20261229 결함 3] 매입 · 발주 등록 "OXXX" — 이제 권한표로 연다(G-2 가 본다).
-        ("POST", "/api/quotations", "OXXX"),
-    }, "User", "Manager");
+    // ⬛ [낡은 시험 · 20261230 결함 97] G-3 「역할 User 직원은 전체허용이어도 견적 등록이 403」 — 이제 권한 표로 연다. G-1 · G-2 의 견적 줄이 본다.
 
     [Fact(DisplayName = "G-2 바닥 · 시험이 베낀 정책이 Program.cs 원본과 같다")]
     public void 정책_베낀_글이_원본과_같다()
