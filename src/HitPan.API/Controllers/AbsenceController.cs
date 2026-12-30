@@ -105,9 +105,14 @@ public sealed class AbsenceController : ControllerBase
         try
         {
             var result = await _service
-                .SaveAsync(tenantId, CurrentEmployeeId() ?? "unknown", CurrentEmployeeName(), request, ct)
+                .SaveAsync(tenantId, CurrentEmployeeId() ?? "unknown", CurrentEmployeeName(), request, ct, IsAdmin())
                 .ConfigureAwait(false);
             return Ok(result);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // 상신 · 취소의 거절과 같은 답을 준다.
+            return Forbid();
         }
         catch (InvalidOperationException ex)
         {

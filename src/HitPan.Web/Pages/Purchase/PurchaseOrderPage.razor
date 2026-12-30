@@ -82,10 +82,13 @@
             <MudButton Variant="Variant.Outlined" Color="Color.Success" StartIcon="@Icons.Material.Filled.SwapHoriz" OnClick="ConvertToReceiptAsync" Disabled="@(_isNew || _draft?.Id is null || _status == "Closed")">매입전환</MudButton>
             }
             <MudDivider Vertical="true" FlexItem="true" />
+            @if (_order.CanSendOut) @* 결함 98 *@
+            {
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Print" OnClick="PrintAsync">인쇄</MudButton>
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.TableChart" OnClick="DownloadExcelAsync">엑셀</MudButton>
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.PictureAsPdf" OnClick="DownloadPdfAsync">PDF</MudButton>
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Email" OnClick="EmailAsync">이메일</MudButton>
+            }
             <MudSpacer />
             @if (_order.CanView)
             {

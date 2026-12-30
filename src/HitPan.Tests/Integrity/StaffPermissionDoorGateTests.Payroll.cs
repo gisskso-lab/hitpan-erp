@@ -112,7 +112,7 @@ public sealed partial class StaffPermissionDoorGateTests
     {
         var rows = new[] { MenuRow("COLLECTION"), MenuRow(code, before), MenuRow("APPROVAL") };
         HitPan.Web.Helpers.StaffViewRule.SetAllMenus(rows, true);
-        Assert.All(Bits(rows[0]).Concat(Bits(rows[2])), Assert.True);
+        Assert.All(new[] { rows[0], rows[2] }, r => Assert.Equal(new[] { true, true, true, true, false }, Bits(r))); // 결함 98 — 「출력」은 문서 줄에만 그린다
         Assert.All(Bits(rows[1]), b => Assert.Equal(before, b));
 
         HitPan.Web.Helpers.StaffViewRule.SetAllMenus(rows, false);

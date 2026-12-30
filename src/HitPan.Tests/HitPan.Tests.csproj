@@ -78,6 +78,12 @@
     <!-- 20261230 결함 97 — 권한 안내 글 · 거절 알림 한 번 · 특별단가 저장 결과를 실제로 부른다. -->
     <Compile Include="..\HitPan.Web\Helpers\MenuDenied.cs" Link="Linked\MenuDenied.cs" />
     <Compile Include="..\HitPan.Web\Services\ForbiddenNotice.cs" Link="Linked\ForbiddenNotice.cs" />
+    <!-- 20261230 결함 98 -->
+    <Compile Include="..\HitPan.Web\Services\DocumentDownloadLink.cs" Link="Linked\DocumentDownloadLink.cs" />
+    <Compile Include="..\HitPan.Web\Services\EmailClientService.cs" Link="Linked\EmailClientService.cs" />
+    <Compile Include="..\HitPan.Web\Services\FaxClientService.cs" Link="Linked\FaxClientService.cs" />
+    <Compile Include="..\HitPan.Web\Models\EmailModels.cs" Link="Linked\EmailModels.cs" />
+    <Compile Include="..\HitPan.Web\Models\FaxModels.cs" Link="Linked\FaxModels.cs" />
     <Compile Include="..\HitPan.Web\Services\SpecialPriceService.cs" Link="Linked\SpecialPriceService.cs" />
     <Compile Include="..\HitPan.Web\Helpers\StaffViewRule.cs" Link="Linked\StaffViewRule.cs" />
     <!-- 20261230 결함 70 · 72 ~ 75 — 연차 일수 · 근태 이름표 · 계약서 지문. 화면이 쓰는 그 함수를 그대로 잰다. -->

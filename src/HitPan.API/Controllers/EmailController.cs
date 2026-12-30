@@ -1,3 +1,4 @@
+using HitPan.API.Authorization;
 using HitPan.Application.DTOs.Email;
 using HitPan.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
@@ -7,7 +8,7 @@ namespace HitPan.API.Controllers;
 
 /// <summary>
 /// 이메일 발송 API (사장님 결재 2026-04-29).
-/// SMTP 설정은 어드민만, 발송/이력/PDF 다운로드는 로그인 사용자.
+/// SMTP 설정은 어드민만, 발송/PDF 다운로드는 그 문서의 「조회」와 「출력」, 이력은 「조회」(결함 98).
 /// </summary>
 [ApiController]
 [Route("api/email")]
@@ -50,6 +51,7 @@ public sealed class EmailController : HitPanControllerBase
     }
 
     [HttpPost("send")]
+    [RequireDocumentPermission("req")] // 결함 98
     public async Task<IActionResult> Send([FromBody] SendDocumentEmailRequest req, CancellationToken ct)
     {
         if (EnsureTenant() is { } err) return err;
@@ -59,10 +61,16 @@ public sealed class EmailController : HitPanControllerBase
     }
 
     [HttpGet("history")]
-    public async Task<IActionResult> GetHistory([FromQuery] string? documentType, [FromQuery] int limit = 100, CancellationToken ct = default)
+    [RequireDocumentPermission("documentType", History = true)] // 결함 98
+    public async Task<IActionResult> GetHistory([FromServices] IPermissionService permission, [FromQuery] string? documentType, [FromQuery] int limit = 100, CancellationToken ct = default)
     {
         if (EnsureTenant() is { } err) return err;
-        var rows = await _email.GetHistoryAsync(TenantId!, documentType, limit, ct).ConfigureAwait(false);
+        // 결함 98 — 대표는 전부, 직원은 볼 수 있는 종류만. 거르는 목록은 서버가 만든다.
+        var rows = IsTenantAdmin
+            ? await _email.GetHistoryAsync(TenantId!, documentType, limit, ct).ConfigureAwait(false)
+            : await _email.GetHistoryAsync(TenantId!, string.IsNullOrEmpty(documentType)
+                ? await DocumentPermission.ViewableHistoryTypesAsync(permission, UserId ?? "", TenantId!, ct).ConfigureAwait(false)
+                : new List<string> { documentType }, limit, ct).ConfigureAwait(false);
         return Ok(rows);
     }
 
@@ -89,6 +97,7 @@ public sealed class EmailController : HitPanControllerBase
     /// </para>
     /// </remarks>
     [HttpGet("preview-pdf")]
+    [RequireDocumentPermission("documentType")] // 결함 98
     public async Task<IActionResult> PreviewPdf([FromQuery] string documentType, [FromQuery] string documentId, CancellationToken ct)
     {
         if (EnsureTenant() is { } err) return err;

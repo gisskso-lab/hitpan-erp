@@ -82,6 +82,7 @@ internal sealed record ApiDoor(string Key, string Verb, string ClassDoor, string
             RequirePermissionAttribute p => string.Join(":", p.Arguments!),
             RequireAnyPermissionAttribute any => "ANY(" + string.Join("|", any.Slots) + ")", // 20261230 결함 97 — 안 읽으면 거짓 초록이다
             RequireUsersLevelAttribute l => "LEVEL:" + l.Level,
+            RequireDocumentPermissionAttribute d => "문서(" + d.Argument + (d.History ? " · 조회)" : " · 조회와 출력)"), // 20261230 결함 98 — 줄은 문서 종류가 정한다
             _ => null
         })
         .Where(x => x is not null).OrderBy(x => x, StringComparer.Ordinal));
@@ -296,6 +297,14 @@ public sealed partial class StaffPermissionDoorGateTests
         new("ReportController.GetSalesStatistics", "GET", "/api/reports/sales-statistics", "Login", "TenantOnly", "DELIVERY:view", "OOXX"),
         new("ReportController.GetStockLedger", "GET", "/api/reports/stock-ledger", "Login", "TenantOnly", "STOCK:view", "OOXX"),
         new("ReportController.GetStockStatus", "GET", "/api/reports/stock-status", "Login", "TenantOnly", "STOCK:view", "OOXX"),
+        // 20261230 결함 98 — 줄은 문서 종류가 정하므로 실제 요청은 문서 종류마다 따로 잰다(StaffPermissionDoorGateTests.Documents.cs)
+        new("DocumentController.IssueDownloadToken", "POST", "/api/documents/delivery/x1/download-token", "Login", "", "문서(type · 조회와 출력)", "OOXX"),
+        new("DocumentController.PreviewPdf", "POST", "/api/documents/delivery/x1/preview-pdf", "Login", "Login", "문서(type · 조회와 출력)", "OOXX"),
+        new("EmailController.Send", "POST", "/api/email/send", "TenantOnly", "", "문서(req · 조회와 출력)", "OOXX"),
+        new("EmailController.PreviewPdf", "GET", "/api/email/preview-pdf", "TenantOnly", "", "문서(documentType · 조회와 출력)", "OOXX"),
+        new("EmailController.GetHistory", "GET", "/api/email/history", "TenantOnly", "", "문서(documentType · 조회)", "OOXX"),
+        new("FaxController.Send", "POST", "/api/fax/send", "TenantOnly", "", "문서(req · 조회와 출력)", "OOXX"),
+        new("FaxController.GetHistory", "GET", "/api/fax/history", "TenantOnly", "", "문서(documentType · 조회)", "OOXX"),
     };
 
     private static readonly string[] FixedControllers =
@@ -316,7 +325,10 @@ public sealed partial class StaffPermissionDoorGateTests
         // 20261230 결함 97
         "PartnerController.SearchPartners", "PartnerController.GetSpecialPrices", "PartnerController.GetMasterSpecialPrices",
         "PartnerController.GetPriceHint", "PartnerController.UpsertSpecialPrice", "PartnerController.DeleteSpecialPrice",
-        "ChatbotController.ApproveAction"
+        "ChatbotController.ApproveAction",
+        // 20261230 결함 98
+        "DocumentController.IssueDownloadToken", "DocumentController.PreviewPdf", "EmailController.Send", "EmailController.PreviewPdf", "EmailController.GetHistory",
+        "FaxController.Send", "FaxController.GetHistory"
     };
 
     [Fact(DisplayName = "G-1 🔴 이번에 고친 컨트롤러의 함수마다 클래스 문 · 함수 문 · 권한 표식이 기대표와 정확히 같다(표에 없는 새 함수도 빨강)")]
@@ -333,7 +345,8 @@ public sealed partial class StaffPermissionDoorGateTests
         // ⬛ [낡은 수 · 20261229 결함 3 매입 21 · 현황 5] Assert.Equal(101, Table.Length);
         // ⬛ [낡은 수 · 20261230 결함 97 입구 50 · 현황 8] Assert.Equal(127, Table.Length);
         // ⬛ [낡은 수 · 20261230 결함 83 손익 건수 +1] Assert.Equal(185, Table.Length);
-        Assert.Equal(186, Table.Length);
+        // ⬛ [낡은 수 · 20261230 결함 98 문서 내보내기 +7] Assert.Equal(186, Table.Length);
+        Assert.Equal(193, Table.Length);
         var missing = expected.Except(actual, StringComparer.Ordinal).ToList();
         var extra = actual.Except(expected, StringComparer.Ordinal).ToList();
         Assert.True(missing.Count == 0 && extra.Count == 0 && actual.Count == expected.Count,
@@ -529,7 +542,7 @@ public sealed partial class StaffPermissionDoorGateTests
 
     [Fact(DisplayName = "G-2 🔴 실제 요청 — 고친 함수 전부를 네 사람 × 역할 다섯으로 부르면 권한 표대로만 열린다(어느 화면에서 만든 직원이든 같다)")]
     public Task G2_권한만_보는_문() =>
-        AssertDoorsAsync(Table.Select(r => (r.Verb, r.Url, r.Who)), "User", "Manager", "sales_user", "sales_manager", "TenantAdmin"); // 97-3 — 역할이 「관리자」여도 권한 표대로
+        AssertDoorsAsync(Table.Where(r => !r.Marks.StartsWith("문서(", StringComparison.Ordinal)).Select(r => (r.Verb, r.Url, r.Who)), "User", "Manager", "sales_user", "sales_manager", "TenantAdmin"); // 97-3 — 역할이 「관리자」여도 권한 표대로
 
     [Fact(DisplayName = "G-13 🔴 실제 요청 — 권한 한 칸만 켠 직원(칸마다) · 켠 칸의 함수만 열린다(세부는 비공개)")]
     public async Task G13_한_칸만_켠_직원()

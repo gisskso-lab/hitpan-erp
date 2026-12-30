@@ -1,7 +1,6 @@
 using System.Net.Http;
-using System.Net.Http.Json;
-using HitPan.Web.Models;
 using Microsoft.JSInterop;
+using MudBlazor;
 
 namespace HitPan.Web.Services;
 
@@ -10,24 +9,32 @@ public class DocumentService
     private readonly HttpClient _http;
     private readonly IJSRuntime _js;
     private readonly HitPanProtectedLocalStorage _storage;
+    private readonly ISnackbar _snackbar;
 
-    public DocumentService(HttpClient http, IJSRuntime js, HitPanProtectedLocalStorage storage)
+    public DocumentService(HttpClient http, IJSRuntime js, HitPanProtectedLocalStorage storage, ISnackbar snackbar)
     {
         _http = http;
         _js = js;
         _storage = storage;
+        _snackbar = snackbar;
     }
 
-    public async Task DownloadExcelAsync(string docType, string docId)
+    /// <summary>엑셀을 내려받는다. 못 받으면 까닭을 알리고 거짓(여러 장을 도는 화면은 거기서 멈춘다).</summary>
+    public async Task<bool> DownloadExcelAsync(string docType, string docId)
     {
         var url = await BuildDocumentUrlAsync(docType, docId, "excel");
+        if (url is null) return false;
         await _js.InvokeVoidAsync("hitpan.openFile", url);
+        return true;
     }
 
-    public async Task DownloadPdfAsync(string docType, string docId)
+    /// <summary>PDF 를 내려받는다. 못 받으면 까닭을 알리고 거짓.</summary>
+    public async Task<bool> DownloadPdfAsync(string docType, string docId)
     {
         var url = await BuildDocumentUrlAsync(docType, docId, "pdf");
+        if (url is null) return false;
         await _js.InvokeVoidAsync("hitpan.openFile", url);
+        return true;
     }
 
     /// <summary>
@@ -42,6 +49,7 @@ public class DocumentService
     public async Task<string> PrintPdfAsync(string docType, string docId)
     {
         var url = await BuildDocumentUrlAsync(docType, docId, "pdf");
+        if (url is null) return "failed";
         var inlineUrl = url.Contains('?') ? $"{url}&disposition=inline" : $"{url}?disposition=inline";
         return await _js.InvokeAsync<string>("hitpan.printPdf", inlineUrl);
     }
@@ -52,33 +60,12 @@ public class DocumentService
     /// 2) 서버가 2시간 유효 + doc_id 바인딩된 전용 토큰 발급
     /// 3) 그 토큰으로 GET 다운로드 URL 구성
     /// → 로그인 access 토큰은 URL에 노출되지 않음.
+    /// 결함 98 — 못 받으면 까닭을 알리고 null. 토큰 없는 주소를 새 창으로 열지 않는다(빈 오류 창만 보였다).
     /// </summary>
-    private async Task<string> BuildDocumentUrlAsync(string docType, string docId, string format)
+    private async Task<string?> BuildDocumentUrlAsync(string docType, string docId, string format)
     {
-        var relative = $"api/documents/{docType}/{docId}/{format}";
-
-        // 1) 다운로드 전용 토큰 발급 (서버는 access 토큰으로 인증)
-        var tokenRes = await _http.PostAsync($"api/documents/{docType}/{docId}/download-token", null);
-        string? downloadToken = null;
-        if (tokenRes.IsSuccessStatusCode)
-        {
-            var payload = await tokenRes.Content.ReadFromJsonAsync<DownloadTokenResponse>();
-            downloadToken = payload?.Token;
-        }
-
-        // 2) 발급 실패 시 — 보안 우선, 토큰 없이 시도하지 않고 null 반환 방지를 위해 빈 링크
-        if (string.IsNullOrEmpty(downloadToken))
-        {
-            return new Uri(_http.BaseAddress!, relative).AbsoluteUri;
-        }
-
-        var withToken = $"{relative}?token={Uri.EscapeDataString(downloadToken)}";
-        return new Uri(_http.BaseAddress!, withToken).AbsoluteUri;
-    }
-
-    private sealed class DownloadTokenResponse
-    {
-        public string Token { get; set; } = string.Empty;
-        public int Expires_In { get; set; }
+        var (url, error) = await DocumentDownloadLink.GetAsync(_http, docType, docId, format);
+        if (error is not null) _snackbar.Add(error, Severity.Error);
+        return url;
     }
 }

@@ -1,6 +1,7 @@
 using System.Data;
 using System.Security.Claims;
 using Dapper;
+using HitPan.API.Authorization;
 using HitPan.API.Security;
 using HitPan.Application.DTOs.Document;
 using HitPan.Application.Interfaces;
@@ -51,10 +52,11 @@ public class DocumentController : ControllerBase
     }
 
     [HttpPost("{type}/{id}/download-token")]
+    [RequireDocumentPermission("type")] // 결함 98
     public IActionResult IssueDownloadToken(string type, string id)
     {
         // 2시간 유효 · doc_id 바인딩된 다운로드 전용 토큰 발급.
-        // 로그인된 사용자(Authorize)만 이 엔드포인트 호출 가능.
+        // 로그인된 사용자(Authorize) 가운데 그 문서의 「조회」와 「출력」이 켜진 사람만 이 엔드포인트 호출 가능(결함 98).
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
         var userId = HttpContext.Items["UserId"]?.ToString();
         if (string.IsNullOrEmpty(tenantId) || string.IsNullOrEmpty(userId))
@@ -816,6 +818,7 @@ public class DocumentController : ControllerBase
     /// </remarks>
     [HttpPost("{type}/{id}/preview-pdf")]
     [Authorize]
+    [RequireDocumentPermission("type")] // 결함 98
     public async Task<IActionResult> PreviewPdf(string type, string id,
         [FromBody] DocumentPreviewRequest? req,
         // 🔴 기록기는 **이 문만** 받는다 — 생성자를 건드리면 다른 문 전부가 영향을 받는다(#1).

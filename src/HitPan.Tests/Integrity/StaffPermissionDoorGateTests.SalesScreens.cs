@@ -29,11 +29,13 @@ public sealed partial class StaffPermissionDoorGateTests
                 Assert.True(StaffViewRule.ShowCell(menu, cell) == works, $"{menu}:{cell} — 서버 {works} · 화면 {!works}");
             }
 
-        Assert.Equal(new[] { "view", "create", "delete" }, Cells.Where(c => StaffViewRule.ShowCell("TAX_INVOICE", c)));
+        Assert.Equal(new[] { "view", "create", "delete", "export" }, Cells.Where(c => StaffViewRule.ShowCell("TAX_INVOICE", c)));
         Assert.Equal(new[] { "view", "create" }, Cells.Where(c => StaffViewRule.ShowCell("STOCK", c)));
         Assert.Equal(new[] { "update", "delete" }, Cells.Where(c => StaffViewRule.ShowCell("partner", c)));
-        foreach (var menu in Lines97.Except(new[] { "TAX_INVOICE", "STOCK", "PARTNER" }).Append("ITEM").Append("BOM"))
+        foreach (var menu in Lines97.Except(new[] { "TAX_INVOICE", "STOCK", "PARTNER" }))
             Assert.All(Cells, c => Assert.True(StaffViewRule.ShowCell(menu, c), menu + ":" + c));
+        foreach (var menu in new[] { "ITEM", "BOM", "COLLECTION", "ACCOUNTING", "DASHBOARD" }) // 결함 98 — 서버가 「출력」을 보지 않는 줄
+            Assert.Equal(new[] { "view", "create", "update", "delete" }, Cells.Where(c => StaffViewRule.ShowCell(menu, c)));
     }
 
     [Fact(DisplayName = "97 🔴 전체허용 — 안 그린 칸은 꺼진 채 · 저장돼 있던 옛 값은 그대로 · 전체해제는 안 그린 칸까지 모두 끔")]
@@ -75,9 +77,8 @@ public sealed partial class StaffPermissionDoorGateTests
         Assert.Equal("등록 = 발행 · 마이너스 계산서, 삭제 = 발행 취소. 발행하려면 「거래명세서」 조회도 함께 켜 주세요.", StaffViewRule.MenuRowNote("TAX_INVOICE"));
         Assert.Equal("판매반품 포함. 수정 = 고침 · 확정, 삭제 = 지우기 · 취소. 취소하면 국세청에 보내기 전인 계산서도 함께 취소됩니다.", StaffViewRule.MenuRowNote("DELIVERY"));
         Assert.Equal("등록 = 실사 조정 · 이송", StaffViewRule.MenuRowNote("STOCK"));
-        // 인쇄 · 메일 문장은 결함 98 때 끝에 더한다 — 그때 이 글자도 함께 바꾼다.
         Assert.Equal(
-            "판매 · 매입 · 재고 권한을 이제 「권한 설정」에서 사람마다 정합니다. 업데이트한 뒤 맡은 직원에게 「견적서 · 수주서 · 거래명세서(판매반품 포함) · 세금계산서 · 발주서 · 매입명세서 · 재고현황」 칸을 켜 주세요. 켜기 전에는 그 화면을 쓸 수 없습니다. 「세금계산서」는 새로 생긴 칸이라 전에 「전체허용」한 직원도 꺼져 있습니다. 계산서를 발행할 직원은 「세금계산서」의 조회 · 등록과 「거래명세서」의 조회를 함께 켜 주세요. 업체 특별단가는 「업체마스터」의 수정(저장) · 삭제(지우기)를 켠 직원도 할 수 있습니다. 예전에 켜 둔 칸은 그대로 적용되니 함께 확인해 주세요.",
+            "판매 · 매입 · 재고 권한을 이제 「권한 설정」에서 사람마다 정합니다. 업데이트한 뒤 맡은 직원에게 「견적서 · 수주서 · 거래명세서(판매반품 포함) · 세금계산서 · 발주서 · 매입명세서 · 재고현황」 칸을 켜 주세요. 켜기 전에는 그 화면을 쓸 수 없습니다. 「세금계산서」는 새로 생긴 칸이라 전에 「전체허용」한 직원도 꺼져 있습니다. 계산서를 발행할 직원은 「세금계산서」의 조회 · 등록과 「거래명세서」의 조회를 함께 켜 주세요. 업체 특별단가는 「업체마스터」의 수정(저장) · 삭제(지우기)를 켠 직원도 할 수 있습니다. 예전에 켜 둔 칸은 그대로 적용되니 함께 확인해 주세요. 문서를 인쇄하거나 엑셀 · PDF로 받거나 메일 · 팩스로 보낼 직원은 그 문서의 「조회」와 「출력」을 함께 켜 주세요.",
             StaffViewRule.UpdateGuide);
 
         var page = WebText("Pages", "Settings", "PermissionPage.razor");
