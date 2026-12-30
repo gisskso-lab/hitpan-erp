@@ -266,7 +266,8 @@
             PartnerName = r.PartnerName,
             // 🔴 화면에는 (−)로 보인다. 저장은 양수다(원장이 음수를 안 받는다) —
             //   부호를 여기 표시 계층에서 붙이는 것이 20260831 아키텍처 판정이다.
-            TotalAmount = -Math.Abs(r.TotalAmount),
+            // 결함 87 — 서버는 반품의 공급가를 준다. 판매 줄은 부가세를 더한 값이라 여기서도 더한다.
+            TotalAmount = VoucherSheets.ReturnRowTotal(r.TotalAmount, r.VatAmount),
             VatAmount = -Math.Abs(r.VatAmount),
             Status = r.Status,
             CreatedByName = r.CreatedByName,
