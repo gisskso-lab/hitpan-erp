@@ -370,13 +370,13 @@ public partial class SalesOrderList : ComponentBase
 
         if (targets.Count == 0)
         {
-            Snackbar.Add("삭제 가능한 draft 상태 수주서가 없습니다.", Severity.Warning);
+            Snackbar.Add("고른 것 가운데 임시저장 상태인 수주서가 없습니다.", Severity.Warning);
             return;
         }
 
         var confirm = await DialogService.ShowMessageBoxAsync(
             "수주서 일괄 삭제",
-            $"선택한 draft 상태 {targets.Count}건을 삭제하시겠습니까?",
+            $"선택한 것 가운데 임시저장 상태인 {targets.Count}건을 삭제하시겠습니까?",
             yesText: "삭제", cancelText: "취소");
         if (confirm != true) return;
 

@@ -439,7 +439,7 @@ public class SalesService : ISalesService
             ?? throw new InvalidOperationException("거래명세서를 찾을 수 없습니다.");
         if (draft.Status != SalesDeliveryStatus.Draft)
         {
-            throw new InvalidOperationException("draft 상태 전표만 확정할 수 있습니다.");
+            throw new InvalidOperationException("확정 전인 전표만 확정할 수 있습니다.");
         }
 
         // ── 단일 트랜잭션 (EF + Dapper 공유) ──
@@ -936,7 +936,7 @@ public class SalesService : ISalesService
 
         if (!string.Equals(status, "draft", StringComparison.OrdinalIgnoreCase))
         {
-            throw new InvalidOperationException("draft 상태 전표만 수정할 수 있습니다.");
+            throw new InvalidOperationException("확정 전인 전표만 고칠 수 있습니다.");
         }
 
         if (dto.Items.Count == 0)
@@ -1191,7 +1191,7 @@ public class SalesService : ISalesService
 
         if ((string)header.status != "confirmed")
         {
-            throw new InvalidOperationException("confirmed 상태만 취소할 수 있습니다. (draft은 삭제 사용)");
+            throw new InvalidOperationException("확정한 전표만 취소할 수 있습니다. 확정 전인 전표는 삭제해 주세요.");
         }
 
         if (_db.State != ConnectionState.Open)
@@ -1211,7 +1211,7 @@ public class SalesService : ISalesService
                 "UPDATE sales_deliveries SET status='cancelled', updated_at=NOW(6) WHERE delivery_id=@Id AND tenant_id=@Tid AND status='confirmed'",
                 new { Id = deliveryId, Tid = tenantId }, transaction: tx, cancellationToken: ct));
             if (claimed == 0)
-                throw new InvalidOperationException("confirmed 상태만 취소할 수 있습니다. (draft은 삭제 사용)");
+                throw new InvalidOperationException("확정한 전표만 취소할 수 있습니다. 확정 전인 전표는 삭제해 주세요.");
 
             DateTime dd = (DateTime)header.delivery_date;
 
@@ -1410,7 +1410,7 @@ public class SalesService : ISalesService
                     ct);
                 // 20261229 — 먼저 온 취소가 이미 끝났다. 위에서 바꾼 잔액 · 재고를 함께 되돌리려고 멈춘다.
                 if (reversed == ReverseResult.AlreadyReversed)
-                    throw new InvalidOperationException("confirmed 상태만 취소할 수 있습니다. (draft은 삭제 사용)");
+                    throw new InvalidOperationException("확정한 전표만 취소할 수 있습니다. 확정 전인 전표는 삭제해 주세요.");
                 // 결함 46 — 되돌릴 분개가 없어도 취소는 한다. 흔적만 남긴다.
                 noOriginalJournal = reversed == ReverseResult.NoOriginal;
                 if (noOriginalJournal)
@@ -2067,7 +2067,7 @@ public class SalesService : ISalesService
         // §절대원칙 #6: 확정·전환된 수주는 수정 차단.
         if (!string.Equals(status, "draft", StringComparison.OrdinalIgnoreCase))
         {
-            throw new InvalidOperationException("임시저장(draft) 상태 수주서만 수정할 수 있습니다.");
+            throw new InvalidOperationException("임시저장 상태 수주서만 수정할 수 있습니다.");
         }
 
         if (request.Items.Count == 0)
@@ -2204,17 +2204,20 @@ public class SalesService : ISalesService
         }
 
         // 판매전환된 라인 차단 — 단, 거래명세서가 cancelled 면 무시(사장님 정책: 삭제=취소).
+        // 20261230 — 이은 줄뿐 아니라 거래명세서 머리의 수주 번호도 본다(발주 지우기와 같은 눈).
         var activeDelivered = await conn.QueryFirstOrDefaultAsync<long>(new CommandDefinition(
             """
-            SELECT COUNT(*)
-              FROM sales_delivery_items di
-              JOIN sales_deliveries sd ON sd.delivery_id = di.delivery_id AND sd.tenant_id = di.tenant_id
-             WHERE di.order_item_id IN (
-                     SELECT order_item_id FROM sales_order_items
-                      WHERE order_id=@Id AND tenant_id=@Tid
-                   )
-               AND di.tenant_id = @Tid
-               AND sd.status <> 'cancelled'
+            SELECT (SELECT COUNT(*) FROM sales_deliveries
+                     WHERE order_id=@Id AND tenant_id=@Tid AND status <> 'cancelled')
+                 + (SELECT COUNT(*)
+                      FROM sales_delivery_items di
+                      JOIN sales_deliveries sd ON sd.delivery_id = di.delivery_id AND sd.tenant_id = di.tenant_id
+                     WHERE di.order_item_id IN (
+                             SELECT order_item_id FROM sales_order_items
+                              WHERE order_id=@Id AND tenant_id=@Tid
+                           )
+                       AND di.tenant_id = @Tid
+                       AND sd.status <> 'cancelled')
             """,
             new { Id = orderId, Tid = tenantId }, transaction: dbTx, cancellationToken: ct));
         if (activeDelivered > 0)
@@ -2752,7 +2755,7 @@ public class SalesService : ISalesService
 
         var status = (string)current.status;
         if (!string.Equals(status, "draft", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException($"draft 상태만 수정 가능합니다. (현재: {status})");
+            throw new InvalidOperationException($"확정 전인 반품만 고칠 수 있습니다. (지금 상태: {PurchaseStatusLabels.Return(status)})");
 
         // 🔴 W-G1-51 후1 E13 — 머리 UPDATE 앞에서 본다(거절되면 머리 · 기존 줄 그대로).
         //   20261229 결함 39 부터 머리 UPDATE → 줄 DELETE → INSERT 는 한 거래다.
@@ -3064,7 +3067,7 @@ public class SalesService : ISalesService
             ?? throw new InvalidOperationException("반품 문서를 찾을 수 없습니다.");
 
         if ((string)header.status != "draft")
-            throw new InvalidOperationException("draft 상태만 확정할 수 있습니다.");
+            throw new InvalidOperationException("확정 전인 반품만 확정할 수 있습니다.");
 
         // 🔴 20260825작13 — 사장님 실측 반려(1.3.15): 반품확정이 여전히 500.
         //   [무엇이었나] `stock_ledger` 에 UNIQUE(uq_stock_ledger_source: source_type·source_id·item_id·move_type),
@@ -3297,7 +3300,7 @@ public class SalesService : ISalesService
             ?? throw new InvalidOperationException("반품 문서를 찾을 수 없습니다.");
 
         if ((string)header.status != "confirmed")
-            throw new InvalidOperationException("확정된(confirmed) 반품만 취소할 수 있습니다.");
+            throw new InvalidOperationException("확정한 반품만 취소할 수 있습니다.");
 
         DateTime rd = (DateTime)header.return_date;
         // 마감월 보호 — 확정과 동일(닫힌 월의 원장은 건드리지 않는다).
@@ -3329,7 +3332,7 @@ public class SalesService : ISalesService
                 "UPDATE sales_returns SET status='canceled', updated_at=NOW(6) WHERE return_id=@Id AND tenant_id=@Tid AND status='confirmed'",
                 new { Id = returnId, Tid = tenantId }, transaction: dbTx, cancellationToken: ct));
             if (claimed == 0)
-                throw new InvalidOperationException("확정된(confirmed) 반품만 취소할 수 있습니다.");
+                throw new InvalidOperationException("확정한 반품만 취소할 수 있습니다.");
             await ApprovalTriggerHelper.EnsureNotClosedAsync(conn, dbTx!, tenantId, rd, ct);   // 결함 60 — 그 사이 마감됐을 수 있다
 
             // 20261229 결함 34 — 마이너스 계산서만 남지 않게 한다. 발행도 이 반품 줄을 잠그므로 위에서 차지한 뒤에 보면 겹쳐도 놓치지 않는다.
@@ -3428,7 +3431,7 @@ public class SalesService : ISalesService
                     conn, dbTx!, tenantId, returnId, returnNo, rd, partnerId, totalAmount, vatAmount, employeeId, ct);
                 // 20261229 — 먼저 온 취소가 이미 끝났다. 위에서 바꾼 잔액 · 재고를 함께 되돌리려고 멈춘다.
                 if (reversed == ReverseResult.AlreadyReversed)
-                    throw new InvalidOperationException("확정된(confirmed) 반품만 취소할 수 있습니다.");
+                    throw new InvalidOperationException("확정한 반품만 취소할 수 있습니다.");
                 // 결함 46 — 되돌릴 분개가 없어도 취소는 한다. 흔적만 남긴다.
                 noOriginalJournal = reversed == ReverseResult.NoOriginal;
                 if (noOriginalJournal)
@@ -3456,7 +3459,7 @@ public class SalesService : ISalesService
             ?? throw new InvalidOperationException("반품 문서를 찾을 수 없습니다.");
 
         if (status != "draft")
-            throw new InvalidOperationException("draft 상태만 삭제할 수 있습니다. 확정된 반품은 취소 처리가 필요합니다.");
+            throw new InvalidOperationException("확정 전인 반품만 삭제할 수 있습니다. 확정한 반품은 먼저 취소해 주세요.");
         await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tenantId, row.ReturnDate, ct);   // 결함 60
 
         using var tx = await _unitOfWork.BeginTransactionAsync(ct);

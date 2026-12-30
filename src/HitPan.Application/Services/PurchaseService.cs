@@ -482,7 +482,7 @@ public class PurchaseService : IPurchaseService
 
         if (draft.Status != PurchaseReceiptStatus.Draft)
         {
-            throw new InvalidOperationException("draft 상태 전표만 확정할 수 있습니다.");
+            throw new InvalidOperationException("확정 전인 전표만 확정할 수 있습니다.");
         }
 
         // ── 단일 트랜잭션 (EF + Dapper 공유 · ISharedTransaction) ──
@@ -1530,7 +1530,7 @@ public class PurchaseService : IPurchaseService
 
         var status = (string)current.status;
         if (!string.Equals(status, "draft", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException($"draft 상태만 수정 가능합니다. (현재: {status})");
+            throw new InvalidOperationException($"확정 전인 반품만 고칠 수 있습니다. (지금 상태: {PurchaseStatusLabels.Return(status)})");
 
         // 🔴 W-G1-51 후1 E11 — 머리 UPDATE 앞에서 본다(거절되면 머리 · 기존 줄 그대로).
         //   20261229 결함 37 부터 머리 UPDATE → 줄 DELETE → INSERT 는 한 거래다.
@@ -1726,7 +1726,7 @@ public class PurchaseService : IPurchaseService
 
         if ((string)header.status != "draft")
         {
-            throw new InvalidOperationException("draft 상태만 확정할 수 있습니다.");
+            throw new InvalidOperationException("확정 전인 반품만 확정할 수 있습니다.");
         }
 
         string returnNo;
@@ -1744,7 +1744,7 @@ public class PurchaseService : IPurchaseService
             var claimed = await conn.ExecuteAsync(new CommandDefinition(
                 "UPDATE purchase_returns SET status='confirmed', updated_at=NOW(6) WHERE return_id=@Id AND tenant_id=@Tid AND status='draft'",
                 new { Id = returnId, Tid = tenantId }, transaction: dbTx, cancellationToken: ct));
-            if (claimed == 0) throw new InvalidOperationException("draft 상태만 확정할 수 있습니다.");
+            if (claimed == 0) throw new InvalidOperationException("확정 전인 반품만 확정할 수 있습니다.");
 
             //    20261230 D9 2번 — 원 매입도 다른 읽기보다 먼저 잠근다. 반품의 원 매입은 저장한 뒤 바뀌지 않으므로 앞에서 읽은 것을 쓴다.
             await LockReturnReceiptAsync(conn, dbTx, tenantId, (string?)header.receipt_id, ct);
@@ -1972,7 +1972,7 @@ public class PurchaseService : IPurchaseService
             ?? throw new InvalidOperationException("반품 문서를 찾을 수 없습니다.");
 
         if ((string)header.status != "confirmed")
-            throw new InvalidOperationException("확정된(confirmed) 반품만 취소할 수 있습니다.");
+            throw new InvalidOperationException("확정한 반품만 취소할 수 있습니다.");
 
         DateTime rd = (DateTime)header.return_date;
         await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tenantId, rd, ct);
@@ -1994,7 +1994,7 @@ public class PurchaseService : IPurchaseService
                 "UPDATE purchase_returns SET status='canceled', updated_at=NOW(6) WHERE return_id=@Id AND tenant_id=@Tid AND status='confirmed'",
                 new { Id = returnId, Tid = tenantId }, transaction: dbTx, cancellationToken: ct));
             if (claimed == 0)
-                throw new InvalidOperationException("확정된(confirmed) 반품만 취소할 수 있습니다.");
+                throw new InvalidOperationException("확정한 반품만 취소할 수 있습니다.");
 
             // 결함 60 — 마감 처리와 겹치지 않게 거래 안에서 한 번 더 본다.
             await ApprovalTriggerHelper.EnsureNotClosedAsync(conn, dbTx, tenantId, rd, ct);
@@ -2079,7 +2079,7 @@ public class PurchaseService : IPurchaseService
                     conn, dbTx!, tenantId, returnId, returnNo, rd, partnerId, totalAmount, vatAmount, employeeId, ct);
                 // 20261229 — 먼저 온 취소가 이미 끝났다. 위에서 바꾼 잔액 · 재고를 함께 되돌리려고 멈춘다.
                 if (reversed == ReverseResult.AlreadyReversed)
-                    throw new InvalidOperationException("확정된(confirmed) 반품만 취소할 수 있습니다.");
+                    throw new InvalidOperationException("확정한 반품만 취소할 수 있습니다.");
                 // 결함 46 — 되돌릴 분개가 없어도 취소는 한다. 흔적만 남긴다.
                 noOriginalJournal = reversed == ReverseResult.NoOriginal;
                 if (noOriginalJournal)
@@ -2335,9 +2335,14 @@ public class PurchaseService : IPurchaseService
         //
         // 🔴 W1-3 — **어느 전표 때문인지 번호를 알려준다**(사장님 지시).
         //   종전엔 "매입전환된 라인이 있어" 라고만 해서 담당자가 무엇을 정리해야 할지 몰랐다.
+        // 20261230 — 이은 줄뿐 아니라 매입 머리의 발주 번호도 본다. 이은 줄을 지우고 새 줄로 바꾼 매입을 놓치지 않게(발주 고치기와 같은 눈).
         var blockingReceipts = (await conn.QueryAsync<string>(new CommandDefinition(
             """
-            SELECT DISTINCT pr.receipt_no
+            SELECT pr.receipt_no
+              FROM purchase_receipts pr
+             WHERE pr.po_id=@Id AND pr.tenant_id=@Tid AND pr.status <> 'cancelled'
+            UNION
+            SELECT pr.receipt_no
               FROM purchase_receipt_items pri
               JOIN purchase_receipts pr ON pr.receipt_id = pri.receipt_id AND pr.tenant_id = pri.tenant_id
              WHERE pri.po_item_id IN (
@@ -2346,7 +2351,7 @@ public class PurchaseService : IPurchaseService
                    )
                AND pri.tenant_id = @Tid
                AND pr.status <> 'cancelled'
-             ORDER BY pr.receipt_no
+             ORDER BY receipt_no
             """,
             new { Id = poId, Tid = tenantId }, transaction: dbTx, cancellationToken: ct))).ToList();
         if (blockingReceipts.Count > 0)

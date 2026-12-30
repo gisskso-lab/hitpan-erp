@@ -194,6 +194,24 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         Assert.Equal(0, await w.DeliveryCountAsync(order));
     }
 
+    [Theory(DisplayName = "수주 줄과 안 이어진 거래명세서만 있어도 — 수주를 못 지움. 명세서를 지우면(취소) 지워짐")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DeleteSalesOrder_UnlinkedDelivery_Rejected(bool confirmed)
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(DeleteSalesOrder_UnlinkedDelivery_Rejected));
+        if (w is null) return;
+        var item = await w.ItemAsync(stock: 100m);
+        var (order, _) = await w.OrderAsync(item, 10m);
+        var (delivery, _) = await w.DeliveryAsync(order, null, item, 10m, w.Main);
+        if (confirmed) await w.ConfirmDeliveryAsync(delivery);
+
+        Assert.Contains("삭제할 수 없습니다", (await Rejects(() => w.Sales.DeleteSalesOrderAsync(order, w.T))).Message);
+        if (confirmed) await w.Sales.CancelConfirmedDeliveryAsync(delivery, w.T, "u");
+        else await w.Sales.DeleteDeliveryAsync(delivery, w.T);
+        await w.Sales.DeleteSalesOrderAsync(order, w.T);
+    }
+
     private sealed partial class World
     {
         /// <summary>전환한 명세서의 줄을 고치고, 줄 번호 없는 새 줄을 하나 더해 확정한다.</summary>

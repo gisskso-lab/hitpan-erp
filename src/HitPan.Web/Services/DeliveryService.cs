@@ -784,7 +784,7 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
                 $"api/purchase/orders/{Uri.EscapeDataString(poId)}", ct);
             if (resp.IsSuccessStatusCode) return (true, null);
             var body = await resp.Content.ReadAsStringAsync(ct);
-            return (false, ApiErrorText.Extract(body, (int)resp.StatusCode));
+            return (false, ApiErrorText.ExtractOr(ApiErrorText.DeleteUnknownText, body, (int)resp.StatusCode));
         }
         catch (Exception ex)
         {

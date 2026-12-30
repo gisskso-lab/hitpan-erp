@@ -38,7 +38,7 @@
             <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@(() => LoadAsync())">조회</MudButton>
             @if (_purchase.Actions.Update)
             {
-            <MudButton Variant="Variant.Outlined" Color="Color.Success" OnClick="BulkConfirmAsync" Disabled="@(!_selectedRows.Any())">
+            <MudButton Variant="Variant.Outlined" Color="Color.Success" OnClick="BulkConfirmAsync" Disabled="@(!_selectedRows.Any() || _isBulkConfirming)">
                 선택 일괄 확정
             </MudButton>
             }
@@ -156,7 +156,7 @@
                                    Color="Color.Success"
                                    Size="Size.Small"
                                    Title="매입확정"
-                                   Disabled="@(!string.Equals(context.Status, "draft", StringComparison.OrdinalIgnoreCase) || _confirmingId == context.ReceiptId)"
+                                   Disabled="@(!string.Equals(context.Status, "draft", StringComparison.OrdinalIgnoreCase) || _isBulkConfirming || _confirmingId == context.ReceiptId)"
                                    OnClick="@(() => ConfirmOneAsync(context))" />
                     }
                     @if (_purchase.Actions.Delete)

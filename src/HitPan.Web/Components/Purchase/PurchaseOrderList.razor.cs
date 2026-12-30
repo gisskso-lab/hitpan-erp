@@ -265,7 +265,7 @@ public partial class PurchaseOrderList : ComponentBase
 
         if (failures.Count > 0)
         {
-            Snackbar.Add($"{failures.Count}건을 매입명세서로 전환하지 못했습니다. {string.Join(" / ", failures)}", Severity.Error);
+            Snackbar.Add($"{failures.Count}건을 매입명세서로 전환하지 못했습니다. {ApiErrorText.Few(failures)}", Severity.Error);
         }
 
         // 목록 새로고침
