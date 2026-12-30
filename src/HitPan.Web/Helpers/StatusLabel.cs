@@ -28,6 +28,16 @@ public static class StatusLabel
         _           => status ?? ""
     };
 
+    /// <summary>발주서 화면이 단추를 켜고 끌 때 쓰는 상태. 다 받은 발주의 서버 말은 received 다(20261230 결함 35).</summary>
+    public static string PurchaseOrderPageStatus(string? status) => (status ?? "").Trim().ToLowerInvariant() switch
+    {
+        "confirmed" => "Confirmed",
+        "partial"   => "Partial",
+        "received" or "closed" => "Closed",
+        "cancelled" => "Cancelled",
+        _           => "Draft"
+    };
+
     /// 발주 라인 item_status: pending / partial / closed.
     public static string PurchaseOrderItem(string? status) => (status ?? "").Trim().ToLowerInvariant() switch
     {

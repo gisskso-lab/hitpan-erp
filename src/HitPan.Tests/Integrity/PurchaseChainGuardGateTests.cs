@@ -113,27 +113,9 @@ public sealed class PurchaseChainGuardGateTests
         Assert.Contains("Rollback", body);
     }
 
-    /// <summary>
-    /// 🔴 G-PG6 — <b>발주→매입 중복 전환 가드가 올바른 방향이다.</b>
-    /// 종전 <c>status != 'Confirmed'</c> 는 ①대문자라 collation 이 바뀌면 무력화되고
-    /// ②<b>방향이 반대</b>라 이미 확정된 매입이 있어도 다시 전환됐다(재고 2배 입고).
-    /// </summary>
-    [Fact]
-    public void GPG6_발주매입_중복전환_가드가_올바르다()
-    {
-        // 🔴 **주석을 걷어내고 코드만 본다.**
-        //   내가 옛 결함을 주석에 인용해 뒀더니 그 문구가 잡혀 이 시험이 FAIL 했다.
-        //   같은 글자가 **다른 목적**으로 파일에 산다 — 게이트가 늘 빠지는 함정이다.
-        //   ⇒ 주석 줄(`//`·`--`)을 제거한 뒤 판정한다.
-        var body = CodeOnly(Body("ConvertOrderToReceiptAsync"));
-
-        // 🔴 대문자 'Confirmed' 가 **코드에** 남아 있으면 안 된다
-        Assert.DoesNotContain("!= 'Confirmed'", body);
-        Assert.DoesNotContain("status != 'confirmed'", body);
-        // 취소분만 빼고 전부 세는 방향이어야 한다
-        Assert.Contains("status <> 'cancelled'", body);
-        Assert.Contains("receipt_no", body);
-    }
+    // G-PG6(발주 → 매입 중복 전환 막이)은 글자 시험에서 진짜 DB 시험으로 옮겼다(20261230 결함 35 · 매3).
+    //   옛 시험은 「취소 안 된 매입이 하나라도 있으면 막는다」는 글자를 붙들어 나눠 받기까지 막게 했다.
+    //   재고가 두 번 들어가지 않는지는 SalesPurchaseVoucherGateDbTests.SplitReceive.cs 의 ConvertOrder_* 가 잰다.
 
     /// <summary>
     /// 🔴 G-PG7 — <b>재고현황 조회에 테넌트 조인이 있다</b>(헌법 #2).

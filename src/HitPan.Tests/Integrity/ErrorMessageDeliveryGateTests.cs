@@ -228,7 +228,7 @@ public sealed class ErrorMessageDeliveryGateTests
 
         foreach (var (method, chainToken, statusToken) in new[]
         {
-            ("DeletePurchaseReceiptAsync", "blockingReturns.Count > 0", "확정된 매입명세서는 삭제할 수 없습니다"),
+            ("DeletePurchaseReceiptAsync", "blockingReturns.Count > 0", "ReceiptBookedMessage"),   // 20261230 결함 45 — 글이 바뀌어 상수 이름으로 본다
             ("DeletePurchaseOrderAsync",   "blockingReceipts.Count > 0", "상태의 발주서는 삭제할 수 없습니다"),
         })
         {

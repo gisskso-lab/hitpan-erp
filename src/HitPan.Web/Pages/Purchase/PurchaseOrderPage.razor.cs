@@ -489,10 +489,10 @@ public partial class PurchaseOrderPage : ComponentBase
 
         try
         {
-            var result = await DeliveryService.ConvertOrderToReceiptAsync(_draft.Id);
+            var (result, error) = await DeliveryService.ConvertOrderToReceiptWithErrorAsync(_draft.Id);
             if (result is null)
             {
-                Snackbar.Add("매입전환에 실패했습니다.", Severity.Error);
+                Snackbar.Add($"매입명세서로 전환하지 못했습니다. {error}", Severity.Error); // 결함 35 — 까닭을 버리지 않는다
                 return;
             }
 
@@ -626,14 +626,7 @@ public partial class PurchaseOrderPage : ComponentBase
             Lines = lines
         };
         _deliveryDueDate = detail.ExpectedDate;
-        _status = detail.Status?.ToLowerInvariant() switch
-        {
-            "confirmed" => "Confirmed",
-            "partial"   => "Partial",
-            "closed"    => "Closed",
-            "cancelled" => "Cancelled",
-            _           => "Draft"
-        };
+        _status = HitPan.Web.Helpers.StatusLabel.PurchaseOrderPageStatus(detail.Status);
         _isNew = false;
         _hasUnsavedChanges = false;
         _selectedLine = null;
