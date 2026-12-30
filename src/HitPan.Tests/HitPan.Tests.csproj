@@ -63,6 +63,7 @@
     <!-- 20261230 결함 77 · 79 · 87 — 전표 엑셀 · 카드 셈 -->
     <Compile Include="..\HitPan.Web\Services\VoucherSheets.cs" Link="Linked\VoucherSheets.cs" />
     <Compile Include="..\HitPan.Web\Services\ReturnNotes.cs" Link="Linked\ReturnNotes.cs" />
+    <Compile Include="..\HitPan.Web\Services\VatSheet.cs" Link="Linked\VatSheet.cs" />
     <Compile Include="..\HitPan.Web\Helpers\StatusLabel.cs" Link="Linked\StatusLabel.cs" />
     <!-- 20261229 결함 15 — 월마감 실패 까닭을 대역 응답으로 실제로 불러 잰다(HttpClient · ILogger 만). -->
     <Compile Include="..\HitPan.Web\Services\MonthlyClosingService.cs" Link="Linked\MonthlyClosingService.cs" />

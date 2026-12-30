@@ -93,6 +93,15 @@ public class VatSummaryDto
     public decimal NetVat { get; set; }
     public int SalesCount { get; set; }
     public int PurchaseCount { get; set; }
+
+    // 20261230 결함 84 — 공급가액 합계 = 과세 + 면세(영세는 과세 쪽에 세액 0). 매입세액 = 매입 전표의 세액 + 경비 부가세(접대비 뺌).
+    public decimal SalesTaxableSupply { get; set; }
+    public decimal SalesExemptSupply { get; set; }
+    public decimal PurchaseTaxableSupply { get; set; }
+    public decimal PurchaseExemptSupply { get; set; }
+    public decimal PurchaseSlipVat { get; set; }
+    public decimal ExpenseVat { get; set; }
+    public int ExpenseVatCount { get; set; }
 }
 
 // ── 경비 ──
@@ -195,9 +204,19 @@ public class ProfitSummaryDto
     public decimal SalesAmount { get; set; }
     public decimal PurchaseAmount { get; set; }
     public decimal ExpenseAmount { get; set; }
+    /// <summary>급여 + 퇴직급여(20261230 결함 83). 회계장부에서 읽는다.</summary>
+    public decimal PayrollAmount { get; set; }
     public decimal GrossProfit { get; set; }
     public decimal NetProfit { get; set; }
     public decimal ProfitRate { get; set; }
+}
+
+/// <summary>승인하거나 지급했는데 장부에 없어 손익에서 빠진 것(20261230 결함 83).</summary>
+public class UnpostedSummaryDto
+{
+    public int Count { get; set; }
+    /// <summary>「경비 2건」 같은 이름과 건수.</summary>
+    public List<string> Sources { get; set; } = new();
 }
 
 // ── 대시보드 ──
@@ -344,13 +363,10 @@ public class TrialBalanceDto
     public bool IsBalanced { get; set; }
 
     /// <summary>
-    /// ⚠️ <b>아직 장부에 안 잡히는 업무가 있는지</b> 화면에 알려주기 위한 값.
-    /// 수금·지급·경비·급여는 현재 기표되지 않는다(20260827 설계 결재서 §4).
-    /// 이 숫자가 0 이 아니면 화면이 "아직 일부만 보입니다" 라고 말해준다.
-    /// ⇒ 담당자가 "고장났나" 하지 않게 하는 장치다.
+    /// 승인하거나 지급했는데 장부에 없는 업무의 건수(20261230 결함 85). 0이면 화면이 안내를 안 보인다.
     /// </summary>
     public int UnpostedCount { get; set; }
 
-    /// <summary>기표 안 되는 업무 이름들(화면 안내문용).</summary>
+    /// <summary>그 업무의 이름과 건수(화면 안내문용).</summary>
     public List<string> UnpostedSources { get; set; } = new();
 }

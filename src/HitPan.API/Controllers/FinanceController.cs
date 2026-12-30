@@ -163,6 +163,16 @@ public class FinanceController : ControllerBase
         return Ok(await _svc.GetProfitAsync(tid, year ?? DateTime.Today.Year, ct));
     }
 
+    /// <summary>그해에 승인하거나 지급했는데 장부에 없어 손익에서 빠진 것의 건수(20261230 결함 83).</summary>
+    [HttpGet("profit/unposted")]
+    [RequirePermission("ACCOUNTING", "view")]
+    public async Task<IActionResult> GetProfitUnposted([FromQuery] int? year, CancellationToken ct)
+    {
+        var tid = HttpContext.Items["TenantId"]?.ToString();
+        if (string.IsNullOrEmpty(tid)) return Forbid();
+        return Ok(await _svc.GetProfitUnpostedAsync(tid, year ?? DateTime.Today.Year, ct));
+    }
+
     // ── 대시보드 ──
 
     /// <summary>대시보드 요약 데이터 (KPI, 차트, 최근거래)</summary>
