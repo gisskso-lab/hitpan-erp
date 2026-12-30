@@ -32,10 +32,10 @@ public sealed class AutoPostAccountSeedGateTests : IClassFixture<LegacyBalanceMa
             Assert.Contains(ExpenseJournalPoster.ResolveExpenseAccount(category), AutoJournalHelper.AutoPostedAccountCodes);
     }
 
-    [Fact(DisplayName = "결함 47 DB-151 의 계정 = 보호 목록, 이름 · 유형은 새 설치 씨앗과 같음, 고치는 문장 없음")]
+    [Fact(DisplayName = "결함 47 · 65 DB-151 · DB-153 의 계정 = 보호 목록, 이름 · 유형은 새 설치 씨앗과 같음, 고치는 문장 없음")]
     public void Migration151_MatchesCodeAndBootstrapSeed()
     {
-        var sql = Sql151();
+        var sql = Sql151() + Sql153();
         var inMigration = Regex.Matches(sql, @"SELECT '(\d{5})'(?: AS account_code)?, '([^']+)'(?: AS account_name)?, '([a-z]+)'")
             .ToDictionary(m => m.Groups[1].Value, m => (Name: m.Groups[2].Value, Type: m.Groups[3].Value));
         Assert.Equal(AutoJournalHelper.AutoPostedAccountCodes.OrderBy(v => v), inMigration.Keys.OrderBy(v => v));
@@ -88,7 +88,7 @@ public sealed class AutoPostAccountSeedGateTests : IClassFixture<LegacyBalanceMa
         await db.ExecuteAsync(Sql151());
         Assert.Equal(first, await SnapshotAsync(db, t));
 
-        Assert.Equal(AutoJournalHelper.AutoPostedAccountCodes.Count + 1, first.Count);
+        Assert.Equal(AutoJournalHelper.AutoPostedAccountCodes.Count, first.Count);   // 80600 은 DB-153 몫이라 하나 적고, 고객 계정이 하나 많다
         Assert.Contains("84100|잡비|expense|0", first);
         Assert.Contains("10300|국민은행|asset|1", first);
         Assert.Contains("81400|통신비|expense|1", first);
@@ -98,6 +98,30 @@ public sealed class AutoPostAccountSeedGateTests : IClassFixture<LegacyBalanceMa
         Assert.Contains("95900|재고자산감모손실|expense|1", first);
     }
 
+    [Fact(DisplayName = "결함 65 Seed153 — 없는 회사에만 생김. 같은 번호를 다른 이름 · 다른 종류로 쓰거나 꺼 둔 회사는 그대로고 기록만 한 줄, 두 번 돌려도 같음")]
+    public async Task Seed153_DoesNotOverwrite()
+    {
+        if (!_fx.Available) { DbGateEnvironment.SkipOrFail(nameof(Seed153_DoesNotOverwrite)); return; }
+        await using var db = new MySqlConnection(_fx.DbConnString());
+        await db.OpenAsync();
+        string none = Guid.NewGuid().ToString(), renamed = Guid.NewGuid().ToString(), asset = Guid.NewGuid().ToString(), off = Guid.NewGuid().ToString();
+        await db.ExecuteAsync("""
+            INSERT INTO accounts (account_code, tenant_id, account_name, account_type, is_active) VALUES
+              ('80100', @none, '급여', 'expense', 1), ('80600', @renamed, '퇴직금', 'expense', 1), ('80600', @asset, '보증금', 'asset', 1), ('80600', @off, '퇴직급여', 'expense', 0)
+            """, new { none, renamed, asset, off });
+
+        for (var pass = 0; pass < 2; pass++)
+        {
+            await db.ExecuteAsync(Sql153());
+            Assert.Equal(new[] { "80100|급여|expense|1", "80600|퇴직급여|expense|1" }, await SnapshotAsync(db, none));
+            Assert.Equal(new[] { "80600|퇴직금|expense|1" }, await SnapshotAsync(db, renamed));
+            Assert.Equal(new[] { "80600|보증금|asset|1" }, await SnapshotAsync(db, asset));
+            Assert.Equal(new[] { "80600|퇴직급여|expense|0" }, await SnapshotAsync(db, off));
+            Assert.Equal(new[] { asset, renamed }.Order(), (await db.QueryAsync<string>(
+                "SELECT tenant_id FROM audit_trail WHERE action_type = 'db153_account_kept' AND tenant_id IN @Ids", new { Ids = new[] { none, renamed, asset, off } })).Order());
+        }
+    }
+
     private static async Task<List<string>> SnapshotAsync(MySqlConnection db, string t)
         => (await db.QueryAsync<string>(
             "SELECT CONCAT_WS('|', account_code, account_name, account_type, is_active + 0) FROM accounts WHERE tenant_id = @T ORDER BY account_code",
@@ -105,6 +129,9 @@ public sealed class AutoPostAccountSeedGateTests : IClassFixture<LegacyBalanceMa
 
     private static string Sql151()
         => File.ReadAllText(Path.Combine(RepoRoot(), "src", "HitPan.API", "Migrations", "SQL", "DB-151_auto_post_accounts.sql"));
+
+    private static string Sql153()
+        => File.ReadAllText(Path.Combine(RepoRoot(), "src", "HitPan.API", "Migrations", "SQL", "DB-153_severance_account.sql"));
 
     private static string RepoRoot()
     {

@@ -53,7 +53,14 @@ public interface IPayrollService
     Task<string> SaveSeveranceAsync(string tenantId, string actorId, SaveSeveranceRequest request,
         CancellationToken ct = default);
 
-    /// <summary>퇴직금 확정.</summary>
+    /// <summary>퇴직금 확정. 지급일로 회계장부에 한 번 적는다.</summary>
     Task ConfirmSeveranceAsync(string tenantId, string actorId, string severanceId,
         CancellationToken ct = default);
+
+    /// <summary>확정한 퇴직금의 취소. 회계장부에 반대 기록이 남는다. 돌려주는 값 = 담당자에게 알릴 글(없으면 null).</summary>
+    Task<string?> CancelSeveranceAsync(string tenantId, string actorId, string severanceId,
+        CancellationToken ct = default);
+
+    /// <summary>퇴직금 창의 사원 고르기. 퇴사한 사원도 나온다.</summary>
+    Task<List<SeveranceEmployeeDto>> GetSeveranceEmployeesAsync(string tenantId, CancellationToken ct = default);
 }

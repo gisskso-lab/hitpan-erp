@@ -186,6 +186,29 @@ public sealed class SeverancePaymentModel
     public decimal ServiceYears => ServiceDays > 0 ? Math.Round(ServiceDays / 365.25m, 2) : 0m;
     public bool CanEdit => Status is "draft";
     public bool CanConfirm => Status is "draft";
+
+    /// <summary>확정한 것만 취소한다. 취소한 건은 보기만 한다(20261230 결함 65).</summary>
+    public bool CanCancel => Status is "confirmed";
+}
+
+/// <summary>퇴직금 창에서 고르는 사원(퇴사자 포함). 서버 <c>SeveranceEmployeeDto</c> 와 짝(#12).</summary>
+public sealed class SeveranceEmployeeModel
+{
+    public string EmployeeId { get; set; } = "";
+    public string EmployeeName { get; set; } = "";
+    public string? DeptName { get; set; }
+    public DateTime JoinDate { get; set; }
+    public DateTime? ResignDate { get; set; }
+    public bool IsActive { get; set; }
+    public int RecentMonths { get; set; }
+    public decimal RecentPayTotal { get; set; }
+    public string? RecentFrom { get; set; }
+    public string? RecentTo { get; set; }
+    public int LiveCount { get; set; }
+
+    /// <summary>근속일수의 제안값(첫날과 끝날을 다 센다). 고칠 수 있다. 날짜가 비었거나 거꾸로면 0.</summary>
+    public static int SuggestServiceDays(DateTime? join, DateTime? resign)
+        => join is { } from && resign is { } to && to.Date >= from.Date ? (to.Date - from.Date).Days + 1 : 0;
 }
 
 /// <summary>퇴직금 저장 요청.</summary>

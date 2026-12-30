@@ -265,6 +265,26 @@ public sealed class SaveSeveranceRequest
     public string? Memo { get; set; }
 }
 
+/// <summary>퇴직금 창에서 고르는 사원(퇴사자 포함). 날짜와 최근 명세 합계는 참고값이다(20261230 결함 65).</summary>
+public sealed class SeveranceEmployeeDto
+{
+    public string EmployeeId { get; set; } = "";
+    public string EmployeeName { get; set; } = "";
+    public string? DeptName { get; set; }
+    public DateTime JoinDate { get; set; }
+    public DateTime? ResignDate { get; set; }
+    public bool IsActive { get; set; }
+
+    /// <summary>확정 · 지급한 최근 급여 명세(많아야 셋)의 수 · 총지급액 합 · 첫 달과 끝 달. 없으면 0 과 null.</summary>
+    public int RecentMonths { get; set; }
+    public decimal RecentPayTotal { get; set; }
+    public string? RecentFrom { get; set; }
+    public string? RecentTo { get; set; }
+
+    /// <summary>취소하지 않은 퇴직금 건수. 있으면 화면이 알리고 묻는다(중간정산이 있어 막지 않는다).</summary>
+    public int LiveCount { get; set; }
+}
+
 /// <summary>진행 단계 이름표.</summary>
 public static class PayrollStatusLabels
 {

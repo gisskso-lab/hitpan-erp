@@ -48,7 +48,7 @@ public class CashbookSameMoneyModel
     {
         get
         {
-            var kind = DocType switch { "collection" => "수금", "payment" => "지급", "expense" => "경비", "payroll" => "급여", _ => "거래" };
+            var kind = DocType switch { "collection" => "수금", "payment" => "지급", "expense" => "경비", "payroll" => "급여", "severance" => "퇴직금", _ => "거래" };
             var who = PartnerName ?? "";
             if (who.Length == 0 && DocType == "expense")
             {

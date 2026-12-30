@@ -59,6 +59,9 @@ public sealed partial class ApprovalRetiredAccessGateDbTests
 
         Assert.Equal(2, await CountAsync(mine, "/api/payroll/severance"));
         Assert.Equal(8, await CountAsync(payroll, "/api/payroll/severance"));
+        // 결함 65 — 권한 확인
+        Assert.Equal((403, 403, 200), (await StatusAsync(mine, "/api/payroll/severance/employees"),
+            await StatusAsync(mine, "/api/payroll/context?year=2026&month=12"), await StatusAsync(payroll, "/api/payroll/severance/employees")));
 
         var attachable = (await GetJsonAsync(db, mine, "/api/chat/documents?refType=payroll")).EnumerateArray()
             .Select(x => x.GetProperty("refId").GetString()!).OrderBy(x => x, StringComparer.Ordinal);
