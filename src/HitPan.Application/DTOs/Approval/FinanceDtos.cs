@@ -18,6 +18,20 @@ public class CashbookDto
     public decimal Balance { get; set; }
     public string PaymentMethod { get; set; } = string.Empty;
     public string? Memo { get; set; }
+
+    /// <summary>무슨 돈인지(20261231 결함 48-나). 회계장부에 적힌 계정 이름이다. 장부에 없는 줄은 비어 있다.</summary>
+    public string? MoneyName { get; set; }
+
+    /// <summary>다른 곳에 이미 적힌 돈에 이은 줄이다. 제 분개가 없다.</summary>
+    public bool Linked { get; set; }
+}
+
+/// <summary>현금출납장 「무슨 돈」의 고를 것 하나(20261231 결함 48-나).</summary>
+public class CashbookAccountDto
+{
+    public string AccountCode { get; set; } = string.Empty;
+    public string Label { get; set; } = string.Empty;
+    public string? Guide { get; set; }
 }
 
 public class CreateCashbookRequest
@@ -33,6 +47,9 @@ public class CreateCashbookRequest
 
     public string PaymentMethod { get; set; } = "cash";
     public string? Memo { get; set; }
+
+    /// <summary>「무슨 돈」에서 고른 계정(20261231 결함 48-나). 비우면 「나중에 정함」 — 가수금 · 가지급금으로 적는다.</summary>
+    public string? AccountCode { get; set; }
 
     // 20261229 결함 48 — 「이미 적힌 돈입니까」 물음의 답. 처음 등록할 때는 셋 다 비어 있다.
     /// <summary>[다른 돈] — 같은 날 같은 금액이 장부에 있어도 따로 적는다.</summary>
@@ -57,14 +74,17 @@ public class CashbookCreateResult
 /// <summary>이미 장부에 적힌 돈 하나.</summary>
 public class CashbookSameMoneyDto
 {
-    /// <summary>collection · payment · expense · payroll</summary>
+    /// <summary>collection · payment · expense · payroll · severance · cashbook(현금 ↔ 통장으로 옮긴 돈의 첫 줄)</summary>
     public string DocType { get; set; } = string.Empty;
     public string DocId { get; set; } = string.Empty;
     public DateTime TxDate { get; set; }
     public string? PartnerName { get; set; }
-    /// <summary>경비만 채운다. 급여 설명에는 직원 이름이 들어 있어 내주지 않는다(권한 확인).</summary>
+    /// <summary>경비와 옮긴 돈만 채운다. 급여 설명에는 직원 이름이 들어 있어 내주지 않는다(권한 확인).</summary>
     public string? Description { get; set; }
     public decimal Amount { get; set; }
+
+    /// <summary>아직 승인하지 않은 경비다. 장부에는 승인할 때 적힌다(20261231 결함 48-나).</summary>
+    public bool Pending { get; set; }
 }
 
 // ── 매입매출장 ──

@@ -16,6 +16,21 @@ public sealed class FinanceClientService(HttpClient http)
         catch { return new(); }
     }
 
+    /// <summary>「무슨 돈」에서 고를 수 있는 것(20261231 결함 48-나). 못 읽으면 null — 빈 목록과 가른다.</summary>
+    public async Task<List<CashbookAccountModel>?> GetCashbookAccountsAsync(string txType, string method, CancellationToken ct = default)
+    {
+        try
+        {
+            return await http.GetFromJsonAsync<List<CashbookAccountModel>>(
+                $"api/finance/cashbook/accounts?txType={Uri.EscapeDataString(txType)}&method={Uri.EscapeDataString(method)}", ct);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[FinanceService.GetCashbookAccountsAsync] {ex.GetType().Name}: {ex.Message}");
+            return null;
+        }
+    }
+
     public async Task<bool> CreateCashbookAsync(CreateCashbookModel m, CancellationToken ct = default)
     {
         try { using var r = await http.PostAsJsonAsync("api/finance/cashbook", m, ct); return r.IsSuccessStatusCode; }

@@ -198,6 +198,8 @@ public sealed partial class CommonJournalGateTests
             Assert.NotNull((await svc.CreateCashbookAsync(other, t, "u")).Id);
 
         var expense = await InsertExpenseAsync(db, t, "식대", 30_000, 0, "card");
+        // 승인과 분개는 한 거래라 「대기 중인데 분개가 있는 경비」는 생기지 않는다. 승인된 것으로 두어야 한 번만 묻는다(결함 48-나).
+        await db.ExecuteAsync("UPDATE expenses SET approval_status = 'approved' WHERE expense_id = @expense", new { expense });
         await InTxAsync(db, tx => ExpenseJournalPoster.PostExpenseAsync(db, tx, t, ExpenseSource.Finance, expense, "u", default));
         var candidate = Assert.Single((await svc.CreateCashbookAsync(Cash("expense", 30_000m, "card"), t, "u")).Candidates);
         Assert.Equal(("expense", expense), (candidate.DocType, candidate.DocId));
