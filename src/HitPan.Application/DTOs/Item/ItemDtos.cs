@@ -35,6 +35,9 @@ public class ItemListDto
 
     public bool IsActive { get; set; } = true;
 
+    /// <summary>삭제했지만 재고가 남은 상품인가 — 재고 실사의 품목 칸에만 온다(20261231 결함 91).</summary>
+    public bool IsDeleted { get; set; }
+
     public DateTime CreatedAt { get; set; }
 }
 

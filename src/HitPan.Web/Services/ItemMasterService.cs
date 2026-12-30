@@ -16,7 +16,7 @@ public sealed class ItemMasterService(HttpClient http)
         string? group = null,
         string? type = null,
         bool excludeBom = false,
-        CancellationToken ct = default)
+        CancellationToken ct = default, bool includeDeletedStocked = false)
     {
         try
         {
@@ -39,6 +39,11 @@ public sealed class ItemMasterService(HttpClient http)
             if (excludeBom)
             {
                 qs.Add("excludeBom=true");
+            }
+
+            if (includeDeletedStocked)
+            {
+                qs.Add("includeDeletedStocked=true");
             }
 
             var path = "api/items" + (qs.Count > 0 ? "?" + string.Join("&", qs) : "");

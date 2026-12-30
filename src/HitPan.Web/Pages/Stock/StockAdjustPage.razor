@@ -24,7 +24,8 @@
 <MudPaper Class="pa-3 mb-3" Elevation="0" Style="border:0.5px solid var(--mud-palette-lines-default);border-radius:12px">
     <MudGrid Spacing="2" Class="align-center">
         <MudItem xs="12" sm="3">
-            <MudAutocomplete T="string" Value="_selectedItem" ValueChanged="OnItemChanged"
+            <MudAutocomplete T="ItemListModel" Value="_selectedItem" ValueChanged="OnItemChanged"
+                ToStringFunc="@(i => i is null ? "" : StockTransferPick.ItemLabel(i, _sameNames))"
                 SearchFunc="SearchItemAsync" Label="품목 검색" Variant="Variant.Outlined" Margin="Margin.Dense"
                 Placeholder="품명 입력" />
         </MudItem>
@@ -108,7 +109,7 @@
 
 @code {
     // --- 입력 필드 ---
-    private string _selectedItem = "";
+    private ItemListModel? _selectedItem;
     private string _selectedWarehouse = "";
     private decimal _actualQty;
     private string _reason = "";
@@ -123,6 +124,7 @@
     private List<WarehouseOption> _warehouses = new();
     private List<StockAdjustRow> _history = new();
     private List<ItemListModel>? _itemCache;
+    private HashSet<string> _sameNames = new();
 
     private MenuAccessModel _stock = new(); // 결함 97 — 「재고현황」 칸
 
@@ -151,26 +153,32 @@
     }
 
     /// <summary>품목 자동완성 검색을 수행한다.</summary>
-    private async Task<IEnumerable<string>> SearchItemAsync(string value, CancellationToken ct)
+    /// <remarks>
+    /// 결함 91 — 삭제했지만 재고가 남은 상품도 나온다. 0으로 맞춰야 그 창고를 지울 수 있다.
+    /// 삭제한 상품과 새 상품의 이름이 같을 수 있어 이름이 아니라 상품을 고른다(이송 화면과 같다).
+    /// </remarks>
+    private async Task<IEnumerable<ItemListModel>> SearchItemAsync(string value, CancellationToken ct)
     {
-        _itemCache ??= await ItemsApi.GetListAsync() ?? new();
-        if (string.IsNullOrWhiteSpace(value))
-            return _itemCache.Select(i => i.ItemName).Distinct();
-        return _itemCache
-            .Where(i => i.ItemName.Contains(value, StringComparison.OrdinalIgnoreCase))
-            .Select(i => i.ItemName).Distinct();
+        if (_itemCache is null)
+        {
+            _itemCache = await ItemsApi.GetListAsync(includeDeletedStocked: true) ?? new();
+            _sameNames = StockTransferPick.SameNames(_itemCache);
+        }
+        return string.IsNullOrWhiteSpace(value)
+            ? _itemCache
+            : _itemCache.Where(i => StockTransferPick.ItemLabel(i, _sameNames).Contains(value, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>품목 선택 시 처리한다.</summary>
-    private void OnItemChanged(string value)
+    private void OnItemChanged(ItemListModel? value)
     {
-        _selectedItem = value ?? "";
+        _selectedItem = value;
     }
 
     /// <summary>재고 조정을 실행한다.</summary>
     private async Task AdjustAsync()
     {
-        if (string.IsNullOrWhiteSpace(_selectedItem))
+        if (_selectedItem is null || string.IsNullOrEmpty(_selectedItem.ItemId))
         {
             Snackbar.Add("품목을 선택해주세요.", Severity.Warning);
             return;
@@ -187,21 +195,13 @@
         //   + item_stock 0행 UPDATE("조정했는데 재고 그대로", 헌법 #20). 자매 화면 StockTransferPage(커밋
         //   4c4f8fc) 정정 패턴 그대로: autocomplete 품목명을 ItemId 로 해석하고, 창고는 _selectedWarehouse 가
         //   이미 warehouseId(WarehouseOption.Code = JSON warehouseId) 이므로 WarehouseId 로 직접 전송한다.
-        _itemCache ??= await ItemsApi.GetListAsync() ?? new();
-        var matchedItem = _itemCache.FirstOrDefault(i =>
-            string.Equals(i.ItemName, _selectedItem, StringComparison.OrdinalIgnoreCase));
-        if (matchedItem is null || string.IsNullOrEmpty(matchedItem.ItemId))
-        {
-            Snackbar.Add("품목을 다시 선택해주세요.", Severity.Warning);
-            return;
-        }
-
+        //   12-31 — 이제 상품을 바로 고르므로 이름으로 다시 찾지 않는다.
         _isProcessing = true;
         try
         {
             var payload = new
             {
-                ItemId = matchedItem.ItemId,
+                ItemId = _selectedItem.ItemId,
                 WarehouseId = _selectedWarehouse,
                 ActualQty = _actualQty,
                 Reason = _reason
@@ -210,7 +210,8 @@
             if (resp.IsSuccessStatusCode)
             {
                 Snackbar.Add("재고 조정이 완료되었습니다.", Severity.Success);
-                _selectedItem = "";
+                _selectedItem = null;
+                _itemCache = null; // 0으로 맞춘 삭제된 상품은 품목 칸에서 빠진다
                 _actualQty = 0;
                 _reason = "";
                 await LoadHistoryAsync();
