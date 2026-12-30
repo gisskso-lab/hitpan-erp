@@ -19,19 +19,19 @@
 <MudGrid Spacing="2" Class="mb-3">
     <MudItem xs="12" sm="3">
         <KpiCard Color="KpiCard.KpiColor.Info" Icon="@Icons.Material.Filled.AccountBalance"
-                 Label="거래 건수" Value="@_items.Count.ToString("N0")" />
+                 Label="거래 건수" Value="@(_denied ? "-" : _items.Count.ToString("N0"))" />
     </MudItem>
     <MudItem xs="12" sm="3">
         <KpiCard Color="KpiCard.KpiColor.Success" Icon="@Icons.Material.Filled.ArrowDownward"
-                 Label="입금 합계" Value="@_items.Where(t => t.TxType == "1").Sum(t => t.Amount).ToString("N0")" />
+                 Label="입금 합계" Value="@(_denied ? "-" : _items.Where(t => t.TxType == "1").Sum(t => t.Amount).ToString("N0"))" />
     </MudItem>
     <MudItem xs="12" sm="3">
         <KpiCard Color="KpiCard.KpiColor.Error" Icon="@Icons.Material.Filled.ArrowUpward"
-                 Label="출금 합계" Value="@_items.Where(t => t.TxType == "2").Sum(t => t.Amount).ToString("N0")" />
+                 Label="출금 합계" Value="@(_denied ? "-" : _items.Where(t => t.TxType == "2").Sum(t => t.Amount).ToString("N0"))" />
     </MudItem>
     <MudItem xs="12" sm="3">
         <KpiCard Color="KpiCard.KpiColor.Primary" Icon="@Icons.Material.Filled.Functions"
-                 Label="순증감" Value="@_netChangeText" />
+                 Label="순증감" Value="@(_denied ? "-" : _netChangeText)" />
     </MudItem>
 </MudGrid>
 
@@ -77,9 +77,17 @@
             <MudTd Style="font-size:11px;color:var(--mud-palette-text-secondary)">@ImportLabel(context.ImportedFrom)</MudTd>
         </RowTemplate>
         <NoRecordsContent>
-            <EmptyState Icon="@Icons.Material.Filled.AccountBalance"
-                        Title="거래 내역이 없습니다"
-                        Subtitle="우상단 [거래 등록] 또는 자료이관으로 가져오세요." />
+            @* 결함 16 — 못 본 것을 「없습니다」로만 보이지 않는다. *@
+            @if (_denied)
+            {
+                <NoPermissionView Text="@(HitPan.Web.Helpers.MenuDenied.View("ACCOUNTING"))" InDialog="true" />
+            }
+            else
+            {
+                <EmptyState Icon="@Icons.Material.Filled.AccountBalance"
+                            Title="거래 내역이 없습니다"
+                            Subtitle="우상단 [거래 등록] 또는 자료이관으로 가져오세요." />
+            }
         </NoRecordsContent>
     </MudTable>
 </SectionCard>
@@ -111,6 +119,7 @@
 
 @code {
     private List<BankTxModel> _items = new();
+    private bool _denied;   // 볼 권한이 없어 목록을 못 받았나
     private string _netChangeText =>
         (_items.Where(t => t.TxType == "1").Sum(t => t.Amount)
          - _items.Where(t => t.TxType == "2").Sum(t => t.Amount)).ToString("N0");
@@ -127,7 +136,7 @@
     private async Task LoadAsync()
     {
         var ac = string.IsNullOrWhiteSpace(_accountNo) ? null : _accountNo;
-        _items = await FinSvc.ListBankTxAsync(ac, _from, _to);
+        (_items, _denied) = await FinSvc.ListBankTxAsync(ac, _from, _to);
         StateHasChanged();
     }
 

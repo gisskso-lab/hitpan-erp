@@ -114,10 +114,11 @@ public sealed class UsersLevelModel
 
     /// <summary>
     /// 첫 화면의 「볼 수 있는 업무가 없습니다」. 조회가 하나도 없어도 다른 칸(업체마스터 수정 등)이 하나라도 켜졌으면 할 일이 있다.
+    /// 결함 14 — 둘 가운데 하나라도 판정을 못 받았으면 없다고 하지 않는다.
     /// </summary>
     public static bool NoViewableWork(UsersLevelModel? me) =>
         me?.ViewMenus is { Count: 0 }
-        && me.MenuActions?.Values.Any(a => a.Create || a.Update || a.Delete || a.Export) != true;
+        && me.MenuActions?.Values.Any(a => a.Create || a.Update || a.Delete || a.Export) == false;
 
     /// <summary>
     /// 이 메뉴를 부르기 전에 거를까 — 볼 수 있으면 참. 못 읽었으면(<paramref name="me"/> 또는 목록이 <c>null</c>) 참(부르고 서버가 판정).
