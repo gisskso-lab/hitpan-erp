@@ -150,8 +150,104 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         Assert.Equal(2m, await w.ReturnQtyAsync(back));
     }
 
+    // ── 발주와 안 이어진 같은 품목 줄(D3g 검증 권고 1) ─────────────────
+
+    [Theory(DisplayName = "발주 10을 전환해 줄 하나를 고치고 같은 품목 줄을 새로 더해 확정 — 더한 줄도 받은 것으로 셈해 남은 만큼만 다시 전환")]
+    [InlineData(6, 4, 0)]
+    [InlineData(5, 2, 3)]
+    [InlineData(10, 3, 0)]
+    public async Task ConvertOrder_AddedSameItemLine_CountsAsReceived(int kept, int added, int left)
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(ConvertOrder_AddedSameItemLine_CountsAsReceived));
+        if (w is null) return;
+        var item = await w.ItemAsync();
+        var (po, _) = await w.PurchaseOrderAsync(item, 10m);
+        await w.ConvertAddLineConfirmAsync(po, (item, kept), (item, added));
+        Assert.Equal(kept + added, await w.StockOfAsync(item, w.Main));
+
+        await w.ReceiveRestAsync(po, left);
+        Assert.Equal(Math.Max(10m, kept + added), await w.StockOfAsync(item, w.Main));
+        Assert.Equal(Math.Max(10m, kept + added), await w.LedgerQtyAsync(item));
+    }
+
+    [Theory(DisplayName = "같은 품목이 두 줄인 발주(6 · 4)도 같음 — 안 이어진 줄은 덜 받은 발주 줄부터 채움")]
+    [InlineData(4, 0)]
+    [InlineData(3, 1)]
+    public async Task ConvertOrder_AddedLine_TwoOrderLinesOfSameItem(int added, int left)
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(ConvertOrder_AddedLine_TwoOrderLinesOfSameItem));
+        if (w is null) return;
+        var item = await w.ItemAsync();
+        var (po, _) = await w.PurchaseOrderAsync(item, 6m);
+        await w.AddOrderLineAsync(po, item, 4m);
+
+        var (receipt, _) = await w.Purchase.ConvertOrderToReceiptAsync(po, w.T);
+        var six = await w.Db.ExecuteScalarAsync<string>("SELECT receipt_item_id FROM purchase_receipt_items WHERE receipt_id = @Id AND qty = 6", new { Id = receipt });
+        await w.Purchase.UpdatePurchaseReceiptAsync(receipt, w.ReceiptBody((six, item, 6m, w.Main), (null, item, added, w.Main)), w.T);
+        await w.Purchase.ConfirmReceiptAsync(receipt, new ConfirmReceiptRequest());
+
+        await w.ReceiveRestAsync(po, left);
+        Assert.Equal(10m, await w.StockOfAsync(item, w.Main));
+    }
+
+    [Fact(DisplayName = "더한 줄이 발주에 없는 다른 품목이면 — 발주의 남은 수량은 그대로")]
+    public async Task ConvertOrder_AddedOtherItem_NoEffect()
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(ConvertOrder_AddedOtherItem_NoEffect));
+        if (w is null) return;
+        var (item, other) = (await w.ItemAsync(), await w.ItemAsync());
+        var (po, _) = await w.PurchaseOrderAsync(item, 10m);
+        await w.ConvertAddLineConfirmAsync(po, (item, 6m), (other, 4m));
+        await w.ReceiveRestAsync(po, 4m);
+        Assert.Equal(10m, await w.StockOfAsync(item, w.Main));
+    }
+
+    [Fact(DisplayName = "다시 전환한 매입을 고칠 때도 같은 남은 수량으로 막음")]
+    public async Task UpdateReceipt_AfterAddedLine_SameRemaining()
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(UpdateReceipt_AfterAddedLine_SameRemaining));
+        if (w is null) return;
+        var item = await w.ItemAsync();
+        var (po, _) = await w.PurchaseOrderAsync(item, 10m);
+        await w.ConvertAddLineConfirmAsync(po, (item, 5m), (item, 2m));
+
+        var (second, _) = await w.Purchase.ConvertOrderToReceiptAsync(po, w.T);
+        var line = await w.ReceiptLineAsync(second);
+        var ex = await Rejects(() => w.Purchase.UpdatePurchaseReceiptAsync(second, w.ReceiptBody((line.LineId, item, 4m, w.Main)), w.T));
+        Assert.Contains("남은 수량이 3개", ex.Message);
+    }
+
     private sealed partial class World
     {
+        /// <summary>전환한 매입의 줄을 고치고, 줄 번호 없는 새 줄을 하나 더해 확정한다.</summary>
+        public async Task ConvertAddLineConfirmAsync(string po, (string Item, decimal Qty) kept, (string Item, decimal Qty) added)
+        {
+            var (receipt, _) = await Purchase.ConvertOrderToReceiptAsync(po, T);
+            var line = await ReceiptLineAsync(receipt);
+            await Purchase.UpdatePurchaseReceiptAsync(receipt, ReceiptBody((line.LineId, kept.Item, kept.Qty, Main), (null, added.Item, added.Qty, Main)), T);
+            await Purchase.ConfirmReceiptAsync(receipt, new ConfirmReceiptRequest());
+        }
+
+        /// <summary>다시 전환해 확정한다. 남은 수량이 0이면 거절되는지, 아니면 꼭 그만큼인지 본다.</summary>
+        public async Task ReceiveRestAsync(string po, decimal left)
+        {
+            if (left == 0m)
+            {
+                var ex = await Rejects(() => Purchase.ConvertOrderToReceiptAsync(po, T));
+                Assert.Contains("다 받은 발주입니다", ex.Message);
+                return;
+            }
+
+            var (rest, _) = await Purchase.ConvertOrderToReceiptAsync(po, T);
+            Assert.Equal(left, (await ReceiptLineAsync(rest)).Qty);
+            await Purchase.ConfirmReceiptAsync(rest, new ConfirmReceiptRequest());
+        }
+
+        public Task AddOrderLineAsync(string po, string item, decimal qty) => Db.ExecuteAsync("""
+            INSERT INTO purchase_order_items (po_item_id, po_id, tenant_id, item_id, ordered_qty, received_qty, unit_price, supply_amount, vat_amount, item_status)
+            VALUES (UUID(), @Po, @T, @Item, @Qty, 0, 100, @Qty * 100, @Qty * 10, 'pending')
+            """, new { Po = po, T, Item = item, Qty = qty });
+
         /// <summary>발주를 매입으로 전환해 수량을 고쳐 저장하고 확정한다(화면에서 하는 차례 그대로).</summary>
         public async Task<string> ConvertAndConfirmAsync(string po, string item, decimal qty)
         {

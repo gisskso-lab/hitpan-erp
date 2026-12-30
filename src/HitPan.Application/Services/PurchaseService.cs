@@ -410,23 +410,66 @@ public class PurchaseService : IPurchaseService
             new { Tid = tenantId }, transaction: tx, cancellationToken: ct));
         if (allow == "true") return;
 
-        var orderLines = await conn.QueryAsync<(string PoItemId, string ItemName, decimal Ordered, decimal Received)>(new CommandDefinition(
+        var orderLines = (await conn.QueryAsync<(string PoItemId, string ItemName, string PoId)>(new CommandDefinition(
             """
-            SELECT poi.po_item_id AS PoItemId, COALESCE(i.item_name, '품목') AS ItemName, poi.ordered_qty AS Ordered, poi.received_qty AS Received
+            SELECT poi.po_item_id AS PoItemId, COALESCE(i.item_name, '품목') AS ItemName, poi.po_id AS PoId
               FROM purchase_order_items poi
               LEFT JOIN items i ON i.item_id = poi.item_id AND i.tenant_id = poi.tenant_id
              WHERE poi.tenant_id=@Tid AND poi.po_item_id IN @Ids
             """,
-            new { Tid = tenantId, Ids = wanted.Keys.ToArray() }, transaction: tx, cancellationToken: ct));
+            new { Tid = tenantId, Ids = wanted.Keys.ToArray() }, transaction: tx, cancellationToken: ct))).ToList();
+        var remainings = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
+        foreach (var poId in orderLines.Select(x => x.PoId).Distinct())
+        {
+            foreach (var (id, qty) in await GetOrderRemainingAsync(conn, tx, tenantId, poId, ct)) remainings[id] = qty;
+        }
+
         foreach (var line in orderLines)
         {
-            var remaining = line.Ordered - line.Received;
+            var remaining = remainings[line.PoItemId];
             if (wanted[line.PoItemId] > remaining)
             {
                 throw new InvalidOperationException(
                     $"「{line.ItemName}」은(는) 발주에 남은 수량이 {remaining:#,0.###}개입니다. {wanted[line.PoItemId]:#,0.###}개로 고칠 수 없습니다.");
             }
         }
+    }
+
+    /// <summary>발주 줄마다 아직 받지 않은 수량(0 아래로는 안 간다). 전환과 매입 고쳐 저장이 함께 쓴다.</summary>
+    /// <remarks>
+    /// 20261230 — 이 발주에서 나온 확정 매입에 든 같은 품목은, 고칠 때 새로 더해 발주 줄과 안 이어진 줄이어도 받은 것으로 센다.
+    /// 어느 발주 줄의 것인지는 전표에 적지 않는다(DocumentLineLink ③ — 모르면 잇지 않는다). 여기서 셀 때만 덜 받은 줄부터 채운다.
+    /// </remarks>
+    private static async Task<Dictionary<string, decimal>> GetOrderRemainingAsync(
+        IDbConnection conn, IDbTransaction tx, string tenantId, string poId, CancellationToken ct)
+    {
+        var arg = new { PoId = poId, Tid = tenantId };
+        var lines = await conn.QueryAsync<(string PoItemId, string ItemId, decimal Remaining)>(new CommandDefinition(
+            """
+            SELECT po_item_id AS PoItemId, item_id AS ItemId, ordered_qty - received_qty AS Remaining
+              FROM purchase_order_items WHERE po_id=@PoId AND tenant_id=@Tid
+             ORDER BY po_item_id
+            """, arg, transaction: tx, cancellationToken: ct));
+        var unlinked = (await conn.QueryAsync<(string ItemId, decimal Qty)>(new CommandDefinition(
+            """
+            SELECT pri.item_id AS ItemId, SUM(pri.qty) AS Qty
+              FROM purchase_receipts pr
+              JOIN purchase_receipt_items pri ON pri.receipt_id = pr.receipt_id AND pri.tenant_id = pr.tenant_id
+             WHERE pr.po_id=@PoId AND pr.tenant_id=@Tid AND pr.status='confirmed'
+               AND COALESCE(pri.po_item_id, '')='' AND pri.item_id IS NOT NULL
+             GROUP BY pri.item_id
+            """, arg, transaction: tx, cancellationToken: ct))).ToDictionary(x => x.ItemId, x => x.Qty, StringComparer.OrdinalIgnoreCase);
+
+        var result = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
+        foreach (var line in lines)
+        {
+            var left = Math.Max(0m, line.Remaining);
+            var used = Math.Min(left, unlinked.GetValueOrDefault(line.ItemId));
+            if (used > 0m) unlinked[line.ItemId] -= used;
+            result[line.PoItemId] = left - used;
+        }
+
+        return result;
     }
 
     /// <summary>창고가 빈 매입 줄을 채운다 — 품목 기본창고, 없으면 회사 기본창고. 저장과 고쳐 저장이 함께 쓴다.</summary>
@@ -1047,25 +1090,27 @@ public class PurchaseService : IPurchaseService
         }
 
         var items = await poItemRepo.FindAsync(x => x.PoId == poId);
+        // 20261230 — 고칠 때 새로 더해 발주 줄과 안 이어진 같은 품목도 받은 것으로 센다. 안 세면 그만큼 다시 전환돼 재고가 더 들어간다.
+        var remaining = await GetOrderRemainingAsync(conn, dbTx, tenantId, poId, ct);
         var receiptItems = items
-            .Where(x => x.OrderedQty - x.ReceivedQty > 0)
+            .Where(x => remaining.GetValueOrDefault(x.PoItemId) > 0)
             .Select(x => new CreateReceiptItemRequest
             {
                 PoItemId = x.PoItemId,
                 ItemId = x.ItemId,
                 WarehouseId = x.WarehouseId ?? string.Empty,
-                Qty = x.OrderedQty - x.ReceivedQty,
+                Qty = remaining[x.PoItemId],
                 UnitPrice = x.UnitPrice,
-                SupplyAmount = LineTax.SupplyOf(x.OrderedQty - x.ReceivedQty, x.UnitPrice),
+                SupplyAmount = LineTax.SupplyOf(remaining[x.PoItemId], x.UnitPrice),
                 // 결함 49 — 과세로 셈해 넘기면 CreateReceiptAsync 가 면세 · 영세 품목을 0으로, 1원 미만을 회사의 끝전 설정대로 바로잡는다.
-                VatAmount = LineTax.VatOf(LineTax.SupplyOf(x.OrderedQty - x.ReceivedQty, x.UnitPrice), null, LineTax.Round)
+                VatAmount = LineTax.VatOf(LineTax.SupplyOf(remaining[x.PoItemId], x.UnitPrice), null, LineTax.Round)
             }).ToList();
 
         if (receiptItems.Count == 0)
         {
             // 모든 라인이 이미 입고 완료(received_qty >= ordered_qty)면, 보통은 dd89274 의
             // 자동 매입처리(autoReceive) 로 이미 끝난 PO. 사용자가 발주서 목록에서 또 누른 경우.
-            var allClosed = items.Any() && items.All(x => x.OrderedQty - x.ReceivedQty <= 0);
+            var allClosed = items.Any();   // 여기 왔으면 남은 줄이 하나도 없다
             var msg = allClosed
                 ? "다 받은 발주입니다. 매입명세서 목록에서 확인해 주세요."
                 : "전환 가능한 미입고 품목이 없습니다.";
