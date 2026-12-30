@@ -99,6 +99,10 @@
     <Compile Include="..\HitPan.Web\Models\StockAdjustModels.cs" Link="Linked\StockAdjustModels.cs" />
     <!-- 결함 89 — 이송 이력을 화면 모델이 그대로 읽는지, 가용수량 고르기 -->
     <Compile Include="..\HitPan.Web\Models\StockTransferModels.cs" Link="Linked\StockTransferModels.cs" />
+    <!-- 결함 89 · 94 (12-31) — 이송 · 알림 발주의 답이 끊겼을 때의 글 -->
+    <Compile Include="..\HitPan.Web\Services\StockTransferApi.cs" Link="Linked\StockTransferApi.cs" />
+    <Compile Include="..\HitPan.Web\Services\BomService.cs" Link="Linked\WebBomService.cs" />
+    <Compile Include="..\HitPan.Web\Models\BomModels.cs" Link="Linked\BomModels.cs" />
     <!-- DF-E-323-⑷ (12-25) — 약관 문 판정(순수 C#)을 실제로 불러 잰다(TermsConsentGateTests · TermsConsentGateDbTests). -->
     <Compile Include="..\HitPan.Web\Services\TermsGateRule.cs" Link="Linked\TermsGateRule.cs" />
     <!-- DF-E-378 (12-25) — 하루 브리핑 창의 닫은 표시 이름 · 인사말(순수 C#)을 실제로 불러 잰다(ErpTextBandGateTests). -->

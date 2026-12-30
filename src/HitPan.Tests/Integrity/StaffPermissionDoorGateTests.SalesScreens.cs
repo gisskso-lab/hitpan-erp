@@ -343,7 +343,7 @@ public sealed partial class StaffPermissionDoorGateTests
     {
         using var http = Web97(null, "");
         var one = Assert.Single(await new DeliveryService(http, NullLogger<DeliveryService>.Instance).CreateAutoOrdersAsync(new List<AutoOrderCandidateModel>()));
-        Assert.Contains("발주서 목록을 먼저 확인해 주세요", one.Reason, StringComparison.Ordinal);
+        Assert.Equal(ApiErrorText.AutoOrderUnknownText, one.Reason);
         var prices = new SpecialPriceService(http, NullLogger<SpecialPriceService>.Instance);
         Assert.Equal(ApiErrorText.ServerUnreachableText, await prices.SaveWithMessageAsync("p1", new SpecialPriceUpsertDto()));
     }

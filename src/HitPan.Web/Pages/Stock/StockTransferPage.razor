@@ -112,7 +112,7 @@
             <MudTd>@context.Memo</MudTd>
             <MudTd>@context.CreatedBy</MudTd>
         </RowTemplate>
-        <NoRecordsContent><MudText Class="pa-4" Style="color:#9CA3AF">이송 이력이 없습니다.</MudText></NoRecordsContent>
+        <NoRecordsContent><MudText Class="pa-4" Style="color:#9CA3AF">@(_historyFailed ? "이송 이력을 불러오지 못했습니다. 새로고침 해 주세요." : "이송 이력이 없습니다.")</MudText></NoRecordsContent>
     </MudTable>
 </MudPaper>
 
@@ -125,6 +125,7 @@
     private string _memo = "";
     private bool _isProcessing;
     private bool _isLoading;
+    private bool _historyFailed; // 20261231 — 이력을 못 읽었다
     private decimal? _availableQty;
     private bool _availableFailed; // 결함 89 — 가용수량을 못 읽었다
 
@@ -254,8 +255,8 @@
                 Qty = _transferQty,
                 Memo = _memo
             };
-            var resp = await Http.PostAsJsonAsync("api/stock/transfer", payload);
-            if (resp.IsSuccessStatusCode)
+            var error = await new StockTransferApi(Http, LinkLog).SendAsync(payload);
+            if (error is null)
             {
                 Snackbar.Add("재고 이송이 완료되었습니다.", Severity.Success);
                 _selectedItem = null;
@@ -271,12 +272,14 @@
             else
             {
                 // 20261230 결함 60 — 마감된 달 · 수량 부족처럼 서버가 알려 준 까닭을 그대로 보인다.
-                Snackbar.Add(ApiErrorText.Extract(await resp.Content.ReadAsStringAsync(), (int)resp.StatusCode), Severity.Error);
+                Snackbar.Add(error, Severity.Error);
+                // 20261231 — 옮겨졌는지 모를 때는 바로 볼 수 있게 이력과 가용수량을 다시 읽는다.
+                if (error == ApiErrorText.TransferUnknownText)
+                {
+                    await LoadRecentTransfersAsync();
+                    await LoadAvailableQtyAsync();
+                }
             }
-        }
-        catch (Exception ex)
-        {
-            Snackbar.Add($"오류: {ex.Message}", Severity.Error);
         }
         finally
         {
@@ -294,12 +297,14 @@
         {
             var from = DateTime.Today.AddDays(-30).ToString("yyyy-MM-dd");
             var to = DateTime.Today.ToString("yyyy-MM-dd");
+            _historyFailed = false;
             _recentTransfers = await Http.GetFromJsonAsync<List<StockTransferRow>>($"api/stock/transfer/history?from={from}&to={to}") ?? new();
         }
         catch (Exception _hp15Ex)
         {
             Console.Error.WriteLine($"[HP15] " + _hp15Ex.GetType().Name + ": " + _hp15Ex.Message);
             _recentTransfers = new();
+            _historyFailed = true; // 「없습니다」로 보이면 옮긴 것을 또 옮긴다
         }
         finally
         {
