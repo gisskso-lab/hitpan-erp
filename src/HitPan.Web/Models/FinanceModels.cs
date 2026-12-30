@@ -113,8 +113,11 @@ public class ExpenseModel
     public string? Memo { get; set; }
     /// <summary>대기 중인 결재 문서가 걸려 있는가(서버가 내려준다).</summary>
     public bool InApproval { get; set; }
+    /// <summary>결재 중이어도 이 화면에서 처리할 수 있는가(서버가 내려준다).</summary>
+    public bool CanProcess { get; set; }
 
     /// <summary>승인 · 반려 단추 대신 「결재 중」으로 보일 줄인가. 대표에게는 단추를 그대로 보인다. 막는 것은 서버다.</summary>
+    /// <param name="isOwner">서버가 내려준 <see cref="CanProcess"/>.</param>
     public bool ShowInApproval(bool isOwner) => ApprovalStatus == "pending" && InApproval && !isOwner;
 }
 

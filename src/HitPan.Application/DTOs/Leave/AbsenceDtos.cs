@@ -1,3 +1,5 @@
+using HitPan.Application.DTOs.Approval;
+
 namespace HitPan.Application.DTOs.Leave;
 
 /// <summary>
@@ -23,7 +25,7 @@ namespace HitPan.Application.DTOs.Leave;
 ///         휴직을 휴가로 올리면 <b>연차 잔여가 마이너스</b>가 되어 복직 후 연차를 못 쓴다.</item>
 /// </list>
 /// </remarks>
-public sealed class AbsenceDto
+public sealed class AbsenceDto : IApprovalRow
 {
     public string AbsenceId { get; set; } = "";
     public string EmployeeId { get; set; } = "";
@@ -58,6 +60,13 @@ public sealed class AbsenceDto
     public string? ApprovedByName { get; set; }
     public DateTime? ApprovedAt { get; set; }
     public string? RejectReason { get; set; }
+
+    /// <inheritdoc/>
+    public bool InApproval { get; set; }
+    /// <summary>결재 중이어도 보는 사람이 이 화면에서 처리할 수 있는가. 목록에서만 채운다.</summary>
+    public bool CanProcess { get; set; }
+    /// <summary>대기 중인 결재를 올린 사람(사원 번호).</summary>
+    public string? ApprovalRequesterId { get; set; }
 
     public DateTime CreatedAt { get; set; }
 

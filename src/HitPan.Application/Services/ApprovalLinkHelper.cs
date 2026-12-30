@@ -1,5 +1,6 @@
 using System.Data;
 using Dapper;
+using HitPan.Application.DTOs.Approval;
 
 namespace HitPan.Application.Services;
 
@@ -142,6 +143,57 @@ public static class ApprovalLinkHelper
             _ => throw new InvalidOperationException($"알 수 없는 결재 상태입니다: {status}"),
         };
     }
+
+    /// <summary>
+    /// 결재 순서 — 결재가 진행 중인 문서면 대표만 업무 화면에서 처리한다. 다른 분은 결재관리에서 결재선대로 한다.
+    /// </summary>
+    /// <remarks>
+    /// 결재 문서를 잠그고 본다. 결재 문서와 업무 문서를 바꾸는 바로 그 거래 안에서, 맨 먼저 부른다. 승인 · 반려 모두 같다.
+    /// 결재 문서가 없거나 이미 닫혔으면 지나간다.
+    /// </remarks>
+    public static async Task EnsureLineOrderAsync(
+        IDbConnection db, IDbTransaction tx, string tenantId, string docType, string refId, string? actorEmployeeId, CancellationToken ct)
+    {
+        if (await GetStateAsync(db, tx, tenantId, docType, refId, ct).ConfigureAwait(false) != ApprovalLinkState.Pending) return;
+        if (await CanProcessInApprovalAsync(db, tx, tenantId, actorEmployeeId, ct).ConfigureAwait(false)) return;
+        throw new InvalidOperationException(InApprovalMessage(docType));
+    }
+
+    /// <summary>결재가 진행 중인 문서를 업무 화면에서 처리하려 할 때 보이는 글.</summary>
+    /// <summary>결재를 올린 사람인가. 결재 문서를 잠그고 본다. 사원과 이어지지 않은 계정은 누구와도 같다고 보지 않는다.</summary>
+    internal static async Task<bool> IsRequesterAsync(
+        IDbConnection db, IDbTransaction tx, string tenantId, string docType, string refId, string? actorEmployeeId, CancellationToken ct)
+    {
+        var requester = await db.QueryFirstOrDefaultAsync<string?>(new CommandDefinition(
+            "SELECT requester_id FROM approval_documents WHERE tenant_id = @TenantId AND doc_type = @DocType AND ref_id = @RefId FOR UPDATE",
+            new { TenantId = tenantId, DocType = docType, RefId = refId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+        return !string.IsNullOrWhiteSpace(actorEmployeeId) && actorEmployeeId != "unknown"
+            && string.Equals(requester, actorEmployeeId, StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static string InApprovalMessage(string docType) => docType switch
+    {
+        "expense" => ExpenseApproverGuard.InApprovalMessage,
+        "leave" => "결재가 진행 중인 휴가 신청입니다. 결재관리에서 결재선대로 처리해 주세요.",
+        "absence" => "결재가 진행 중인 휴직입니다. 결재관리에서 결재선대로 처리해 주세요.",
+        "overtime" => "결재가 진행 중인 초과근무입니다. 결재관리에서 결재선대로 처리해 주세요.",
+        _ => "결재가 진행 중인 문서입니다. 결재관리에서 결재선대로 처리해 주세요.",
+    };
+
+    /// <summary>목록의 결재 중인 줄에, 보는 사람이 그 화면에서 처리할 수 있는지를 적는다. 막는 판정과 같은 함수를 쓴다.</summary>
+    internal static async Task MarkCanProcessAsync(
+        IDbConnection db, string tenantId, string? viewerEmployeeId, IEnumerable<IApprovalRow> rows, CancellationToken ct)
+    {
+        var waiting = rows.Where(r => r.InApproval).ToList();
+        if (waiting.Count == 0) return;
+        var can = await CanProcessInApprovalAsync(db, null, tenantId, viewerEmployeeId, ct).ConfigureAwait(false);
+        foreach (var row in waiting) row.CanProcess = can;
+    }
+
+    private static async Task<bool> CanProcessInApprovalAsync(
+        IDbConnection db, IDbTransaction? tx, string tenantId, string? employeeId, CancellationToken ct)
+        => !string.IsNullOrWhiteSpace(employeeId)
+           && await ExpenseApproverGuard.IsOwnerEmployeeAsync(db, tx, tenantId, employeeId, ct).ConfigureAwait(false);
 
     /// <summary>
     /// 결재관리에서 처리했는데 업무 문서가 이미 처리돼 있을 때 부른다. 결과가 같으면 통과하고, 다르면 예외로 전체를 되돌린다.

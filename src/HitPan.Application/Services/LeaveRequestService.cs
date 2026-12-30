@@ -41,7 +41,9 @@ public sealed class LeaveRequestService : ILeaveRequestService
               lr.status AS Status,
               lr.created_at AS CreatedAt,
               CASE WHEN @CanSeeAll = 1 OR lr.employee_id = @ViewerEmployeeId
-                   THEN lr.reject_reason END AS RejectReason
+                   THEN lr.reject_reason END AS RejectReason,
+              (lr.status = 'pending' AND EXISTS (SELECT 1 FROM approval_documents ad
+                      WHERE ad.tenant_id = lr.tenant_id AND ad.doc_type = 'leave' AND ad.ref_id = lr.request_id AND ad.status = 'pending')) AS InApproval
             FROM leave_requests lr
             INNER JOIN employees e
               ON e.employee_id = lr.employee_id
@@ -63,7 +65,9 @@ public sealed class LeaveRequestService : ILeaveRequestService
             },
             cancellationToken: ct)).ConfigureAwait(false);
 
-        return rows.ToList();
+        var list = rows.ToList();
+        await ApprovalLinkHelper.MarkCanProcessAsync(_db, tenantId, viewerEmployeeId, list, ct).ConfigureAwait(false);
+        return list;
     }
 
     /// <summary>20261230 결함 74 — 휴가는 하루 단위로만 받는다(DC-173 K24). 옛 반차 기록은 읽기만 한다.</summary>
@@ -73,7 +77,12 @@ public sealed class LeaveRequestService : ILeaveRequestService
             throw new InvalidOperationException("반차는 신청할 수 없습니다. 휴가는 1일 단위로 신청해 주세요.");
         if (request.LeaveDays != decimal.Truncate(request.LeaveDays))
             throw new InvalidOperationException("휴가는 1일 단위로 신청합니다. 일수를 고쳐 주세요.");
+        if (request.LeaveDays > MaxDays)
+            throw new InvalidOperationException($"한 번에 {MaxDays}일까지 신청할 수 있습니다.");
     }
+
+    /// <summary>한 번에 신청할 수 있는 일수. 일수 칸이 <c>decimal(3,1)</c> 이라 99.9 까지만 담긴다.</summary>
+    public const int MaxDays = 99;
 
     public async Task<string?> GetOverRemainingNoticeAsync(string tenantId, string employeeId, string? leaveType, decimal days,
         CancellationToken ct = default)
@@ -92,6 +101,8 @@ public sealed class LeaveRequestService : ILeaveRequestService
     public async Task<string> CreateAsync(string tenantId, CreateLeaveRequest request, CancellationToken ct = default)
     {
         EnsureWholeDays(request);
+        if (request.EndDate.Date < request.StartDate.Date)
+            throw new InvalidOperationException("종료일이 시작일보다 앞입니다. 날짜를 다시 골라 주세요.");
         await EnsureOpenAsync(ct).ConfigureAwait(false);
 
         // 봉합 (2026-06-23, 5차 전수조사 LV-W-03 P2): 종전엔 request.EmployeeId 를 활성사원 검증 없이
@@ -194,6 +205,9 @@ public sealed class LeaveRequestService : ILeaveRequestService
                        ?? throw new InvalidOperationException("DbConnection 트랜잭션 사용 불가");
         try
         {
+            // 결재 순서 — 결재가 진행 중이면 대표만 여기서 처리한다. 결재 문서를 잠그고 본 뒤에 닫는다.
+            await ApprovalLinkHelper.EnsureLineOrderAsync(_db, tx, tenantId, "leave", request.RequestId, approverId, ct).ConfigureAwait(false);
+
             // 봉합 (2026-06-23, NEW-A1 양방향): 업무 화면에서 처리하면 대응 결재문서도 닫아 결재함 유령 pending 제거.
             //   20261229 결함 21 — 잠그는 차례를 「결재 문서 → 업무 문서」로 맞춰 앞으로 옮겼다. 아래가 0줄이면 함께 되돌아간다.
             await LeaveBalanceHelper.CloseLinkedApprovalAsync(_db, tx, tenantId, request.RequestId, "approved", ct, approverId).ConfigureAwait(false);
@@ -245,6 +259,9 @@ public sealed class LeaveRequestService : ILeaveRequestService
                        ?? throw new InvalidOperationException("DbConnection 트랜잭션 사용 불가");
         try
         {
+            // 결재 순서 — 결재가 진행 중이면 대표만 여기서 처리한다. 결재 문서를 잠그고 본 뒤에 닫는다.
+            await ApprovalLinkHelper.EnsureLineOrderAsync(_db, tx, tenantId, "leave", request.RequestId, approverId, ct).ConfigureAwait(false);
+
             // 봉합 (2026-06-23, NEW-A1 양방향): 업무 화면에서 처리하면 대응 결재문서도 닫아 결재함 유령 pending 제거.
             //   20261229 결함 21 — 잠그는 차례를 「결재 문서 → 업무 문서」로 맞춰 앞으로 옮겼다. 아래가 0줄이면 함께 되돌아간다.
             await LeaveBalanceHelper.CloseLinkedApprovalAsync(_db, tx, tenantId, request.RequestId, "rejected", ct, approverId, request.RejectReason).ConfigureAwait(false);

@@ -43,6 +43,16 @@ public sealed class LeaveAttendanceContractScreenTests
         else Assert.Contains(want, text);
     }
 
+    [Theory(DisplayName = "연차 신청 — 한 번에 99일까지. 화면과 서버의 한도와 글이 같다")]
+    [InlineData(99.0, true)]
+    [InlineData(100.0, false)]
+    public void 신청전_99일(double days, bool ok)
+    {
+        Assert.Equal(HitPan.Application.Services.LeaveRequestService.MaxDays, LeaveRule.MaxDays);
+        Assert.Equal(ok ? null : "한 번에 99일까지 신청할 수 있습니다.",
+            LeaveRule.Problem(new DateTime(2026, 12, 1), new DateTime(2027, 6, 1), (decimal)days));
+    }
+
     [Fact(DisplayName = "결함 72 · 74 신청 창 셋 — 날짜를 바꿀 때 제안하고, 신청할 때 다시 세지 않으며, 반차와 0.5일이 없다")]
     public void 신청창_셋()
     {

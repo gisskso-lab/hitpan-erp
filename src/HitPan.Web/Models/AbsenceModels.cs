@@ -40,6 +40,15 @@ public sealed class AbsenceModel
     public string? RejectReason { get; set; }
     public DateTime CreatedAt { get; set; }
 
+    /// <summary>대기 중인 결재 문서가 걸려 있는가(서버가 내려준다).</summary>
+    public bool InApproval { get; set; }
+    /// <summary>결재 중이어도 이 화면에서 처리할 수 있는가(서버가 내려준다).</summary>
+    public bool CanProcess { get; set; }
+    /// <summary>대기 중인 결재를 올린 사람(서버가 내려준다).</summary>
+    public string? ApprovalRequesterId { get; set; }
+    /// <summary>승인 · 반려 단추 대신 「결재 중」으로 보일 줄인가. 막는 것은 서버다.</summary>
+    public bool ShowInApproval => Status == "pending" && InApproval && !CanProcess;
+
     public int TotalDays => (EndDate.Date - StartDate.Date).Days + 1;
 
     /// <summary>기간을 사람이 읽기 좋게. 실제 복직일이 있으면 함께 보여준다.</summary>
@@ -66,11 +75,16 @@ public sealed class AbsenceModel
         _ => "Default",
     };
 
-    /// <summary>고칠 수 있는 상태인가. 승인 이후는 못 고친다.</summary>
-    public bool CanEdit => Status is "draft" or "pending" or "rejected";
+    /// <summary>고칠 수 있는 상태인가. 승인 이후와 결재 중에는 못 고친다. 막는 것은 서버다.</summary>
+    public bool CanEdit => Status is "draft" or "pending" or "rejected" && !InApproval;
     public bool CanSubmit => Status is "draft" or "rejected";
     public bool CanApprove => Status is "pending";
     public bool CanCancel => Status is "draft" or "pending" or "approved";
+    /// <summary>[취소]를 보일 줄인가. 결재 중이면 본인 것이거나 본인이 올렸거나 여기서 처리할 수 있을 때만 보인다. 막는 것은 서버다.</summary>
+    public bool ShowCancel(string? myEmployeeId)
+        => CanCancel && (!ShowInApproval || (!string.IsNullOrEmpty(myEmployeeId)
+            && (string.Equals(EmployeeId, myEmployeeId, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(ApprovalRequesterId, myEmployeeId, StringComparison.OrdinalIgnoreCase))));
     public bool CanReturn => Status is "approved" or "active";
 }
 

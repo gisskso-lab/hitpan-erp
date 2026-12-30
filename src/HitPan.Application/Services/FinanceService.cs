@@ -401,7 +401,8 @@ public class FinanceService : IFinanceService
         => await GetExpensesAsync(tenantId, from, to, 500, ct);
 
     // 헌법 #19·#25 정합 — limit 기본 500으로 제한 (5/26 진범 #4·#7: 27,640건 폭탄 봉합)
-    public async Task<List<ExpenseDto>> GetExpensesAsync(string tenantId, DateTime? from, DateTime? to, int limit, CancellationToken ct = default)
+    public async Task<List<ExpenseDto>> GetExpensesAsync(string tenantId, DateTime? from, DateTime? to, int limit, CancellationToken ct = default,
+        string? viewerEmployeeId = null)
     {
         await EnsureOpenAsync(ct);
 
@@ -443,8 +444,10 @@ public class FinanceService : IFinanceService
 
         var sql = $"({sql1}) UNION ALL ({sql2}) ORDER BY ExpenseDate DESC LIMIT @Limit";
 
-        return (await _db.QueryAsync<ExpenseDto>(new CommandDefinition(
+        var rows = (await _db.QueryAsync<ExpenseDto>(new CommandDefinition(
             sql, new { TenantId = tenantId, From = from, To = to, Limit = limit }, cancellationToken: ct))).ToList();
+        await ApprovalLinkHelper.MarkCanProcessAsync(_db, tenantId, viewerEmployeeId, rows, ct);
+        return rows;
     }
 
     public async Task<string> CreateExpenseAsync(CreateExpenseRequest req, string tenantId, string userId, CancellationToken ct = default)
@@ -517,10 +520,7 @@ public class FinanceService : IFinanceService
         {
             // 경비 결재 순서 — 결재가 진행 중이면 대표만 여기서 처리한다. 다른 분은 결재관리에서 결재선대로 한다.
             //   결재 문서를 잠그고 본 뒤에 닫는다. 승인 · 반려 모두 같다. 결재 문서가 없으면 앞과 같다.
-            if (await ApprovalLinkHelper.GetStateAsync(_db, tx, tenantId, "expense", expenseId, ct) == ApprovalLinkState.Pending
-                && (string.IsNullOrWhiteSpace(actorEmployeeId)
-                    || !await ExpenseApproverGuard.IsOwnerEmployeeAsync(_db, tx, tenantId, actorEmployeeId, ct)))
-                throw new InvalidOperationException(ExpenseApproverGuard.InApprovalMessage);
+            await ApprovalLinkHelper.EnsureLineOrderAsync(_db, tx, tenantId, "expense", expenseId, actorEmployeeId, ct);
 
             await ApprovalLinkHelper.CloseLinkedAsync(_db, tx, tenantId, "expense", expenseId, action,
                 actorEmployeeId, actorName, reason, includeApproved: false, ct);

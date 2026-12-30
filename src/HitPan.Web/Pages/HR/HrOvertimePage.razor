@@ -62,8 +62,18 @@
                       휴직 화면(AbsencePage)은 처음부터 _isAdmin 으로 걸렀다 — 같은 기준으로 맞춘다. *@
                 @if (_isAdmin && context.Status == "pending")
                 {
-                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Success" OnClick="@(() => ProcessAsync(context, "approved"))">승인</MudButton>
-                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error" OnClick="@(() => ProcessAsync(context, "rejected"))">반려</MudButton>
+                    @* 결재 순서 — 결재가 진행 중이면 결재관리에서 결재선대로 처리한다. *@
+                    if (context.ShowInApproval)
+                    {
+                        <MudTooltip Text="결재관리에서 결재선대로 처리합니다">
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Info">결재 중</MudChip>
+                        </MudTooltip>
+                    }
+                    else
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Success" OnClick="@(() => ProcessAsync(context, "approved"))">승인</MudButton>
+                        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error" OnClick="@(() => ProcessAsync(context, "rejected"))">반려</MudButton>
+                    }
                 }
             </MudTd>
         </RowTemplate>

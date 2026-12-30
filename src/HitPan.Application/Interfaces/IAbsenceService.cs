@@ -15,14 +15,15 @@ public interface IAbsenceService
 {
     /// <summary>휴직 목록. 관리자는 전원, 일반 직원은 본인 것만.</summary>
     Task<List<AbsenceDto>> GetListAsync(string tenantId, string? employeeId, string? status,
-        DateTime? from, DateTime? to, CancellationToken ct = default);
+        DateTime? from, DateTime? to, CancellationToken ct = default, string? viewerEmployeeId = null);
 
     /// <summary>휴직 한 건.</summary>
     Task<AbsenceDto?> GetAsync(string tenantId, string absenceId, CancellationToken ct = default);
 
     /// <summary>휴직 저장(신규·수정). <paramref name="request"/> 의 Submit 이 true 면 결재까지 올린다.</summary>
+    /// <exception cref="UnauthorizedAccessException">고칠 수 있는 사람이 아니다.</exception>
     Task<SaveAbsenceResult> SaveAsync(string tenantId, string actorId, string actorName,
-        SaveAbsenceRequest request, CancellationToken ct = default);
+        SaveAbsenceRequest request, CancellationToken ct = default, bool isAdmin = false);
 
     /// <summary>결재에 올린다.</summary>
     Task<SaveAbsenceResult> SubmitAsync(string tenantId, string actorId, string actorName,
