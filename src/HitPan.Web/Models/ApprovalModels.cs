@@ -57,6 +57,14 @@ public class ApprovalLineItemModel
 
     /// <summary>위임결재자를 비운다. 기간도 함께 비워야 다음 위임에 옛 날짜가 따라가지 않는다(20261230 결함 28).</summary>
     public void ClearDelegate() => (DelegateId, DelegateName, DelegateStart, DelegateEnd) = (null, null, null, null);
+
+    /// <summary>결재 순서가 1번부터 이어지지 않는가(결함 24). 예전에 결재자가 퇴사한 회사에 남아 있을 수 있다.</summary>
+    public static bool OrderBroken(IReadOnlyList<ApprovalLineItemModel> lines) => lines.Where((line, i) => line.SeqNo != i + 1).Any();
+
+    public static void Renumber(IReadOnlyList<ApprovalLineItemModel> lines)
+    {
+        for (var i = 0; i < lines.Count; i++) lines[i].SeqNo = i + 1;
+    }
 }
 
 // ── 결재 문서 ──

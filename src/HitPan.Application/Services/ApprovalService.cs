@@ -453,8 +453,11 @@ public class ApprovalService : IApprovalService
                 "UPDATE approval_doc_lines SET is_active = 0 WHERE tenant_id = @TenantId AND doc_type = @DocType",
                 new { TenantId = tenantId, DocType = request.DocType }, transaction: tx, cancellationToken: ct));
 
-            foreach (var line in request.Lines)
+            // 결함 24 — 결재는 1번부터 시작한다. 보낸 번호가 비었거나 건너뛰었어도 순서대로 1번부터 다시 매긴다.
+            var seqNo = 0;
+            foreach (var line in request.Lines.OrderBy(l => l.SeqNo))
             {
+                seqNo++;
                 // 20261230 결함 28 — 위임결재자를 비웠으면 이름과 기간도 비운다.
                 var delegated = !string.IsNullOrWhiteSpace(line.DelegateId);
                 await _db.ExecuteAsync(new CommandDefinition(
@@ -470,7 +473,7 @@ public class ApprovalService : IApprovalService
                     {
                         TenantId = tenantId,
                         DocType = request.DocType,
-                        line.SeqNo,
+                        SeqNo = seqNo,
                         line.ApproverId,
                         line.ApproverName,
                         line.RoleLabel,
