@@ -104,6 +104,18 @@ internal static class ApprovalContentReader
                 }
                 break;
 
+            case AttendanceClosingService.DocType:
+                if (await db.ExecuteScalarAsync<string?>(Cmd(
+                        "SELECT close_month FROM attendance_closing WHERE tenant_id = @T AND closing_id = @Id")).ConfigureAwait(false) is { } month)
+                {
+                    var first = AttendanceClosingService.ParseMonth(month);
+                    var (late, absent) = await AttendanceClosingService.CountMarksAsync(db, tenantId, first, ct).ConfigureAwait(false);
+                    Add("마감할 달", AttendanceClosingService.MonthLabel(first));
+                    Add("지각", $"{late}건");
+                    Add("결근", $"{absent}건");
+                }
+                break;
+
             default:
                 if (docType.StartsWith("report_", StringComparison.Ordinal)
                     && await db.QueryFirstOrDefaultAsync<ReportRow>(Cmd("""

@@ -64,6 +64,8 @@ public class ApprovalService : IApprovalService
     //     때문에 자동으로 정의하지 말것". 대표이사가 결재하는 회사도, 관리이사가 하는 회사도
     //     있다. 누가 결재하는지는 고객이 결재선 설정에서 정한다(헌법 #11).
     ["payslip"]          = "급여명세서",
+    // 20261230 결함 69 — 근태 월마감. 결재선의 마지막 결재에서 마감된다.
+    ["attendance_closing"] = "근태 마감",
     // 작(2026-08-21) P0 봉합: 휴직(absence) 이 여기 없어서 결재가 구조적으로 불가능했다.
         // 🔴 AbsenceService 는 처음부터 "absence" 로 상신을 불렀는데, 설정 행은 이 사전을
         //    순회해(GetSettingsAsync) 만들어지므로 화면에 "휴직" 행이 아예 뜨지 않았다
@@ -1071,6 +1073,14 @@ public class ApprovalService : IApprovalService
             //    급여 명세는 고객이 직접 넣는다.
             //
             // ⚠️ status='pending' 가드로 멱등 — 화면 자체 승인이 먼저 처리했으면 0행이라 무해하다.
+            // 20261230 결함 69 — 근태 마감. 반려는 바로, 승인은 마지막 결재에서만 반영한다.
+            if (doc.DocType == AttendanceClosingService.DocType && !string.IsNullOrEmpty(doc.RefId)
+                && (request.Action == "rejected" || doc.CurrentSeq >= doc.TotalLines))
+            {
+                sourceAffected = await AttendanceClosingService.ApplyDecisionAsync(
+                    _db, tx, tenantId, doc.RefId, request.Action, employeeId, request.Comment, ct);
+            }
+
             if (doc.DocType == "overtime" && !string.IsNullOrEmpty(doc.RefId))
             {
                 if (request.Action == "rejected")

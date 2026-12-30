@@ -61,6 +61,47 @@ public sealed partial class LeaveAttendanceContractDbGateTests
         Assert.Equal(2, (await Hr(db).GetAttendanceAsync(a.T, null, null, null, true, null)).Count);
     }
 
+    [Fact(DisplayName = "결함 70 표시가 먼저 들어가고 출근이 뒤따르는 겹침 — 줄 하나에 표시와 출근 시각이 다 남는다")]
+    public async Task 표시가_먼저인_겹침()
+    {
+        await using var db = await OpenAsync(nameof(표시가_먼저인_겹침));
+        if (db is null) return;
+        await using var marking = (await OpenAsync(nameof(표시가_먼저인_겹침)))!;
+        await using var arriving = (await OpenAsync(nameof(표시가_먼저인_겹침)))!;
+        var a = await NewCompanyAsync(db, "가나상사");
+        // 표시는 줄을 만든 뒤 그 달의 마감 줄을 본다. 마감 줄을 붙들어 두면 표시 거래가 줄을 만든 채 멈춘다.
+        await db.ExecuteAsync("""
+            INSERT INTO attendance_closing (closing_id, tenant_id, close_month, status, requested_by, requested_at)
+            VALUES (UUID(), @T, @Month, 'pending', @Emp, NOW(6))
+            """, new { a.T, a.Emp, Month = DateTime.Today.ToString("yyyyMM") });
+        await using var hold = await db.BeginTransactionAsync();
+        await db.ExecuteAsync("SELECT status FROM attendance_closing WHERE tenant_id = @T FOR UPDATE", new { a.T }, hold);
+
+        var mark = Task.Run(() => Hr(marking).MarkAttendanceAsync(a.T, a.User, Mark(a, "absent")));
+        await WaitForWaitersAsync(1);
+        var arrive = Task.Run(() => Hr(arriving).CheckInAsync(a.T, a.Emp, new CheckInOutRequest()));
+        await WaitForWaitersAsync(2);
+        Assert.False(mark.IsCompleted || arrive.IsCompleted);
+        await hold.CommitAsync();
+
+        Assert.Equal(EditCheckOutOutcome.Saved, (await mark).Outcome);
+        var id = await arrive;
+        var row = Assert.Single(await Hr(db).GetAttendanceAsync(a.T, null, null, null, true, null));
+        Assert.Equal((id, "absent"), (row.AttendanceId, row.Status));
+        Assert.NotNull(row.CheckIn);
+        Assert.Single((await Hr(db).GetCheckOutHistoryAsync(a.T, id))!);
+
+        async Task WaitForWaitersAsync(int want)
+        {
+            for (var i = 0; i < 100; i++)
+            {
+                if (await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM information_schema.INNODB_TRX WHERE trx_state = 'LOCK WAIT'", transaction: hold) >= want) return;
+                await Task.Delay(100);
+            }
+            Assert.Fail($"기다리는 거래가 {want}개가 되지 않았습니다.");
+        }
+    }
+
     [Fact(DisplayName = "결함 70 앞날 · 사유 없음 · 모르는 표시 · 다른 회사 직원은 거절하고 줄도 이력도 0")]
     public async Task 잘못된_표시는_거절()
     {

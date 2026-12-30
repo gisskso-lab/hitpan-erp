@@ -226,6 +226,7 @@ builder.Services.AddScoped<ICollectionService, CollectionService>();
 builder.Services.AddScoped<IMonthlyClosingService, MonthlyClosingService>();
 builder.Services.AddScoped<IFinanceService, FinanceService>();
 builder.Services.AddScoped<IHrService, HrService>();
+builder.Services.AddScoped<IAttendanceClosingService, AttendanceClosingService>();
 // AI 챗봇 (Phase A: FAQ/KB 매칭 + 대화 이력 축적)
 //   신규(2026-06-19): KB 매칭 실패 시 외부 도우미 직통 호출 + 정체성 System Prompt.
 //   - 정체성 .md 는 앱 시작 1회 로드 캐싱 (Singleton). IChatbotSystemPrompt 경계로 ChatbotService 에 주입.

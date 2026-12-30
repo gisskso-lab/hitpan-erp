@@ -72,6 +72,7 @@ TRUNCATE TABLE approval_history;
 -- 직원·인사 영역
 TRUNCATE TABLE employees;
 TRUNCATE TABLE attendance;
+TRUNCATE TABLE attendance_closing;
 TRUNCATE TABLE overtime;
 TRUNCATE TABLE leave_requests;
 TRUNCATE TABLE labor_contracts;

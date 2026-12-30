@@ -136,6 +136,39 @@ public sealed class HrClientService(HttpClient http)
         }
     }
 
+    // ── 20261230 결함 69 — 근태 월마감 ──
+
+    /// <summary>그 달의 마감 상태. 못 받으면 null(「마감 전」과 다르다).</summary>
+    public async Task<AttendanceClosingModel?> GetAttendanceClosingAsync(string month, CancellationToken ct = default)
+    {
+        try { return await http.GetFromJsonAsync<AttendanceClosingModel>($"api/hr/attendance/closing?month={month}", ct); }
+        catch (Exception ex) { LogFailure(nameof(GetAttendanceClosingAsync), ex); return null; }
+    }
+
+    /// <summary>마감 올리기. 누가 승인하면 마감되는지까지 서버가 준 글을 돌려준다.</summary>
+    public Task<(bool Ok, string Message)> SubmitAttendanceClosingAsync(string month, CancellationToken ct = default)
+        => PostClosingAsync("api/hr/attendance/closing", new { month }, ct);
+
+    /// <summary>마감 승인 · 반려(대표만).</summary>
+    public Task<(bool Ok, string Message)> DecideAttendanceClosingAsync(string month, string action, string? reason, CancellationToken ct = default)
+        => PostClosingAsync("api/hr/attendance/closing/decide", new { month, action, reason }, ct);
+
+    private async Task<(bool Ok, string Message)> PostClosingAsync(string url, object body, CancellationToken ct)
+    {
+        try
+        {
+            using var r = await http.PostAsJsonAsync(url, body, ct);
+            if (r.StatusCode == System.Net.HttpStatusCode.Forbidden)
+                return (false, "권한이 없습니다. 관리자에게 [근태 대리입력] 수정 권한을 요청해 주세요.");
+            return (r.IsSuccessStatusCode, await ReadMessageAsync(r, ct) ?? (r.IsSuccessStatusCode ? "처리했습니다." : "처리하지 못했습니다. 잠시 뒤 다시 해 주세요."));
+        }
+        catch (Exception ex)
+        {
+            LogFailure(nameof(PostClosingAsync), ex);
+            return (false, "서버에 연결하지 못했습니다.");
+        }
+    }
+
     /// <summary>지각 · 결근 표시를 바꾼다. 됐을 때와 안 됐을 때 모두 서버가 준 글을 돌려준다(20261230 결함 70).</summary>
     public async Task<(bool Ok, string Message)> MarkAttendanceAsync(string employeeId, DateTime workDate, string status, string reason, CancellationToken ct = default)
     {
