@@ -132,6 +132,39 @@ public sealed class DocumentSendHistoryGateDbTests : IClassFixture<LegacyBalance
         Assert.DoesNotContain("GATEPARTNER98", TextOf(cross.Bytes), StringComparison.Ordinal);
     }
 
+    [Theory(DisplayName = "문서 내보내기 권한 정리 — 발행한 계산서가 있는지를 진짜 표로 본다(없음 · 취소됨 · 반품의 마이너스 · 다른 회사 것은 발행한 것이 아니다)")]
+    [InlineData("none", 403)]
+    [InlineData("canceled", 403)]
+    [InlineData("sales_return", 403)]
+    [InlineData("other_company", 403)]
+    [InlineData("issued", 200)]
+    public async Task Preview_InvoiceNeedsDeliveryViewUntilIssued(string kind, int want)
+    {
+        await using var db = await OpenAsync(nameof(Preview_InvoiceNeedsDeliveryViewUntilIssued));
+        if (db is null) return;
+        var (partner, delivery) = (Guid.NewGuid().ToString(), Guid.NewGuid().ToString());
+        await db.ExecuteAsync("""
+            INSERT INTO partners (partner_id, tenant_id, partner_code, partner_name, partner_type, is_active, created_at, updated_at)
+            VALUES (@P, @T, 'GDOCP', 'GATEBUYER', 'customer', 1, NOW(6), NOW(6));
+            INSERT INTO sales_deliveries (delivery_id, tenant_id, delivery_no, partner_id, delivery_date, source_type, status, total_amount, vat_amount, created_at, updated_at)
+            VALUES (@D, @T, 'GATEDLV1', @P, '2026-12-30', 'direct', 'confirmed', 1000, 100, NOW(6), NOW(6));
+            """, new { P = partner, T, D = delivery });
+        if (kind != "none")
+            await db.ExecuteAsync("""
+                INSERT INTO tax_invoices (invoice_id, tenant_id, delivery_id, invoice_no, issued_at, issued_by, amount_total, vat_total, status, source_type, source_id)
+                VALUES (UUID(), @Owner, @D, 'GATEINV1', '2026-12-30', 'u', 1000, 100, @Status, @Source, NULL)
+                """, new { Owner = kind == "other_company" ? Guid.NewGuid().ToString() : T, D = delivery, Status = kind == "canceled" ? "canceled" : "issued", Source = kind == "sales_return" ? "sales_return" : null });
+        await GrantAsync(db, "u-tax", "TAX_INVOICE", view: true, export: true);
+        await GrantAsync(db, "u-both", "TAX_INVOICE", view: true, export: true);
+        await GrantAsync(db, "u-both", "DELIVERY", view: true);
+
+        using var host = await StartAsync(db);
+        using var client = host.GetTestClient();
+        var url = $"/api/email/preview-pdf?documentType=tax_invoice&documentId={delivery}";
+        Assert.Equal(want, (await GetAsync(client, url, "u-tax")).Status);
+        foreach (var user in new[] { "u-both", "owner" }) Assert.Equal(200, (await GetAsync(client, url, user)).Status);
+    }
+
     // ── 도우미 ──────────────────────────────────────────────────────
 
     private async Task<MySqlConnection?> OpenAsync(string gate)

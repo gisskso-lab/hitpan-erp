@@ -1,6 +1,7 @@
 using System.Data;
 using Dapper;
 using HitPan.Application.Common;
+using HitPan.Application.Services;
 using MySqlConnector;
 
 namespace HitPan.API.Services.Cooltime;
@@ -493,7 +494,7 @@ public sealed class CooltimeEngine
         // 붙일 행: 퇴근 빈칸 · 출근이 A 이전이고 A 의 24시간 이내 · 가장 최근 1줄(자정 넘김 = 출근한 날 행).
         //   이미 퇴근이 있는 행은 고르지 않는다(C-3 — 사람이 만든 기록을 자동이 덮지 않는다).
         var open = await _db.QueryFirstOrDefaultAsync<OpenAttendanceRow>(new CommandDefinition(
-            @"SELECT attendance_id AS AttendanceId, check_in AS CheckIn
+            @"SELECT attendance_id AS AttendanceId, check_in AS CheckIn, work_date AS WorkDate, check_out_source AS Source
                 FROM attendance
                WHERE tenant_id = @TenantId AND employee_id = @EmployeeId
                  AND check_out IS NULL AND check_in IS NOT NULL
@@ -525,6 +526,8 @@ public sealed class CooltimeEngine
                WHERE attendance_id = @Id AND tenant_id = @TenantId AND check_out IS NULL",
             new { CheckOut = leaveAt, Hours = WorkHours(open.CheckIn, leaveAt), Id = open.AttendanceId, TenantId = tenantId },
             transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+        await AttendanceClosingService.RecordAutoCheckOutAsync(
+            _db, tx, tenantId, open.AttendanceId, open.WorkDate, open.Source, leaveAt, ct).ConfigureAwait(false);   // 근태 월마감 뒤면 이력
         return (CooltimeAttendanceOutcome.WroteRegularLeave, employeeId, open.AttendanceId, leaveAt);
     }
 
@@ -632,6 +635,8 @@ public sealed class CooltimeEngine
     {
         public string AttendanceId { get; set; } = string.Empty;
         public DateTime CheckIn { get; set; }
+        public DateTime WorkDate { get; set; }
+        public string? Source { get; set; }
     }
 
     private sealed class StateRow

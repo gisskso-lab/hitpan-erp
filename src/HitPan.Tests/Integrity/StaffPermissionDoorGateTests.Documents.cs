@@ -1,3 +1,4 @@
+using System.Data;
 using System.Net;
 using System.Net.Http.Json;
 using System.Runtime.CompilerServices;
@@ -68,7 +69,7 @@ public sealed partial class StaffPermissionDoorGateTests
         public void Release(ControllerContext context, object controller) { }
     }
 
-    private static async Task<IHost> StartDocumentHostAsync(IPermissionService? permission = null) => await new HostBuilder()
+    private static async Task<IHost> StartDocumentHostAsync(IPermissionService? permission = null, IDbConnection? db = null) => await new HostBuilder()
         .ConfigureWebHost(web =>
         {
             web.UseTestServer();
@@ -89,6 +90,7 @@ public sealed partial class StaffPermissionDoorGateTests
                 services.AddScoped<CurrentTenant>();
                 services.AddScoped<ICurrentTenant>(sp => sp.GetRequiredService<CurrentTenant>());
                 services.AddSingleton(permission ?? PermissionTable().Object);
+                services.AddSingleton(db ?? InvoiceDb(issued: true)); // 따로 적지 않으면 발행한 계산서가 있는 문서로 본다
             });
             web.Configure(app =>
             {
@@ -371,6 +373,87 @@ public sealed partial class StaffPermissionDoorGateTests
         var body = System.Text.Json.JsonSerializer.Serialize(new { message = denied });
         Assert.Equal(denied, (await new EmailClientService(Answer(HttpStatusCode.Forbidden, body)).SendDocumentAsync(new())).Error);
         Assert.Equal(denied, (await new FaxClientService(Answer(HttpStatusCode.Forbidden, body)).SendDocumentAsync(new())).Error);
+    }
+
+    [Theory(DisplayName = "문서 내보내기 권한 정리 — 메일 · 팩스 보내기가 끊기면 내려받기와 같은 우리말 글이 보인다")]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task 보내기가_끊기면_우리말(int kind)
+    {
+        HttpClient Cut() => new(new CutLine(kind)) { BaseAddress = new Uri("http://gate.local/") };
+        var expected = HitPan.Web.Services.ApiErrorText.ServerUnreachableText;
+        var mail = await new EmailClientService(Cut()).SendDocumentAsync(new());
+        var fax = await new FaxClientService(Cut()).SendDocumentAsync(new());
+        Assert.Equal((false, expected), (mail.Success, mail.Error));
+        Assert.Equal((false, expected), (fax.Success, fax.Error));
+        Assert.Equal((null, expected), await DocumentDownloadLink.GetAsync(Cut(), "delivery", "d1", "pdf"));
+    }
+
+    private sealed class CutLine(int kind) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+            throw (kind == 0 ? new HttpRequestException("TypeError: Failed to fetch") : new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout"));
+    }
+
+    // ── 문서 내보내기 권한 정리 — 발행한 계산서가 없는 거래명세서 ──
+
+    /// <summary>「이 거래명세서로 발행한 계산서가 있나」에만 답하는 가짜 연결.</summary>
+    private static ApprovalLinkOrderTests.ScriptDb InvoiceDb(bool issued) => new(sql =>
+    {
+        if (!sql.Contains("FROM tax_invoices", StringComparison.Ordinal)) throw new InvalidOperationException("시험 — 뜻밖의 읽기");
+        var t = new DataTable { Columns = { { "n", typeof(int) } } };
+        if (issued) t.Rows.Add(1);
+        return t;
+    });
+
+    [Theory(DisplayName = "문서 내보내기 권한 정리 🔴 발행한 계산서가 없으면 「거래명세서」 조회도 함께 보고, 있으면 「세금계산서」만 본다(다섯 문이 같다)")]
+    [InlineData("tax-invoice")]
+    [InlineData("tax_invoice")]
+    [InlineData("invoice-exempt")]
+    [InlineData("invoice_exempt")]
+    public async Task 발행_전_계산서(string type)
+    {
+        var tax = Only("TAX_INVOICE:view", "TAX_INVOICE:export");
+        var both = Only("TAX_INVOICE:view", "TAX_INVOICE:export", "DELIVERY:view");
+        var wrong = new List<string>();
+        foreach (var issued in new[] { true, false })
+        {
+            var db = InvoiceDb(issued);
+            using var host = await StartDocumentHostAsync(db: db);
+            using var client = host.GetTestClient();
+            foreach (var door in SendDoors)
+                foreach (var (user, want) in new[]
+                {
+                    ("owner", DoorPassedStatus), ("full", DoorPassedStatus), (both, DoorPassedStatus), (tax, issued ? DoorPassedStatus : 403),
+                    (Only("TAX_INVOICE:view", "TAX_INVOICE:export", "DELIVERY:export"), issued ? DoorPassedStatus : 403),
+                    (Only("DELIVERY:view", "DELIVERY:export"), 403), (Only("TAX_INVOICE:view", "DELIVERY:view", "DELIVERY:export"), 403)
+                })
+                {
+                    db.AskedDeliveries.Clear();
+                    var (got, body) = await ExportAsync(client, door, type, user, id: "no-7", query: "id=other&documentId=other&deliveryId=other");
+                    if (got != want) wrong.Add($"발행 {issued} · {door} · {user} → {got} (기대 {want})");
+                    if (user == tax && !db.AskedDeliveries.SequenceEqual(new[] { "no-7" })) wrong.Add($"발행 {issued} · {door} — 받은 번호로 보지 않았다: {string.Join(',', db.AskedDeliveries)}");
+                    if (user == tax && want == 403 && got == 403)
+                        Assert.Equal("발행한 계산서가 없는 문서입니다. 대표님께 「권한 설정」에서 「거래명세서」의 조회도 켜 달라고 말씀해 주세요.", MessageOf(body));
+                }
+        }
+
+        Assert.True(wrong.Count == 0, $"{type} 틀린 칸 {wrong.Count}:\n" + string.Join("\n", wrong));
+    }
+
+    [Fact(DisplayName = "문서 내보내기 권한 정리 🔴 발행했는지 확인하지 못하면 열지 않는다 · 다른 문서는 발행 여부를 묻지 않는다")]
+    public async Task 발행_여부를_못_읽으면_닫힘()
+    {
+        var broken = new ApprovalLinkOrderTests.ScriptDb(_ => throw new InvalidOperationException("시험"));
+        using var host = await StartDocumentHostAsync(db: broken);
+        using var client = host.GetTestClient();
+        foreach (var door in SendDoors)
+        {
+            var (status, body) = await ExportAsync(client, door, "tax_invoice", Only("TAX_INVOICE:view", "TAX_INVOICE:export"));
+            Assert.Equal(403, status);
+            Assert.Contains("확인하지 못했습니다", MessageOf(body), StringComparison.Ordinal);
+            Assert.Equal(DoorPassedStatus, (await ExportAsync(client, door, "quotation", Only("QUOTATION:view", "QUOTATION:export"))).Status);
+        }
     }
 
     private static HttpClient Answer(HttpStatusCode status, string body) => new(new FixedAnswer(status, body)) { BaseAddress = new Uri("http://gate.local/") };

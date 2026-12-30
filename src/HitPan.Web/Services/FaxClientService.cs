@@ -38,7 +38,11 @@ public sealed class FaxClientService(HttpClient http)
                 return new SendFaxResultModel { Success = false, Error = ApiErrorText.Extract(await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false), (int)res.StatusCode) };
             return await res.Content.ReadFromJsonAsync<SendFaxResultModel>(cancellationToken: ct).ConfigureAwait(false) ?? new();
         }
-        catch (Exception ex) { return new SendFaxResultModel { Success = false, Error = ex.Message }; }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[Fax.SendDocument] {ex.Message}");
+            return new SendFaxResultModel { Success = false, Error = ApiErrorText.ServerUnreachableText }; // 내려받기와 같은 글
+        }
     }
 
     public async Task<List<FaxHistoryModel>> GetHistoryAsync(string? documentType = null, int limit = 100, CancellationToken ct = default)

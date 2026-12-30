@@ -26,6 +26,7 @@ public sealed partial class ApprovalLinkDbTests
         {
             var w = await NewWorldAsync(db, AttendanceClosingService.DocType);
             var last = ownerIsLast ? w.Owner : w.Other;
+            var sender = ownerIsLast ? w.Other : w.Emp;   // 올린 사람은 자기 것을 승인하지 못한다
             await db.ExecuteAsync("UPDATE approval_doc_lines SET approver_id = @Last WHERE tenant_id = @T AND seq_no = 2", new { w.T, Last = last });
             await AttendanceRowAsync(db, w, LastMonth, "late");
             await AttendanceRowAsync(db, w, LastMonth.AddDays(1), "absent");
@@ -33,7 +34,7 @@ public sealed partial class ApprovalLinkDbTests
             await AttendanceRowAsync(db, w, LastMonth.AddDays(-1), "late");
             Assert.Equal(("open", 1, 1), await SeenAsync(w.Other));
 
-            Assert.Contains("결재에 올렸습니다", await Closing(db).SubmitAsync(w.T, Ym(LastMonth), w.Other));
+            Assert.Contains("결재에 올렸습니다", await Closing(db).SubmitAsync(w.T, Ym(LastMonth), sender));
             var closingId = (await db.ExecuteScalarAsync<string>("SELECT closing_id FROM attendance_closing WHERE tenant_id = @T", new { w.T }))!;
             var approvalId = await ApprovalIdAsync(db, w, AttendanceClosingService.DocType, closingId);
             var doc = (await Approval(db).GetPendingAsync(w.T, w.Boss)).Single();
@@ -41,7 +42,7 @@ public sealed partial class ApprovalLinkDbTests
             Assert.Equal($"{LastMonth.Year}년 {LastMonth.Month}월 근태 마감 (지각 1건 · 결근 1건)", doc.Title);
             Assert.Equal(new[] { $"마감할 달={LastMonth.Year}년 {LastMonth.Month}월", "지각=1건", "결근=1건" },
                 (await ApprovalContentReader.ReadAsync(db, w.T, doc.DocType, closingId, default)).Select(c => $"{c.Name}={c.Value}"));
-            Assert.Contains("이미 올린", (await Assert.ThrowsAsync<InvalidOperationException>(() => Closing(db).SubmitAsync(w.T, Ym(LastMonth), w.Other))).Message);
+            Assert.Contains("이미 올린", (await Assert.ThrowsAsync<InvalidOperationException>(() => Closing(db).SubmitAsync(w.T, Ym(LastMonth), sender))).Message);
 
             await ProcessAsync(db, w, approvalId, w.Boss, "approved");
             Assert.Equal("pending", (await SeenAsync(w.Other)).Status);
@@ -49,7 +50,7 @@ public sealed partial class ApprovalLinkDbTests
             await ProcessAsync(db, w, approvalId, last, "approved");
             var seen = await Closing(db).GetAsync(w.T, Ym(LastMonth), w.Other);
             Assert.Equal(("closed", ownerIsLast ? "대표" : "다른직원", false, false), (seen.Status, seen.DecidedByName, seen.InApproval, seen.CanProcess));
-            Assert.Contains("이미 마감", (await Assert.ThrowsAsync<InvalidOperationException>(() => Closing(db).SubmitAsync(w.T, Ym(LastMonth), w.Other))).Message);
+            Assert.Contains("이미 마감", (await Assert.ThrowsAsync<InvalidOperationException>(() => Closing(db).SubmitAsync(w.T, Ym(LastMonth), sender))).Message);
 
             async Task<(string Status, int, int)> SeenAsync(string who)
             {

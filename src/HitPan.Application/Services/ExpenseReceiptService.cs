@@ -117,7 +117,7 @@ public sealed class ExpenseReceiptService : IExpenseReceiptService
     {
         var row = await db.QueryFirstOrDefaultAsync<(string? Source, string? EmployeeId)>(new CommandDefinition(
             """
-            SELECT r.source AS Source, COALESCE(h.employee_id, e.employee_id) AS EmployeeId
+            SELECT r.source AS Source, COALESCE(h.employee_id, e.created_by, e.employee_id) AS EmployeeId
               FROM expense_receipts r
               LEFT JOIN hr_expense_requests h ON r.source = 'hr' AND h.tenant_id = r.tenant_id AND h.request_id = r.expense_id
               LEFT JOIN expenses e ON r.source = 'acc' AND e.tenant_id = r.tenant_id AND e.expense_id = r.expense_id
@@ -127,7 +127,7 @@ public sealed class ExpenseReceiptService : IExpenseReceiptService
         return row.Source is not null && await CanViewAsync(db, tenantId, expenseId, row.EmployeeId, viewerEmployeeId, ct) ? row.Source : null;
     }
 
-    /// <summary>신청한 본인, 그 결재 문서의 결재자(기간 안 위임자 · 이미 결재한 사람), 대표. 「회계」 조회는 부르는 쪽이 따로 본다.</summary>
+    /// <summary>신청 · 등록한 본인, 그 결재 문서의 결재자(기간 안 위임자 · 이미 결재한 사람), 대신 결재할 수 있는 직원, 대표. 「회계」 조회는 부르는 쪽이 따로 본다.</summary>
     private static async Task<bool> CanViewAsync(
         IDbConnection db, string tenantId, string expenseId, string? expenseEmployeeId, string? viewer, CancellationToken ct)
     {
@@ -145,29 +145,46 @@ public sealed class ExpenseReceiptService : IExpenseReceiptService
                                        OR (al.delegate_id = @Viewer AND CURDATE() BETWEEN al.delegate_start AND al.delegate_end))))
             """,
             new { TenantId = tenantId, Id = expenseId, Viewer = viewer }, cancellationToken: ct));
-        return approver > 0 || await ExpenseApproverGuard.IsOwnerEmployeeAsync(db, null, tenantId, viewer, ct);
+        if (approver > 0 || await ExpenseApproverGuard.IsOwnerEmployeeAsync(db, null, tenantId, viewer, ct)) return true;
+
+        // 대신 결재할 수 있는 직원은 결재 상세가 열리는 문서의 것만 본다(ApprovalService.CanViewAsync 와 같은 조건 — 마지막 자리는 대표만).
+        return await db.ExecuteScalarAsync<int>(new CommandDefinition(
+                "SELECT COUNT(*) FROM approval_documents WHERE tenant_id = @TenantId AND doc_type = 'expense' AND ref_id = @Id AND status = 'pending' AND current_seq < total_lines",
+                new { TenantId = tenantId, Id = expenseId }, cancellationToken: ct)) > 0
+            && await ApprovalService.HasOverridePermissionAsync(db, tenantId, viewer, ct);
     }
 
-    /// <summary>올리고 바꾸고 지우는 것은 「대기」일 때만. 직원 신청은 본인만, 회계 경비는 「회계」 수정 권한만.</summary>
+    /// <summary>
+    /// 올리고 바꾸고 지우는 것은 「대기」이고 아직 아무도 승인하지 않았을 때만. 직원 신청은 본인만, 회계 경비는 등록한 본인과 「회계」 수정 권한.
+    /// </summary>
+    /// <remarks>
+    /// 결재 문서를 먼저 잠그고 경비를 잠근다(다른 길과 같은 차례). 앞 결재자가 본 영수증이 바뀌면 안 되기 때문이다.
+    /// 결재를 다시 올리면 차례가 처음으로 돌아가 다시 열린다.
+    /// </remarks>
     private async Task EnsureCanChangeAsync(
         IDbTransaction tx, string tenantId, string source, string expenseId, ExpenseReceiptActor actor, CancellationToken ct)
     {
+        var approval = await _db.QueryFirstOrDefaultAsync<(string? Status, int Seq)>(new CommandDefinition(
+            "SELECT status AS Status, current_seq AS Seq FROM approval_documents WHERE tenant_id = @TenantId AND doc_type = 'expense' AND ref_id = @Id FOR UPDATE",
+            new { TenantId = tenantId, Id = expenseId }, tx, cancellationToken: ct));
         var expense = await FindExpenseAsync(tx, tenantId, source, expenseId, ct);
-        var allowed = source == Hr
-            ? !string.IsNullOrWhiteSpace(actor.EmployeeId) && string.Equals(expense.EmployeeId, actor.EmployeeId, StringComparison.OrdinalIgnoreCase)
-            : actor.CanUpdateAccounting;
+        var mine = !string.IsNullOrWhiteSpace(actor.EmployeeId) && actor.EmployeeId != "unknown"
+            && string.Equals(expense.EmployeeId, actor.EmployeeId, StringComparison.OrdinalIgnoreCase);
+        var allowed = mine || (source == Accounting && actor.CanUpdateAccounting);
         if (!allowed) throw new UnauthorizedAccessException("이 경비의 영수증을 바꿀 권한이 없습니다.");
         if (expense.Status != "pending") throw new InvalidOperationException("처리가 끝난 경비의 영수증은 바꿀 수 없습니다.");
+        if (approval.Status == "approved" || (approval.Status == "pending" && approval.Seq > 1))
+            throw new InvalidOperationException("이미 승인한 결재자가 있어 영수증을 바꿀 수 없습니다. 바꾸려면 반려를 받은 뒤 다시 올려 주세요.");
     }
 
-    /// <summary>우리 회사의 경비 줄. 거래 안이면 잠근다(보는 사이에 승인되지 않게).</summary>
+    /// <summary>우리 회사의 경비 줄. 사원은 직원 신청이면 신청한 사람, 회계 경비면 등록한 사람이다. 거래 안이면 잠근다(보는 사이에 승인되지 않게).</summary>
     private async Task<(string? EmployeeId, string? Status)> FindExpenseAsync(
         IDbTransaction? tx, string tenantId, string source, string expenseId, CancellationToken ct)
     {
         var sql = source switch
         {
             Hr => "SELECT employee_id AS EmployeeId, status AS Status FROM hr_expense_requests WHERE tenant_id = @TenantId AND request_id = @Id",
-            Accounting => "SELECT employee_id AS EmployeeId, approval_status AS Status FROM expenses WHERE tenant_id = @TenantId AND expense_id = @Id AND is_active = 1",
+            Accounting => "SELECT COALESCE(created_by, employee_id) AS EmployeeId, approval_status AS Status FROM expenses WHERE tenant_id = @TenantId AND expense_id = @Id AND is_active = 1",
             _ => throw new KeyNotFoundException("경비를 찾을 수 없습니다."),
         };
         var row = await _db.QueryFirstOrDefaultAsync<(string? EmployeeId, string? Status)>(new CommandDefinition(

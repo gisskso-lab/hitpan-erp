@@ -114,6 +114,8 @@ public class ExpenseModel
     public bool HasReceipt { get; set; }
     /// <summary>acc = 회계 경비, hr = 직원 경비 신청.</summary>
     public string Source { get; set; } = string.Empty;
+    /// <summary>이 회계 경비를 등록한 본인인가(서버가 내려준다).</summary>
+    public bool IsRegistrant { get; set; }
     public string ApprovalStatus { get; set; } = string.Empty;
     public string? Memo { get; set; }
     /// <summary>대기 중인 결재 문서가 걸려 있는가(서버가 내려준다).</summary>
