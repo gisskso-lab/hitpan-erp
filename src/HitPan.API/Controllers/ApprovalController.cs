@@ -258,7 +258,7 @@ public class ApprovalController : ControllerBase
         // 20261230 결함 22 — 결과가 정해졌을 때만이다. 중간 단계 승인은 아직 결과가 아니고, 다음 결재자에게는 서비스가 따로 알린다.
         var rejected = string.Equals(request.Action, "rejected", StringComparison.Ordinal);
         if (rejected || result.IsFinalApproved)
-            await resultNotifier.NotifyAsync(tenantId, result.DocType, result.RefId, employeeId, approved: !rejected, ct);
+            await resultNotifier.NotifyAsync(tenantId, result.DocType, result.RefId, employeeId, approved: !rejected);
 
         // 🔴 20260826작6 W3 — message 는 ★그대로 둔다★. 다른 화면이 이 문장을 쓰고 있다.
         //    뒤에 세 칸을 ★더할 뿐★ 이다(헌법 #1 — 덮어쓰지 않고 추가만).
@@ -298,9 +298,8 @@ public class ApprovalController : ControllerBase
             var next = detail.Lines.FirstOrDefault(l => l.SeqNo == currentSeq)
                        ?? detail.Lines.OrderBy(l => l.SeqNo).FirstOrDefault();
 
-            // 대리 결재자가 정해져 있으면 그 사람이 받는다.
-            var approverId = string.IsNullOrWhiteSpace(next?.DelegateId)
-                ? next?.ApproverId : next!.DelegateId;
+            // 오늘이 위임 기간이면 대리 결재자가 받는다. 기간이 지났거나 없으면 그 사람은 결재할 수 없으므로 결재자가 받는다.
+            var approverId = next is { DelegateActive: true } ? next.DelegateId : next?.ApproverId;
 
             if (string.IsNullOrEmpty(approverId)) return;
 

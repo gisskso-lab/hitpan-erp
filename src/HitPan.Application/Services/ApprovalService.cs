@@ -331,7 +331,10 @@ public class ApprovalService : IApprovalService
                    approver_id AS ApproverId, approver_name AS ApproverName,
                    role_label AS RoleLabel, delegate_id AS DelegateId,
                    delegate_name AS DelegateName, delegate_start AS DelegateStart,
-                   delegate_end AS DelegateEnd
+                   delegate_end AS DelegateEnd,
+                   (delegate_id IS NOT NULL
+                    AND delegate_start IS NOT NULL AND delegate_end IS NOT NULL
+                    AND CURDATE() BETWEEN delegate_start AND delegate_end) AS DelegateActive
             FROM approval_doc_lines
             WHERE tenant_id = @TenantId AND doc_type = @DocType AND is_active = 1
             ORDER BY seq_no
@@ -745,14 +748,17 @@ public class ApprovalService : IApprovalService
             "SELECT approval_id AS ApprovalId, requester_id AS RequesterId, title AS Title FROM approval_documents WHERE tenant_id = @TenantId AND doc_type = @DocType AND ref_id = @RefId",
             new { TenantId = tenantId, DocType = docType, RefId = refId }, cancellationToken: ct));
 
-        var employeeId = doc.ApprovalId is null
+        // 휴직은 관리자가 대신 올릴 수 있다. 결재를 올린 사람이 아니라 휴직하는 직원에게 알린다(20261231).
+        var employeeId = doc.ApprovalId is null || docType == "absence"
             ? await ApprovalLinkHelper.FindSourceEmployeeAsync(_db, tenantId, docType, refId, ct)
             : doc.RequesterId;
         if (string.IsNullOrWhiteSpace(employeeId)) return null;
 
         var name = DocTypeLabels.GetValueOrDefault(docType);
         if (string.IsNullOrWhiteSpace(name)) name = string.IsNullOrWhiteSpace(doc.Title) ? "결재 문서" : doc.Title;
-        return new ApprovalResultTarget(doc.ApprovalId, employeeId, name);
+        // 받는 분이 올린 문서가 아니면 그분의 「내가 보낸 결재」에 없다. 누를 곳을 빼고 결재를 안 쓰는 회사와 같은 글을 보낸다.
+        var isRequester = string.Equals(doc.RequesterId, employeeId, StringComparison.OrdinalIgnoreCase);
+        return new ApprovalResultTarget(isRequester ? doc.ApprovalId : null, employeeId, name);
     }
 
     /// <summary>

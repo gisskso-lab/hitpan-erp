@@ -26,7 +26,7 @@ public sealed partial class ApprovalLinkDbTests
             Assert.IsType<BadRequestObjectResult>(await PressAsync(w, approve));
 
             var only = Assert.Single(await MessagesAsync(db, w));
-            Assert.Equal((w.Owner, useApproval ? "approval" : ""), (only.Sender, only.RefType));
+            Assert.Equal((w.Owner, useApproval ? "approval_sent" : ""), (only.Sender, only.RefType));
             Assert.StartsWith($"\"근태 마감\" 가 {(approve ? "승인" : "반려")}되었습니다.", only.Body, StringComparison.Ordinal);
         }
 
