@@ -1,4 +1,5 @@
 using HitPan.Web.Models;
+using Microsoft.AspNetCore.Components.Authorization;
 using HitPan.Web.Services;
 using Microsoft.AspNetCore.Components;
 using MudBlazor;
@@ -18,6 +19,17 @@ public partial class QuotationList : ComponentBase
 
     // 스낵바 서비스다.
     [Inject] private ISnackbar Snackbar { get; set; } = default!;
+
+    // 20261230 결함 97 — 권한 읽기에 쓴다.
+    [Inject] private HttpClient Http { get; set; } = default!;
+    [Inject] private ILogger<AccountLinkApi> LinkLog { get; set; } = default!;
+    [Inject] private AuthenticationStateProvider AuthState { get; set; } = default!;
+
+    // 「견적서」 조회(결함 97) — 없으면 목록을 부르지 않는다.
+    private bool _canView = true;
+
+    // 수주로 전환 = 「수주서」 등록(결함 97).
+    private bool _canConvertToOrder;
 
     // 시작일 필터다.
     private DateTime? _startDate = DateTime.Today.AddDays(-30);
@@ -45,6 +57,8 @@ public partial class QuotationList : ComponentBase
     /// </summary>
     protected override async Task OnInitializedAsync()
     {
+        var access = await new AccountLinkApi(Http, LinkLog).GetMenuAccessAsync(AuthState, "QUOTATION", "SALES_ORDER");
+        (_canView, _canConvertToOrder) = (access[0].CanView, access[1].Actions.Create);
         await LoadAsync();
     }
 
@@ -89,6 +103,7 @@ public partial class QuotationList : ComponentBase
     /// </summary>
     private async Task LoadAsync()
     {
+        if (!_canView) return;
         _rows = await QuotationService.GetListAsync(_startDate, _endDate, _partnerName, _status);
         await InvokeAsync(StateHasChanged);
     }
@@ -137,17 +152,19 @@ public partial class QuotationList : ComponentBase
 
         var successCount = 0;
         var failCount = 0;
+        string? firstReason = null;
 
         foreach (var quoteId in ids)
         {
-            var orderId = await QuotationService.ConvertToSalesOrderAsync(quoteId);
-            if (!string.IsNullOrWhiteSpace(orderId))
+            var converted = await QuotationService.ConvertToSalesOrderWithMessageAsync(quoteId);
+            if (converted.Success)
             {
                 successCount++;
             }
             else
             {
                 failCount++;
+                firstReason ??= converted.Error;
             }
         }
 
@@ -158,7 +175,7 @@ public partial class QuotationList : ComponentBase
 
         if (failCount > 0)
         {
-            Snackbar.Add($"{failCount}건 수주전환 실패", Severity.Error);
+            Snackbar.Add($"{failCount}건을 수주서로 전환하지 못했습니다. {firstReason}", Severity.Error);
         }
 
         // 목록 새로고침

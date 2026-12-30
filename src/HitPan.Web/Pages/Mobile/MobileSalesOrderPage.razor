@@ -6,6 +6,16 @@
 @inject DeliveryService DeliverySvc
 
 @inject ISnackbar Snackbar
+@inject HttpClient Http
+@inject AuthenticationStateProvider AuthState
+@inject ILogger<AccountLinkApi> LinkLog
+
+@if (!_canView)
+{
+    @* 20261230 결함 97 — 볼 권한이 없으면 부르지 않고 켤 칸을 알리는 안내 한 장만 보인다. *@
+    <HitPan.Web.Components.Common.NoPermissionView Text="@(HitPan.Web.Helpers.MenuDenied.View("SALES_ORDER"))" />
+    return;
+}
 
 <PageTitle>수주서</PageTitle>
 
@@ -34,7 +44,14 @@
     private DateTime? _from = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
     private DateTime? _to   = DateTime.Today;
 
-    protected override async Task OnInitializedAsync() => await LoadAsync();
+    private bool _canView = true; // 결함 97 — 조회가 없으면 자료를 부르지 않는다
+
+    protected override async Task OnInitializedAsync()
+    {
+        _canView = await new AccountLinkApi(Http, LinkLog).CanViewMenuAsync(AuthState, "SALES_ORDER");
+        if (!_canView) return;
+        await LoadAsync();
+    }
 
     private async Task LoadAsync()
     {

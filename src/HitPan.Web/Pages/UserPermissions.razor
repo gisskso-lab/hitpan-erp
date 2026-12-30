@@ -69,18 +69,11 @@ else
               {
                 <tr style="border-bottom:0.5px solid var(--mud-palette-lines-default)">
                   <td style="padding:6px 12px;font-weight:500">@perm.MenuName</td>
-                  <td style="text-align:center;padding:6px"><MudCheckBox T="bool" @bind-Value="perm.CanView" Color="Color.Primary" Dense="true" /></td>
-                  @if (!HitPan.Web.Helpers.StaffViewRule.ViewOnlyMenu(perm.MenuCode))
-                  {
-                  <td style="text-align:center;padding:6px"><MudCheckBox T="bool" @bind-Value="perm.CanCreate" Color="Color.Primary" Dense="true" /></td>
-                  <td style="text-align:center;padding:6px"><MudCheckBox T="bool" @bind-Value="perm.CanUpdate" Color="Color.Primary" Dense="true" /></td>
-                  <td style="text-align:center;padding:6px"><MudCheckBox T="bool" @bind-Value="perm.CanDelete" Color="Color.Primary" Dense="true" /></td>
-                  <td style="text-align:center;padding:6px"><MudCheckBox T="bool" @bind-Value="perm.CanExport" Color="Color.Primary" Dense="true" /></td>
-                  }
-                  else
-                  {
-                  <td colspan="4"></td>
-                  }
+                  <td style="text-align:center;padding:6px">@if (HitPan.Web.Helpers.StaffViewRule.ShowCell(perm.MenuCode, "view")) { <MudCheckBox T="bool" @bind-Value="perm.CanView" Color="Color.Primary" Dense="true" /> }</td>
+                  <td style="text-align:center;padding:6px">@if (HitPan.Web.Helpers.StaffViewRule.ShowCell(perm.MenuCode, "create")) { <MudCheckBox T="bool" @bind-Value="perm.CanCreate" Color="Color.Primary" Dense="true" /> }</td>
+                  <td style="text-align:center;padding:6px">@if (HitPan.Web.Helpers.StaffViewRule.ShowCell(perm.MenuCode, "update")) { <MudCheckBox T="bool" @bind-Value="perm.CanUpdate" Color="Color.Primary" Dense="true" /> }</td>
+                  <td style="text-align:center;padding:6px">@if (HitPan.Web.Helpers.StaffViewRule.ShowCell(perm.MenuCode, "delete")) { <MudCheckBox T="bool" @bind-Value="perm.CanDelete" Color="Color.Primary" Dense="true" /> }</td>
+                  <td style="text-align:center;padding:6px">@if (HitPan.Web.Helpers.StaffViewRule.ShowCell(perm.MenuCode, "export")) { <MudCheckBox T="bool" @bind-Value="perm.CanExport" Color="Color.Primary" Dense="true" /> }</td>
                 </tr>
               }
             </tbody>

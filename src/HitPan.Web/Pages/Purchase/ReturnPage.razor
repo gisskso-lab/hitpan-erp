@@ -61,6 +61,12 @@
             <MudAlert Severity="Severity.Info" Class="mb-2">@AccountLinkApi.NoPurchaseViewText</MudAlert>
         }
 
+        @if (IsSalesReturnLines && !_delivery.CanView)
+        {
+            @* 20261230 결함 97 *@
+            <MudAlert Severity="Severity.Info" Class="mb-2">@HitPan.Web.Helpers.MenuDenied.View("DELIVERY")</MudAlert>
+        }
+
         <MudToolBar Dense="true" Style="overflow-x:auto;flex-wrap:nowrap" Class="pa-1 gap-1">
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Add" OnClick="AddNewAsync">추가</MudButton>
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.PlaylistRemove"

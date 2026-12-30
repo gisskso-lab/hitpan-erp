@@ -61,9 +61,13 @@ public partial class SalesReturnPage : ComponentBase
 
     [Inject] private SettingsService SettingsSvc { get; set; } = default!;
 
+    /// <summary>「거래명세서」 줄의 내 권한. 판매반품도 이 줄이 맡는다(20261230 결함 97).</summary>
+    private MenuAccessModel _delivery = new();
+
     protected override async Task OnInitializedAsync()
     {
         await SettingsSvc.LoadVatRoundingAsync();   // 화면의 세금 셈을 회사 설정에 맞춘다(20261230 D9 2번)
+        _delivery = (await new AccountLinkApi(Http, LinkLog).GetMenuAccessAsync(AuthState, "DELIVERY"))[0];
         _itemCache = await ItemsApi.GetListAsync() ?? new();
         _draft = new DeliveryDraftModel
         {

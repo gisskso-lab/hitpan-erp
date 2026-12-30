@@ -103,6 +103,20 @@ public sealed class UsersLevelModel
         me is null || me._viewMenusFailed ? null : CanView(me, menuCode);
 
     /// <summary>
+    /// 20261230 결함 97 — 첫 화면의 「세금계산서」 카드. 누르면 발행 화면이 열리므로 그 화면처럼
+    /// 「세금계산서」 조회와 「거래명세서」 조회가 다 있어야 그린다. 판정을 못 받았으면 안 그린다.
+    /// </summary>
+    public static bool ShowTaxInvoiceCard(UsersLevelModel? me) =>
+        me is not null && CanViewOrUnknown(me, "TAX_INVOICE") == true && CanViewOrUnknown(me, "DELIVERY") == true;
+
+    /// <summary>
+    /// 첫 화면의 「볼 수 있는 업무가 없습니다」. 조회가 하나도 없어도 다른 칸(업체마스터 수정 등)이 하나라도 켜졌으면 할 일이 있다.
+    /// </summary>
+    public static bool NoViewableWork(UsersLevelModel? me) =>
+        me?.ViewMenus is { Count: 0 }
+        && me.MenuActions?.Values.Any(a => a.Create || a.Update || a.Delete || a.Export) != true;
+
+    /// <summary>
     /// 이 메뉴를 부르기 전에 거를까 — 볼 수 있으면 참. 못 읽었으면(<paramref name="me"/> 또는 목록이 <c>null</c>) 참(부르고 서버가 판정).
     /// 화면 편의일 뿐 막는 것은 서버다.
     /// </summary>

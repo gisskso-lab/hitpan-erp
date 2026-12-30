@@ -219,7 +219,7 @@ public sealed class TermsConsentGateTests
     {
         var handler = WebSource("Services", "HitPanApiAuthHandler.cs");
         var terms = handler.IndexOf("IsTermsDeniedAsync(response).ConfigureAwait(false) && TermsDeniedSignal.Raise()", StringComparison.Ordinal);
-        var plain = handler.IndexOf("이 기능에 접근할 권한이 없습니다. 관리자에게 문의하세요.", StringComparison.Ordinal);
+        var plain = handler.IndexOf("await ForbiddenReasonAsync(response)", StringComparison.Ordinal);
         Assert.True(terms >= 0 && terms < plain, "약관 거절을 평소 403 안내보다 먼저 가르지 않는다");
 
         var gate = WebSource("Components", "Common", "TermsConsentGate.razor");

@@ -205,9 +205,9 @@ public sealed class ReturnScreenRuleTests
         var page = Page("Sales/DeliveryPage.razor");
         Assert.DoesNotContain("수정은 아직 지원하지 않습니다", page);
         Assert.Contains("DeliveryService.UpdateSalesReturnAsync(returnId, payload)", Method(page, "private async Task SaveReturnAsync("));
-        Assert.Matches(@"_draft\?\.Status == ""confirmed"" && !_isReturnMode\)[\s\S]{0,500}CancelConfirmedAsync", page);
-        Assert.Matches(@"@if \(!_isReturnMode\)\s*\{\s*<MudButton[^>]*\s*OnClick=""OpenReturn""", page);
-        Assert.Matches(@"_isOpenedReturn && _draft\?\.Status == ""confirmed""\)[\s\S]{0,500}OnClick=""CancelReturnAsync""", page);
+        Assert.Matches(@"_draft\?\.Status == ""confirmed"" && !_isReturnMode && _delivery\.Actions\.Delete\)[\s\S]{0,500}CancelConfirmedAsync", page);
+        Assert.Matches(@"@if \(!_isReturnMode && _delivery\.Actions\.Create\)\s*\{\s*<MudButton[^>]*\s*OnClick=""OpenReturn""", page);
+        Assert.Matches(@"_isOpenedReturn && _draft\?\.Status == ""confirmed"" && _delivery\.Actions\.Delete\)[\s\S]{0,500}OnClick=""CancelReturnAsync""", page);
 
         var open = Method(page, "private async Task LoadReturnToGrid(string returnId)");
         foreach (var kept in new[] { "DeliveryItemId = it.DeliveryItemId", "IsLoss = it.IsLoss", "_returnReason = detail.ReturnReason", "_returnSourceId = detail.DeliveryId", "_hasUnsavedChanges = false" })

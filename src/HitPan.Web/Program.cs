@@ -38,6 +38,9 @@ if (string.IsNullOrWhiteSpace(apiBase))
 var apiUri = new Uri($"{apiBase.TrimEnd('/')}/");
 
 builder.Services.AddMudServices();
+// 20261230 결함 97 — 권한 거절 알림이 공통 처리기와 화면에서 두 번 뜨지 않게 하는 알림 창구(뒤에 등록한 것이 쓰인다).
+Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddSingleton(builder.Services, TimeProvider.System);
+builder.Services.AddScoped<MudBlazor.ISnackbar, HitPanSnackbar>();
 builder.Services.AddAuthorizationCore();
 builder.Services.AddScoped<HitPanProtectedLocalStorage>();
 // 🔴 20260925작1 절B — 메인PC 「왕복 증명」 한 바퀴. 규칙을 한 곳에만 둔다.

@@ -25,6 +25,16 @@ public partial class QuotationPage : ComponentBase
     // 인증 상태 제공자다.
     [Inject] private AuthenticationStateProvider AuthStateProvider { get; set; } = default!;
 
+    // 20261230 결함 97 — 권한 읽기에 쓴다.
+    [Inject] private HttpClient Http { get; set; } = default!;
+    [Inject] private ILogger<AccountLinkApi> LinkLog { get; set; } = default!;
+
+    // 「견적서」 칸 — 저장 = 등록(새 견적) · 수정, 삭제 = 삭제, 목록 = 조회(결함 97).
+    private MenuAccessModel _quote = new();
+
+    // 수주전환 — 새 수주서를 만드는 일이라 「수주서」 등록이다(결함 97).
+    private bool _canConvertToOrder;
+
     // 거래처 캐시다.
     private List<PartnerListRow>? _partnerCache;
 
@@ -60,6 +70,9 @@ public partial class QuotationPage : ComponentBase
     protected override async Task OnInitializedAsync()
     {
         await SettingsSvc.LoadVatRoundingAsync();   // 화면의 세금 셈을 회사 설정에 맞춘다(20261230 D9 2번)
+        var access = await new AccountLinkApi(Http, LinkLog).GetMenuAccessAsync(AuthStateProvider, "QUOTATION", "SALES_ORDER");
+        (_quote, _canConvertToOrder) = (access[0], access[1].Actions.Create);
+        if (!_quote.CanOpen) return;
         var state = await AuthStateProvider.GetAuthenticationStateAsync();
         var managerName = state.User.FindFirst("name")?.Value
                           ?? state.User.FindFirst(ClaimTypes.Name)?.Value
@@ -369,7 +382,13 @@ public partial class QuotationPage : ComponentBase
     {
         if (_draft is not null && !string.IsNullOrWhiteSpace(_draft.Id))
         {
-            await QuotationService.DeleteAsync(_draft.Id);
+            // 20261230 결함 97 — 안 지워졌는데 화면을 비우면 지워진 줄 안다. 까닭을 알리고 그대로 둔다. 저장 전 견적은 화면만 비운다.
+            var deleted = _isNew ? new QuotationSaveResult(true, null, null) : await QuotationService.DeleteWithMessageAsync(_draft.Id);
+            if (!deleted.Success)
+            {
+                Snackbar.Add($"삭제하지 못했습니다. {deleted.Error}", Severity.Error);
+                return;
+            }
         }
 
         var state = await AuthStateProvider.GetAuthenticationStateAsync();
@@ -451,10 +470,11 @@ public partial class QuotationPage : ComponentBase
             return;
         }
 
-        var converted = await QuotationService.ConvertToSalesOrderAsync(_draft.Id);
-        if (string.IsNullOrWhiteSpace(converted))
+        var result = await QuotationService.ConvertToSalesOrderWithMessageAsync(_draft.Id);
+        var converted = result.Id;
+        if (!result.Success)
         {
-            Snackbar.Add("수주 전환에 실패했습니다.", Severity.Error);
+            Snackbar.Add($"수주서로 전환하지 못했습니다. {result.Error}", Severity.Error);
             return;
         }
 

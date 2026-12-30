@@ -6,6 +6,15 @@
 @inject HttpClient Http
 @inject IJSRuntime Js
 @inject ISnackbar Snackbar
+@inject AuthenticationStateProvider AuthState
+@inject ILogger<AccountLinkApi> LinkLog
+
+@if (!_canView)
+{
+    @* 20261230 결함 97 — 볼 권한이 없으면 부르지 않고 켤 칸을 알리는 안내 한 장만 보인다. *@
+    <HitPan.Web.Components.Common.NoPermissionView Text="@(HitPan.Web.Helpers.MenuDenied.View("STOCK"))" />
+    return;
+}
 
 <PageTitle>재고 현황</PageTitle>
 
@@ -125,7 +134,14 @@
             ? _reportData
             : _reportData.Where(r => r.DisplayName.Contains(_search, StringComparison.OrdinalIgnoreCase));
 
-    protected override async Task OnInitializedAsync() => await SearchAsync();
+    private bool _canView = true; // 결함 97 — 조회가 없으면 자료를 부르지 않는다
+
+    protected override async Task OnInitializedAsync()
+    {
+        _canView = await new AccountLinkApi(Http, LinkLog).CanViewMenuAsync(AuthState, "STOCK");
+        if (!_canView) return;
+        await SearchAsync();
+    }
 
     /// <summary>
     /// 조회유형을 바꾸면 즉시 다시 조회한다 (20260825작19 · 사장님 오더).
@@ -162,7 +178,9 @@
         {
             // 봉합 (2026-06-22, 10차 P1-3): 로드 실패를 사용자에게 알림. 빈 결과(200 [])는 정상이라 여기 catch에서만 알림한다.
             Console.Error.WriteLine($"[HP15] " + _hp15Ex.GetType().Name + ": " + _hp15Ex.Message);
-            Snackbar.Add("재고현황 조회에 실패했습니다. 잠시 후 다시 시도해주세요.", Severity.Error);
+            // 결함 97 — 권한 때문에 막힌 것은 공통 알림이 까닭을 알린다. 두 번 띄우지 않는다.
+            if (_hp15Ex is not HttpRequestException { StatusCode: System.Net.HttpStatusCode.Forbidden })
+                Snackbar.Add("재고현황 조회에 실패했습니다. 잠시 후 다시 시도해주세요.", Severity.Error);
             _reportData = new();
         }
         StateHasChanged();

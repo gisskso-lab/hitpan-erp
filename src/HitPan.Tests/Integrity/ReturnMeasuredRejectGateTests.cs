@@ -282,11 +282,11 @@ public class ReturnMeasuredRejectGateTests
         //      검사 대상은 Roles= 속성 그 자체다.
         Assert.DoesNotContain("Roles=\"tenant_admin,purchase_manager\"", razor, StringComparison.Ordinal);
 
-        // 확정·취소 두 자리 모두 매출 정책이어야 한다(한쪽만 고치면 되돌리지 못하는 반쪽이 된다).
-        var count = razor.Split(new[] { "Roles=\"system_admin,tenant_admin,sales_manager\"" },
-            StringSplitOptions.None).Length - 1;
-        Assert.True(count >= 2,
-            $"확정·취소 두 버튼 모두 매출 정책이어야 한다 (현재 {count}곳).");
+        // 20261230 결함 97 — 서버도 화면도 역할 대신 「거래명세서」 칸을 본다: 확정 = 수정 · 취소 = 삭제.
+        Assert.DoesNotContain("Roles=\"", razor, StringComparison.Ordinal);
+        Assert.Contains("_status == \"Draft\" && !_isNew && !string.IsNullOrWhiteSpace(_draft.Id) && _delivery.Actions.Update)", razor, StringComparison.Ordinal);
+        Assert.Contains("_status == \"Confirmed\" && !string.IsNullOrWhiteSpace(_draft.Id) && _delivery.Actions.Delete)", razor, StringComparison.Ordinal);
+        Assert.Contains("GetMenuAccessAsync(AuthState, \"DELIVERY\"))[0];", Read("src", "HitPan.Web", "Pages", "Sales", "SalesReturnPage.razor.cs"), StringComparison.Ordinal);
     }
 
     // ─────────────────────────────────────────────────────────────

@@ -8,7 +8,16 @@
 @inject ItemMasterService ItemSvc
 @inject IJSRuntime Js
 @inject ISnackbar Snackbar
+@inject AuthenticationStateProvider AuthState
+@inject ILogger<AccountLinkApi> LinkLog
 @inject NavigationManager Nav
+
+@if (!_canView)
+{
+    @* 20261230 결함 97 — 볼 권한이 없으면 부르지 않고 켤 칸을 알리는 안내 한 장만 보인다. *@
+    <HitPan.Web.Components.Common.NoPermissionView Text="@(HitPan.Web.Helpers.MenuDenied.View("STOCK"))" />
+    return;
+}
 
 <PageTitle>상품별 원장</PageTitle>
 <PageHeader Title="상품별 원장 (수불부)" Subtitle="기간별 입출고 이력 조회" />
@@ -79,8 +88,12 @@
     private List<ItemListModel> _items = new();
     private List<StockLedgerRow> _data = new();
 
+    private bool _canView = true; // 결함 97 — 조회가 없으면 자료를 부르지 않는다
+
     protected override async Task OnInitializedAsync()
     {
+        _canView = await new AccountLinkApi(Http, LinkLog).CanViewMenuAsync(AuthState, "STOCK");
+        if (!_canView) return;
         _items = await ItemSvc.GetListAsync() ?? new();
         await SearchAsync();
     }

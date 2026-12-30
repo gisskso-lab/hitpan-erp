@@ -16,6 +16,10 @@ public class SpecialPriceService
     }
 
     public async Task<List<SpecialPriceItem>> GetAsync(string partnerId)
+        => await TryGetAsync(partnerId) ?? new List<SpecialPriceItem>();
+
+    /// <summary>목록을 받는다. 못 받았으면 <c>null</c> — 화면이 「0건」과 가르고 적은 값을 지우지 않는다(20261230 결함 97).</summary>
+    public async Task<List<SpecialPriceItem>?> TryGetAsync(string partnerId)
     {
         try
         {
@@ -27,37 +31,50 @@ public class SpecialPriceService
         {
             // 봉합 (2026-06-23, 17차 #15): silent swallow 금지 — 통신 실패 추적용 로그.
             _logger.LogWarning(ex, "특별단가 조회 실패 (partnerId={PartnerId})", partnerId);
-            return new List<SpecialPriceItem>();
+            return null;
         }
     }
 
     public async Task<bool> SaveAsync(string partnerId, SpecialPriceUpsertDto dto)
+        => await SaveWithMessageAsync(partnerId, dto) is null;
+
+    /// <summary>한 줄을 저장한다. 됐으면 <c>null</c>, 막혔거나 끊겼으면 화면에 보일 까닭(20261230 결함 97).</summary>
+    public async Task<string?> SaveWithMessageAsync(string partnerId, SpecialPriceUpsertDto dto)
     {
         try
         {
-            var res = await _http.PostAsJsonAsync(
+            using var res = await _http.PostAsJsonAsync(
                 "api/partners/" + partnerId + "/special-prices", dto);
-            return res.IsSuccessStatusCode;
+            return await ReasonAsync(res);
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "특별단가 저장 실패 (partnerId={PartnerId})", partnerId);
-            return false;
+            return ApiErrorText.ServerUnreachableText;
         }
     }
 
     public async Task<bool> DeleteAsync(string partnerId, string itemId)
+        => await DeleteWithMessageAsync(partnerId, itemId) is null;
+
+    private static async Task<string?> ReasonAsync(HttpResponseMessage res) =>
+        res.IsSuccessStatusCode
+            ? null
+            : ApiErrorText.Extract(await res.Content.ReadAsStringAsync(), (int)res.StatusCode);
+
+    /// <summary>한 줄을 지운다. 됐으면 <c>null</c>, 막혔거나 끊겼으면 화면에 보일 까닭(20261230 결함 97).</summary>
+    public async Task<string?> DeleteWithMessageAsync(string partnerId, string itemId)
     {
         try
         {
-            var res = await _http.DeleteAsync(
+            using var res = await _http.DeleteAsync(
                 "api/partners/" + partnerId + "/special-prices/" + itemId);
-            return res.IsSuccessStatusCode;
+            return await ReasonAsync(res);
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "특별단가 삭제 실패 (partnerId={PartnerId}, itemId={ItemId})", partnerId, itemId);
-            return false;
+            return ApiErrorText.ServerUnreachableText;
         }
     }
 }

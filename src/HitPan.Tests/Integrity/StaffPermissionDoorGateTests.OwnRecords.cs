@@ -155,19 +155,9 @@ public sealed partial class StaffPermissionDoorGateTests
         Assert.Contains("if (_canViewHistory) await LoadHistoryAsync(a);", page, StringComparison.Ordinal);
         Assert.Contains("if (!_canViewHistory || a.CheckOutSource", page, StringComparison.Ordinal);
 
-        Assert.True(HitPan.Web.Helpers.StaffViewRule.ViewOnlyMenu("HR"));
-        Assert.All(new[] { "HR_PROXY", "PAYROLL", "APPROVAL", "" }, m => Assert.False(HitPan.Web.Helpers.StaffViewRule.ViewOnlyMenu(m)));
+        // 20261230 결함 97 — 「조회만」 하나이던 규칙을 줄 × 칸 규칙(ShowCell)으로 넓혔다. 화면 셋은 결함97_권한_화면_셋 이 본다.
+        Assert.Equal(new[] { "view" }, Cells.Where(c => HitPan.Web.Helpers.StaffViewRule.ShowCell("HR", c)));
+        Assert.All(new[] { "HR_PROXY", "PAYROLL", "APPROVAL", "" }, m => Assert.All(Cells, c => Assert.True(HitPan.Web.Helpers.StaffViewRule.ShowCell(m, c))));
         Assert.Contains("이 칸 없이도", HitPan.Web.Helpers.StaffViewRule.MenuRowNote("HR"), StringComparison.Ordinal);
-        foreach (var screen in new[]
-                 {
-                     WebSource("Pages", "Settings", "PermissionPage.razor"), WebSource("Pages", "Settings", "EmployeePage.razor"),
-                     WebSource("Pages", "UserPermissions.razor")
-                 })
-        {
-            var gate = screen.IndexOf("@if (!HitPan.Web.Helpers.StaffViewRule.ViewOnlyMenu(perm.MenuCode))", StringComparison.Ordinal);
-            Assert.True(gate > screen.IndexOf("perm.CanView\"", StringComparison.Ordinal));
-            Assert.All(new[] { "perm.CanCreate\"", "perm.CanUpdate\"", "perm.CanDelete\"", "perm.CanExport\"" },
-                c => Assert.True(screen.IndexOf(c, StringComparison.Ordinal) > gate, c));
-        }
     }
 }

@@ -23,9 +23,8 @@ public sealed class TaxInvoiceApiService(HttpClient http)
             return new IssueResult(true, ok?.InvoiceNo, null);
         }
 
-        var err = await resp.Content.ReadFromJsonAsync<TaxInvoiceErrorResponse>(cancellationToken: ct);
-        var msg = err?.Message ?? $"HTTP {(int)resp.StatusCode}";
-        return new IssueResult(false, null, msg);
+        // 20261230 결함 97 — 본문 없는 거절도 까닭으로 돌려준다(종전엔 여기서 예외가 나 발행이 말없이 끝났다).
+        return new IssueResult(false, null, ApiErrorText.Extract(await resp.Content.ReadAsStringAsync(ct), (int)resp.StatusCode));
     }
 
     /// <summary>

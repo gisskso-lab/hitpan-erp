@@ -67,7 +67,11 @@
           </MudText>
         </div>
         <div style="display:flex;gap:4px">
-          @if (alert.PartnerId != null)
+          @if (alert.PartnerId != null && !_canOrder)
+          {
+            <MudText Style="font-size:11px;color:var(--mud-palette-text-secondary);align-self:center">@HitPan.Web.Helpers.MenuDenied.OrderByOthers</MudText>
+          }
+          else if (alert.PartnerId != null)
           {
             @* 🔴 Disabled 로 연타를 막는다 (20260825작1 W4, 사장님 지시) — 종전엔 잠금이 없었다. *@
             <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Warning"
@@ -223,6 +227,7 @@ else
 private List<BomListModel> _boms = new();
 private List<StockAlertModel> _alerts = new();
 private bool _loading = true;
+private bool _canOrder; // 결함 97 — 「발주서」 등록이 있을 때만 발주 단추. 알림의 발주는 「BOM 자재명세서」 등록도 본다(서버와 같다)
 private bool _canView = true; // 「BOM 자재명세서」 조회(20261227) — 없으면 부르지 않고 권한 글만 보인다
 
 // 완성품 검색 필터
@@ -248,6 +253,8 @@ protected override async Task OnInitializedAsync()
         _loading = false;
         return;
     }
+    var access = await new AccountLinkApi(Http, LinkLog).GetMenuAccessAsync(AuthState, "PURCHASE_ORDER", "BOM");
+    _canOrder = access[0].Actions.Create && access[1].Actions.Create;
     await Task.WhenAll(LoadBoms(), LoadAlerts());
 }
 
@@ -398,6 +405,12 @@ private async Task ExecuteProduceAsync()
             $"• {m.ItemName} ({m.ShortageQty:N0}{m.Unit} 부족) → {m.AutoOrderPartnerName} {m.AutoOrderQty:N0}{m.Unit}"));
         var more = matShortages.Count > 5 ? $"\n... 외 {matShortages.Count - 5}건" : "";
 
+        if (!_canOrder)
+        {
+            await DialogService.ShowMessageBoxAsync("⚠ 자재 부족", $"아래 자재가 부족합니다.\n\n{matLines}{more}\n\n{HitPan.Web.Helpers.MenuDenied.OrderByOthers}", yesText: "확인");
+            return;
+        }
+
         string title, body, yesText, noText;
         if (allAutoReceive)
         {
@@ -432,15 +445,13 @@ private async Task ExecuteProduceAsync()
         var autoReceive = allAutoReceive && choice == true;
         var results = await DeliveryService.CreateAutoOrdersAsync(candidates, autoReceive);
         var success = results.Where(r => r.Success).ToList();
-        var failed = results.Where(r => !r.Success).ToList();
+        foreach (var (text, isOk) in AutoOrderPrompt.ResultNotices(results, autoReceive))
+            Snackbar.Add(text, isOk ? Severity.Success : Severity.Warning);
 
         if (success.Count > 0)
         {
-            var noList = string.Join(", ", success.Select(r => r.PoNo));
-            var label = autoReceive ? "자동발주+매입확정" : "자동발주서";
-            Snackbar.Add($"{label} {success.Count}건 완료: {noList}", Severity.Success);
-
-            if (autoReceive)
+            // 결함 97 — 발주서까지만 된 줄이 있으면 자재가 아직 안 들어왔다. 생산으로 넘어가지 않는다.
+            if (autoReceive && AutoOrderPrompt.OnlyOrdered(results).Count == 0)
             {
                 var (ok, err) = await BomApi.AssembleWithErrorAsync(_produceBom.BomId, _produceQty, _produceMemo);
                 if (ok)
@@ -459,11 +470,6 @@ private async Task ExecuteProduceAsync()
                 Snackbar.Add("발주서가 생성됐습니다. 발주목록 → 매입처리 → 매입확정 후 BOM 생산을 다시 시도해주세요.", Severity.Info);
                 _produceDialogVisible = false;
             }
-        }
-        if (failed.Count > 0)
-        {
-            var firstReason = failed[0].Reason ?? "사유 미상";
-            Snackbar.Add($"{failed.Count}건 실패: {firstReason[..Math.Min(150, firstReason.Length)]}", Severity.Warning);
         }
     }
     finally
@@ -537,7 +543,7 @@ private async Task OrderAlert(string alertId)
     try
     {
         var r = await BomApi.OrderAlertAsync(alertId, autoReceive: choice == true);
-        if (r is { Denied: true }) return; // 권한 알림은 이미 한 번 떴다(20261227)
+        if (r is { Denied: true }) return; // 권한 알림은 이미 한 번 떴다(20261227) — 어느 칸인지까지 그 알림이 말한다(결함 97)
         if (r is null || !r.OrderCreated)
         {
             Snackbar.Add("발주하지 못했습니다. 자동발주 공급처가 설정됐는지 확인해주세요.", Severity.Warning);

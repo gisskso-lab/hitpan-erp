@@ -50,8 +50,8 @@ public sealed partial class StaffPermissionDoorGateTests
     [InlineData("Components/Purchase/PurchaseReceiptList.razor", "BulkConvertToReturnAsync", "_purchase.Actions.Create", "POST", "/api/purchase/receipts/x1/convert-to-return", "PURCHASE:create")]
     [InlineData("Components/Purchase/PurchaseReceiptList.razor", "BulkDeleteAsync", "_purchase.Actions.Delete", "DELETE", "/api/purchase/receipts/x1", "PURCHASE:delete")]
     [InlineData("Components/Purchase/PurchaseReceiptList.razor", "DeleteOneAsync(context)", "_purchase.Actions.Delete", "DELETE", "/api/purchase/receipts/x1", "PURCHASE:delete")]
-    [InlineData("Components/Purchase/PurchaseReturnList.razor", "BulkDeleteAsync", "IsSalesReturn || _purchase.Actions.Delete", "DELETE", "/api/purchase/returns/x1", "PURCHASE:delete")]
-    [InlineData("Components/Purchase/PurchaseReturnList.razor", "DeleteOneAsync(context)", "IsSalesReturn || _purchase.Actions.Delete", "DELETE", "/api/purchase/returns/x1", "PURCHASE:delete")]
+    [InlineData("Components/Purchase/PurchaseReturnList.razor", "BulkDeleteAsync", "ReturnAccess.Actions.Delete", "DELETE", "/api/purchase/returns/x1", "PURCHASE:delete")]
+    [InlineData("Components/Purchase/PurchaseReturnList.razor", "DeleteOneAsync(context)", "ReturnAccess.Actions.Delete", "DELETE", "/api/purchase/returns/x1", "PURCHASE:delete")]
     public async Task 매입_단추와_서버_문이_같다(string file, string click, string condition, string verb, string url, string slot)
     {
         var text = WebText(file.Split('/'));
@@ -112,15 +112,16 @@ public sealed partial class StaffPermissionDoorGateTests
             Assert.False(init[..stop].Contains(load, StringComparison.Ordinal), $"{load} 를 권한 확인보다 먼저 부른다.");
     }
 
-    [Fact(DisplayName = "결함 3 🔴 반품 화면 — 매입반품 단추는 「매입명세서」 칸(확정 = 수정 · 취소 = 삭제) · 판매반품은 전과 같음 · 화면은 닫지 않음")]
+    [Fact(DisplayName = "결함 3 🔴 반품 화면 — 매입반품 단추는 「매입명세서」 칸, 판매반품 단추는 「거래명세서」 칸(확정 = 수정 · 취소 = 삭제) · 화면은 닫지 않음")]
     public void 반품_화면의_단추_규칙()
     {
         var code = WebText("Pages", "Purchase", "ReturnPage.razor.cs");
-        Assert.Contains("private bool CanSaveReturn => IsSalesReturnLines || _purchase.CanSave(_isNew);", code, StringComparison.Ordinal);
-        Assert.Contains("private bool CanDeleteReturn => IsSalesReturnLines || _purchase.CanDelete(_isNew);", code, StringComparison.Ordinal);
-        Assert.Contains("private bool CanConfirmReturn => IsSalesReturnLines ? _salesReturnRole : _purchase.Actions.Update;", code, StringComparison.Ordinal);
-        Assert.Contains("private bool CanCancelReturn => IsSalesReturnLines ? _salesReturnRole : _purchase.Actions.Delete;", code, StringComparison.Ordinal);
-        Assert.Contains("_salesReturnRole = user.IsInRole(\"tenant_admin\") || user.IsInRole(\"purchase_manager\");", code, StringComparison.Ordinal);
+        Assert.Contains("private bool CanSaveReturn => ReturnAccess.CanSave(_isNew);", code, StringComparison.Ordinal);
+        Assert.Contains("private bool CanDeleteReturn => ReturnAccess.CanDelete(_isNew);", code, StringComparison.Ordinal);
+        Assert.Contains("private bool CanConfirmReturn => ReturnAccess.Actions.Update;", code, StringComparison.Ordinal);
+        Assert.Contains("private bool CanCancelReturn => ReturnAccess.Actions.Delete;", code, StringComparison.Ordinal);
+        Assert.Contains("private MenuAccessModel ReturnAccess => IsSalesReturnLines ? _delivery : _purchase;", code, StringComparison.Ordinal); // 결함 97
+        Assert.Contains("private MenuAccessModel ReturnAccess => IsSalesReturn ? _delivery : _purchase;", WebText("Components", "Purchase", "PurchaseReturnList.razor.cs"), StringComparison.Ordinal);
 
         var razor = WebText("Pages", "Purchase", "ReturnPage.razor");
         Assert.DoesNotContain("NoPermissionView", razor, StringComparison.Ordinal);

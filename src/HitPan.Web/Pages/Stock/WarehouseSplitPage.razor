@@ -4,6 +4,15 @@
 @using System.Net.Http.Json
 @inject HttpClient Http
 @inject ISnackbar Snackbar
+@inject AuthenticationStateProvider AuthState
+@inject ILogger<AccountLinkApi> LinkLog
+
+@if (!_canView)
+{
+    @* 20261230 결함 97 — 볼 권한이 없으면 부르지 않고 켤 칸을 알리는 안내 한 장만 보인다. *@
+    <HitPan.Web.Components.Common.NoPermissionView Text="@(HitPan.Web.Helpers.MenuDenied.View("STOCK"))" />
+    return;
+}
 
 <PageTitle>창고분리 (자사/위탁)</PageTitle>
 <MudText Typo="Typo.h6" Class="mb-3">창고분리 (자사/위탁)</MudText>
@@ -76,7 +85,14 @@
     private List<WarehouseSplitRow> _rows = new();
     private KpiData _kpi = new();
 
-    protected override async Task OnInitializedAsync() => await LoadDataAsync();
+    private bool _canView = true; // 결함 97 — 조회가 없으면 자료를 부르지 않는다
+
+    protected override async Task OnInitializedAsync()
+    {
+        _canView = await new AccountLinkApi(Http, LinkLog).CanViewMenuAsync(AuthState, "STOCK");
+        if (!_canView) return;
+        await LoadDataAsync();
+    }
 
     /// <summary>창고 분리 현황을 조회한다.</summary>
     private async Task LoadDataAsync()

@@ -5,7 +5,16 @@
 @using System.Text.Json.Serialization
 @inject ISnackbar Snackbar
 @inject HttpClient Http
+@inject AuthenticationStateProvider AuthState
+@inject ILogger<AccountLinkApi> LinkLog
 @inject IDialogService DialogService
+
+@if (!_invoice.CanView)
+{
+    @* 20261230 결함 97 — 볼 권한이 없으면 부르지 않고 켤 칸을 알리는 안내 한 장만 보인다. *@
+    <HitPan.Web.Components.Common.NoPermissionView Text="@(HitPan.Web.Helpers.MenuDenied.View("TAX_INVOICE"))" />
+    return;
+}
 
 <PageTitle>전자세금계산서 발행 이력</PageTitle>
 
@@ -69,8 +78,9 @@
             </MudTd>
             <MudTd>
                 @* 봉합 (2026-06-22, 10차 P1-2): 서버 status(소문자) 정합 — 발행됨(issued)일 때만 취소 버튼 노출 *@
-                @if (string.Equals(context.Status, "issued", StringComparison.OrdinalIgnoreCase)
-                  || string.Equals(context.Status, "approved", StringComparison.OrdinalIgnoreCase))
+                @if (_invoice.Actions.Delete
+                  && (string.Equals(context.Status, "issued", StringComparison.OrdinalIgnoreCase)
+                   || string.Equals(context.Status, "approved", StringComparison.OrdinalIgnoreCase)))
                 {
                     <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error"
                                OnClick="@(() => OnCancelClick(context))">취소</MudButton>
@@ -95,8 +105,12 @@
     private HistoryStatsDto _stats = new();
     private bool _busy;
 
+    private MenuAccessModel _invoice = new(); // 결함 97 — 「세금계산서」 칸. 취소 단추 = 삭제
+
     protected override async Task OnInitializedAsync()
     {
+        _invoice = (await new AccountLinkApi(Http, LinkLog).GetMenuAccessAsync(AuthState, "TAX_INVOICE"))[0];
+        if (!_invoice.CanView) return;
         await RefreshAsync();
     }
 
