@@ -1,5 +1,6 @@
 using HitPan.API.Authorization;
 using HitPan.API.Security;
+using HitPan.API.Services;
 using HitPan.Application.DTOs.Employee;
 using HitPan.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
@@ -266,15 +267,17 @@ public class HrController : ControllerBase
     // 봉합 (2026-06-23, 19차): 초과근무 승인/반려 — 신청만 되고 승인 경로가 없던 워크플로우 끊김 봉합.
     [HttpPost("overtime/{id}/approve")]
     [Authorize(Policy = "TenantAdminOnly")]   // 20261229 결함 6 — 연차 승인과 같은 문
-    public async Task<IActionResult> ApproveOvertime(string id, [FromBody] OvertimeApproveRequest req, CancellationToken ct)
+    public async Task<IActionResult> ApproveOvertime(string id, [FromBody] OvertimeApproveRequest req,
+        [FromServices] ApprovalResultNotifier resultNotifier, CancellationToken ct)
     {
         var tid = HttpContext.Items["TenantId"]?.ToString();
         if (string.IsNullOrEmpty(tid)) return Forbid();
         // 20261229 결함 21 — 누가 처리했는지 초과근무와 결재 이력에 함께 남긴다.
         try
         {
-            var ok = await _svc.ApproveOvertimeAsync(id, tid, req.Action, ct,
-                HttpContext.Items["EmployeeId"]?.ToString(), HttpContext.Items["UserName"]?.ToString());
+            var actor = HttpContext.Items["EmployeeId"]?.ToString();
+            var ok = await _svc.ApproveOvertimeAsync(id, tid, req.Action, ct, actor, HttpContext.Items["UserName"]?.ToString());
+            if (ok) await resultNotifier.NotifyAsync(tid, "overtime", id, actor, approved: req.Action == "approved", ct);   // 결함 22
             const string gone = "이미 처리되었거나 대상을 찾을 수 없습니다.";
             return ok ? Ok() : BadRequest(new { error = gone, message = gone });
         }

@@ -1,4 +1,5 @@
 using HitPan.API.Authorization;
+using HitPan.API.Services;
 using HitPan.Application.DTOs.Approval;
 using HitPan.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
@@ -110,12 +111,14 @@ public class FinanceController : ControllerBase
     /// <summary>경비 승인/반려</summary>
     [HttpPost("expenses/{id}/process")]
     [RequirePermission("ACCOUNTING", "update")]
-    public async Task<IActionResult> ProcessExpense(string id, [FromBody] ProcessExpenseRequest req, CancellationToken ct)
+    public async Task<IActionResult> ProcessExpense(string id, [FromBody] ProcessExpenseRequest req,
+        [FromServices] ApprovalResultNotifier resultNotifier, CancellationToken ct)
     {
         var tid = HttpContext.Items["TenantId"]?.ToString();
         if (string.IsNullOrEmpty(tid)) return Forbid();
-        await _svc.ApproveExpenseAsync(id, tid, req.Action, ct,
-            HttpContext.Items["EmployeeId"]?.ToString(), HttpContext.Items["UserName"]?.ToString(), req.Reason);
+        var actor = HttpContext.Items["EmployeeId"]?.ToString();
+        await _svc.ApproveExpenseAsync(id, tid, req.Action, ct, actor, HttpContext.Items["UserName"]?.ToString(), req.Reason);
+        await resultNotifier.NotifyAsync(tid, "expense", id, actor, approved: req.Action == "approved", ct);   // 결함 22
         return Ok(new { message = req.Action == "approved" ? "승인됨" : "반려됨" });
     }
 

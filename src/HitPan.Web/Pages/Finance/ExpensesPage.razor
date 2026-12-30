@@ -132,6 +132,19 @@
     </MudTable>
 </MudPaper>
 
+@* 20261230 결함 26 — 반려할 때는 까닭을 적는다. 직원이 올린 경비면 그 직원의 경비 화면에 보인다. *@
+<MudDialog @bind-Visible="_showReject" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6">경비 반려</MudText></TitleContent>
+    <DialogContent>
+        <MudTextField T="string" @bind-Value="_rejectReason" Label="반려 사유" Variant="Variant.Outlined"
+            Lines="3" MaxLength="200" Placeholder="예: 영수증이 없습니다. 영수증을 붙여 다시 올려 주세요." />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _showReject = false)">취소</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Error" OnClick="ConfirmRejectAsync">반려</MudButton>
+    </DialogActions>
+</MudDialog>
+
 @code {
     private List<ExpenseModel> _items = new();
     private CreateExpenseModel _edit = new();
@@ -154,9 +167,27 @@
 
     private async Task ReloadAsync() => _items = await FinSvc.GetExpensesAsync();
 
-    private async Task ProcessAsync(string id, string action)
+    // 결함 26 — 반려 사유 창
+    private bool _showReject;
+    private string _rejectId = "";
+    private string _rejectReason = "";
+
+    private async Task ConfirmRejectAsync()
     {
-        var (ok, message) = await FinSvc.ProcessExpenseDetailedAsync(id, action);
+        if (string.IsNullOrWhiteSpace(_rejectReason)) { Snackbar.Add("반려 사유를 입력해주세요.", Severity.Warning); return; }
+        _showReject = false;
+        await ProcessAsync(_rejectId, "rejected", _rejectReason.Trim());
+    }
+
+    private async Task ProcessAsync(string id, string action, string? reason = null)
+    {
+        // 반려는 까닭을 먼저 묻는다. 적고 나면 ConfirmRejectAsync 가 다시 부른다.
+        if (action == "rejected" && string.IsNullOrWhiteSpace(reason))
+        {
+            (_rejectId, _rejectReason, _showReject) = (id, "", true);
+            return;
+        }
+        var (ok, message) = await FinSvc.ProcessExpenseDetailedAsync(id, action, reason);
         if (ok) { Snackbar.Add(action == "approved" ? "승인됨" : "반려됨", Severity.Success); _items = await FinSvc.GetExpensesAsync(); StateHasChanged(); }
         else Snackbar.Add(message ?? "처리 실패", Severity.Error);
     }

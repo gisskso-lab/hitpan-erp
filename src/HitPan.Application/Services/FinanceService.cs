@@ -491,7 +491,7 @@ public class FinanceService : IFinanceService
             await ApprovalTriggerHelper.TryCreateApprovalAsync(_db,
                 "expense", id, docNo, title,
                 req.Amount + req.VatAmount,
-                tenantId, userId, "경비등록자", ct, _notifier);
+                tenantId, userId, await ApprovalTriggerHelper.RequesterNameAsync(_db, tenantId, userId, ct), ct, _notifier);
         }
         catch (Exception ex)
         {
@@ -585,7 +585,8 @@ public class FinanceService : IFinanceService
 
         // 감사로그 — 경비 승인/반려 (action 값: approved/rejected)
         var afterJson = $"{{\"action\":\"{action}\"}}";
-        await _audit.LogAsync("approve", "expense", expenseId, afterJson: afterJson, ct: ct);
+        // 결함 26 — 경리가 등록한 경비 표에는 반려 사유 칸이 없다. 사유를 잃지 않게 기록에 함께 남긴다.
+        await _audit.LogAsync("approve", "expense", expenseId, afterJson: afterJson, reason: approve ? null : ApprovalService.TruncateRejectReason(reason), ct: ct);
     }
 
     // ═══════════════════════════════════════

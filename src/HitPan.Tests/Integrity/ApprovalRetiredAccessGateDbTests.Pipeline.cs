@@ -181,6 +181,8 @@ public sealed partial class ApprovalRetiredAccessGateDbTests
         services.AddScoped<IHrService, HrService>();                         // G-16 대신 넣을 직원 명단
         services.AddScoped<IChatService, ChatService>();                     // 붙일 문서 목록만 부른다(파일 저장은 대역)
         services.AddSingleton(Moq.Mock.Of<IChatFileStore>());
+        services.AddScoped<IApprovalService, ApprovalService>();             // 초과근무를 처리하면 결과를 신청자에게 알린다(결함 22 · Program.cs 와 같은 등록)
+        services.AddScoped<HitPan.API.Services.ApprovalResultNotifier>();
         services.AddScoped<IPayrollService, PayrollService>();               // G-17 내 급여명세(메일 · PDF 만 대역)
         services.AddSingleton(Moq.Mock.Of<IPayslipMailService>());
         services.AddSingleton(Moq.Mock.Of<IPdfRenderService>());

@@ -100,6 +100,8 @@ public class HrExpenseModel
     public string Description { get; set; } = string.Empty;
     public decimal Amount { get; set; }
     public string Status { get; set; } = string.Empty;
+    /// <summary>반려 사유. 신청한 사람이 왜 반려됐는지 안다(20261230 결함 26).</summary>
+    public string? RejectReason { get; set; }
     /// <summary>영수증 파일이 실제로 있는가.</summary>
     public bool HasReceipt { get; set; }
 }
