@@ -573,6 +573,9 @@ public partial class ReturnPage : ComponentBase
     /// </summary>
     private bool IsLoadedSalesReturnForPrint => IsLoadedReturnOnScreen && _loadedReturnIsSales;
 
+    /// <summary>결함 98 — 내보내기 단추 넷. 실제로 보낼 문서의 줄을 본다(판매반품 = 「거래명세서」 · 그 밖 = 「매입명세서」).</summary>
+    private bool CanSendOutReturn => (IsLoadedSalesReturnForPrint ? _delivery : _purchase).CanSendOut;
+
     private void BindLoadedReturn(string returnId, bool isSales)
     {
         _loadedReturnId = returnId;
@@ -629,7 +632,8 @@ public partial class ReturnPage : ComponentBase
     private async Task DownloadExcelAsync()
     {
         if (_draft is null || string.IsNullOrWhiteSpace(_draft.Id)) { Snackbar.Add("저장된 문서를 먼저 선택해주세요.", Severity.Warning); return; }
-        await DocService.DownloadExcelAsync("return", _draft.Id);
+        // 결함 98 — [인쇄] · [PDF] 와 같이 판매반품이면 판매반품 종으로 보낸다(서버가 종으로 권한 줄을 고른다).
+        await DocService.DownloadExcelAsync(IsLoadedSalesReturnForPrint ? SalesReturnPrintType : "return", _draft.Id);
     }
     private async Task DownloadPdfAsync()
     {

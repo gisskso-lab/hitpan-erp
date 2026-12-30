@@ -33,7 +33,8 @@ public sealed class EmailClientService(HttpClient http)
         try
         {
             using var res = await http.PostAsJsonAsync("api/email/send", req, ct).ConfigureAwait(false);
-            if (!res.IsSuccessStatusCode) return new SendEmailResultModel { Success = false, Error = $"HTTP {(int)res.StatusCode}" };
+            if (!res.IsSuccessStatusCode) // 결함 98 — 서버가 준 까닭을 그대로
+                return new SendEmailResultModel { Success = false, Error = ApiErrorText.Extract(await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false), (int)res.StatusCode) };
             return await res.Content.ReadFromJsonAsync<SendEmailResultModel>(cancellationToken: ct).ConfigureAwait(false) ?? new();
         }
         catch (Exception ex) { return new SendEmailResultModel { Success = false, Error = ex.Message }; }

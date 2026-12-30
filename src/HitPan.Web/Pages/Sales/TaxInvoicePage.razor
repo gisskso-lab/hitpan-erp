@@ -59,10 +59,13 @@
     <MudText Typo="Typo.body2">선택 공급가액: @(_items.Where(x => x.IsChecked).Sum(x => x.SupplyAmount).ToString("N0"))</MudText>
     <MudText Typo="Typo.body2">선택 부가세: @(_items.Where(x => x.IsChecked).Sum(x => x.VatAmount).ToString("N0"))</MudText>
     <MudSpacer />
+    @if (_canSendOut) @* 결함 98 *@
+    {
     <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.Print" OnClick="PrintAsync">인쇄</MudButton>
     <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.TableChart" OnClick="ExcelAsync">엑셀</MudButton>
     <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.PictureAsPdf" OnClick="PdfAsync">PDF</MudButton>
     <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.Email" OnClick="EmailAsync">이메일</MudButton>
+    }
     <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.Fax" OnClick="FaxAsync">팩스</MudButton>
     <MudDivider Vertical="true" FlexItem="true" />
     @if (_canIssue)
@@ -184,6 +187,7 @@
     };
 
     private string? _denied; // 결함 97 — 「세금계산서」 조회와 「거래명세서」 조회가 다 있어야 연다. 빠진 칸의 이름
+    private bool _canSendOut; // 결함 98 — 「세금계산서」 조회와 출력
     private bool _canIssue; // 결함 97 — 「세금계산서」 등록이 있을 때만 발행 단추
 
     protected override async Task OnInitializedAsync()
@@ -192,6 +196,7 @@
         _denied = HitPan.Web.Helpers.MenuDenied.InvoiceIssuePage(access[0].CanView, access[1].CanView);
         if (_denied is not null) return;
         _canIssue = access[0].Actions.Create;
+        _canSendOut = access[0].CanSendOut;
 
         // DeliveryPage "세금" 버튼에서 넘어올 때 쿼리스트링으로 거래처/기간 필터 프리셋 반영.
         var uri = Nav.ToAbsoluteUri(Nav.Uri);
@@ -342,7 +347,7 @@
         foreach (var item in selected)
         {
             // 🔴 20261021작 절 A — 종전에는 "delivery" 라서 거래명세서 서식이 나왔다.
-            await DocService.DownloadExcelAsync("tax-invoice", item.DeliveryId);
+            if (!await DocService.DownloadExcelAsync("tax-invoice", item.DeliveryId)) return; // 못 받으면 까닭 한 줄만
         }
     }
 
@@ -357,7 +362,7 @@
         foreach (var item in selected)
         {
             // 🔴 20261021작 절 C-4 — 종전에는 "delivery" 라서 거래명세서 서식이 나왔다.
-            await DocService.DownloadPdfAsync("tax-invoice", item.DeliveryId);
+            if (!await DocService.DownloadPdfAsync("tax-invoice", item.DeliveryId)) return;
         }
     }
 

@@ -274,6 +274,28 @@ public sealed class EmailService : IEmailService
         return rows.ToList();
     }
 
+    /// <inheritdoc/>
+    public async Task<List<EmailHistoryDto>> GetHistoryAsync(string tenantId, IReadOnlyCollection<string> documentTypes, int limit = 100, CancellationToken ct = default)
+    {
+        await EnsureOpenAsync(ct).ConfigureAwait(false);
+        if (limit is < 1 or > 1000) limit = 100;
+        const string sql = """
+            SELECT email_id AS EmailId, sent_at AS SentAt,
+                   document_type AS DocumentType, document_no AS DocumentNo,
+                   partner_id AS PartnerId, recipient_email AS RecipientEmail,
+                   subject AS Subject, has_attachment AS HasAttachment,
+                   status AS Status, error_message AS ErrorMessage
+            FROM email_send_history
+            WHERE tenant_id = @TenantId
+              AND document_type IN @Types
+            ORDER BY sent_at DESC LIMIT @Limit
+            """;
+        var rows = await _db.QueryAsync<EmailHistoryDto>(new CommandDefinition(sql,
+            new { TenantId = tenantId, Types = documentTypes, Limit = limit },
+            cancellationToken: ct)).ConfigureAwait(false);
+        return rows.ToList();
+    }
+
     // ─── SMTP 자격증명 로드 ──────────────────────────
     private async Task<(string Host, int Port, string User, string Pw, bool Ssl, string From, string? FromName, bool BccSelf)> LoadSmtpAsync(string tenantId, CancellationToken ct)
     {
