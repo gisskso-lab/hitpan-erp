@@ -173,14 +173,8 @@ else
             </div>
 
             <MudAlert Severity="Severity.Info" Dense="true">
-                @if (FundPicked)
-                {
-                    <text>운용기관관리 — 퇴직연금 운용기관이 준 돈입니다. 기록만 하고 회계장부에는 적지 않습니다. 적립금이 모자라 회사가 보탠 돈은 「자사관리」로 한 건 더 등록해 주세요.</text>
-                }
-                else
-                {
-                    <text>자사관리 — 회사 통장에서 나간 돈입니다(IRP 계좌로 보낸 것 포함). 확정하면 회계장부에 저절로 적힙니다.</text>
-                }
+                <div><b>자사관리</b> — 회사 통장에서 나간 돈입니다. 회사가 직원의 IRP 계좌로 보낸 것도 여기입니다. 확정하면 회계장부에 저절로 적힙니다.</div>
+                <div><b>운용기관관리</b> — 퇴직연금(DB · DC) 운용기관이 준 돈입니다. 운용기관이 직원의 IRP 계좌로 보낸 것도 여기입니다. 기록만 남고 회계장부에는 적지 않습니다. 적립금이 모자라 회사가 보탠 돈은 「자사관리」로 한 건 더 등록해 주세요.</div>
             </MudAlert>
 
             <MudTextField T="string" Label="산정 근거" @bind-Value="_edit.CalcBasis" MaxLength="500" Lines="2"
