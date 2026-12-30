@@ -146,4 +146,15 @@ public sealed class FinanceClientService(HttpClient http)
         try { return await http.GetFromJsonAsync<List<ProfitSummaryModel>>($"api/finance/profit?year={year ?? DateTime.Today.Year}", ct) ?? new(); }
         catch { return new(); }
     }
+
+    /// <summary>장부에 없어 손익에서 빠진 것의 건수(20261230 결함 83). 못 읽었으면 null — 「없음」으로 보이면 안 된다.</summary>
+    public async Task<UnpostedSummaryModel?> GetProfitUnpostedAsync(int year, CancellationToken ct = default)
+    {
+        try { return await http.GetFromJsonAsync<UnpostedSummaryModel>($"api/finance/profit/unposted?year={year}", ct); }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[FinanceService.GetProfitUnpostedAsync] {ex.GetType().Name}: {ex.Message}");
+            return null;
+        }
+    }
 }
