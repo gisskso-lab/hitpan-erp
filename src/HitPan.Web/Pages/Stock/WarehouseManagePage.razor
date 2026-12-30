@@ -24,6 +24,7 @@
 else
 {
     <MudTable Items="_warehouses" Hover="true" Striped="true" Dense="true" Elevation="0"
+              RowStyleFunc="@((w, _) => w.IsActive ? "" : "opacity:.55")"
               Style="border:1px solid var(--mud-palette-lines-default);border-radius:12px">
         <HeaderContent>
             <MudTh>코드</MudTh>
@@ -40,14 +41,23 @@ else
             <MudTd>@context.Location</MudTd>
             <MudTd>
                 <MudChip T="string" Color="@(context.IsActive ? Color.Success : Color.Default)" Size="Size.Small">
-                    @(context.IsActive ? "활성" : "비활성")
+                    @(context.IsActive ? "활성" : "삭제됨")
                 </MudChip>
             </MudTd>
             <MudTd Style="text-align:center">
+                @if (context.IsActive)
+                {
                 <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" Color="Color.Primary"
                                OnClick="@(() => OpenEditDialog(context))" />
                 <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error"
                                OnClick="@(() => DeleteWarehouse(context))" />
+                }
+                else
+                {
+                @* 20261230 결함 91 — 지운 창고를 되살리는 길 *@
+                <MudButton Variant="Variant.Text" Size="Size.Small" Color="Color.Primary"
+                           OnClick="@(() => RestoreWarehouse(context))">다시 쓰기</MudButton>
+                }
             </MudTd>
         </RowTemplate>
         <NoRecordsContent>
@@ -124,7 +134,7 @@ else
         _loading = true;
         try
         {
-            _warehouses = await Http.GetFromJsonAsync<List<WarehouseViewModel>>("api/warehouses") ?? new();
+            _warehouses = await Http.GetFromJsonAsync<List<WarehouseViewModel>>("api/warehouses?includeDeleted=true") ?? new();
         }
         catch (Exception _hp15Ex)
         {
@@ -225,13 +235,43 @@ else
             }
             else
             {
-                Snackbar.Add("삭제에 실패했습니다.", Severity.Error);
+                // 20261230 결함 91 — 몇 품목 몇 개가 남아 못 지우는지 서버가 준 글을 그대로 보인다.
+                Snackbar.Add(ApiErrorText.Extract(await resp.Content.ReadAsStringAsync(), (int)resp.StatusCode), Severity.Error);
             }
         }
         catch (Exception _hp15Ex)
         {
             Console.Error.WriteLine($"[HP15] " + _hp15Ex.GetType().Name + ": " + _hp15Ex.Message);
             Snackbar.Add("서버 오류가 발생했습니다.", Severity.Error);
+        }
+    }
+
+    /// <summary>지운 창고 다시 쓰기(결함 91)</summary>
+    private async Task RestoreWarehouse(WarehouseViewModel wh)
+    {
+        var confirm = await DialogService.ShowMessageBoxAsync(
+            "창고 다시 쓰기",
+            $"'{wh.WhName}' 창고를 다시 쓰시겠습니까? 창고를 고르는 목록에 다시 나옵니다.",
+            yesText: "다시 쓰기", cancelText: "취소");
+        if (confirm != true) return;
+
+        try
+        {
+            var resp = await Http.PutAsync($"api/warehouses/{wh.WarehouseId}/restore", null);
+            if (resp.IsSuccessStatusCode)
+            {
+                Snackbar.Add("다시 쓸 수 있습니다.", Severity.Success);
+                await LoadWarehousesAsync();
+            }
+            else
+            {
+                Snackbar.Add(ApiErrorText.Extract(await resp.Content.ReadAsStringAsync(), (int)resp.StatusCode), Severity.Error);
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[창고 다시 쓰기] {ex.GetType().Name}: {ex.Message}");
+            Snackbar.Add("서버에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.", Severity.Error);
         }
     }
 

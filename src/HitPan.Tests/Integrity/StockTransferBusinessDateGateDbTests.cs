@@ -123,6 +123,15 @@ public sealed class StockTransferBusinessDateGateDbTests
               PRIMARY KEY (ledger_id)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
             """);
+        // 결함 91 — 이송이 받는 창고가 쓰는 창고인지 본다
+        Exec(db, $"""
+            CREATE TEMPORARY TABLE warehouses (
+              warehouse_id varchar(36) NOT NULL PRIMARY KEY,
+              tenant_id varchar(36) NOT NULL,
+              is_active tinyint(1) NOT NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+            INSERT INTO warehouses VALUES ('{To}', '{Tenant}', 1);
+            """);
         // 결함 60 — 이송이 월마감을 본다
         Exec(db, """
             CREATE TEMPORARY TABLE monthly_closing (

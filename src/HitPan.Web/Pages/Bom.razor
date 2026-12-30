@@ -546,7 +546,8 @@ private async Task OrderAlert(string alertId)
         if (r is { Denied: true }) return; // 권한 알림은 이미 한 번 떴다(20261227) — 어느 칸인지까지 그 알림이 말한다(결함 97)
         if (r is null || !r.OrderCreated)
         {
-            Snackbar.Add("발주하지 못했습니다. 자동발주 공급처가 설정됐는지 확인해주세요.", Severity.Warning);
+            Snackbar.Add(string.IsNullOrWhiteSpace(r?.FailReason) ? "발주하지 못했습니다. 자동발주 공급처가 설정됐는지 확인해주세요." : r.FailReason, Severity.Warning);
+            await LoadAlerts(); // 결함 94 — 이미 넉넉해진 알림은 다시 읽으면 닫힌다
             return;
         }
 

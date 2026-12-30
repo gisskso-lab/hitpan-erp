@@ -283,7 +283,16 @@ public sealed class AutoChainPolicyGateTests
               auto_order_qty decimal(10,2) NOT NULL DEFAULT 0,
               auto_receive_on_order tinyint(1) NOT NULL DEFAULT 0,
               purchase_price decimal(15,2) NULL,
-              cost_price decimal(15,2) NULL
+              cost_price decimal(15,2) NULL,
+              safety_stock decimal(10,2) NOT NULL DEFAULT 5,   -- 결함 94: 발주할 때 지금도 모자란지 다시 본다
+              safe_stock decimal(15,3) NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+            """);
+        Exec(db, """
+            CREATE TEMPORARY TABLE item_stock (
+              tenant_id varchar(36) NOT NULL,
+              item_id varchar(36) NOT NULL,
+              current_qty decimal(10,2) NOT NULL DEFAULT 0
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
             """);
         Exec(db, """

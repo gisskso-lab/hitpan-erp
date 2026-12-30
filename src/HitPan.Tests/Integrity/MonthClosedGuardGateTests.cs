@@ -204,6 +204,7 @@ public sealed class MonthClosedGuardTests
         sql.Contains("FROM monthly_closing") ? Closing(sql, args, closedYm)
         : sql.Contains("bh.bom_id AS BomId") ? new("BomId,ProductItemId,BomName", new object?[] { "B", "P", "시험 BOM" })
         : sql.Contains("bi.bom_item_id AS BomItemId") ? new("MaterialItemId,MaterialItemName,Unit,Qty,LossRate,CurrentStock", new object?[] { "A", "자재", "EA", 2m, 0m, 1_000m })
+        : sql.Contains("SELECT COUNT(*) FROM warehouses") ? ScriptedRows.One(1L)   // 결함 91 — 이송이 받는 창고를 먼저 본다
         : sql.Contains("SELECT warehouse_id FROM warehouses") ? ScriptedRows.One("W")
         : sql.Contains("FROM item_stock") ? ScriptedRows.One(1_000m)
         : null);

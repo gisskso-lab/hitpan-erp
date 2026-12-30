@@ -205,7 +205,8 @@ public sealed class BomService(HttpClient http)
                 // 20261227 (DC-753 · 설계 §4-2) — 권한 거절은 공급처 문제가 아니다. 화면이 가를 수 있게 표시한다.
                 if (res.StatusCode == System.Net.HttpStatusCode.Forbidden)
                     return new OrderAlertResultModel { Denied = true };
-                return null;
+                // 결함 94 — 까닭을 버리면 화면이 늘 「공급처를 확인해 주세요」라고만 한다.
+                return new OrderAlertResultModel { FailReason = ApiErrorText.Extract(body, (int)res.StatusCode) };
             }
 
             return await res.Content

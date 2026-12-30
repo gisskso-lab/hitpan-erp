@@ -236,7 +236,7 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         {
             var (item, alert) = (await CommonJournalGateTests.InsertItemAsync(Db, T, "material"), Guid.NewGuid().ToString());
             await Db.ExecuteAsync("""
-                UPDATE items SET auto_order_partner_id = @Partner, auto_receive_on_order = 1, purchase_price = 100 WHERE item_id = @Item;
+                UPDATE items SET auto_order_partner_id = @Partner, auto_receive_on_order = 1, purchase_price = 100, safety_stock = 5 WHERE item_id = @Item;
                 INSERT INTO stock_alerts (alert_id, tenant_id, item_id, alert_type, shortage_qty, status) VALUES (@Alert, @T, @Item, 'shortage', 5, 'pending');
                 """, new { Partner, Item = item, Alert = alert, T });
             return (item, alert);

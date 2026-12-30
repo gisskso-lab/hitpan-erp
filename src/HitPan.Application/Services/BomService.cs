@@ -1037,8 +1037,29 @@ public class BomService : IBomService
         // 평소에 감지되어야 함. GetAlertsAsync 호출 시점에 즉석으로 안전재고 미달 자재를
         // 직접 조회하여 stock_alerts 'pending' 으로 자동 보충.
         // (이미 'pending'이 있으면 SyncEventPublisher의 가드와 동일 로직으로 SKIP.)
+        // 20261230 결함 94 — 지금 수량은 모든 창고를 더한 한 식(StockQty)으로 본다. 창고 줄마다 견주면
+        //   전체는 넉넉한데 알림이 생기고, 같은 상품이 창고 수만큼 나왔다.
+        //   먼저 이제 넉넉해진 것 · 중지하거나 지운 상품 · 겹친 것을 닫는다. 'ordered' 는 매입할 때까지 남긴다.
         await _db.ExecuteAsync(new CommandDefinition(
-            """
+            $"""
+            UPDATE stock_alerts sa
+            JOIN (SELECT item_id, MIN(alert_id) AS keep_id
+                    FROM stock_alerts
+                   WHERE tenant_id = @TenantId AND status = 'pending'
+                   GROUP BY item_id) one ON one.item_id = sa.item_id
+            LEFT JOIN items i ON i.tenant_id = sa.tenant_id AND i.item_id = sa.item_id
+            LEFT JOIN ({StockQty.NowByItem}) q ON q.tenant_id = sa.tenant_id AND q.item_id = sa.item_id
+               SET sa.status = 'dismissed', sa.updated_at = NOW(6)
+             WHERE sa.tenant_id = @TenantId
+               AND sa.status = 'pending'
+               AND (sa.alert_id <> one.keep_id
+                    OR i.item_id IS NULL OR i.is_deleted = 1 OR i.is_active = 0
+                    OR NOT {StockQty.IsShort})
+            """,
+            new { TenantId = tenantId }, cancellationToken: ct)).ConfigureAwait(false);
+
+        await _db.ExecuteAsync(new CommandDefinition(
+            $"""
             INSERT INTO stock_alerts
               (alert_id, tenant_id, item_id,
                alert_type, current_qty, safety_qty, shortage_qty,
@@ -1046,20 +1067,19 @@ public class BomService : IBomService
             SELECT
               UUID(), i.tenant_id, i.item_id,
               'safety_stock',
-              COALESCE(s.current_qty, 0),
-              COALESCE(i.safety_stock, i.safe_stock, 0),
-              COALESCE(i.safety_stock, i.safe_stock, 0) - COALESCE(s.current_qty, 0),
+              COALESCE(q.qty, 0),
+              {StockQty.SafetyValue},
+              {StockQty.SafetyValue} - COALESCE(q.qty, 0),
               i.auto_order_partner_id,
               COALESCE(i.auto_order_qty, 0),
               'pending', NOW(6), NOW(6)
             FROM items i
-            LEFT JOIN item_stock s
-              ON s.tenant_id = i.tenant_id AND s.item_id = i.item_id
+            LEFT JOIN ({StockQty.NowByItem}) q
+              ON q.tenant_id = i.tenant_id AND q.item_id = i.item_id
             WHERE i.tenant_id = @TenantId
               AND i.is_deleted = 0
               AND i.is_active = 1
-              AND COALESCE(i.safety_stock, i.safe_stock, 0) > 0
-              AND COALESCE(s.current_qty, 0) <= COALESCE(i.safety_stock, i.safe_stock, 0)
+              AND {StockQty.IsShort}
               AND COALESCE(i.auto_order_enabled, 0) = 1
               -- 봉합 (2026-08-25, 20260825작1 W1, 사장님 실측 지적): 재삽입 루프 차단.
               --   종전 가드는 status='pending' 만 봤다. 그래서 발주로 알림이 'ordered' 로 넘어간 직후
@@ -1079,17 +1099,19 @@ public class BomService : IBomService
             """,
             new { TenantId = tenantId }, cancellationToken: ct)).ConfigureAwait(false);
 
+        // 결함 94 — 수량 셋은 알림을 만들 때 적은 값이 아니라 지금 값이다.
         var rows = await _db.QueryAsync<StockAlertDto>(new CommandDefinition(
-            """
+            $"""
             SELECT
               sa.alert_id AS AlertId, sa.item_id AS ItemId, i.item_name AS ItemName,
-              sa.alert_type AS AlertType, sa.current_qty AS CurrentQty, sa.safety_qty AS SafetyQty,
-              sa.shortage_qty AS ShortageQty, sa.partner_id AS PartnerId, p.partner_name AS PartnerName,
+              sa.alert_type AS AlertType, COALESCE(q.qty, 0) AS CurrentQty, {StockQty.SafetyValue} AS SafetyQty,
+              GREATEST({StockQty.SafetyValue} - COALESCE(q.qty, 0), 0) AS ShortageQty, sa.partner_id AS PartnerId, p.partner_name AS PartnerName,
               sa.order_qty AS OrderQty, sa.status AS Status, sa.created_at AS CreatedAt,
               sa.updated_at AS UpdatedAt
             FROM stock_alerts sa
-            LEFT JOIN items i ON i.item_id = sa.item_id
-            LEFT JOIN partners p ON p.partner_id = sa.partner_id
+            LEFT JOIN items i ON i.item_id = sa.item_id AND i.tenant_id = sa.tenant_id
+            LEFT JOIN ({StockQty.NowByItem}) q ON q.tenant_id = sa.tenant_id AND q.item_id = sa.item_id
+            LEFT JOIN partners p ON p.partner_id = sa.partner_id AND p.tenant_id = sa.tenant_id
             -- 변경 (2026-08-25, 20260825작1 W3, 사장님 지시): 'pending' 외 두 가지를 더 내려보낸다.
             --   화면이 세 가지 안내를 구분해 띄워야 하기 때문이다:
             --   · pending  → 🔴 미달 경고 (조치 필요)
@@ -1124,22 +1146,27 @@ public class BomService : IBomService
 
         // 1) 알림에서 item_id·부족수량 조회 — bom_items 에는 auto_order_* 컬럼이 없으므로
         //    items.auto_order_partner_id / auto_order_qty 만 사용 (사장님 보고 2026-04-26 회귀 수정).
-        var alert = await _db.QueryFirstOrDefaultAsync<(string ItemId, string ItemName, decimal ShortageQty, string? AutoOrderPartnerId, decimal AutoOrderQty, decimal PurchasePrice, string Status, string ItemType, bool AutoReceiveOnOrder, string? TaxType)>(
+        var alert = await _db.QueryFirstOrDefaultAsync<(string ItemId, string ItemName, decimal ShortageQty, string? AutoOrderPartnerId, decimal AutoOrderQty, decimal PurchasePrice, string Status, string ItemType, bool AutoReceiveOnOrder, string? TaxType, decimal NowQty, decimal SafetyQty, bool StillShort)>(
             new CommandDefinition(
-                """
+                $"""
                 SELECT sa.item_id AS ItemId,
                        COALESCE(i.item_name, '') AS ItemName,
-                       sa.shortage_qty AS ShortageQty,
+                       -- 결함 94 — 살 양은 지금 모자란 만큼이다(알림을 만들 때 적은 값이 아니다).
+                       GREATEST({StockQty.SafetyValue} - COALESCE(q.qty, 0), 0) AS ShortageQty,
                        i.auto_order_partner_id AS AutoOrderPartnerId,
-                       COALESCE(NULLIF(i.auto_order_qty, 0), sa.shortage_qty) AS AutoOrderQty,
+                       COALESCE(NULLIF(i.auto_order_qty, 0), GREATEST({StockQty.SafetyValue} - COALESCE(q.qty, 0), 0)) AS AutoOrderQty,
                        COALESCE(i.purchase_price, i.cost_price, 0) AS PurchasePrice,
                        sa.status AS Status,
                        -- 신규 (2026-08-25, 20260825작1 W2): 사슬 판정에 필요한 두 칸.
                        COALESCE(i.item_type, 'material') AS ItemType,
                        COALESCE(i.auto_receive_on_order, 0) AS AutoReceiveOnOrder,
-                       i.tax_type AS TaxType
+                       i.tax_type AS TaxType,
+                       COALESCE(q.qty, 0) AS NowQty,
+                       {StockQty.SafetyValue} AS SafetyQty,
+                       CASE WHEN {StockQty.IsShort} THEN 1 ELSE 0 END AS StillShort
                 FROM stock_alerts sa
                 LEFT JOIN items i ON i.item_id = sa.item_id AND i.tenant_id = sa.tenant_id
+                LEFT JOIN ({StockQty.NowByItem}) q ON q.tenant_id = sa.tenant_id AND q.item_id = sa.item_id
                 WHERE sa.alert_id = @AlertId AND sa.tenant_id = @TenantId
                 LIMIT 1
                 """,
@@ -1153,10 +1180,17 @@ public class BomService : IBomService
         if (alert.Status != "pending")
             throw new InvalidOperationException($"이미 처리된 알림입니다. (현재 상태: {alert.Status})");
 
+        // 결함 94 — 화면을 열어 둔 사이 재고가 찼으면 사지 않는다.
+        if (!alert.StillShort)
+            throw new InvalidOperationException($"이제 재고가 충분합니다. 지금 {alert.NowQty:#,0.##}개, 안전재고 {alert.SafetyQty:#,0.##}개.");
+
         if (string.IsNullOrWhiteSpace(alert.AutoOrderPartnerId))
             throw new InvalidOperationException("자동발주 공급처가 설정되지 않았습니다. BOM 자재에서 '자동발주 공급처'를 먼저 지정하세요.");
 
         var orderQty = alert.AutoOrderQty > 0 ? alert.AutoOrderQty : alert.ShortageQty;
+        // 결함 94 — 지금 재고가 안전재고와 똑같으면 모자란 수량이 0이다. 0개짜리 발주서는 만들지 않는다.
+        if (orderQty <= 0)
+            throw new InvalidOperationException($"{alert.ItemName}은(는) 재고가 안전재고와 같아 살 수량을 정할 수 없습니다. 상품에서 「기본 발주수량」을 넣어 주세요.");
         var unitPrice = alert.PurchasePrice;
         var supply = LineTax.SupplyOf(orderQty, unitPrice);
         // 20261229 결함 49 — 면세 · 영세 품목은 0. 20261230 D9 2번 — 1원 미만은 회사의 끝전 설정대로.
