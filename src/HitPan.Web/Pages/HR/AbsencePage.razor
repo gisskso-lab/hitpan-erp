@@ -403,10 +403,8 @@ else
         if (!ok)
         {
             Snackbar.Add(message ?? "결재에 올리지 못했습니다.", Severity.Error);
-            return;
         }
-
-        if (result?.ApprovalCreated != true)
+        else if (result?.ApprovalCreated != true)
         {
             Snackbar.Add(result?.ApprovalSkipReason ?? "결재가 올라가지 않았습니다.", Severity.Warning);
         }
@@ -431,7 +429,7 @@ else
         Snackbar.Add(ok ? "승인했습니다." : message ?? "승인하지 못했습니다.",
             ok ? Severity.Success : Severity.Error);
 
-        if (ok) await LoadAsync();
+        await LoadAsync();
     }
 
     private async Task RejectAsync(AbsenceModel item)
@@ -446,7 +444,7 @@ else
         Snackbar.Add(ok ? "반려했습니다." : message ?? "반려하지 못했습니다.",
             ok ? Severity.Success : Severity.Error);
 
-        if (ok) await LoadAsync();
+        await LoadAsync();
     }
 
     private async Task CancelAsync(AbsenceModel item)
@@ -460,7 +458,7 @@ else
         Snackbar.Add(ok ? "취소했습니다." : message ?? "취소하지 못했습니다.",
             ok ? Severity.Success : Severity.Error);
 
-        if (ok) await LoadAsync();
+        await LoadAsync();
     }
 
     /// <summary>
@@ -485,7 +483,7 @@ else
         Snackbar.Add(ok ? "복직 처리했습니다." : message ?? "복직 처리하지 못했습니다.",
             ok ? Severity.Success : Severity.Error);
 
-        if (ok) await LoadAsync();
+        await LoadAsync();
     }
 
     private async Task SyncAsync()
