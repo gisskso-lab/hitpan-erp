@@ -90,7 +90,7 @@ public class FinanceController : ControllerBase
         var tid = HttpContext.Items["TenantId"]?.ToString();
         if (string.IsNullOrEmpty(tid)) return Forbid();
         // 헌법 #19 정합 — limit 미지정 시 500 (5/26 진범 #4·#7: 27,640건 폭탄 봉합)
-        return Ok(await _svc.GetExpensesAsync(tid, from, to, limit ?? 500, ct));
+        return Ok(await _svc.GetExpensesAsync(tid, from, to, limit ?? 500, ct, HttpContext.Items["EmployeeId"]?.ToString()));
     }
 
     [HttpPost("expenses")]

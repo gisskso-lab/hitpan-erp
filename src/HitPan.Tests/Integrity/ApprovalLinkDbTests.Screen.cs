@@ -21,16 +21,16 @@ public sealed partial class ApprovalLinkDbTests
         var id = await InsertOvertimeAsync(db, w);
         var approvalId = await SubmitAsync(db, w, "overtime", id);
 
-        Assert.True(await new HrService(db).ApproveOvertimeAsync(id, w.T, action, default, w.Boss, "부장"));
-        Assert.Equal((action, w.Boss), await db.QueryFirstAsync<(string, string)>(
+        Assert.True(await new HrService(db).ApproveOvertimeAsync(id, w.T, action, default, w.Owner, "대표"));
+        Assert.Equal((action, w.Owner), await db.QueryFirstAsync<(string, string)>(
             "SELECT status, approved_by FROM overtime WHERE overtime_id = @Id", new { Id = id }));
         Assert.Equal(action, await ApprovalStatusAsync(db, approvalId));
         var (by, name, done, note) = await db.QueryFirstAsync<(string, string, string, string)>(
             "SELECT approver_id, approver_name, action, comment FROM approval_history WHERE approval_id = @Id", new { Id = approvalId });
-        Assert.Equal((w.Boss, "부장", action, "업무 화면에서 처리"), (by, name, done, note));
+        Assert.Equal((w.Owner, "대표", action, "업무 화면에서 처리"), (by, name, done, note));
 
         // 두 번째는 못 바꾼다.
-        Assert.False(await new HrService(db).ApproveOvertimeAsync(id, w.T, action == "approved" ? "rejected" : "approved", default, w.Boss, "부장"));
+        Assert.False(await new HrService(db).ApproveOvertimeAsync(id, w.T, action == "approved" ? "rejected" : "approved", default, w.Owner, "대표"));
         Assert.Equal(action, await ApprovalStatusAsync(db, approvalId));
         Assert.Equal(1, await HistoryCountAsync(db, approvalId));
     }
@@ -47,7 +47,7 @@ public sealed partial class ApprovalLinkDbTests
         await db.ExecuteAsync("UPDATE employee_leave_of_absence SET start_date = '2099-01-01', end_date = '2099-01-05' WHERE absence_id = @Id",
             new { Id = approved });   // 아직 시작 전인 휴직만 거둘 수 있다
         var approval1 = await SubmitAsync(db, w, "absence", approved);
-        await svc.ApproveAsync(w.T, w.Boss, approved);
+        await svc.ApproveAsync(w.T, w.Owner, approved);
         Assert.Equal("approved", await ApprovalStatusAsync(db, approval1));
 
         // 승인된 휴직을 거두면 승인된 결재도 취소된다.
@@ -56,7 +56,7 @@ public sealed partial class ApprovalLinkDbTests
 
         var rejected = await InsertAbsenceAsync(db, w);
         var approval2 = await SubmitAsync(db, w, "absence", rejected);
-        await svc.RejectAsync(w.T, w.Boss, rejected, "일정 조정");
+        await svc.RejectAsync(w.T, w.Owner, rejected, "일정 조정");
         Assert.Equal("rejected", await ApprovalStatusAsync(db, approval2));
         await Assert.ThrowsAsync<InvalidOperationException>(() => svc.ApproveAsync(w.T, w.Boss, rejected));
         await Assert.ThrowsAsync<InvalidOperationException>(() => svc.RejectAsync(w.T, w.Boss, rejected, "또"));
@@ -73,7 +73,7 @@ public sealed partial class ApprovalLinkDbTests
         var approvalId = await SubmitAsync(db, w, "leave", id);
 
         var svc = new LeaveRequestService(db, Mock.Of<INotificationService>());
-        Assert.True(await svc.ApproveAsync(w.T, w.Boss, new ApproveLeaveRequest { RequestId = id, Approved = true }));
+        Assert.True(await svc.ApproveAsync(w.T, w.Owner, new ApproveLeaveRequest { RequestId = id, Approved = true }));
         Assert.Equal("approved", await ApprovalStatusAsync(db, approvalId));
         Assert.Equal(1, await HistoryCountAsync(db, approvalId));
         await Assert.ThrowsAsync<InvalidOperationException>(() => ProcessAsync(db, w, approvalId, w.Boss, "approved"));

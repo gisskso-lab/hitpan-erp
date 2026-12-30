@@ -137,10 +137,20 @@ else
                     }
                     @if (_isAdmin && context.CanApprove)
                     {
-                        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Success"
-                                   OnClick="@(() => ApproveAsync(context))">승인</MudButton>
-                        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error"
-                                   OnClick="@(() => RejectAsync(context))">반려</MudButton>
+                        @* 결재 순서 — 결재가 진행 중이면 결재관리에서 결재선대로 처리한다. *@
+                        if (context.ShowInApproval)
+                        {
+                            <MudTooltip Text="결재관리에서 결재선대로 처리합니다">
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Info">결재 중</MudChip>
+                            </MudTooltip>
+                        }
+                        else
+                        {
+                            <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Success"
+                                       OnClick="@(() => ApproveAsync(context))">승인</MudButton>
+                            <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error"
+                                       OnClick="@(() => RejectAsync(context))">반려</MudButton>
+                        }
                     }
                     @if (_isAdmin && context.CanReturn)
                     {

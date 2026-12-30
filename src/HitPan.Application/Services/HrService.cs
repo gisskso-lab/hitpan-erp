@@ -208,7 +208,9 @@ public class HrService : IHrService
             SELECT o.overtime_id AS OvertimeId, o.employee_id AS EmployeeId, e.emp_name AS EmployeeName,
                    o.work_date AS WorkDate, o.start_time AS StartTime, o.end_time AS EndTime,
                    o.hours AS Hours, o.overtime_type AS OvertimeType, o.reason AS Reason, o.status AS Status,
-                   o.amount AS Amount
+                   o.amount AS Amount,
+                   (o.status = 'pending' AND EXISTS (SELECT 1 FROM approval_documents ad
+                      WHERE ad.tenant_id = o.tenant_id AND ad.doc_type = 'overtime' AND ad.ref_id = o.overtime_id AND ad.status = 'pending')) AS InApproval
             FROM overtime o
             LEFT JOIN employees e ON e.employee_id = o.employee_id
             WHERE o.tenant_id = @TenantId
@@ -218,9 +220,11 @@ public class HrService : IHrService
         if (to.HasValue) sql += " AND o.work_date <= @To";
         sql += " ORDER BY o.work_date DESC";
 
-        return (await _db.QueryAsync<OvertimeDto>(new CommandDefinition(
+        var rows = (await _db.QueryAsync<OvertimeDto>(new CommandDefinition(
             sql, new { TenantId = tenantId, From = from, To = to,
                        SeesAll = seesAll ? 1 : 0, Me = string.IsNullOrEmpty(viewerEmployeeId) ? null : viewerEmployeeId }, cancellationToken: ct))).ToList();
+        await ApprovalLinkHelper.MarkCanProcessAsync(_db, tenantId, viewerEmployeeId, rows, ct);
+        return rows;
     }
 
     public async Task<string> CreateOvertimeAsync(CreateOvertimeRequest req, string tenantId, string employeeId, CancellationToken ct = default)
@@ -289,6 +293,9 @@ public class HrService : IHrService
         using var tx = _db.BeginTransaction();
         try
         {
+            // 결재 순서 — 결재가 진행 중이면 대표만 여기서 처리한다. 결재 문서를 잠그고 본 뒤에 닫는다. 승인 · 반려 모두 같다.
+            await ApprovalLinkHelper.EnsureLineOrderAsync(_db, tx, tenantId, "overtime", overtimeId, actorEmployeeId, ct);
+
             await ApprovalLinkHelper.CloseLinkedAsync(_db, tx, tenantId, "overtime", overtimeId, status,
                 actorEmployeeId, actorName, comment: null, includeApproved: false, ct);
 

@@ -1,3 +1,5 @@
+using HitPan.Application.DTOs.Approval;
+
 namespace HitPan.Application.DTOs.Employee;
 
 // ── 출퇴근 ──
@@ -113,7 +115,7 @@ public class ProxyCheckOutRequest
 }
 
 // ── 초과근무 ──
-public class OvertimeDto
+public class OvertimeDto : IApprovalRow
 {
     public string OvertimeId { get; set; } = string.Empty;
     public string EmployeeId { get; set; } = string.Empty;
@@ -128,6 +130,11 @@ public class OvertimeDto
 
     /// <summary>수당 금액. 0 = 적지 않음. null = 보는 사람에게 급여 조회 권한이 없어 서버가 비운 것(20261230 결함 66).</summary>
     public decimal? Amount { get; set; }
+
+    /// <inheritdoc/>
+    public bool InApproval { get; set; }
+    /// <inheritdoc/>
+    public bool CanProcess { get; set; }
 }
 
 public class CreateOvertimeRequest

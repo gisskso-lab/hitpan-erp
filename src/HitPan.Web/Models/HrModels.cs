@@ -58,6 +58,13 @@ public class OvertimeModel
     /// <summary>수당 금액. 0 = 적지 않음. null = 급여를 볼 수 있는 사람이 아니라 서버가 비운 것(20261230 결함 66).</summary>
     public decimal? Amount { get; set; }
     public string AmountDisplay => Amount switch { null => "볼 수 없음", 0m => "-", { } won => won.ToString("#,0") };
+
+    /// <summary>대기 중인 결재 문서가 걸려 있는가(서버가 내려준다).</summary>
+    public bool InApproval { get; set; }
+    /// <summary>결재 중이어도 이 화면에서 처리할 수 있는가(서버가 내려준다).</summary>
+    public bool CanProcess { get; set; }
+    /// <summary>승인 · 반려 단추 대신 「결재 중」으로 보일 줄인가. 막는 것은 서버다.</summary>
+    public bool ShowInApproval => Status == "pending" && InApproval && !CanProcess;
 }
 
 /// <summary>초과근무 신청 창이 미리 보여 주는 시간(20261230 결함 66). 셈은 서버 <c>OvertimeJournalHelper.Hours</c> 와 같다.</summary>

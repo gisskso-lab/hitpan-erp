@@ -41,7 +41,9 @@ public sealed class LeaveRequestService : ILeaveRequestService
               lr.status AS Status,
               lr.created_at AS CreatedAt,
               CASE WHEN @CanSeeAll = 1 OR lr.employee_id = @ViewerEmployeeId
-                   THEN lr.reject_reason END AS RejectReason
+                   THEN lr.reject_reason END AS RejectReason,
+              (lr.status = 'pending' AND EXISTS (SELECT 1 FROM approval_documents ad
+                      WHERE ad.tenant_id = lr.tenant_id AND ad.doc_type = 'leave' AND ad.ref_id = lr.request_id AND ad.status = 'pending')) AS InApproval
             FROM leave_requests lr
             INNER JOIN employees e
               ON e.employee_id = lr.employee_id
@@ -63,7 +65,9 @@ public sealed class LeaveRequestService : ILeaveRequestService
             },
             cancellationToken: ct)).ConfigureAwait(false);
 
-        return rows.ToList();
+        var list = rows.ToList();
+        await ApprovalLinkHelper.MarkCanProcessAsync(_db, tenantId, viewerEmployeeId, list, ct).ConfigureAwait(false);
+        return list;
     }
 
     /// <summary>20261230 결함 74 — 휴가는 하루 단위로만 받는다(DC-173 K24). 옛 반차 기록은 읽기만 한다.</summary>
@@ -194,6 +198,9 @@ public sealed class LeaveRequestService : ILeaveRequestService
                        ?? throw new InvalidOperationException("DbConnection 트랜잭션 사용 불가");
         try
         {
+            // 결재 순서 — 결재가 진행 중이면 대표만 여기서 처리한다. 결재 문서를 잠그고 본 뒤에 닫는다.
+            await ApprovalLinkHelper.EnsureLineOrderAsync(_db, tx, tenantId, "leave", request.RequestId, approverId, ct).ConfigureAwait(false);
+
             // 봉합 (2026-06-23, NEW-A1 양방향): 업무 화면에서 처리하면 대응 결재문서도 닫아 결재함 유령 pending 제거.
             //   20261229 결함 21 — 잠그는 차례를 「결재 문서 → 업무 문서」로 맞춰 앞으로 옮겼다. 아래가 0줄이면 함께 되돌아간다.
             await LeaveBalanceHelper.CloseLinkedApprovalAsync(_db, tx, tenantId, request.RequestId, "approved", ct, approverId).ConfigureAwait(false);
@@ -245,6 +252,9 @@ public sealed class LeaveRequestService : ILeaveRequestService
                        ?? throw new InvalidOperationException("DbConnection 트랜잭션 사용 불가");
         try
         {
+            // 결재 순서 — 결재가 진행 중이면 대표만 여기서 처리한다. 결재 문서를 잠그고 본 뒤에 닫는다.
+            await ApprovalLinkHelper.EnsureLineOrderAsync(_db, tx, tenantId, "leave", request.RequestId, approverId, ct).ConfigureAwait(false);
+
             // 봉합 (2026-06-23, NEW-A1 양방향): 업무 화면에서 처리하면 대응 결재문서도 닫아 결재함 유령 pending 제거.
             //   20261229 결함 21 — 잠그는 차례를 「결재 문서 → 업무 문서」로 맞춰 앞으로 옮겼다. 아래가 0줄이면 함께 되돌아간다.
             await LeaveBalanceHelper.CloseLinkedApprovalAsync(_db, tx, tenantId, request.RequestId, "rejected", ct, approverId, request.RejectReason).ConfigureAwait(false);

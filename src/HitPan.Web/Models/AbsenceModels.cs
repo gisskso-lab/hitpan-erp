@@ -40,6 +40,13 @@ public sealed class AbsenceModel
     public string? RejectReason { get; set; }
     public DateTime CreatedAt { get; set; }
 
+    /// <summary>대기 중인 결재 문서가 걸려 있는가(서버가 내려준다).</summary>
+    public bool InApproval { get; set; }
+    /// <summary>결재 중이어도 이 화면에서 처리할 수 있는가(서버가 내려준다).</summary>
+    public bool CanProcess { get; set; }
+    /// <summary>승인 · 반려 단추 대신 「결재 중」으로 보일 줄인가. 막는 것은 서버다.</summary>
+    public bool ShowInApproval => Status == "pending" && InApproval && !CanProcess;
+
     public int TotalDays => (EndDate.Date - StartDate.Date).Days + 1;
 
     /// <summary>기간을 사람이 읽기 좋게. 실제 복직일이 있으면 함께 보여준다.</summary>
