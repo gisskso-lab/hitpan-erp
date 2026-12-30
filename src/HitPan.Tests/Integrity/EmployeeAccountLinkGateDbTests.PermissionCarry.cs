@@ -217,6 +217,33 @@ public sealed partial class EmployeeAccountLinkGateDbTests
         Assert.True(await CanViewAsync(db, uid, "ACCOUNTING"));
     }
 
+    [Fact(DisplayName = "G-E31 🔴 결함 12 — 계정이 있을 때 사원번호로 남아 있던 줄은 계정을 폐기하고 다시 만들어도 켜지지 않음 · 폐기한 뒤 새로 켠 권한은 이어짐 · 다른 사원과 다른 회사의 줄은 그대로")]
+    public async Task E31_Leftover_Rows_Stay_Off_After_Retire()
+    {
+        if (!Ready("G-E31")) return;
+        await using var db = await OpenAsync();
+        await SeedCompanyAsync(db);
+        var svc = new UserService(db, new NoOpAudit());
+        var otherTenant = Guid.NewGuid().ToString();
+        var oldUser = await InsertUserAsync(db, "old3101", "옛줄");
+        var emp = await InsertEmployeeAsync(db, "3101", "옛줄", oldUser);
+        var neighbor = await InsertEmployeeAsync(db, "3102", "이웃무계정");
+        await SaveMenusAsync(db, neighbor, ViewOf("STOCK"));
+        foreach (var tenant in new[] { _tenantA, otherTenant })
+            await db.ExecuteAsync(@"INSERT INTO user_permissions (perm_id, tenant_id, user_id, menu_code, can_view)
+                                    VALUES (UUID(), @T, @E, 'PAYROLL', 1)", new { T = tenant, E = emp });
+        Assert.Equal("", await ShownAsync(db, emp));   // 계정이 있는 동안 권한 화면에는 안 보인다
+
+        await svc.RetireAsync(oldUser, _tenantA);
+        Assert.Equal("", await ShownAsync(db, emp));
+        await SaveMenusAsync(db, emp, ViewOf("ACCOUNTING"));   // 폐기한 뒤 화면에서 새로 켠 것
+        var renewed = await CreateForEmployeeAsync(svc, _tenantA, emp, "new3101");
+
+        Assert.False(await CanViewAsync(db, renewed, "PAYROLL"), "🔴 대표가 화면에서 켠 적 없는 옛 권한이 새 계정에서 켜졌다");
+        Assert.Equal(Sorted(PermRow(renewed, "ACCOUNTING:10000"), PermRow(neighbor, "STOCK:10000"), PermRow(emp, "PAYROLL:10000", otherTenant)),
+            Sorted((await AllPermRowsAsync(db)).ToArray()));
+    }
+
     [Fact(DisplayName = "G-E30 🔴 결함 12 · 14 — 실제 요청으로: 켠 권한이 없는 새 직원의 첫 화면은 안내 한 장 · 계정 전에 회계 조회를 켠 직원은 안내 없이 회계가 열림")]
     public async Task E30_First_Screen_After_Account()
     {
