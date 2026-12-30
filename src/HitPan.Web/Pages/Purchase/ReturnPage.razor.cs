@@ -865,8 +865,7 @@ public partial class ReturnPage : ComponentBase
         _returnReasonMemo = detail.ReturnReasonMemo;
         _loadedReturnReason = detail.ReturnReason;
         _loadedLines.UnionWith(lines.Where(l => !l.IsPlaceholder));
-        _status = string.Equals(detail.Status, "confirmed", StringComparison.OrdinalIgnoreCase)
-            ? "Confirmed" : "Draft";
+        _status = HitPan.Web.Helpers.StatusLabel.ReturnPageStatus(detail.Status);
         _isNew = false;
         _hasUnsavedChanges = false;
         _selectedLine = null;

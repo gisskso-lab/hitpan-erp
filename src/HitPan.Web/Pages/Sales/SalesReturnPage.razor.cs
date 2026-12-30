@@ -781,8 +781,7 @@ public partial class SalesReturnPage : ComponentBase
         //   사장님 오더 "당연히 반품확인서에 자동반영" 이 두 번째 저장에서 깨진다.
         _linkedDeliveryId = detail.DeliveryId;
         _linkedDeliveryNo = null;
-        _status = string.Equals(detail.Status, "confirmed", StringComparison.OrdinalIgnoreCase)
-            ? "Confirmed" : "Draft";
+        _status = HitPan.Web.Helpers.StatusLabel.ReturnPageStatus(detail.Status);
         _isNew = false;
         _hasUnsavedChanges = false;
         _selectedLine = null;
