@@ -251,6 +251,26 @@ public sealed class StockAlertNowQtyGateTests(LegacyBalanceMatchDbFixture fx) : 
         Assert.Equal(new[] { "모자람", "발주 취소", "새로 모자람" }, (await PendingAsync(s)).Select(r => r.ItemName).Order());
     }
 
+    [Fact(DisplayName = "94-13 🔴 새로 모자란 상품을 적다가 한 번 막혀도 곧 풀리면 목록에 나온다(연결 둘)")]
+    public async Task InsertBlockedOnce_TriedAgain()
+    {
+        if (Skip("94-13")) return;
+        await using var s = await StockStatusSeed.OpenAsync(fx);
+        await using var other = await StockStatusSeed.OpenAsync(fx);
+        await ItemAsync(s, "먼저 모자람", 5);
+        Assert.Single(await PendingAsync(s));
+        await ItemAsync(s, "새로 모자람", 5);
+        await s.Db.ExecuteAsync("SET SESSION innodb_lock_wait_timeout = 2");
+
+        await using var tx = await other.Db.BeginTransactionAsync();
+        await other.Db.ExecuteAsync("SELECT alert_id FROM stock_alerts WHERE tenant_id = @T FOR UPDATE", new { s.T }, tx);
+        var list = Task.Run(() => PendingAsync(s));
+        await Task.Delay(3000);   // 첫 번은 2초에 막힌다. 두 번째가 기다리는 사이에 놓는다.
+        Assert.False(list.IsCompleted);
+        await tx.RollbackAsync();
+        Assert.Equal(new[] { "먼저 모자람", "새로 모자람" }, (await list).Select(r => r.ItemName).Order());
+    }
+
     [Fact(DisplayName = "94-11 🔴 두 사람이 함께 열어도 둘 다 다 보이고 한 상품에 한 줄이다")]
     public async Task TwoOpenTogether()
     {

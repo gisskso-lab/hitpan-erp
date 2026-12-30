@@ -273,6 +273,7 @@ public sealed class WarehouseDeleteGateTests(LegacyBalanceMatchDbFixture fx) : I
         await s.ItemAsync("삭제 · 재고 없음", deleted: true, active: false);
         await s.MoveAsync(plus, wh, 4, "purchase_receipt", StockStatusSeed.Today);
         await s.MoveAsync(minus, wh, -2, "sales_delivery", StockStatusSeed.Today);
+        await s.MoveAsync(live, await s.WarehouseAsync("첫째"), 7, "purchase_receipt", StockStatusSeed.Today);   // 쓰는 상품은 재고가 있어도 두 번 나오지 않는다
         await x.MoveAsync(await x.ItemAsync("남의 삭제", deleted: true), await x.WarehouseAsync("남"), 4, "purchase_receipt", StockStatusSeed.Today);
 
         async Task<List<(string, bool, decimal)>> PickAsync(bool withDeleted)
@@ -283,8 +284,8 @@ public sealed class WarehouseDeleteGateTests(LegacyBalanceMatchDbFixture fx) : I
             var rows = (List<HitPan.Application.DTOs.Item.ItemListDto>)Assert.IsType<OkObjectResult>(await api.GetList(null, null, null, false, default, withDeleted)).Value!;
             return rows.Select(r => (r.ItemName, r.IsDeleted, r.CurrentStock)).Order().ToList();
         }
-        Assert.Equal(new[] { ("쓰는 것", false, 0m) }, await PickAsync(false));   // 매입 · 판매의 품목 칸
-        Assert.Equal(new[] { ("삭제 · 남음", true, 4m), ("삭제 · 마이너스", true, -2m), ("쓰는 것", false, 0m) }.Order(), await PickAsync(true));
+        Assert.Equal(new[] { ("쓰는 것", false, 7m) }, await PickAsync(false));   // 매입 · 판매의 품목 칸
+        Assert.Equal(new[] { ("삭제 · 남음", true, 4m), ("삭제 · 마이너스", true, -2m), ("쓰는 것", false, 7m) }.Order(), await PickAsync(true));
 
         var text = await RefusedAsync(s, wh);
         Assert.Contains("2품목은 삭제된 상품입니다. 삭제된 상품은 재고 실사에서 실사수량을 0으로 맞춰 주세요.", text);
