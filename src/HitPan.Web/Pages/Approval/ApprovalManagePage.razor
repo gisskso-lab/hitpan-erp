@@ -218,6 +218,11 @@ else
                 </MudSimpleTable>
             }
 
+            @if (_detail.ReceiptSource is not null)
+            {
+                <HitPan.Web.Components.Common.ReceiptCell Source="@_detail.ReceiptSource" ExpenseId="@_detail.Document.RefId" HasReceipt="true" />
+            }
+
             <MudText Typo="Typo.subtitle2" Class="mb-2">결재 이력</MudText>
             <MudTimeline TimelinePosition="TimelinePosition.Start">
                 @foreach (var h in _detail.History)

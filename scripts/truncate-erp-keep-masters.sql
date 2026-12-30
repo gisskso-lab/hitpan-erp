@@ -60,6 +60,7 @@ TRUNCATE TABLE cashbook;
 TRUNCATE TABLE card_payments;
 TRUNCATE TABLE card_payment_lines;
 TRUNCATE TABLE expenses;
+TRUNCATE TABLE expense_receipts;
 TRUNCATE TABLE hr_expense_requests;
 
 -- 결재 영역

@@ -116,6 +116,24 @@ public sealed class FinanceClientService(HttpClient http)
         }
     }
 
+    /// <summary>경비 등록. 영수증을 이어서 올릴 수 있게 새 번호까지 돌려준다(20261230 결함 71).</summary>
+    public async Task<(string? Id, string? Message)> CreateExpenseReturningIdAsync(CreateExpenseModel m, CancellationToken ct = default)
+    {
+        try
+        {
+            using var r = await http.PostAsJsonAsync("api/finance/expenses", m, ct);
+            if (!r.IsSuccessStatusCode) return (null, ApiErrorText.Extract(await r.Content.ReadAsStringAsync(ct), (int)r.StatusCode));
+            return ((await r.Content.ReadFromJsonAsync<CreatedExpense>(cancellationToken: ct))?.Id ?? string.Empty, null);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[FinanceService.CreateExpenseReturningIdAsync] {ex.GetType().Name}: {ex.Message}");
+            return (null, ApiErrorText.ServerUnreachableText);
+        }
+    }
+
+    private sealed record CreatedExpense(string? Id);
+
     // 경비 승인/반려
     public async Task<bool> ProcessExpenseAsync(string id, string action, CancellationToken ct = default)
     {

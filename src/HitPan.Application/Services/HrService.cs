@@ -335,7 +335,9 @@ public class HrService : IHrService
         var sql = """
             SELECT r.request_id AS RequestId, r.employee_id AS EmployeeId, e.emp_name AS EmployeeName,
                    r.request_date AS RequestDate, r.category AS Category, r.description AS Description,
-                   r.amount AS Amount, r.status AS Status
+                   r.amount AS Amount, r.status AS Status,
+                   EXISTS (SELECT 1 FROM expense_receipts f
+                      WHERE f.tenant_id = r.tenant_id AND f.source = 'hr' AND f.expense_id = r.request_id) AS HasReceipt
             FROM hr_expense_requests r
             LEFT JOIN employees e ON e.employee_id = r.employee_id
             WHERE r.tenant_id = @TenantId

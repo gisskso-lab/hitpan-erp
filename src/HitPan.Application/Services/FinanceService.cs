@@ -415,6 +415,8 @@ public class FinanceService : IFinanceService
                    e.category AS Category, e.description AS Description,
                    e.amount AS Amount, e.vat_amount AS VatAmount,
                    e.payment_method AS PaymentMethod, e.receipt_yn AS ReceiptYn,
+                   EXISTS (SELECT 1 FROM expense_receipts f
+                      WHERE f.tenant_id = e.tenant_id AND f.source = 'acc' AND f.expense_id = e.expense_id) AS HasReceipt, 'acc' AS Source,
                    e.approval_status AS ApprovalStatus, e.memo AS Memo,
                    (e.approval_status = 'pending' AND EXISTS (SELECT 1 FROM approval_documents d
                       WHERE d.tenant_id = e.tenant_id AND d.doc_type = 'expense' AND d.ref_id = e.expense_id AND d.status = 'pending')) AS InApproval
@@ -432,6 +434,8 @@ public class FinanceService : IFinanceService
                    r.category AS Category, r.description AS Description,
                    r.amount AS Amount, 0 AS VatAmount,
                    'personal' AS PaymentMethod, 0 AS ReceiptYn,
+                   EXISTS (SELECT 1 FROM expense_receipts f
+                      WHERE f.tenant_id = r.tenant_id AND f.source = 'hr' AND f.expense_id = r.request_id) AS HasReceipt, 'hr' AS Source,
                    r.status AS ApprovalStatus, '경비신청' AS Memo,
                    (r.status = 'pending' AND EXISTS (SELECT 1 FROM approval_documents d
                       WHERE d.tenant_id = r.tenant_id AND d.doc_type = 'expense' AND d.ref_id = r.request_id AND d.status = 'pending')) AS InApproval

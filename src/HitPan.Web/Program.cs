@@ -110,6 +110,7 @@ builder.Services.AddScoped<CollectionPaymentService>();
 builder.Services.AddScoped<MonthlyClosingService>();
 builder.Services.AddScoped<FinanceClientService>();
 builder.Services.AddScoped<HrClientService>();
+builder.Services.AddScoped<ExpenseReceiptClient>();
 builder.Services.AddScoped<ESignService>();
 builder.Services.AddScoped<LaborContractService>();
 // 작(2026-08-24) 작2 [4] — 전자 퇴직서(사직서). 입사/퇴사 화면의 두 번째 탭이 쓴다.

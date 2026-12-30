@@ -117,7 +117,12 @@ public class ExpenseDto : IApprovalRow
     public decimal Amount { get; set; }
     public decimal VatAmount { get; set; }
     public string PaymentMethod { get; set; } = string.Empty;
+    /// <summary>옛 「영수증 있음」 표시. 파일이 있는지는 <see cref="HasReceipt"/> 가 말한다.</summary>
     public bool ReceiptYn { get; set; }
+    /// <summary>영수증 파일이 실제로 있는가(20261230 결함 71).</summary>
+    public bool HasReceipt { get; set; }
+    /// <summary>어느 경비 표의 줄인가. <c>acc</c> = 회계 경비, <c>hr</c> = 직원 경비 신청.</summary>
+    public string Source { get; set; } = string.Empty;
     public string ApprovalStatus { get; set; } = string.Empty;
     public string? Memo { get; set; }
     /// <summary>대기 중인 결재 문서가 걸려 있는가. 참이면 대표가 아닌 사람은 결재관리에서 처리한다.</summary>
@@ -139,7 +144,7 @@ public class CreateExpenseRequest
     public decimal VatAmount { get; set; }
 
     public string PaymentMethod { get; set; } = "card";
-    public bool ReceiptYn { get; set; } = true;
+    public bool ReceiptYn { get; set; }   // 20261230 결함 71 — 파일이 없는데 「있음」으로 적던 기본값을 없앴다
     public string? Memo { get; set; }
 }
 

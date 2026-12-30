@@ -721,6 +721,8 @@ public class ApprovalService : IApprovalService
 
         var doc = detail.Document;
         detail.Contents = await ApprovalContentReader.ReadAsync(_db, tenantId, doc.DocType, doc.RefId, ct);
+        // 경비가 아니면 맞는 영수증이 없어 null 이다.
+        detail.ReceiptSource = await ExpenseReceiptService.FindViewableSourceAsync(_db, tenantId, doc.RefId, viewerEmployeeId, ct);
 
         if (doc.Status is "pending" or "cancelled" && ApprovalLinkHelper.HasSource(doc.DocType))
         {
