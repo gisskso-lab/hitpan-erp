@@ -687,7 +687,14 @@ public class FinanceService : IFinanceService
         await EnsureOpenAsync(ct);
         var n = await CountUnpostedAsync(tenantId, new DateTime(year, 1, 1), new DateTime(year, 12, 31), ct);
         var (count, sources) = Describe(("경비", n.Expense), ("급여", n.Payroll), ("초과근무", n.Overtime), ("퇴직금", n.Severance));
-        return new UnpostedSummaryDto { Count = count, Sources = sources };
+        // 옮겨 온 경비는 장부에 옛 네 자리 계정으로 적혀 80000번대로 읽는 손익에 안 들어간다. 건수에 더하지 않고 있다는 것만 알린다.
+        var migrated = await _db.ExecuteScalarAsync<bool>(new CommandDefinition(
+            """
+            SELECT EXISTS (SELECT 1 FROM expenses
+                            WHERE tenant_id = @T AND source_type = 'migration' AND is_active = 1 AND approval_status = 'approved'
+                              AND expense_date BETWEEN @From AND @To)
+            """, new { T = tenantId, From = new DateTime(year, 1, 1), To = new DateTime(year, 12, 31) }, cancellationToken: ct));
+        return new UnpostedSummaryDto { Count = count, Sources = sources, HasMigratedExpense = migrated };
     }
 
     // ═══════════════════════════════════════
@@ -1455,6 +1462,7 @@ public class FinanceService : IFinanceService
         }
         catch (Exception ex)
         {
+            dto.UnpostedCheckFailed = true;   // 화면이 0건과 가려 보인다(20261230 결함 85)
             // 헌법 #15 — 빈 catch 금지. 이 클래스엔 ILogger 주입이 없어(생성자 실측)
             //   같은 파일의 기존 관례대로 stderr 에 남긴다. 안내문은 부가 기능이므로
             //   실패해도 본안(시산표)은 그대로 반환한다.

@@ -145,6 +145,8 @@ public class UnpostedSummaryModel
 {
     public int Count { get; set; }
     public List<string> Sources { get; set; } = new();
+    /// <summary>그해에 이전 프로그램에서 옮겨 온 경비가 있음(손익에 안 들어간다).</summary>
+    public bool HasMigratedExpense { get; set; }
 }
 
 // ── 계정과목 ──
@@ -189,6 +191,9 @@ public class TrialBalanceModel
 
     /// <summary>안내문에 쓸 이름들 (예: "수금 12건").</summary>
     public List<string> UnpostedSources { get; set; } = new();
+
+    /// <summary>위 건수를 못 읽었음. 0건과 가른다.</summary>
+    public bool UnpostedCheckFailed { get; set; }
 }
 
 public class AccountModel

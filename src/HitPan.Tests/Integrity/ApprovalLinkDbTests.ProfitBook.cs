@@ -167,6 +167,83 @@ public sealed partial class ApprovalLinkDbTests
         Assert.Equal(1, (await fin.GetProfitUnpostedAsync(other.T, 2026)).Count);
     }
 
+    // ── 결함 83 옮겨 온 경비 ─────────────────────────────────────────
+
+    [Fact(DisplayName = "결함 83 옮겨 온 경비만 있는 해 — 옛 네 자리 계정이라 손익 경비 0 · 건수 0 · 알림 참. 앞뒤 해와 다른 회사는 거짓")]
+    public async Task 옮겨온경비_그해에만_알림()
+    {
+        await using var db = await OpenAsync(nameof(옮겨온경비_그해에만_알림));
+        if (db is null) return;
+        var w = await BookWorldAsync(db);
+        var other = await BookWorldAsync(db);
+        var fin = Finance(db);
+        await RawExpenseAsync(db, w, "approved", source: "migration");
+        await db.ExecuteAsync("""
+            INSERT INTO accounts (account_code, tenant_id, account_name, account_type) VALUES ('1101', @T, '식대', 'expense'), ('2101', @T, '가불금', 'liability');
+            INSERT INTO journal_entries (entry_id, tenant_id, entry_no, entry_date, ym, description, source_type, source_id, is_confirmed) VALUES (@E, @T, 'JE-MIG', @Day, '2026-11', '옮겨 옴', 'migration', 'm1', 1);
+            INSERT INTO journal_lines (entry_id, tenant_id, account_code, debit_amount, credit_amount) VALUES (@E, @T, '1101', 1000, 0), (@E, @T, '2101', 0, 1000);
+            """, new { w.T, E = Guid.NewGuid().ToString(), Day });
+
+        async Task<(int, int, bool)> At(World x, int year)
+        {
+            var u = await fin.GetProfitUnpostedAsync(x.T, year);
+            return (u.Count, u.Sources.Count, u.HasMigratedExpense);
+        }
+        Assert.Equal(0m, (await fin.GetProfitAsync(w.T, 2026)).Sum(m => m.ExpenseAmount));
+        Assert.Equal((0, 0, true), await At(w, 2026));
+        Assert.Equal((0, 0, false), await At(w, 2027));
+        Assert.Equal((0, 0, false), await At(w, 2025));
+        Assert.Equal((0, 0, false), await At(other, 2026));
+
+        foreach (var (date, year) in new[] { (new DateTime(2026, 12, 31), 2026), (new DateTime(2027, 1, 1), 2027) })
+        {
+            await db.ExecuteAsync("UPDATE expenses SET expense_date = @date WHERE tenant_id = @T", new { w.T, date });
+            Assert.Equal((true, false), ((await At(w, year)).Item3, (await At(w, 2026 + 2027 - year)).Item3));
+        }
+        // 회계장부 안내의 셈은 그대로다.
+        var book = await fin.GetTrialBalanceAsync(w.T, null, null);
+        Assert.Equal((0, 0), (book.UnpostedCount, book.UnpostedSources.Count));
+    }
+
+    [Fact(DisplayName = "결함 83 옮겨 온 경비 알림 거짓 — 옮겨 온 것이 없는 회사(직접 넣은 경비는 건수로만) · 지운 것 · 대기 · 반려")]
+    public async Task 옮겨온경비_없으면_알림없음()
+    {
+        await using var db = await OpenAsync(nameof(옮겨온경비_없으면_알림없음));
+        if (db is null) return;
+        var w = await BookWorldAsync(db);
+        var fin = Finance(db);
+        await RawExpenseAsync(db, w, "approved");
+        async Task<(int, bool)> Now() { var u = await fin.GetProfitUnpostedAsync(w.T, 2026); return (u.Count, u.HasMigratedExpense); }
+        Assert.Equal((1, false), await Now());
+        await RawExpenseAsync(db, w, "approved", active: false, source: "migration");
+        Assert.Equal((1, false), await Now());
+        await RawExpenseAsync(db, w, "pending", source: "migration");
+        await RawExpenseAsync(db, w, "rejected", source: "migration");
+        Assert.Equal((1, false), await Now());
+        await RawExpenseAsync(db, w, "approved", source: "migration");
+        Assert.Equal((1, true), await Now());
+    }
+
+    [Fact(DisplayName = "결함 85 장부 안내를 못 읽으면 0건이 아니라 「못 읽음」 — 장부 표는 그대로 나온다")]
+    public async Task 장부안내_못읽으면_못읽음()
+    {
+        await using var db = await OpenAsync(nameof(장부안내_못읽으면_못읽음));
+        if (db is null) return;
+        var w = await BookWorldAsync(db);
+        var fin = Finance(db);
+        await FiveExpensesAsync(db, w);
+        var good = await fin.GetTrialBalanceAsync(w.T, null, null);
+        Assert.False(good.UnpostedCheckFailed);
+
+        await db.ExecuteAsync("CREATE TEMPORARY TABLE overtime (x int) ENGINE=InnoDB");   // 이 연결에서만 셈이 실패한다
+        try
+        {
+            var bad = await fin.GetTrialBalanceAsync(w.T, null, null);
+            Assert.Equal((true, 0, good.TotalDebit), (bad.UnpostedCheckFailed, bad.UnpostedCount, bad.TotalDebit));
+        }
+        finally { await db.ExecuteAsync("DROP TEMPORARY TABLE overtime"); }
+    }
+
     // ── 도우미 ──────────────────────────────────────────────────────
 
     /// <summary>80000번대와 재고감모손실이 비용으로 있는 회사.</summary>
