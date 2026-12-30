@@ -563,14 +563,14 @@ else if (_vizMode == "aging")
     private void GoTodaySales()
     {
         var d = DateTime.Today.ToString("yyyy-MM-dd");
-        Nav.NavigateTo($"/sales/summary?from={d}&to={d}");
+        Nav.NavigateTo($"/sales/summary?from={d}&to={d}&view={HitPan.Web.Services.ReturnNotes.DashboardSalesView}");
     }
 
     private void GoMonthSales()
     {
         var from = MonthStart().ToString("yyyy-MM-dd");
         var to = DateTime.Today.ToString("yyyy-MM-dd");
-        Nav.NavigateTo($"/sales/summary?from={from}&to={to}");
+        Nav.NavigateTo($"/sales/summary?from={from}&to={to}&view={HitPan.Web.Services.ReturnNotes.DashboardSalesView}");
     }
 
     private void GoMonthPurchase()
