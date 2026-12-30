@@ -74,9 +74,10 @@
     private DateTime? _from = DateTime.Today.AddDays(-90);
     private DateTime? _to = DateTime.Today;
 
+    // 결함 79 — 카드는 반품 줄까지 더한다(반품은 음수로 온다).
     // KPI 표시용 — Razor 표현식에서 문자열 리터럴 이스케이프 이슈 피하려고 계산 프로퍼티로 분리
-    private string _salesTotalText => _items.Where(x => x.DocType == "매출").Sum(x => x.TotalAmount).ToString("N0");
-    private string _purchaseTotalText => _items.Where(x => x.DocType == "매입").Sum(x => x.TotalAmount).ToString("N0");
+    private string _salesTotalText => VoucherSheets.LedgerSales(_items).ToString("N0");
+    private string _purchaseTotalText => VoucherSheets.LedgerPurchase(_items).ToString("N0");
 
     protected override async Task OnInitializedAsync() => await LoadAsync();
     private async Task LoadAsync() { _items = await FinSvc.GetPurchaseSalesLedgerAsync(_from, _to); StateHasChanged(); }

@@ -288,7 +288,7 @@ public class FinanceService : IFinanceService
         if (to.HasValue) salesReturnSql += " AND sr.return_date <= @To";
         salesReturnSql += " GROUP BY sr.return_id, sr.return_date, sr.return_no, p.partner_name, sr.memo";
 
-        var sql = $"({salesSql}) UNION ALL ({purchaseSql}) UNION ALL ({returnSql}) UNION ALL ({salesReturnSql}) ORDER BY TxDate DESC";
+        var sql = $"({salesSql}) UNION ALL ({purchaseSql}) UNION ALL ({returnSql}) UNION ALL ({salesReturnSql}) ORDER BY TxDate DESC, DocType, DocNo"; // 결함 79 — 같은 날 줄은 구분 · 전표번호 차례로 고정
 
         return (await _db.QueryAsync<PurchaseSalesLedgerDto>(new CommandDefinition(
             sql, new { TenantId = tenantId, From = from, To = to }, cancellationToken: ct))).ToList();
@@ -1090,12 +1090,22 @@ public class FinanceService : IFinanceService
         //   부호: + 는 미수 칸 · − 는 미지급 칸(병렬이슈40 PM 결정). 사람이 입력한 명세서·수금·지급·반품은 그대로 쌓인다.
         //   이월잔액 행이 없는 회사(이관 안 함 · DOCF5 없음)는 종전 식과 결과가 같다.
         var kpiSql = $$"""
-            SELECT 'today_sales' AS k, COALESCE(SUM(total_amount + vat_amount), 0) AS v
-              FROM sales_deliveries WHERE tenant_id=@TenantId AND status IN ('confirmed','invoiced') AND is_deleted=0 AND delivery_date=@Today
+            -- 결함 76 — 판매도 매입과 같이 확정 반품을 뺀다. 조건은 판매 순위 · 통계와 같은 상수다.
+            SELECT 'today_sales' AS k,
+              COALESCE((SELECT SUM(sd.total_amount + sd.vat_amount) FROM sales_deliveries sd
+                WHERE sd.tenant_id=@TenantId AND {{ReportService.SalesConfirmed}} AND sd.delivery_date=@Today), 0)
+              - COALESCE((SELECT SUM(sri.supply_amount + sri.vat_amount) FROM sales_returns sr
+                LEFT JOIN sales_return_items sri ON sri.return_id=sr.return_id AND sri.tenant_id=sr.tenant_id
+                WHERE sr.tenant_id=@TenantId AND {{ReportService.SalesReturnConfirmed}} AND sr.return_date=@Today), 0) AS v
             UNION ALL
-            SELECT 'month_sales', COALESCE(SUM(total_amount + vat_amount), 0)
-              FROM sales_deliveries WHERE tenant_id=@TenantId AND status IN ('confirmed','invoiced') AND is_deleted=0
-                AND delivery_date>=@MonthStart AND delivery_date<=@Today
+            SELECT 'month_sales',
+              COALESCE((SELECT SUM(sd.total_amount + sd.vat_amount) FROM sales_deliveries sd
+                WHERE sd.tenant_id=@TenantId AND {{ReportService.SalesConfirmed}}
+                  AND sd.delivery_date>=@MonthStart AND sd.delivery_date<=@Today), 0)
+              - COALESCE((SELECT SUM(sri.supply_amount + sri.vat_amount) FROM sales_returns sr
+                LEFT JOIN sales_return_items sri ON sri.return_id=sr.return_id AND sri.tenant_id=sr.tenant_id
+                WHERE sr.tenant_id=@TenantId AND {{ReportService.SalesReturnConfirmed}}
+                  AND sr.return_date>=@MonthStart AND sr.return_date<=@Today), 0)
             UNION ALL
             SELECT 'month_purchase',
               COALESCE((SELECT SUM(total_amount + vat_amount) FROM purchase_receipts WHERE tenant_id=@TenantId AND status='confirmed'
@@ -1145,7 +1155,7 @@ public class FinanceService : IFinanceService
         // ── 월별 매출·매입 추이 (최근 6개월) ──
         var sixMonthsAgo = monthStart.AddMonths(-5);
         dto.MonthlyTrend = (await _db.QueryAsync<MonthlyTrendItem>(new CommandDefinition(
-            """
+            $"""
             SELECT
               DATE_FORMAT(m.mon_date, '%Y-%m') AS YearMonth,
               CONCAT(MONTH(m.mon_date), '월') AS Label,
@@ -1156,12 +1166,22 @@ public class FinanceService : IFinanceService
               FROM (SELECT 0 AS n UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5) nums
             ) m
             LEFT JOIN (
-              SELECT DATE_FORMAT(delivery_date, '%Y-%m-01') AS ym,
-                     SUM(total_amount + vat_amount) AS amt
-              FROM sales_deliveries
-              WHERE tenant_id = @TenantId AND status IN ('confirmed','invoiced') AND is_deleted = 0
-                AND delivery_date >= @Start
-              GROUP BY ym
+              SELECT ym, SUM(amt) AS amt FROM (
+                SELECT DATE_FORMAT(sd.delivery_date, '%Y-%m-01') AS ym,
+                       SUM(sd.total_amount + sd.vat_amount) AS amt
+                FROM sales_deliveries sd
+                WHERE sd.tenant_id = @TenantId AND {ReportService.SalesConfirmed}
+                  AND sd.delivery_date >= @Start
+                GROUP BY ym
+                UNION ALL
+                SELECT DATE_FORMAT(sr.return_date, '%Y-%m-01') AS ym,
+                       -SUM(sri.supply_amount + sri.vat_amount) AS amt
+                FROM sales_returns sr
+                LEFT JOIN sales_return_items sri ON sri.return_id=sr.return_id AND sri.tenant_id=sr.tenant_id
+                WHERE sr.tenant_id = @TenantId AND {ReportService.SalesReturnConfirmed}
+                  AND sr.return_date >= @Start
+                GROUP BY ym
+              ) sa GROUP BY ym
             ) s ON s.ym = DATE_FORMAT(m.mon_date, '%Y-%m-01')
             LEFT JOIN (
               SELECT ym, SUM(amt) AS amt FROM (
@@ -1187,15 +1207,26 @@ public class FinanceService : IFinanceService
 
         // ── 거래처 매출 TOP 5 (올해) ──
         dto.TopPartners = (await _db.QueryAsync<PartnerRankItem>(new CommandDefinition(
-            """
+            $"""
             SELECT p.partner_name AS PartnerName,
-                   SUM(d.total_amount + d.vat_amount) AS TotalAmount,
-                   COUNT(*) AS OrderCount
-            FROM sales_deliveries d
-            INNER JOIN partners p ON p.partner_id = d.partner_id
-            WHERE d.tenant_id = @TenantId AND d.status IN ('confirmed','invoiced') AND d.is_deleted = 0
-              AND d.delivery_date >= @YearStart
-            GROUP BY d.partner_id, p.partner_name
+                   SUM(t.amt) AS TotalAmount,
+                   SUM(t.cnt) AS OrderCount
+            FROM (
+              SELECT sd.partner_id, SUM(sd.total_amount + sd.vat_amount) AS amt, COUNT(*) AS cnt
+              FROM sales_deliveries sd
+              WHERE sd.tenant_id = @TenantId AND {ReportService.SalesConfirmed}
+                AND sd.delivery_date >= @YearStart
+              GROUP BY sd.partner_id
+              UNION ALL
+              SELECT sr.partner_id, -SUM(sri.supply_amount + sri.vat_amount) AS amt, -COUNT(DISTINCT sr.return_id) AS cnt
+              FROM sales_returns sr
+              LEFT JOIN sales_return_items sri ON sri.return_id = sr.return_id AND sri.tenant_id = sr.tenant_id
+              WHERE sr.tenant_id = @TenantId AND {ReportService.SalesReturnConfirmed}
+                AND sr.return_date >= @YearStart
+              GROUP BY sr.partner_id
+            ) t
+            INNER JOIN partners p ON p.partner_id = t.partner_id
+            GROUP BY t.partner_id, p.partner_name
             ORDER BY TotalAmount DESC
             LIMIT 5
             """,

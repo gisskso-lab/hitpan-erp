@@ -75,7 +75,7 @@ public class ReturnReportConfirmedOnlyGateTests
 
     /// <summary>반품 테이블을 조회하는 WHERE 줄만 뽑는다.</summary>
     private static List<string> ReturnWhereLines(string alias) =>
-        CodeLines(ReadReportService()).Split('\n')
+        ReportSql.All().Split('\n')
             .Where(l => l.Contains("WHERE", StringComparison.Ordinal)
                         && l.Contains($"{alias}.tenant_id", StringComparison.Ordinal))
             .ToList();
@@ -151,8 +151,10 @@ public class ReturnReportConfirmedOnlyGateTests
     [Fact]
     public void 판매종합현황의_매출측_필터는_그대로여야_한다()
     {
-        var code = CodeLines(ReadReportService());
+        // 20261230 결함 76 — 앞 기대값은 「취소가 아닌 것」이었다. 저장만 한 전표까지 세는 틀린 조건이라 「확정만」으로 바꾼다.
+        var code = ReportSql.Of("SALES_TOTAL_INCLUDING_RETURN");
 
-        Assert.Contains("sd.status <> 'cancelled'", code, StringComparison.Ordinal);
+        Assert.Contains("sd.status IN ('confirmed','invoiced') AND sd.is_deleted = 0", code, StringComparison.Ordinal);
+        Assert.DoesNotContain("sd.status <>", code, StringComparison.Ordinal);
     }
 }

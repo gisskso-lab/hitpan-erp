@@ -533,7 +533,7 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
                 Path.Combine(dir.FullName, "src", "HitPan.API", "Migrations", "SQL", "DB-159_partner_balance_recalc.sql")));
         }
 
-        private FinanceService Finance => new(Db, Audit.Object, Mock.Of<INotificationService>());
+        public FinanceService Finance => new(Db, Audit.Object, Mock.Of<INotificationService>());
 
         private Task<decimal> LedgerAsync(string account, bool debitSide) => Db.ExecuteScalarAsync<decimal>(
             $"SELECT COALESCE(SUM({(debitSide ? "debit_amount - credit_amount" : "credit_amount - debit_amount")}), 0) FROM journal_lines WHERE tenant_id = @T AND account_code = @A",
@@ -596,7 +596,7 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
             Assert.True(wrong.Count == 0, $"{step} 뒤 {want:N0} 이어야 하는데 — {string.Join(" / ", wrong)}");
         }
 
-        private Task<DashboardSummaryDto> DashboardAsync()
+        public Task<DashboardSummaryDto> DashboardAsync()
         {
             ((IDictionary)typeof(FinanceService).GetField("_dashCache", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!).Clear();
             return Finance.GetDashboardAsync(T);

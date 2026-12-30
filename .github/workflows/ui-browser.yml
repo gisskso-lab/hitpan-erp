@@ -260,6 +260,12 @@ jobs:
           for i in 1 2 3; do
             if timeout 600 npx playwright install --with-deps chromium webkit; then ok=1; break; fi
             echo "::warning::브라우저 내려받기 시도 $i 실패"; sleep 10
+            # 12-30 — 내려받기가 느려 위 시간 제한에 걸리면, 뒤에 남은 apt 가 자물쇠를 쥔 채 이어서 받는다.
+            #   그대로 다시 하면 곧바로 진다. 그것이 끝나기를 5분까지 기다린다(시험 내용은 그대로).
+            for w in $(seq 1 60); do
+              sudo fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1 || break
+              sleep 5
+            done
           done
           if [ "$ok" != "1" ]; then echo "::error::[장치] 브라우저 설치 3회 실패"; exit 1; fi
           node -e "console.log('playwright', require('playwright/package.json').version)"

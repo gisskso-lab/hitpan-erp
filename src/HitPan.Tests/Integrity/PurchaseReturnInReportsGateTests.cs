@@ -64,21 +64,16 @@ public class PurchaseReturnInReportsGateTests
     /// </summary>
     private static string SqlBody(string source, string name)
     {
-        var marker = $"private const string {name} = \"\"\"";
-        var at = source.IndexOf(marker, StringComparison.Ordinal);
-        Assert.True(at >= 0, $"{name} 상수가 있어야 한다");
-
-        var end = source.IndexOf("\"\"\";", at + marker.Length, StringComparison.Ordinal);
-        Assert.True(end > at, $"{name} 본문 끝을 찾아야 한다");
-
-        return source[(at + marker.Length)..end];
+        // 20261230 결함 76 — 조건을 상수로 모아서 원본 글자 대신 완성된 식을 본다(그 상수 하나의 본문만인 것은 그대로).
+        _ = source;
+        return ReportSql.Of(name);
     }
 
     /// <summary>반품이 반영돼야 하는 매입 리포트 SQL — 현황 5 + 순위 5 + 통계 8 = 18종.</summary>
     public static TheoryData<string> ReturnAwareSql => new()
     {
         // 매입현황 (PR_PRICE 는 단가 최저/최고/평균이라 반품 개념이 안 맞아 제외)
-        "PR_BY_PERIOD", "PR_BY_PARTNER", "PR_BY_ITEM", "PR_MONTHLY", "PR_PARTNER_YEARLY",
+        "PR_BY_PERIOD", "PR_BY_PARTNER", "PR_BY_ITEM", "PR_MONTHLY", "PR_PARTNER_YEARLY", "PR_BY_EMPLOYEE", // 사원별은 결함 76 에서 더함
         // 매입순위표
         "PRR_BY_PARTNER", "PRR_BY_ITEM", "PRR_BY_PERIOD", "PRR_BY_REGION", "PRR_BY_EMPLOYEE",
         // 매입통계 — 월별 4
