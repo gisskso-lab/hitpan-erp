@@ -149,6 +149,7 @@ public sealed partial class StaffPermissionDoorGateTests
         new("WarehouseController.Create", "POST", "/api/warehouses", "TenantOnly", "TenantAdminOnly", "", "OXXX"),
         new("WarehouseController.Update", "PUT", "/api/warehouses/x1", "TenantOnly", "TenantAdminOnly", "", "OXXX"),
         new("WarehouseController.Delete", "DELETE", "/api/warehouses/x1", "TenantOnly", "TenantAdminOnly", "", "OXXX"),
+        new("WarehouseController.Restore", "PUT", "/api/warehouses/x1/restore", "TenantOnly", "TenantAdminOnly", "", "OXXX"),   // 20261230 결함 91
         new("DepartmentController.GetList", "GET", "/api/departments", "TenantOnly", "TenantOnly", "", "OOOO"),
         new("DepartmentController.Create", "POST", "/api/departments", "TenantOnly", "TenantAdminOnly", "", "OXXX"),
         new("DepartmentController.Update", "PUT", "/api/departments/x1", "TenantOnly", "TenantAdminOnly", "", "OXXX"),
@@ -346,7 +347,8 @@ public sealed partial class StaffPermissionDoorGateTests
         // ⬛ [낡은 수 · 20261230 결함 97 입구 50 · 현황 8] Assert.Equal(127, Table.Length);
         // ⬛ [낡은 수 · 20261230 결함 83 손익 건수 +1] Assert.Equal(185, Table.Length);
         // ⬛ [낡은 수 · 20261230 결함 98 문서 내보내기 +7] Assert.Equal(186, Table.Length);
-        Assert.Equal(193, Table.Length);
+        // ⬛ [낡은 수 · 20261230 결함 91 창고 다시 쓰기 +1] Assert.Equal(193, Table.Length);
+        Assert.Equal(194, Table.Length);
         var missing = expected.Except(actual, StringComparer.Ordinal).ToList();
         var extra = actual.Except(expected, StringComparer.Ordinal).ToList();
         Assert.True(missing.Count == 0 && extra.Count == 0 && actual.Count == expected.Count,

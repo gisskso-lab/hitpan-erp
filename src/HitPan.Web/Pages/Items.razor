@@ -309,7 +309,13 @@ else
                 if (string.IsNullOrWhiteSpace(a.AlertId)) continue;
                 var r = await BomApi.OrderAlertAsync(a.AlertId, autoChain);
                 if (r is { Denied: true }) break; // 권한 알림은 이미 한 번 떴다 — 건수만큼 되풀이하지 않는다(20261227)
-                if (r is null || !r.OrderCreated) { failed++; continue; }
+                if (r is null || !r.OrderCreated)
+                {
+                    // 결함 94 — 서버가 까닭을 말해 주면 그 글을, 못 들은 것만 아래 안내로 센다.
+                    if (string.IsNullOrWhiteSpace(r?.FailReason)) failed++;
+                    else reasons.Add($"{a.ItemName}: {r.FailReason}");
+                    continue;
+                }
 
                 if (r.ReceiptConfirmed) chained++; else ordered++;
                 if (!string.IsNullOrWhiteSpace(r.ChainSkippedReason)) reasons.Add(r.ChainSkippedReason!);
