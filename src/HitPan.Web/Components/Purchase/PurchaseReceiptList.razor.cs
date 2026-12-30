@@ -269,6 +269,9 @@ public partial class PurchaseReceiptList : ComponentBase
     /// <summary>확정 진행 중인 행 — 더블클릭으로 두 번 나가는 것을 막는다.</summary>
     private string? _confirmingId;
 
+    /// <summary>일괄 확정이 도는 중 — 두 번 눌러 같은 전표를 또 보내지 않게 단추를 잠근다(20261230).</summary>
+    private bool _isBulkConfirming;
+
     /// <summary>
     /// 🔴 <b>단건 매입확정 (20260825작16).</b> 사장님 지시:
     /// <i>"선택일괄확정버튼 옆에 매입확정 버튼 만들기"</i>.
@@ -292,7 +295,7 @@ public partial class PurchaseReceiptList : ComponentBase
             Snackbar.Add("이미 확정된 매입입니다.", Severity.Warning);
             return;
         }
-        if (_confirmingId is not null) return;
+        if (_confirmingId is not null || _isBulkConfirming) return;
 
         var confirm = await DialogService.ShowMessageBoxAsync(
             "매입 확정",
@@ -326,6 +329,7 @@ public partial class PurchaseReceiptList : ComponentBase
 
     private async Task BulkConfirmAsync()
     {
+        if (_isBulkConfirming || _confirmingId is not null) return;
         var drafts = _selectedRows
             .Where(x => !string.IsNullOrWhiteSpace(x.ReceiptId)
                         && string.Equals(x.Status, "draft", StringComparison.OrdinalIgnoreCase))
@@ -342,11 +346,20 @@ public partial class PurchaseReceiptList : ComponentBase
         var success = new List<string>();
         var failed = new List<string>();
 
-        foreach (var row in drafts)
+        _isBulkConfirming = true;
+        await InvokeAsync(StateHasChanged);
+        try
         {
-            var (ok, error) = await DeliveryService.ConfirmPurchaseReceiptAsync(row.ReceiptId);
-            if (ok) success.Add(row.ReceiptId);
-            else failed.Add($"{row.ReceiptNo}: {error}");
+            foreach (var row in drafts)
+            {
+                var (ok, error) = await DeliveryService.ConfirmPurchaseReceiptAsync(row.ReceiptId);
+                if (ok) success.Add(row.ReceiptId);
+                else failed.Add($"{row.ReceiptNo}: {error}");
+            }
+        }
+        finally
+        {
+            _isBulkConfirming = false;
         }
 
         // 성공 행 상태 갱신 — 화면 즉시 반영
@@ -364,11 +377,11 @@ public partial class PurchaseReceiptList : ComponentBase
         }
         else if (success.Count == 0)
         {
-            Snackbar.Add($"{failed.Count}건을 확정하지 못했습니다. {string.Join(" / ", failed)}", Severity.Error);
+            Snackbar.Add($"{failed.Count}건을 확정하지 못했습니다. {ApiErrorText.Few(failed)}", Severity.Error);
         }
         else
         {
-            Snackbar.Add($"{success.Count}건 확정 · {failed.Count}건은 확정하지 못했습니다. {string.Join(" / ", failed)}", Severity.Warning);
+            Snackbar.Add($"{success.Count}건 확정 · {failed.Count}건은 확정하지 못했습니다. {ApiErrorText.Few(failed)}", Severity.Warning);
         }
 
         await InvokeAsync(StateHasChanged);
@@ -379,16 +392,13 @@ public partial class PurchaseReceiptList : ComponentBase
     /// </summary>
     private async Task BulkConvertToReturnAsync()
     {
-        var ids = _selectedRows
-            .Where(x => !string.IsNullOrWhiteSpace(x.ReceiptId))
-            .Select(x => x.ReceiptId)
-            .ToList();
+        var receipts = _selectedRows.Where(x => !string.IsNullOrWhiteSpace(x.ReceiptId)).ToList();
 
-        if (ids.Count == 0) return;
+        if (receipts.Count == 0) return;
 
         var confirm = await DialogService.ShowMessageBoxAsync(
             "반품 전환",
-            $"선택한 {ids.Count}건을 반품으로 전환하시겠습니까?",
+            $"선택한 {receipts.Count}건을 반품으로 전환하시겠습니까?",
             yesText: "전환", cancelText: "취소");
         if (confirm != true) return;
 
@@ -396,11 +406,11 @@ public partial class PurchaseReceiptList : ComponentBase
         //   전환이 왜 안 됐는지 담당자가 알 길이 없었다 (헌법 #15).
         var success = 0;
         var failed = new List<string>();
-        foreach (var id in ids)
+        foreach (var row in receipts)
         {
-            var (ok, _, _, error) = await DeliveryService.ConvertReceiptToReturnAsync(id);
+            var (ok, _, _, error) = await DeliveryService.ConvertReceiptToReturnAsync(row.ReceiptId);
             if (ok) success++;
-            else failed.Add(string.IsNullOrWhiteSpace(error) ? "알 수 없는 오류" : error);
+            else failed.Add($"{row.ReceiptNo}: {(string.IsNullOrWhiteSpace(error) ? "알 수 없는 오류" : error)}");
         }
 
         if (failed.Count == 0)
@@ -409,7 +419,7 @@ public partial class PurchaseReceiptList : ComponentBase
         }
         else
         {
-            Snackbar.Add($"{success}건 전환 · {failed.Count}건 실패: {failed[0]}", Severity.Warning);
+            Snackbar.Add($"{success}건 전환 · {failed.Count}건은 반품으로 전환하지 못했습니다. {ApiErrorText.Few(failed)}", Severity.Warning);
         }
 
         await LoadAsync();
@@ -544,7 +554,7 @@ public partial class PurchaseReceiptList : ComponentBase
             using var resp = await Http.DeleteAsync($"api/purchase/receipts/{Uri.EscapeDataString(receiptId)}");
             if (resp.IsSuccessStatusCode) return (true, null);
             var body = await resp.Content.ReadAsStringAsync();
-            return (false, string.IsNullOrWhiteSpace(body) ? $"HTTP {(int)resp.StatusCode}" : body);
+            return (false, ApiErrorText.ExtractOr(ApiErrorText.DeleteUnknownText, body, (int)resp.StatusCode));
         }
         catch (Exception ex)
         {

@@ -267,6 +267,28 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         Assert.Equal(2m, await w.ReturnQtyAsync(back));
     }
 
+    [Theory(DisplayName = "발주 줄과 이은 줄을 지우고 새 줄로 바꾼 매입이 있으면 — 발주를 못 지우고 그 번호를 알림. 매입을 지우면 지워짐")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DeleteOrder_UnlinkedReceipt_Rejected(bool confirmed)
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(DeleteOrder_UnlinkedReceipt_Rejected));
+        if (w is null) return;
+        var item = await w.ItemAsync();
+        var (po, _) = await w.PurchaseOrderAsync(item, 10m);
+        var (receipt, no) = await w.Purchase.ConvertOrderToReceiptAsync(po, w.T);
+        await w.Purchase.UpdatePurchaseReceiptAsync(receipt, w.ReceiptBody((null, item, 5m, w.Main), (null, item, 5m, w.Main)), w.T);
+        Assert.Equal(2, await w.Db.ExecuteScalarAsync<int>(
+            "SELECT COUNT(*) FROM purchase_receipt_items WHERE receipt_id = @Id AND COALESCE(po_item_id, '') = ''", new { Id = receipt })); // 한 줄로 바꾸면 발주 줄과 다시 이어진다
+        if (confirmed) await w.Purchase.ConfirmReceiptAsync(receipt, new ConfirmReceiptRequest());
+
+        var ex = await Rejects(() => w.Purchase.DeletePurchaseOrderAsync(po, w.T));
+        Assert.StartsWith($"매입명세서({no})", ex.Message);
+        if (confirmed) return;
+        await w.Purchase.DeletePurchaseReceiptAsync(receipt, w.T);
+        await w.Purchase.DeletePurchaseOrderAsync(po, w.T);
+    }
+
     private sealed partial class World
     {
         /// <summary>전환한 매입의 줄을 고치고, 줄 번호 없는 새 줄을 하나 더해 확정한다.</summary>

@@ -99,7 +99,7 @@ public class PurchaseReturnTests
         };
 
         _svc.Setup(s => s.UpdatePurchaseReturnAsync(returnId, req, tenantId, It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new InvalidOperationException("draft 상태만 수정 가능합니다. (현재: confirmed)"));
+            .ThrowsAsync(new InvalidOperationException("확정 전인 반품만 고칠 수 있습니다. (지금 상태: 반품확정)"));
 
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => _svc.Object.UpdatePurchaseReturnAsync(returnId, req, tenantId, CancellationToken.None));
