@@ -83,9 +83,10 @@ public sealed partial class ApprovalLinkDbTests
         var zero = await NewSeveranceAsync(db, w, 0m, 0m, w.Other);
         await svc.ConfirmSeveranceAsync(w.T, w.Owner, zero);
         var draft = await NewSeveranceAsync(db, w, employee: w.Boss);
+        var zeroDraft = await NewSeveranceAsync(db, w, 0m, 0m, w.Boss);
         await CloseNovemberAsync(db, w);
 
-        foreach (var act in new Func<Task>[] { () => svc.ConfirmSeveranceAsync(w.T, w.Owner, draft),
+        foreach (var act in new Func<Task>[] { () => svc.ConfirmSeveranceAsync(w.T, w.Owner, draft), () => svc.ConfirmSeveranceAsync(w.T, w.Owner, zeroDraft),
                      () => svc.CancelSeveranceAsync(w.T, w.Owner, done), () => svc.CancelSeveranceAsync(w.T, w.Owner, zero) })
             Assert.Contains("마감된 기간", (await Assert.ThrowsAsync<InvalidOperationException>(act)).Message);
 
