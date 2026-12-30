@@ -108,6 +108,14 @@ public class ExpenseModel
     public decimal Amount { get; set; }
     public decimal VatAmount { get; set; }
     public string PaymentMethod { get; set; } = string.Empty;
+    /// <summary>결제수단 글. 등록 칸에서 고르는 글과 같다.</summary>
+    public string PaymentMethodText => PaymentMethod switch
+    {
+        "card" => "법인카드",
+        "cash" => "현금",
+        "personal" => "개인카드",
+        _ => PaymentMethod
+    };
     /// <summary>옛 「영수증 있음」 표시.</summary>
     public bool ReceiptYn { get; set; }
     /// <summary>영수증 파일이 실제로 있는가.</summary>

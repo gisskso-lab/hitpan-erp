@@ -66,9 +66,14 @@ public static class StatusLabel
     };
 
     /// 견적서 (quotations) 상태.
+    /// DB enum: draft / submitted / accepted / rejected / expired / converted.
     public static string Quotation(string? status) => (status ?? "").Trim().ToLowerInvariant() switch
     {
         "draft"     => "임시저장",
+        "submitted" => "제출",
+        "accepted"  => "수락",
+        "rejected"  => "거절",
+        "converted" => "수주전환",
         "issued"    => "발송",
         "confirmed" => "수주전환",
         "cancelled" => "취소",

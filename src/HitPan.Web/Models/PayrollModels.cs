@@ -204,6 +204,7 @@ public sealed class SeverancePaymentModel
     /// <summary>확정을 취소하기 전에 묻는 글. 앞서 장부에 적힌 운용기관관리 건도 있어 반대 기록을 함께 알린다.</summary>
     public string CancelQuestion
         => (IsFundPaid ? $"{EmployeeName} 님의 퇴직금 확정을 취소합니다. 회계장부에 적힌 기록이 있으면 반대 기록이 남습니다. "
+               : SeveranceAmount == 0m ? $"{EmployeeName} 님의 퇴직금 확정을 취소합니다. 0원이라 회계장부에 적힌 것이 없어 반대 기록도 없습니다. "
                : $"{EmployeeName} 님의 퇴직금 확정을 취소하면 회계장부에 반대 기록이 남습니다. ")
            + "다시 낼 때는 [퇴직금 등록] 으로 새로 만듭니다. 취소합니까?";
 }
