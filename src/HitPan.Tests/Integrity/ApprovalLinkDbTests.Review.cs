@@ -296,7 +296,7 @@ public sealed partial class ApprovalLinkDbTests
         if (db is null) return;
         var w = await NewWorldAsync(db, "expense");
         var (id, approvalId) = await SubmitExpenseAsync(db, w, 11_000m);
-        await Finance(db).ApproveExpenseAsync(id, w.T, "approved");
+        await Finance(db).ApproveExpenseAsync(id, w.T, "approved", default, w.Owner, "대표");
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => ProcessAsync(db, w, approvalId, w.Boss, "rejected", "늦음"));
         await Assert.ThrowsAsync<InvalidOperationException>(() => OverrideAsync(db, w, approvalId, w.Owner, "rejected", "늦음"));

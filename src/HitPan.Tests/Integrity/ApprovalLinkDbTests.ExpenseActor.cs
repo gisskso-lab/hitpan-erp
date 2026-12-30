@@ -17,14 +17,18 @@ public sealed partial class ApprovalLinkDbTests
         var w = await NewWorldAsync(db, "expense");
         foreach (var finance in new[] { false, true })
         {
-            var own = await SubmitExpenseByAsync(db, w, w.Boss, finance);
+            // 결재 문서가 없는 경비(결재를 안 쓰는 회사). 결재 중인 경비는 ApprovalLinkDbTests.ApprovalOrder.cs 가 잰다.
+            var own = await InsertExpenseByAsync(db, w, w.Boss, finance);
             foreach (var actor in new[] { w.Boss, w.Boss.ToUpperInvariant() })
             {
-                await AssertRefusedAsync(db, w, own, finance, history: 0,
-                    () => Finance(db).ApproveExpenseAsync(own.Id, w.T, "approved", default, actor, "부장"));
+                Assert.Equal(ExpenseApproverGuard.RefusedMessage, (await Assert.ThrowsAsync<InvalidOperationException>(
+                    () => Finance(db).ApproveExpenseAsync(own, w.T, "approved", default, actor, "부장"))).Message);
+                Assert.Equal("pending", await ExpenseStatusOfAsync(db, w, own, finance));
+                Assert.Equal(0, await JournalCountAsync(db, w, own));
             }
-            await Finance(db).ApproveExpenseAsync(own.Id, w.T, "approved", default, w.Other, "다른직원");
-            await AssertApprovedAsync(db, w, own, finance);
+            await Finance(db).ApproveExpenseAsync(own, w.T, "approved", default, w.Other, "다른직원");
+            Assert.Equal("approved", await ExpenseStatusOfAsync(db, w, own, finance));
+            Assert.Equal(1, await JournalCountAsync(db, w, own));
 
             var ownersOwn = await SubmitExpenseByAsync(db, w, w.Owner, finance);
             await Finance(db).ApproveExpenseAsync(ownersOwn.Id, w.T, "approved", default, w.Owner, "대표");
@@ -67,9 +71,9 @@ public sealed partial class ApprovalLinkDbTests
         var w = await NewWorldAsync(db, "expense");
         foreach (var finance in new[] { false, true })
         {
-            var one = await SubmitExpenseByAsync(db, w, w.Boss, finance);
-            await Finance(db).ApproveExpenseAsync(one.Id, w.T, "rejected", default, w.Boss, "부장", "잘못 올림");
-            Assert.Equal("rejected", await ExpenseStatusOfAsync(db, w, one.Id, finance));
+            var one = await InsertExpenseByAsync(db, w, w.Boss, finance);
+            await Finance(db).ApproveExpenseAsync(one, w.T, "rejected", default, w.Boss, "부장", "잘못 올림");
+            Assert.Equal("rejected", await ExpenseStatusOfAsync(db, w, one, finance));
 
             var two = await SubmitExpenseByAsync(db, w, w.Boss, finance);
             await ProcessAsync(db, w, two.ApprovalId, w.Boss, "rejected", "잘못 올림");
@@ -97,15 +101,21 @@ public sealed partial class ApprovalLinkDbTests
     /// <summary>이 사원이 경비를 올리고 결재까지 올린다. <paramref name="finance"/> 면 경리 등록 표.</summary>
     private static async Task<(string Id, string ApprovalId)> SubmitExpenseByAsync(MySqlConnection db, World w, string employeeId, bool finance)
     {
-        var by = w with { Emp = employeeId };
-        if (!finance) return await SubmitExpenseAsync(db, by, 11_000m);
+        var id = await InsertExpenseByAsync(db, w, employeeId, finance);
+        return (id, await SubmitAsync(db, w with { Emp = employeeId }, "expense", id, 11_000m));
+    }
+
+    /// <summary>이 사원이 경비를 올린다. 결재는 안 올린다.</summary>
+    private static async Task<string> InsertExpenseByAsync(MySqlConnection db, World w, string employeeId, bool finance)
+    {
+        if (!finance) return await InsertExpenseRequestAsync(db, w with { Emp = employeeId }, 11_000m);
 
         var id = Guid.NewGuid().ToString();
         await db.ExecuteAsync("""
             INSERT INTO expenses (expense_id, tenant_id, expense_date, employee_id, category, description, amount, vat_amount, payment_method, approval_status, created_by)
             VALUES (@Id, @T, @Day, @E, '식대', '점심', 11000, 0, 'cash', 'pending', @E)
             """, new { Id = id, w.T, Day, E = employeeId });
-        return (id, await SubmitAsync(db, by, "expense", id, 11_000m));
+        return id;
     }
 
     private static Task<string?> ExpenseStatusOfAsync(MySqlConnection db, World w, string id, bool finance)

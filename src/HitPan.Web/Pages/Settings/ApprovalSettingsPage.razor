@@ -450,16 +450,15 @@ else
 
             var last = _lines[_lines.Count - 1];
             if (string.IsNullOrEmpty(last.ApproverId))
-                return "마지막 결재자가 비어 있습니다. 최종 결재는 대표이사여야 합니다.";
+                return "마지막 결재자가 비어 있습니다. 결재자를 골라 주세요.";
 
             var emp = _employeeLookup.GetValueOrDefault(last.ApproverId);
 
             // 누군지 모르면 경고하지 않는다. 모르는 것과 틀린 것은 다르다.
             if (emp is null) return null;
 
-            if (emp.CanBeFinalApprover) return null;
-
-            return $"마지막 결재자가 대표이사가 아닙니다(현재: {emp.EmpName}). 최종 결재는 대표이사여야 합니다.";
+            // 대표가 결재선 마지막을 다른 분으로 저장하면 전결이다. 막지 않고 알리기만 한다.
+            return emp.FinalApproverNotice;
         }
     }
 

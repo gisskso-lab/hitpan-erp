@@ -52,10 +52,10 @@ public sealed partial class ApprovalLinkDbTests : IClassFixture<LegacyBalanceMat
         var w = await NewWorldAsync(db, "expense");
         var (id, approvalId) = await SubmitExpenseAsync(db, w, 11_000m);
 
-        await Finance(db).ApproveExpenseAsync(id, w.T, "approved", default, w.Boss, "부장");
+        await Finance(db).ApproveExpenseAsync(id, w.T, "approved", default, w.Owner, "대표");
         Assert.Equal("approved", await ApprovalStatusAsync(db, approvalId));
         Assert.Equal(1, await JournalCountAsync(db, w, id));
-        Assert.Equal(w.Boss, await db.ExecuteScalarAsync<string>(
+        Assert.Equal(w.Owner, await db.ExecuteScalarAsync<string>(
             "SELECT approved_by FROM hr_expense_requests WHERE request_id = @Id", new { Id = id }));
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => Finance(db).ApproveExpenseAsync(id, w.T, "approved"));
@@ -76,7 +76,7 @@ public sealed partial class ApprovalLinkDbTests : IClassFixture<LegacyBalanceMat
 
             var results = await Task.WhenAll(
                 Task.Run(() => Record.ExceptionAsync(() => ProcessAsync(db, w, approvalId, w.Owner, "approved"))),
-                Task.Run(() => Record.ExceptionAsync(() => Finance(other!).ApproveExpenseAsync(id, w.T, "approved"))));
+                Task.Run(() => Record.ExceptionAsync(() => Finance(other!).ApproveExpenseAsync(id, w.T, "approved", default, w.Owner, "대표"))));
 
             Assert.Single(results, r => r is null);
             Assert.IsType<InvalidOperationException>(results.Single(r => r is not null));
@@ -97,7 +97,7 @@ public sealed partial class ApprovalLinkDbTests : IClassFixture<LegacyBalanceMat
             "INSERT INTO monthly_closing (closing_id, tenant_id, `year_month`, status) VALUES (UUID(), @T, '202611', 'closed')", new { w.T });
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => ProcessAsync(db, w, approvalId, w.Owner, "approved"));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Finance(db).ApproveExpenseAsync(id, w.T, "approved"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Finance(db).ApproveExpenseAsync(id, w.T, "approved", default, w.Owner, "대표"));
         Assert.Equal("pending", await ApprovalStatusAsync(db, approvalId));
         Assert.Equal("pending", await ExpenseStatusAsync(db, w, id));
         Assert.Equal(1, await HistoryCountAsync(db, approvalId));   // 부장 승인 한 줄뿐

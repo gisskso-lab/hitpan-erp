@@ -376,7 +376,9 @@ public class FinanceService : IFinanceService
                    e.category AS Category, e.description AS Description,
                    e.amount AS Amount, e.vat_amount AS VatAmount,
                    e.payment_method AS PaymentMethod, e.receipt_yn AS ReceiptYn,
-                   e.approval_status AS ApprovalStatus, e.memo AS Memo
+                   e.approval_status AS ApprovalStatus, e.memo AS Memo,
+                   (e.approval_status = 'pending' AND EXISTS (SELECT 1 FROM approval_documents d
+                      WHERE d.tenant_id = e.tenant_id AND d.doc_type = 'expense' AND d.ref_id = e.expense_id AND d.status = 'pending')) AS InApproval
             FROM expenses e
             LEFT JOIN employees emp ON emp.employee_id = e.employee_id
             WHERE e.tenant_id = @TenantId AND e.is_active = 1
@@ -391,7 +393,9 @@ public class FinanceService : IFinanceService
                    r.category AS Category, r.description AS Description,
                    r.amount AS Amount, 0 AS VatAmount,
                    'personal' AS PaymentMethod, 0 AS ReceiptYn,
-                   r.status AS ApprovalStatus, '경비신청' AS Memo
+                   r.status AS ApprovalStatus, '경비신청' AS Memo,
+                   (r.status = 'pending' AND EXISTS (SELECT 1 FROM approval_documents d
+                      WHERE d.tenant_id = r.tenant_id AND d.doc_type = 'expense' AND d.ref_id = r.request_id AND d.status = 'pending')) AS InApproval
             FROM hr_expense_requests r
             LEFT JOIN employees emp ON emp.employee_id = r.employee_id
             WHERE r.tenant_id = @TenantId
@@ -473,6 +477,13 @@ public class FinanceService : IFinanceService
         using var tx = _db.BeginTransaction();
         try
         {
+            // 경비 결재 순서 — 결재가 진행 중이면 대표만 여기서 처리한다. 다른 분은 결재관리에서 결재선대로 한다.
+            //   결재 문서를 잠그고 본 뒤에 닫는다. 승인 · 반려 모두 같다. 결재 문서가 없으면 앞과 같다.
+            if (await ApprovalLinkHelper.GetStateAsync(_db, tx, tenantId, "expense", expenseId, ct) == ApprovalLinkState.Pending
+                && (string.IsNullOrWhiteSpace(actorEmployeeId)
+                    || !await ExpenseApproverGuard.IsOwnerEmployeeAsync(_db, tx, tenantId, actorEmployeeId, ct)))
+                throw new InvalidOperationException(ExpenseApproverGuard.InApprovalMessage);
+
             await ApprovalLinkHelper.CloseLinkedAsync(_db, tx, tenantId, "expense", expenseId, action,
                 actorEmployeeId, actorName, reason, includeApproved: false, ct);
 

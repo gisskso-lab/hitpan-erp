@@ -76,6 +76,10 @@ public sealed class EmployeeListItemModel
     /// 🔴 <c>Position</c> 문자열로 판정하지 않는다 — 실측에서 대표인데도 <c>null</c> 이었다.
     /// </summary>
     public bool CanBeFinalApprover => IsParentAccount;
+
+    /// <summary>이 사람을 결재선 마지막에 놓았을 때 보일 글. 대표면 없다. 저장을 막지는 않는다.</summary>
+    public string? FinalApproverNotice => CanBeFinalApprover ? null
+        : $"마지막 결재자가 대표님이 아닙니다(현재: {EmpName}). 이대로 저장하면 전결로 보아 이 분의 결재로 끝나고 바로 반영됩니다.";
 }
 
 /// <summary>
