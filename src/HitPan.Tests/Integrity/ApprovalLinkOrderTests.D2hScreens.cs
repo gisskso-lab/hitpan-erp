@@ -48,6 +48,19 @@ public sealed partial class ApprovalLinkOrderTests
         Assert.DoesNotContain("Amount.ToString(", page, StringComparison.Ordinal);
     }
 
+    [Fact(DisplayName = "결함 26 경비 화면은 반려 사유를 보이고, 회계 화면은 사유를 적어야 반려한다")]
+    public async Task RejectReason_OnScreens()
+    {
+        Assert.Contains("반려: @context.RejectReason", ScreenText("HR", "HrExpenseRequestPage.razor"), StringComparison.Ordinal);
+        var page = ScreenText("Finance", "ExpensesPage.razor");
+        Assert.Contains("if (action == \"rejected\" && string.IsNullOrWhiteSpace(reason))", page, StringComparison.Ordinal);
+        Assert.Contains("ProcessExpenseDetailedAsync(id, action, reason)", page, StringComparison.Ordinal);
+
+        var sent = new SaveReply(HttpStatusCode.OK, "{}");
+        await new FinanceClientService(new HttpClient(sent) { BaseAddress = new Uri("http://test/") }).ProcessExpenseDetailedAsync("R", "rejected", "영수증 없음");
+        Assert.Equal("영수증 없음", System.Text.Json.JsonDocument.Parse(sent.Sent!).RootElement.GetProperty("reason").GetString());
+    }
+
     private static string ScreenText(params string[] page)
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
@@ -58,9 +71,15 @@ public sealed partial class ApprovalLinkOrderTests
     /// <summary>정해 준 답만 하는 서버. 상태가 없으면 연결이 끊긴 것이다.</summary>
     private sealed class SaveReply(HttpStatusCode? status, string body) : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
-            => status is { } code
-                ? Task.FromResult(new HttpResponseMessage(code) { Content = new StringContent(body, Encoding.UTF8, "application/json") })
+        /// <summary>화면이 보낸 글.</summary>
+        public string? Sent { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Sent = request.Content is null ? null : await request.Content.ReadAsStringAsync(ct);
+            return status is { } code
+                ? new HttpResponseMessage(code) { Content = new StringContent(body, Encoding.UTF8, "application/json") }
                 : throw new HttpRequestException("끊김");
+        }
     }
 }
