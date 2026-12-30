@@ -27,7 +27,7 @@ public sealed partial class ApprovalLinkOrderTests
     public async Task InApproval_OnlyOwner(string? actor, string action, bool ok)
     {
         var db = InApprovalDb();
-        var ex = await Record.ExceptionAsync(() => FinanceOn(db).ApproveExpenseAsync("R", "T", action, default, actor, "누른 사람"));
+        var ex = await Record.ExceptionAsync(() => FinanceOn(db).ApproveExpenseAsync("R", "T", action, default, actor, "누른 사람", "까닭"));
         if (ok)
         {
             Assert.Null(ex);

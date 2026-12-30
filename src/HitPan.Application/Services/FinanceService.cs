@@ -517,6 +517,9 @@ public class FinanceService : IFinanceService
         if (action is not ("approved" or "rejected"))
             throw new InvalidOperationException("승인 또는 반려만 할 수 있습니다.");
         var approve = action == "approved";
+        // 20261231 — 화면을 거치지 않아도 까닭 없는 반려는 받지 않는다.
+        if (!approve && string.IsNullOrWhiteSpace(reason))
+            throw new InvalidOperationException("반려 사유를 입력해 주세요.");
 
         await EnsureOpenAsync(ct);
         using var tx = _db.BeginTransaction();
