@@ -44,12 +44,16 @@
 {
     <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
 }
+else if (_denied)
+{
+    <HitPan.Web.Components.Common.NoPermissionView Text="@(HitPan.Web.Helpers.MenuDenied.View("ACCOUNTING"))" InDialog="true" />
+}
 else if (_data is null)
 {
     @* 🔴 실패와 「0건」을 구분한다. 이게 없으면 고장이 빈 화면으로 위장된다.
          회계는 숫자가 근거라 "비었나 고장났나" 를 모르면 담당자가 판단을 못 한다. *@
     <MudAlert Severity="Severity.Error" Class="ma-2">
-        회계장부를 불러오지 못했습니다. 권한이 없거나 연결에 문제가 있을 수 있습니다.
+        회계장부를 불러오지 못했습니다. 연결에 문제가 있을 수 있습니다.
         <MudButton Variant="Variant.Text" Color="Color.Inherit" OnClick="LoadAsync">다시 시도</MudButton>
     </MudAlert>
 }
@@ -152,6 +156,7 @@ else
 
     /// <summary>🔴 null = <b>조회 실패</b>. 빈 목록(0건)과 구분한다.</summary>
     private TrialBalanceModel? _data;
+    private bool _denied;   // 볼 권한이 없어 못 받았나
 
     protected override async Task OnInitializedAsync() => await LoadAsync();
 
@@ -161,7 +166,7 @@ else
         StateHasChanged();
         try
         {
-            _data = await AccSvc.GetTrialBalanceAsync(_from, _to);
+            (_data, _denied) = await AccSvc.GetTrialBalanceAsync(_from, _to);
         }
         finally
         {

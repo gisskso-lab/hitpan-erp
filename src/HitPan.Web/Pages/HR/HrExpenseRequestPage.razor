@@ -78,7 +78,7 @@
             <MudTd>@context.Category</MudTd>
             <MudTd>@context.Description</MudTd>
             <MudTd Style="text-align:right">@context.Amount.ToString("N0")원</MudTd>
-            <MudTd><HitPan.Web.Components.Common.ReceiptCell Source="hr" ExpenseId="@context.RequestId" HasReceipt="@context.HasReceipt" CanChange="@(context.Status == "pending")" OnChanged="LoadAsync" /></MudTd>
+            <MudTd><HitPan.Web.Components.Common.ReceiptCell Source="hr" ExpenseId="@context.RequestId" HasReceipt="@context.HasReceipt" CanChange="@(context.Status == "pending")" Locked="@context.ReceiptLocked" OnChanged="LoadAsync" /></MudTd>
             <MudTd><MudChip T="string" Size="Size.Small" Variant="Variant.Filled" Color="@(context.Status == "approved" ? Color.Success : context.Status == "rejected" ? Color.Error : Color.Warning)">@(context.Status switch { "approved" => "승인", "rejected" => "반려", _ => "대기" })</MudChip>
                 @if (context.Status == "rejected" && !string.IsNullOrWhiteSpace(context.RejectReason))
                 {

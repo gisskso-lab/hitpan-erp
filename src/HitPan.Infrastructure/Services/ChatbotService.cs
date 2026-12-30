@@ -417,9 +417,14 @@ public sealed class ChatbotService : IChatbotService
         {
             // 헌법 #15: 빈 catch 금지. 승인·연쇄 실패는 경고 + 사용자에 사유 반환.
             _logger.LogWarning(ex, "AI 직원 승인 연쇄 실패: draft={Draft}", req.DraftId);
-            return new ApproveActionResultDto { Succeeded = false, Message = $"승인 처리 중 오류: {ex.Message}" };
+            return new ApproveActionResultDto { Succeeded = false, Message = ApproveFailText(ex) };
         }
     }
+
+    /// <summary>초안 승인이 안 된 까닭. 업무 까닭(한글)은 그대로 알리고, 영어 오류는 기록에만 남긴다.</summary>
+    internal static string ApproveFailText(Exception ex) => ex.Message.Any(c => c is >= '가' and <= '힣')
+        ? ex.Message
+        : "확정하지 못했습니다. 거래명세서를 열어 확정 전인지 먼저 확인해 주세요.";
 
     // ─────────────────────────────────────────────────────────────
     // AI 직원 엔진(Tool Use) — 키 복호화 후 엔진 실행. 키 없음·실패 시 null(폴백).

@@ -413,7 +413,7 @@
         try
         {
             // Lv.3 연쇄 승인 — 거래명세서 확정 + 수주 자동생성(chain=true).
-            var message = await Chat.ApproveActionAsync(pa.Kind, pa.DraftId, chain: true);
+            var (message, error) = await Chat.ApproveActionAsync(pa.Kind, pa.DraftId, chain: true);
             if (message is not null)
             {
                 _approvedDrafts.Add(pa.DraftId);
@@ -428,7 +428,7 @@
             }
             else
             {
-                Snack.Add("확정 처리에 실패했어요. 잠시 후 다시 시도해 주세요.", Severity.Error);
+                Snack.Add(error ?? ApiErrorText.ConfirmUnknownText, Severity.Error);
             }
         }
         catch (Exception ex)

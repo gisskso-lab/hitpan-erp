@@ -97,7 +97,7 @@ protected override async Task OnInitializedAsync()
 
 private async Task SavePermissions(UserPermissionModel user)
 {
-    var ok = await PermSvc.SaveAsync(
+    var (ok, message) = await PermSvc.SaveAsync(
         new SavePermissionsModel
         {
             UserId = user.UserId,
@@ -110,7 +110,7 @@ private async Task SavePermissions(UserPermissionModel user)
     }
     else
     {
-        Snackbar.Add("저장 실패. 다시 시도해주세요.", Severity.Error);
+        Snackbar.Add(message ?? "권한 저장 실패.", Severity.Error);
     }
 }
 

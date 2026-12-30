@@ -317,46 +317,21 @@ public partial class SalesOrderPage : ComponentBase
     {
         if (!_isNew && _draft is not null && !string.IsNullOrWhiteSpace(_draft.Id))
         {
-            // 서버에서 다시 로드한다.
-            var detail = await DeliveryService.GetAsync(_draft.Id);
-            if (detail is not null)
-            {
-                _draft = new DeliveryDraftModel
-                {
-                    Id = detail.DeliveryId,
-                    DocumentNumber = detail.DeliveryNo,
-                    SalesDate = detail.OrderDate,
-                    PartnerId = detail.PartnerId,
-                    SalesCompany = detail.PartnerName,
-                    Memo = detail.Memo,
-                    ManagerName = detail.EmployeeName ?? "",
-                    DocumentType = "수주",
-                    Lines = detail.Items.Count > 0
-                        ? detail.Items.OrderBy(x => x.RowNo).Select((x, i) => new DeliveryLineModel
-                        {
-                            ItemId = x.ItemId, No = x.RowNo > 0 ? x.RowNo : i + 1,
-                            IsPlaceholder = false, ItemName = x.ItemName,
-                            Spec = x.Spec ?? "", Unit = string.IsNullOrEmpty(x.Unit) ? "EA" : x.Unit!,
-                            Quantity = x.Qty, UnitPrice = x.UnitPrice, Note = x.Memo ?? "",
-                            TaxType = LineTaxType.OfVoucher(detail.Status, x.VatAmount)
-                        }.WithSaved(x.Amount, x.VatAmount)).ToList()
-                        : new List<DeliveryLineModel> { new() { No = 1, IsPlaceholder = true } }
-                };
-            }
+            // 저장된 수주서는 목록에서 열 때와 같은 길로 다시 읽는다. 못 읽으면 고치던 내용을 그대로 둔다.
+            await LoadOrderAsync(_draft.Id, "변경사항을 취소했습니다.");
+            return;
         }
-        else
+
+        // 신규 상태로 초기화한다.
+        _draft = new DeliveryDraftModel
         {
-            // 신규 상태로 초기화한다.
-            _draft = new DeliveryDraftModel
-            {
-                Id = Guid.NewGuid().ToString(),
-                DocumentType = "수주",
-                SalesDate = DateTime.Today,
-                ManagerName = "담당자",
-                Lines = new List<DeliveryLineModel> { new() { No = 1, IsPlaceholder = true } }
-            };
-            _isNew = true;
-        }
+            Id = Guid.NewGuid().ToString(),
+            DocumentType = "수주",
+            SalesDate = DateTime.Today,
+            ManagerName = "담당자",
+            Lines = new List<DeliveryLineModel> { new() { No = 1, IsPlaceholder = true } }
+        };
+        _isNew = true;
 
         _hasUnsavedChanges = false;
         if (TabService.ActiveTabId is { } tabId)
@@ -533,7 +508,8 @@ public partial class SalesOrderPage : ComponentBase
     /// <summary>
     /// 서버에서 수주서 단건을 읽어 편집 화면(_draft)에 주입한다.
     /// </summary>
-    private async Task LoadOrderAsync(string orderId)
+    /// <param name="done">다 읽은 뒤 알릴 글. 비우면 「불러왔습니다」.</param>
+    private async Task LoadOrderAsync(string orderId, string? done = null)
     {
         var detail = await DeliveryService.GetSalesOrderDetailAsync(orderId);
         if (detail is null)
@@ -591,7 +567,7 @@ public partial class SalesOrderPage : ComponentBase
             TabService.UpdateSubTitle(tabId, _draft.SalesCompany);
         }
 
-        Snackbar.Add($"[{detail.OrderNo}] 불러왔습니다.", Severity.Info);
+        Snackbar.Add(done ?? $"[{detail.OrderNo}] 불러왔습니다.", Severity.Info);
         await InvokeAsync(StateHasChanged);
     }
 

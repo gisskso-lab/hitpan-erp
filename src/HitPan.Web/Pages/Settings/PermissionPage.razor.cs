@@ -211,7 +211,7 @@ public partial class PermissionPage : ComponentBase
             $"{_selectedUser.EmpName ?? _selectedUser.UserName} 권한 변경").ConfigureAwait(false);
         if (!stepUp) return;
 
-        var ok = await PermSvc.SaveAsync(new SavePermissionsModel
+        var (ok, message) = await PermSvc.SaveAsync(new SavePermissionsModel
         {
             UserId = _selectedUser.UserId,
             Permissions = _selectedUser.Permissions
@@ -223,7 +223,7 @@ public partial class PermissionPage : ComponentBase
         }
         else
         {
-            Snackbar.Add("권한 저장 실패. 다시 시도해주세요.", Severity.Error);
+            Snackbar.Add(message ?? "권한 저장 실패.", Severity.Error);
         }
     }
 
