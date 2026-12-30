@@ -13,8 +13,8 @@ namespace HitPan.Tests.Integrity;
 public sealed partial class ApprovalLinkDbTests
 {
     [Theory(DisplayName = "결재 순서 — 결재 중인 연차 · 휴직 · 초과근무는 업무 화면에서 대표만 처리하고, 막을 때는 아무것도 안 바뀐다")]
-    [InlineData("leave", "approved", "연차")]
-    [InlineData("leave", "rejected", "연차")]
+    [InlineData("leave", "approved", "휴가 신청")]
+    [InlineData("leave", "rejected", "휴가 신청")]
     [InlineData("absence", "approved", "휴직")]
     [InlineData("absence", "rejected", "휴직")]
     [InlineData("overtime", "approved", "초과근무")]
@@ -46,6 +46,66 @@ public sealed partial class ApprovalLinkDbTests
             Assert.Equal("pending", await ApprovalStatusAsync(db, approvalId));
             Assert.Equal(history, await HistoryCountAsync(db, approvalId));
         }
+    }
+
+    [Fact(DisplayName = "결재 순서 — 결재 중인 휴직의 취소도 결재 순서를 따른다. 본인과 대표는 거두고, 막을 때는 아무것도 안 바뀐다")]
+    public async Task AbsenceCancel_InApproval()
+    {
+        await using var db = await OpenAsync(nameof(AbsenceCancel_InApproval));
+        if (db is null) return;
+        var w = await NewRestWorldAsync(db, "absence");
+        var svc = new AbsenceService(db);
+
+        var (id, approvalId) = await SubmittedAsync();
+        foreach (var actor in new[] { w.Other, w.Boss, "unknown" }) await RefusedAsync(actor, history: 0);
+        await ProcessAsync(db, w, approvalId, w.Boss, "approved");   // 1단계가 끝난 뒤에도 마찬가지다
+        await RefusedAsync(w.Other, history: 1);
+        await CancelledAsync(w.Emp);
+
+        (id, approvalId) = await SubmittedAsync();
+        await CancelledAsync(w.Owner);
+
+        async Task<(string, string)> SubmittedAsync()
+        {
+            var absence = await InsertDocAsync(db, w, "absence");
+            return (absence, await SubmitAsync(db, w, "absence", absence));
+        }
+
+        async Task RefusedAsync(string actor, int history)
+        {
+            var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => svc.CancelAsync(w.T, actor, id));
+            Assert.Equal("결재가 진행 중인 휴직입니다. 결재관리에서 결재선대로 처리해 주세요.", ex.Message);
+            Assert.Equal(("pending", 0m, "active", 0), await TraceAsync(db, w, "absence", id));
+            Assert.Equal("pending", await ApprovalStatusAsync(db, approvalId));
+            Assert.Equal(history, await HistoryCountAsync(db, approvalId));
+        }
+
+        async Task CancelledAsync(string actor)
+        {
+            await svc.CancelAsync(w.T, actor, id);
+            Assert.Equal(("cancelled", 0m, "active", 0), await TraceAsync(db, w, "absence", id));
+            Assert.Equal("cancelled", await ApprovalStatusAsync(db, approvalId));
+        }
+    }
+
+    [Theory(DisplayName = "결재 순서 — 결재가 진행 중이 아닌 휴직의 취소는 앞과 같다(결재 문서 없음 · 승인됨 · 승인됐는데 결재만 대기로 남은 옛 자료)")]
+    [InlineData("none")]
+    [InlineData("approved")]
+    [InlineData("old")]
+    public async Task AbsenceCancel_NotInApproval_SameAsBefore(string kind)
+    {
+        await using var db = await OpenAsync(nameof(AbsenceCancel_NotInApproval_SameAsBefore));
+        if (db is null) return;
+        var w = kind == "none" ? await NewRestWorldAsync(db) : await NewRestWorldAsync(db, "absence");
+        var id = await InsertDocAsync(db, w, "absence");
+        await db.ExecuteAsync("UPDATE employee_leave_of_absence SET start_date = '2099-01-01', end_date = '2099-01-05' WHERE absence_id = @Id", new { Id = id });
+        var approvalId = kind == "none" ? null : await SubmitAsync(db, w, "absence", id);
+        if (kind == "approved") await OnScreenAsync(db, w, "absence", id, "approved", w.Owner);
+        if (kind == "old") await db.ExecuteAsync("UPDATE employee_leave_of_absence SET status = 'approved' WHERE absence_id = @Id", new { Id = id });
+
+        await new AbsenceService(db).CancelAsync(w.T, w.Other, id);
+        Assert.Equal(("cancelled", 0m, "active", 0), await TraceAsync(db, w, "absence", id));
+        if (approvalId is not null) Assert.Equal("cancelled", await ApprovalStatusAsync(db, approvalId));
     }
 
     [Theory(DisplayName = "결재 순서 — 결재 문서가 없는 연차 · 휴직 · 초과근무는 앞과 같이 바로 처리한다")]

@@ -157,7 +157,7 @@ else
                         <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Success"
                                    OnClick="@(() => ReturnAsync(context))">복직</MudButton>
                     }
-                    @if (context.CanCancel)
+                    @if (context.ShowCancel(_myEmployeeId))
                     {
                         <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Default"
                                    OnClick="@(() => CancelAsync(context))">취소</MudButton>
@@ -234,6 +234,7 @@ else
     private bool _loading;
     private bool _saving;
     private bool _isAdmin;
+    private string? _myEmployeeId;
     private string _filterStatus = "";
     private int _activeToday;
 
@@ -258,6 +259,7 @@ else
         {
             var auth = await AuthStateProvider.GetAuthenticationStateAsync();
             _isAdmin = AccountTypeHelper.IsTenantAdmin(auth.User);
+            _myEmployeeId = auth.User.FindFirst("employee_id")?.Value;
         }
         catch (Exception ex)
         {

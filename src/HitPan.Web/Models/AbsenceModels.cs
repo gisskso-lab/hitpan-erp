@@ -78,6 +78,9 @@ public sealed class AbsenceModel
     public bool CanSubmit => Status is "draft" or "rejected";
     public bool CanApprove => Status is "pending";
     public bool CanCancel => Status is "draft" or "pending" or "approved";
+    /// <summary>[취소]를 보일 줄인가. 결재 중이면 본인 것이거나 여기서 처리할 수 있을 때만 보인다. 막는 것은 서버다.</summary>
+    public bool ShowCancel(string? myEmployeeId)
+        => CanCancel && (!ShowInApproval || string.Equals(EmployeeId, myEmployeeId, StringComparison.OrdinalIgnoreCase));
     public bool CanReturn => Status is "approved" or "active";
 }
 

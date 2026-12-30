@@ -518,19 +518,24 @@ public sealed class AbsenceService : IAbsenceService
         await EnsureOpenAsync(ct).ConfigureAwait(false);
 
         // 어느 사원 건인지 먼저 안다 — 상태를 되돌려야 하기 때문이다.
-        var target = await _db.QueryFirstOrDefaultAsync<string>(new CommandDefinition(
+        var (target, status) = await _db.QueryFirstOrDefaultAsync<(string? EmployeeId, string? Status)>(new CommandDefinition(
             """
-            SELECT employee_id FROM employee_leave_of_absence
+            SELECT employee_id AS EmployeeId, status AS Status FROM employee_leave_of_absence
             WHERE tenant_id = @TenantId AND absence_id = @AbsenceId
             """,
             new { TenantId = tenantId, AbsenceId = absenceId },
             cancellationToken: ct)).ConfigureAwait(false);
+        var isOwn = string.Equals(target, actorId, StringComparison.OrdinalIgnoreCase);
 
         // 20261229 결함 21 — 거둔 휴직의 결재도 함께 「취소」로 닫는다. 승인된 결재도 닫아야 다시 올릴 때 옛 승인이 남지 않는다.
         using (var tx = _db.BeginTransaction())
         {
             try
             {
+                // 결재 순서 — 결재가 진행 중이면 본인이 거두는 것 말고는 승인 · 반려와 같은 검사를 거친다. 이미 승인된 휴직은 앞과 같다.
+                if (!isOwn && status != "approved")
+                    await ApprovalLinkHelper.EnsureLineOrderAsync(_db, tx, tenantId, DocType, absenceId, actorId, ct).ConfigureAwait(false);
+
                 await ApprovalLinkHelper.CloseLinkedAsync(_db, tx, tenantId, DocType, absenceId, "cancelled",
                     actorId, actorName: null, comment: "휴직 취소", includeApproved: true, ct).ConfigureAwait(false);
 

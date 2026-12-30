@@ -69,6 +69,20 @@ public sealed partial class ApprovalLinkOrderTests
         Assert.Equal(expected, new OvertimeModel { Status = status, InApproval = inApproval, CanProcess = canProcess }.ShowInApproval);
     }
 
+    [Theory(DisplayName = "결재 순서 — 결재 중인 휴직의 [취소]는 본인 줄이거나 처리할 수 있을 때만 보인다. 그 밖의 줄은 앞과 같다")]
+    [InlineData("pending", true, false, "OTHER", false)]
+    [InlineData("pending", true, false, null, false)]
+    [InlineData("pending", true, false, "emp", true)]
+    [InlineData("pending", true, true, "OTHER", true)]
+    [InlineData("pending", false, false, "OTHER", true)]
+    [InlineData("approved", false, false, "OTHER", true)]
+    [InlineData("active", false, false, "EMP", false)]
+    public void Absence_ShowsCancel(string status, bool inApproval, bool canProcess, string? me, bool expected)
+    {
+        Assert.Equal(expected, new AbsenceModel { EmployeeId = "EMP", Status = status, InApproval = inApproval, CanProcess = canProcess }.ShowCancel(me));
+        Assert.Contains("@if (context.ShowCancel(_myEmployeeId))", TestSource.Read("src", "HitPan.Web", "Pages", "HR", "AbsencePage.razor"), StringComparison.Ordinal);
+    }
+
     [Fact(DisplayName = "결재 순서 — 서버가 준 「결재 중」 · 「처리할 수 있음」이 화면까지 온다")]
     public void Rest_ReadsFromServer()
     {

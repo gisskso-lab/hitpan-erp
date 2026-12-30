@@ -163,7 +163,7 @@ public static class ApprovalLinkHelper
     internal static string InApprovalMessage(string docType) => docType switch
     {
         "expense" => ExpenseApproverGuard.InApprovalMessage,
-        "leave" => "결재가 진행 중인 연차입니다. 결재관리에서 결재선대로 처리해 주세요.",
+        "leave" => "결재가 진행 중인 휴가 신청입니다. 결재관리에서 결재선대로 처리해 주세요.",
         "absence" => "결재가 진행 중인 휴직입니다. 결재관리에서 결재선대로 처리해 주세요.",
         "overtime" => "결재가 진행 중인 초과근무입니다. 결재관리에서 결재선대로 처리해 주세요.",
         _ => "결재가 진행 중인 문서입니다. 결재관리에서 결재선대로 처리해 주세요.",
