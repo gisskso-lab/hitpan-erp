@@ -49,13 +49,14 @@ internal static class ApprovalContentReader
 
             case "overtime":
                 if (await db.QueryFirstOrDefaultAsync<OvertimeRow>(Cmd("""
-                    SELECT work_date AS WorkDate, start_time AS StartTime, end_time AS EndTime, hours AS Hours, reason AS Reason
+                    SELECT work_date AS WorkDate, start_time AS StartTime, end_time AS EndTime, hours AS Hours, reason AS Reason, amount AS Amount
                       FROM overtime WHERE tenant_id = @T AND overtime_id = @Id
                     """)).ConfigureAwait(false) is { } overtime)
                 {
                     Add("날짜", Date(overtime.WorkDate));
                     Add("시각", $@"{overtime.StartTime:hh\:mm} ~ {overtime.EndTime:hh\:mm}");
                     Add("시간", $"{overtime.Hours:0.#}시간");
+                    if (overtime.Amount > 0m) Add("수당 금액", Won(overtime.Amount));   // 승인하면 이 금액이 회계장부에 적힌다(결함 66)
                     Add("사유", overtime.Reason);
                 }
                 break;
@@ -139,6 +140,7 @@ internal static class ApprovalContentReader
         public TimeSpan StartTime { get; set; }
         public TimeSpan EndTime { get; set; }
         public decimal Hours { get; set; }
+        public decimal Amount { get; set; }
         public string? Reason { get; set; }
     }
 

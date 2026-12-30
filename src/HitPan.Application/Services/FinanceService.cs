@@ -1394,7 +1394,16 @@ public class FinanceService : IFinanceService
                       AND NOT EXISTS (SELECT 1 FROM journal_entries j
                                        WHERE j.tenant_id=s.tenant_id
                                          AND j.source_type='payroll'
-                                         AND j.source_id=s.slip_id))        AS c4
+                                         AND j.source_id=s.slip_id))        AS c4,
+                  -- 20261230 결함 66 — 금액이 있는 승인 초과근무도 장부에 적는 업무다.
+                  (SELECT COUNT(*) FROM overtime o
+                    WHERE o.tenant_id=@TenantId AND o.status='approved' AND o.amount>0
+                      AND (@From IS NULL OR o.work_date >= @From)
+                      AND (@To   IS NULL OR o.work_date <= @To)
+                      AND NOT EXISTS (SELECT 1 FROM journal_entries j
+                                       WHERE j.tenant_id=o.tenant_id
+                                         AND j.source_type='overtime'
+                                         AND j.source_id=o.overtime_id))    AS c5
                 """;
 
             var r = await _db.QueryFirstOrDefaultAsync<dynamic>(new CommandDefinition(
@@ -1408,12 +1417,14 @@ public class FinanceService : IFinanceService
             var c2 = Convert.ToInt32(r.c2);
             var c3 = Convert.ToInt32(r.c3);
             var c4 = Convert.ToInt32(r.c4);
+            var c5 = Convert.ToInt32(r.c5);
 
             if (c1 > 0) dto.UnpostedSources.Add($"수금 {c1:N0}건");
             if (c2 > 0) dto.UnpostedSources.Add($"지급 {c2:N0}건");
             if (c3 > 0) dto.UnpostedSources.Add($"경비 {c3:N0}건");
             if (c4 > 0) dto.UnpostedSources.Add($"급여 {c4:N0}건");
-            dto.UnpostedCount = c1 + c2 + c3 + c4;
+            if (c5 > 0) dto.UnpostedSources.Add($"초과근무 {c5:N0}건");
+            dto.UnpostedCount = c1 + c2 + c3 + c4 + c5;
         }
         catch (Exception ex)
         {

@@ -121,6 +121,9 @@ public sealed class PayrollSlipLineDto
     public int SortOrder { get; set; }
     public bool IsTaxable { get; set; } = true;
     public string? Memo { get; set; }
+
+    /// <summary>이 항목이 옮겨 온 초과근무(20261230 결함 66). 손으로 적은 항목이면 null.</summary>
+    public string? OvertimeId { get; set; }
 }
 
 /// <summary>급여 명세 저장 요청. 🔴 금액을 전부 사람이 넣는다.</summary>
@@ -174,6 +177,22 @@ public sealed class PayrollContextDto
 
     /// <summary>담당자가 봐야 할 것들. 계산을 막지는 않는다.</summary>
     public List<string> Notes { get; set; } = new();
+
+    /// <summary>그 달 말일까지 근무한 승인 초과근무(금액 있는 것). 자동으로 넣지 않는다(20261230 결함 66).</summary>
+    public List<PayrollOvertimeDto> Overtimes { get; set; } = new();
+}
+
+/// <summary>급여에 넣자고 보여 주는 승인 초과근무 한 건(20261230 결함 66).</summary>
+public sealed class PayrollOvertimeDto
+{
+    public string OvertimeId { get; set; } = "";
+    public string EmployeeId { get; set; } = "";
+    public DateTime WorkDate { get; set; }
+    public decimal Hours { get; set; }
+    public decimal Amount { get; set; }
+
+    /// <summary>이미 넣어 둔 이 달 명세. 아직 안 넣었으면 null.</summary>
+    public string? SlipId { get; set; }
 }
 
 /// <summary>

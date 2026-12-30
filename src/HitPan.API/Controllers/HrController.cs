@@ -180,7 +180,13 @@ public class HrController : ControllerBase
         var tid = HttpContext.Items["TenantId"]?.ToString();
         if (string.IsNullOrEmpty(tid)) return Forbid();
         var scope = await StaffScope.ResolveAsync(HttpContext, _permission, "HR", _logger, ct);
-        return Ok(await _svc.GetOvertimeAsync(tid, from, to, scope.SeesAll, scope.EmployeeId, ct));
+        var list = await _svc.GetOvertimeAsync(tid, from, to, scope.SeesAll, scope.EmployeeId, ct);
+
+        // 20261230 결함 66 — 권한 확인. 남의 수당 금액은 급여를 볼 수 있는 사람에게만 싣는다.
+        var others = list.Where(o => o.EmployeeId != scope.EmployeeId).ToList();
+        if (others.Count > 0 && !(await StaffScope.ResolveAsync(HttpContext, _permission, "PAYROLL", _logger, ct)).SeesAll)
+            others.ForEach(o => o.Amount = null);
+        return Ok(list);
     }
 
     [HttpPost("overtime")]
@@ -190,8 +196,15 @@ public class HrController : ControllerBase
         var eid = HttpContext.Items["EmployeeId"]?.ToString();
         if (string.IsNullOrEmpty(tid)) return Forbid();
         if (string.IsNullOrEmpty(eid)) return NoEmployee();
-        var id = await _svc.CreateOvertimeAsync(req, tid, eid, ct);
-        return Created($"/api/hr/overtime/{id}", new { id });
+        try
+        {
+            var id = await _svc.CreateOvertimeAsync(req, tid, eid, ct);
+            return Created($"/api/hr/overtime/{id}", new { id });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });   // 「시작 시각과 종료 시각이 같습니다」 같은 까닭을 그대로 전한다
+        }
     }
 
     // 봉합 (2026-06-23, 19차): 초과근무 승인/반려 — 신청만 되고 승인 경로가 없던 워크플로우 끊김 봉합.
@@ -202,9 +215,17 @@ public class HrController : ControllerBase
         var tid = HttpContext.Items["TenantId"]?.ToString();
         if (string.IsNullOrEmpty(tid)) return Forbid();
         // 20261229 결함 21 — 누가 처리했는지 초과근무와 결재 이력에 함께 남긴다.
-        var ok = await _svc.ApproveOvertimeAsync(id, tid, req.Action, ct,
-            HttpContext.Items["EmployeeId"]?.ToString(), HttpContext.Items["UserName"]?.ToString());
-        return ok ? Ok() : BadRequest(new { error = "이미 처리되었거나 대상을 찾을 수 없습니다." });
+        try
+        {
+            var ok = await _svc.ApproveOvertimeAsync(id, tid, req.Action, ct,
+                HttpContext.Items["EmployeeId"]?.ToString(), HttpContext.Items["UserName"]?.ToString());
+            const string gone = "이미 처리되었거나 대상을 찾을 수 없습니다.";
+            return ok ? Ok() : BadRequest(new { error = gone, message = gone });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });   // 마감한 달이면 무엇을 해야 하는지까지 알린다(20261230 결함 66)
+        }
     }
 
     /// <summary>초과근무 승인/반려 요청 — action: approved | rejected.</summary>

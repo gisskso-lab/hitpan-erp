@@ -1214,6 +1214,98 @@ internal static class AutoJournalHelper
         }
     }
 
+    /// <summary>
+    /// 20261230 결함 66 — 승인된 초과근무 기표. 차변: 급여 / 대변: 미지급금. <c>source_type='overtime'</c> · <c>source_id</c> = 초과근무 번호.
+    /// 금액은 사람이 적은 값 그대로다. 부르는 곳은 <see cref="OvertimeJournalHelper"/> 하나.
+    /// </summary>
+    public static async Task RecordOvertimeAsync(
+        IDbConnection conn,
+        IDbTransaction tx,
+        string tenantId,
+        string sourceId,
+        DateTime entryDate,
+        decimal amount,
+        string? employeeId,
+        string? memo,
+        CancellationToken ct)
+    {
+        if (amount == 0m) return;   // CHECK chk_jl_debit_or_credit: 0/0 라인 금지
+
+        var entryId = Guid.NewGuid().ToString();
+        var entryNo = $"JE-{entryDate:yyyyMMdd}-{Guid.NewGuid().ToString()[..8].ToUpperInvariant()}";
+        var desc = string.IsNullOrWhiteSpace(memo) ? "초과근무 자동기표" : $"초과근무 자동기표: {memo}";
+        if (desc.Length > 200) desc = desc[..200];
+
+        await InsertEntryAsync(conn, tx, entryId, tenantId, entryNo, entryDate,
+            "overtime", sourceId, employeeId, desc, ct).ConfigureAwait(false);
+        await InsertLineAsync(conn, tx, entryId, tenantId, SalaryExpense, "debit",
+            amount, null, "초과근무수당", ct).ConfigureAwait(false);
+        await InsertLineAsync(conn, tx, entryId, tenantId, AccountsPayableOther, "credit",
+            amount, null, "초과근무수당 미지급", ct).ConfigureAwait(false);
+        await EnsureEntryBalanceAsync(conn, tx, tenantId, entryId, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 20261230 결함 66 — 초과근무를 옮겨 넣은 급여의 기표. 승인할 때 이미 잡은 만큼은 급여 대신 미지급금을 갚는다.
+    /// 그 밖은 <see cref="RecordPayrollAsync"/> 와 같고, 이름표도 같은 <c>payroll</c> 이라 급여 취소가 이 줄들을 그대로 되돌린다.
+    /// </summary>
+    /// <param name="accrued">옮겨 넣은 초과근무가 장부에 적어 둔 미지급금의 합. 급여 줄의 금액이 아니다.</param>
+    /// <remarks>
+    /// 급여 차변 = 총지급액 − <paramref name="accrued"/>. 급여에서 수당을 줄여 적어 모자라면 그만큼 급여를 대변으로 줄인다.
+    /// 그래서 줄 금액을 고쳐도 미지급금은 0이 되고, 비용의 합은 실제 총지급액과 같다.
+    /// </remarks>
+    public static async Task RecordPayrollWithAccrualAsync(
+        IDbConnection conn,
+        IDbTransaction tx,
+        string tenantId,
+        string sourceId,
+        DateTime entryDate,
+        decimal grossPay,
+        decimal deduction,
+        decimal accrued,
+        string? method,
+        string? employeeId,
+        string? memo,
+        CancellationToken ct)
+    {
+        if (grossPay == 0m && accrued == 0m) return;
+
+        var entryId = Guid.NewGuid().ToString();
+        var entryNo = $"JE-{entryDate:yyyyMMdd}-{Guid.NewGuid().ToString()[..8].ToUpperInvariant()}";
+        var netPay = grossPay - deduction;
+        var salary = grossPay - accrued;
+        var desc = string.IsNullOrWhiteSpace(memo) ? "급여 자동기표" : $"급여 자동기표: {memo}";
+
+        await InsertEntryAsync(conn, tx, entryId, tenantId, entryNo, entryDate,
+            "payroll", sourceId, employeeId, desc, ct).ConfigureAwait(false);
+
+        if (salary != 0m)
+        {
+            await InsertLineAsync(conn, tx, entryId, tenantId, SalaryExpense, salary > 0m ? "debit" : "credit",
+                Math.Abs(salary), null, salary > 0m ? "급여" : "급여(초과근무수당 줄임)", ct).ConfigureAwait(false);
+        }
+
+        if (accrued != 0m)
+        {
+            await InsertLineAsync(conn, tx, entryId, tenantId, AccountsPayableOther, "debit",
+                accrued, null, "초과근무수당 지급", ct).ConfigureAwait(false);
+        }
+
+        if (deduction != 0m)
+        {
+            await InsertLineAsync(conn, tx, entryId, tenantId, WithholdingPayable, "credit",
+                deduction, null, "원천징수 예수금", ct).ConfigureAwait(false);
+        }
+
+        if (netPay != 0m)
+        {
+            await InsertLineAsync(conn, tx, entryId, tenantId, ResolveCashAccount(method), "credit",
+                netPay, null, "급여 지급", ct).ConfigureAwait(false);
+        }
+
+        await EnsureEntryBalanceAsync(conn, tx, tenantId, entryId, ct).ConfigureAwait(false);
+    }
+
     /// <remarks>
     /// 🔴 20261229 결함 60 — 분개를 만드는 모든 길이 여기를 지난다. 새 분개 함수도 꼭 이것을 거친다.
     /// 마감한 달이면 여기서 멈추고 부르는 쪽 거래가 통째로 되돌아간다. 입구의 검사는 까닭을 일찍 보여 주려는 것이다.

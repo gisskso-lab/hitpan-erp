@@ -1086,6 +1086,10 @@ public class ApprovalService : IApprovalService
                         "UPDATE overtime SET status='approved', approved_by=@Who, approved_at=NOW(6), updated_at=NOW(6) WHERE tenant_id=@TenantId AND overtime_id=@RefId AND status='pending'",
                         new { Who = employeeId, TenantId = tenantId, RefId = doc.RefId },
                         transaction: tx, cancellationToken: ct));
+
+                    // 20261230 결함 66 — 이번에 승인된 것만 회계장부에 적는다(급여 명세는 여전히 안 건드린다).
+                    if (sourceAffected == 1)
+                        await OvertimeJournalHelper.PostApprovedAsync(_db, tx, tenantId, doc.RefId, employeeId, ct);
                 }
             }
 

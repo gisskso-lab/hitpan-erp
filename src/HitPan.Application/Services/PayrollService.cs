@@ -120,7 +120,8 @@ public sealed class PayrollService : IPayrollService
             """
             SELECT line_id AS LineId, slip_id AS SlipId, line_type AS LineType,
                    item_name AS ItemName, amount AS Amount,
-                   sort_order AS SortOrder, is_taxable AS IsTaxable, memo AS Memo
+                   sort_order AS SortOrder, is_taxable AS IsTaxable, memo AS Memo,
+                   overtime_id AS OvertimeId
             FROM payroll_slip_lines
             WHERE tenant_id = @TenantId AND slip_id IN @Ids
             ORDER BY line_type, sort_order
@@ -169,6 +170,7 @@ public sealed class PayrollService : IPayrollService
     {
         public string Status { get; set; } = "";
         public string VoidKey { get; set; } = "";
+        public string? EmployeeId { get; set; }
         public DateTime? PayDate { get; set; }
         public DateTime? ConfirmedAt { get; set; }
     }
@@ -185,7 +187,7 @@ public sealed class PayrollService : IPayrollService
         await ApprovalLinkHelper.GetStateAsync(_db, tx, tenantId, PayslipDocType, slipId, ct).ConfigureAwait(false);
         return await _db.QueryFirstOrDefaultAsync<LockedSlip>(new CommandDefinition(
             """
-            SELECT status AS Status, void_key AS VoidKey, pay_date AS PayDate, confirmed_at AS ConfirmedAt
+            SELECT status AS Status, void_key AS VoidKey, pay_date AS PayDate, confirmed_at AS ConfirmedAt, employee_id AS EmployeeId
               FROM payroll_slips WHERE tenant_id = @TenantId AND slip_id = @SlipId FOR UPDATE
             """,
             new { TenantId = tenantId, SlipId = slipId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
@@ -230,7 +232,8 @@ public sealed class PayrollService : IPayrollService
             """
             SELECT line_id AS LineId, slip_id AS SlipId, line_type AS LineType,
                    item_name AS ItemName, amount AS Amount,
-                   sort_order AS SortOrder, is_taxable AS IsTaxable, memo AS Memo
+                   sort_order AS SortOrder, is_taxable AS IsTaxable, memo AS Memo,
+                   overtime_id AS OvertimeId
             FROM payroll_slip_lines
             WHERE tenant_id = @TenantId AND slip_id = @SlipId
             ORDER BY line_type, sort_order
@@ -299,8 +302,24 @@ public sealed class PayrollService : IPayrollService
             new { TenantId = tenantId, Year = year, Month = month, First = first, Last = last },
             cancellationToken: ct)).ConfigureAwait(false)).ToList();
 
+        // 20261230 결함 66 — 승인된 초과근무. 보여만 주고, 담당자가 눌러야 명세에 들어간다.
+        var overtimes = (await _db.QueryAsync<PayrollOvertimeDto>(new CommandDefinition(
+            $"""
+            SELECT o.overtime_id AS OvertimeId, o.employee_id AS EmployeeId, o.work_date AS WorkDate,
+                   o.hours AS Hours, o.amount AS Amount, u.slip_id AS SlipId
+              FROM overtime o
+              LEFT JOIN ({LiveOvertimeLinksSql}) u ON u.overtime_id = o.overtime_id
+             WHERE {PayableOvertimeSql}
+               AND (u.slip_id IS NULL OR (u.pay_year = @Year AND u.pay_month = @Month))
+             ORDER BY o.work_date, o.created_at
+            """,
+            new { TenantId = tenantId, Last = last, Year = year, Month = month },
+            cancellationToken: ct)).ConfigureAwait(false)).ToLookup(o => o.EmployeeId);
+
         foreach (var r in rows)
         {
+            r.Overtimes = overtimes[r.EmployeeId].ToList();
+
             // 🔴 담당자가 그냥 지나치면 안 되는 것들을 글로 말해 준다.
             //    막지는 않는다 — 판단은 사람이 한다.
             if (r.AbsenceId is not null)
@@ -319,6 +338,83 @@ public sealed class PayrollService : IPayrollService
         }
 
         return rows;
+    }
+
+    // ───────────────────────────────────────────────────────────────
+    // 초과근무 → 급여 (20261230 결함 66)
+    // ───────────────────────────────────────────────────────────────
+
+    /// <summary>급여에 넣을 수 있는 초과근무(승인 · 금액 있음 · <c>@Last</c> 까지 근무). 제안과 알림이 같은 조건을 쓴다.</summary>
+    private const string PayableOvertimeSql =
+        "o.tenant_id = @TenantId AND o.status = 'approved' AND o.amount > 0 AND o.work_date <= @Last";
+
+    /// <summary>살아 있는(취소 아닌) 명세가 이미 옮겨 간 초과근무. 명세를 취소하면 여기서 빠져 다시 제안된다.</summary>
+    private const string LiveOvertimeLinksSql = """
+        SELECT l.overtime_id, p.slip_id, p.pay_year, p.pay_month
+          FROM payroll_slip_lines l
+          JOIN payroll_slips p ON p.tenant_id = l.tenant_id AND p.slip_id = l.slip_id
+         WHERE l.tenant_id = @TenantId AND l.overtime_id IS NOT NULL AND p.status <> 'cancelled'
+        """;
+
+    /// <summary>이 명세의 사원에게 그 달 말일까지 안 넣은 승인 초과근무가 있으면 알릴 글, 없으면 null. 막지는 않는다.</summary>
+    /// <remarks>금액을 손으로 따로 적으면 비용이 두 번 잡힌다. 그것을 알아챌 자리가 여기뿐이라 확정과 지급에서 모두 알린다.</remarks>
+    private async Task<string?> LeftOvertimeNoticeAsync(IDbTransaction tx, string tenantId, string slipId, CancellationToken ct)
+    {
+        var count = await _db.ExecuteScalarAsync<int>(new CommandDefinition(
+            $"""
+            SELECT COUNT(*)
+              FROM payroll_slips s
+              JOIN overtime o ON o.employee_id = s.employee_id
+              LEFT JOIN ({LiveOvertimeLinksSql}) u ON u.overtime_id = o.overtime_id
+             WHERE s.tenant_id = @TenantId AND s.slip_id = @SlipId
+               AND {PayableOvertimeSql.Replace("@Last", "LAST_DAY(CONCAT(s.pay_year, '-', LPAD(s.pay_month, 2, '0'), '-01'))")}
+               AND u.slip_id IS NULL
+            """,
+            new { TenantId = tenantId, SlipId = slipId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+        return count == 0 ? null
+            : $"넣지 않은 승인 초과근무 {count}건이 있습니다. 급여에 이미 손으로 적었으면 비용이 두 번 잡히니 확인해 주세요.";
+    }
+
+    private sealed class LinkedOvertime
+    {
+        public string OvertimeId { get; set; } = "";
+        public string EmployeeId { get; set; } = "";
+        public string Status { get; set; } = "";
+    }
+
+    /// <summary>요청이 가리킨 초과근무를 잠근다. 저장 거래의 <b>첫 문장</b>으로 부른다.</summary>
+    /// <remarks>
+    /// 같은 초과근무를 두 명세에 동시에 넣으려는 사람은 여기서 줄을 선다. 뒤 사람은 앞 사람이 끝난 뒤에 처음 읽으므로
+    /// 아래 확인에서 앞 사람이 넣은 것을 본다. 초과근무를 잠근 채 급여의 결재 문서를 기다리는 길은 있어도 그 반대는 없어 서로 막지 않는다.
+    /// </remarks>
+    private async Task<List<LinkedOvertime>> LockOvertimesAsync(
+        IDbTransaction tx, string tenantId, IReadOnlyCollection<string> ids, CancellationToken ct)
+        => ids.Count == 0 ? new List<LinkedOvertime>() : (await _db.QueryAsync<LinkedOvertime>(new CommandDefinition(
+            """
+            SELECT overtime_id AS OvertimeId, employee_id AS EmployeeId, status AS Status
+              FROM overtime WHERE tenant_id = @TenantId AND overtime_id IN @Ids
+             ORDER BY overtime_id FOR UPDATE
+            """,
+            new { TenantId = tenantId, Ids = ids }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false)).ToList();
+
+    /// <summary>같은 회사 · 같은 사원 · 승인됨 · 다른 살아 있는 명세에 없음. 하나라도 아니면 저장하지 않는다.</summary>
+    private async Task EnsureOvertimesUsableAsync(
+        IDbTransaction tx, string tenantId, string slipId, string? employeeId,
+        IReadOnlyCollection<string> ids, List<LinkedOvertime> locked, CancellationToken ct)
+    {
+        if (ids.Count == 0) return;
+
+        // 회사가 다르면 잠글 때 이미 안 나왔다. 없는 것과 남의 것의 답은 같다.
+        if (locked.Count != ids.Count || locked.Any(o => o.EmployeeId != employeeId))
+            throw new InvalidOperationException("이 직원의 초과근무가 아닙니다. 창을 닫고 다시 열어 골라 주세요.");
+        if (locked.Any(o => o.Status != "approved"))
+            throw new InvalidOperationException("승인되지 않은 초과근무는 급여에 넣을 수 없습니다.");
+
+        var used = await _db.ExecuteScalarAsync<int>(new CommandDefinition(
+            $"SELECT COUNT(*) FROM ({LiveOvertimeLinksSql}) u WHERE u.overtime_id IN @Ids AND u.slip_id <> @SlipId",
+            new { TenantId = tenantId, Ids = ids, SlipId = slipId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+        if (used > 0)
+            throw new InvalidOperationException("이미 다른 급여명세서에 넣은 초과근무가 있습니다. 창을 닫고 다시 열어 골라 주세요.");
     }
 
     // ───────────────────────────────────────────────────────────────
@@ -363,6 +459,15 @@ public sealed class PayrollService : IPayrollService
                 throw new InvalidOperationException($"알 수 없는 항목 구분입니다: {l.LineType}");
         }
 
+        // 20261230 결함 66 — 초과근무에서 옮겨 온 줄. 지급 항목에만, 한 명세에 한 번만 붙는다.
+        var linkedLines = lines.Where(l => !string.IsNullOrWhiteSpace(l.OvertimeId)).ToList();
+        if (linkedLines.Any(l => l.LineType != PayrollLineTypeLabels.Payment))
+            throw new InvalidOperationException("초과근무수당은 지급 항목에만 넣을 수 있습니다.");
+        var overtimeIds = linkedLines.Select(l => l.OvertimeId!).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (overtimeIds.Count != linkedLines.Count)
+            throw new InvalidOperationException("같은 초과근무가 두 번 들어 있습니다. 한 줄을 지워 주세요.");
+        var slipEmployeeId = request.EmployeeId;
+
         var totalPayment = lines.Where(l => l.LineType == PayrollLineTypeLabels.Payment).Sum(l => l.Amount);
         var totalDeduct = lines.Where(l => l.LineType == PayrollLineTypeLabels.Deduct).Sum(l => l.Amount);
         var netPayment = totalPayment - totalDeduct;
@@ -396,6 +501,8 @@ public sealed class PayrollService : IPayrollService
         using var tx = _db.BeginTransaction();
         try
         {
+            var lockedOvertimes = await LockOvertimesAsync(tx, tenantId, overtimeIds, ct).ConfigureAwait(false);
+
             if (isNew)
             {
                 // 같은 사람의 같은 달 명세는 하나뿐이다. 두 장이면 어느 것이 진짜인지 모른다.
@@ -504,6 +611,7 @@ public sealed class PayrollService : IPayrollService
                 // 확정한 명세는 못 고친다 — 확정한 급여가 뒤에서 바뀌면 명세서가 거짓이 된다.
                 var slip = await LockSlipAsync(tx, tenantId, slipId, ct).ConfigureAwait(false)
                     ?? throw new InvalidOperationException("급여 명세를 찾을 수 없습니다.");
+                slipEmployeeId = slip.EmployeeId ?? slipEmployeeId;   // 고칠 때는 명세에 적힌 사원이 기준이다(화면이 보낸 값이 아니다)
                 var status = slip.Status;
 
                 if (slip.VoidKey.Length > 0)
@@ -555,6 +663,8 @@ public sealed class PayrollService : IPayrollService
                 await DeleteLinesAsync(tx, tenantId, slipId, ct).ConfigureAwait(false);
             }
 
+            await EnsureOvertimesUsableAsync(tx, tenantId, slipId, slipEmployeeId, overtimeIds, lockedOvertimes, ct).ConfigureAwait(false);
+
             var order = 0;
             foreach (var l in lines)
             {
@@ -562,10 +672,10 @@ public sealed class PayrollService : IPayrollService
                     """
                     INSERT INTO payroll_slip_lines
                       (line_id, tenant_id, slip_id, line_type, item_name, amount,
-                       sort_order, is_taxable, memo)
+                       sort_order, is_taxable, memo, overtime_id)
                     VALUES
                       (@LineId, @TenantId, @SlipId, @LineType, @ItemName, @Amount,
-                       @SortOrder, @IsTaxable, @Memo)
+                       @SortOrder, @IsTaxable, @Memo, @OvertimeId)
                     """,
                     new
                     {
@@ -577,7 +687,8 @@ public sealed class PayrollService : IPayrollService
                         Amount = l.Amount,
                         SortOrder = l.SortOrder > 0 ? l.SortOrder : ++order,
                         IsTaxable = l.IsTaxable ? 1 : 0,
-                        Memo = l.Memo
+                        Memo = l.Memo,
+                        OvertimeId = string.IsNullOrWhiteSpace(l.OvertimeId) ? null : l.OvertimeId
                     },
                     transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
             }
@@ -609,11 +720,13 @@ public sealed class PayrollService : IPayrollService
             new { TenantId = tenantId, SlipId = slipId },
             transaction: tx, cancellationToken: ct));
 
-    public async Task ConfirmSlipAsync(string tenantId, string actorId, string slipId,
+    /// <returns>담당자에게 알릴 글(안 넣은 승인 초과근무). 없으면 null.</returns>
+    public async Task<string?> ConfirmSlipAsync(string tenantId, string actorId, string slipId,
         CancellationToken ct = default)
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
 
+        string? notice;
         using (var tx = _db.BeginTransaction())
         {
             try
@@ -636,6 +749,7 @@ public sealed class PayrollService : IPayrollService
                 if (affected == 0)
                     throw new InvalidOperationException("확정할 수 없습니다. 이미 확정됐거나 없는 명세입니다.");
 
+                notice = await LeftOvertimeNoticeAsync(tx, tenantId, slipId, ct).ConfigureAwait(false);
                 tx.Commit();
             }
             catch
@@ -690,9 +804,11 @@ public sealed class PayrollService : IPayrollService
             System.Diagnostics.Trace.TraceWarning(
                 $"[ApprovalTrigger] 급여명세서 {ShortRef(slipId)} 결재 트리거 실패: {ex}");
         }
+        return notice;
     }
 
-    public async Task MarkPaidAsync(string tenantId, string actorId, string slipId, DateTime payDate,
+    /// <returns>담당자에게 알릴 글(안 넣은 승인 초과근무). 없으면 null.</returns>
+    public async Task<string?> MarkPaidAsync(string tenantId, string actorId, string slipId, DateTime payDate,
         CancellationToken ct = default)
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
@@ -702,6 +818,7 @@ public sealed class PayrollService : IPayrollService
 
         var approvalInUse = await IsApprovalInUseAsync(tenantId, ct).ConfigureAwait(false);
 
+        string? notice;
         // 20261229 결함 60 · 64 — 결재 확인 · 월마감 · 상태 · 회계장부를 한 거래로 묶는다.
         //   하나라도 막히면 지급도 되돌아가서 「지급했는데 장부에 없는 급여」가 남지 않는다.
         using (var tx = _db.BeginTransaction())
@@ -741,6 +858,7 @@ public sealed class PayrollService : IPayrollService
                 //   ⚠️ 사장님 헌법 "급여는 수동입력 원칙" — 금액을 시스템이 계산하지 않는다.
                 //     여기서는 **이미 사람이 넣어 확정한 숫자를 그대로 회계로 옮길 뿐**이다.
                 await PostPayrollJournalAsync(tx, tenantId, actorId, slipId, payDate, ct).ConfigureAwait(false);
+                notice = await LeftOvertimeNoticeAsync(tx, tenantId, slipId, ct).ConfigureAwait(false);
                 tx.Commit();
             }
             catch
@@ -755,6 +873,7 @@ public sealed class PayrollService : IPayrollService
             await _audit.LogAsync("pay", "payroll_slip", slipId,
                 afterJson: $"{{\"pay_date\":\"{payDate:yyyy-MM-dd}\"}}", ct: ct).ConfigureAwait(false);
         }
+        return notice;
     }
 
     /// <summary>
@@ -789,6 +908,25 @@ public sealed class PayrollService : IPayrollService
 
         // 급여 지급수단은 명세에 없다 — 계좌이체가 통상이므로 보통예금으로 본다.
         //   현금 지급이면 사장님이 수기로 대체분개한다("현금은 수기로").
+        // 20261230 결함 66 — 옮겨 넣은 초과근무가 승인될 때 장부에 적어 둔 미지급금. 그만큼은 비용이 이미 잡혔다.
+        var accrued = await _db.ExecuteScalarAsync<decimal?>(new CommandDefinition(
+            """
+            SELECT SUM(j.credit_amount - j.debit_amount)
+              FROM payroll_slip_lines l
+              JOIN journal_entries e ON e.tenant_id = l.tenant_id AND e.source_type = 'overtime' AND e.source_id = l.overtime_id
+              JOIN journal_lines j ON j.tenant_id = e.tenant_id AND j.entry_id = e.entry_id AND j.account_code = @Payable
+             WHERE l.tenant_id = @TenantId AND l.slip_id = @Id AND l.overtime_id IS NOT NULL
+            """,
+            new { TenantId = tenantId, Id = slipId, Payable = AutoJournalHelper.AccountsPayableOther },
+            transaction: tx, cancellationToken: ct)).ConfigureAwait(false) ?? 0m;
+        if (accrued != 0m)
+        {
+            await AutoJournalHelper.RecordPayrollWithAccrualAsync(
+                _db, tx, tenantId, slipId, payDate.Date, gross, deduct, accrued,
+                "bank_transfer", actorId, memo, ct).ConfigureAwait(false);
+            return;
+        }
+
         await AutoJournalHelper.RecordPayrollAsync(
             _db, tx, tenantId, slipId, payDate.Date, gross, deduct,
             "bank_transfer", actorId, memo, ct).ConfigureAwait(false);

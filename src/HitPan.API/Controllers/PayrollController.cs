@@ -237,8 +237,8 @@ public sealed class PayrollController : ControllerBase
 
         try
         {
-            await _service.ConfirmSlipAsync(tenantId, Actor(), slipId, ct).ConfigureAwait(false);
-            return Ok(new { ok = true });
+            var notice = await _service.ConfirmSlipAsync(tenantId, Actor(), slipId, ct).ConfigureAwait(false);
+            return Ok(new { ok = true, message = notice });
         }
         catch (InvalidOperationException ex)
         {
@@ -257,9 +257,9 @@ public sealed class PayrollController : ControllerBase
 
         try
         {
-            await _service.MarkPaidAsync(tenantId, Actor(), slipId,
+            var notice = await _service.MarkPaidAsync(tenantId, Actor(), slipId,
                 body?.PayDate ?? DateTime.Today, ct).ConfigureAwait(false);
-            return Ok(new { ok = true });
+            return Ok(new { ok = true, message = notice });
         }
         catch (InvalidOperationException ex)
         {
