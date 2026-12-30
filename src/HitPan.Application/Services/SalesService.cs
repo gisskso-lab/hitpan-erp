@@ -148,26 +148,30 @@ public class SalesService : ISalesService
         //   분할출고는 정상이므로 **넘는 만큼만** 막는다(헌법 #20 — 흐름을 끊지 않는다).
         if (!string.IsNullOrWhiteSpace(request.OrderId))
         {
-            var orderedRows = await _db.QueryAsync<(string ItemId, decimal OrderedQty, decimal DeliveredQty)>(
+            // 20261230 — 남은 수량은 전환과 같은 셈(OrderRemaining)을 쓴다. 수주 줄과 안 이어진 채 나간 같은 품목도 나간 것이다.
+            var orderedRows = await _db.QueryAsync<(string ItemId, decimal OrderedQty, decimal DeliveredQty, decimal Remain)>(
                 new CommandDefinition(
-                    """
-                    SELECT item_id AS ItemId,
-                           COALESCE(SUM(ordered_qty),0)            AS OrderedQty,
-                           COALESCE(SUM(delivered_qty),0)  AS DeliveredQty
-                      FROM sales_order_items
-                     WHERE order_id=@Oid AND tenant_id=@Tid
-                     GROUP BY item_id
+                    $"""
+                    SELECT soi.item_id AS ItemId,
+                           COALESCE(SUM(soi.ordered_qty),0)    AS OrderedQty,
+                           COALESCE(SUM(soi.delivered_qty),0)  AS DeliveredQty,
+                           COALESCE(SUM(r.left_qty),0)         AS Remain
+                      FROM sales_order_items soi
+                      LEFT JOIN ({OrderRemaining.Sales}) r ON r.order_item_id = soi.order_item_id
+                     WHERE soi.order_id=@OrderId AND soi.tenant_id=@TenantId
+                     GROUP BY soi.item_id
                     """,
-                    new { Oid = request.OrderId, Tid = _currentTenant.TenantId },
+                    new { request.OrderId, _currentTenant.TenantId },
                     cancellationToken: ct));
-            var ordered = orderedRows.ToDictionary(r => r.ItemId, r => (r.OrderedQty, r.DeliveredQty));
+            var ordered = orderedRows.ToDictionary(
+                r => r.ItemId, r => (r.OrderedQty, DeliveredQty: Math.Max(r.DeliveredQty, r.OrderedQty - r.Remain), r.Remain));
 
             foreach (var line in request.Items)
             {
                 if (string.IsNullOrWhiteSpace(line.ItemId)) continue;
                 if (!ordered.TryGetValue(line.ItemId, out var o)) continue;   // 수주에 없던 품목은 이 검사 대상이 아니다
 
-                var remain = o.OrderedQty - o.DeliveredQty;
+                var remain = o.Remain;
                 if (line.Qty > remain)
                 {
                     var itemName = await _db.QueryFirstOrDefaultAsync<string?>(new CommandDefinition(
@@ -1050,6 +1054,9 @@ public class SalesService : ISalesService
             var lineLinks = DocumentLineLink.Resolve(
                 oldLines, dto.Items.Select(x => new DocumentLineLink.NewLine(x.DeliveryItemId, x.ItemId)).ToList());
 
+            await EnsureWithinOrderRemainingAsync(_db, tx, tenantId,
+                lineLinks.Zip(dto.Items, (link, item) => (link.SourceLineId, item.Qty)), ct);
+
             await _db.ExecuteAsync(new CommandDefinition(
                 "DELETE FROM sales_delivery_items WHERE delivery_id = @DeliveryId AND tenant_id = @TenantId",
                 new { DeliveryId = deliveryId, TenantId = tenantId },
@@ -1457,6 +1464,47 @@ public class SalesService : ISalesService
     }
 
     /// <summary>
+    /// 수주에서 넘어온 줄이 수주에 남은 수량을 넘으면 거절한다(20261230 · 매입 고쳐 저장과 같다). 확정이 「넘게 내보내기」를 허용하면 여기서도 허용한다.
+    /// </summary>
+    private static async Task EnsureWithinOrderRemainingAsync(
+        IDbConnection conn, IDbTransaction tx, string tenantId, IEnumerable<(string? OrderItemId, decimal Qty)> lines, CancellationToken ct)
+    {
+        var wanted = lines.Where(x => !string.IsNullOrWhiteSpace(x.OrderItemId))
+            .GroupBy(x => x.OrderItemId!).ToDictionary(g => g.Key, g => g.Sum(x => x.Qty));
+        if (wanted.Count == 0) return;
+
+        var allow = await conn.ExecuteScalarAsync<string?>(new CommandDefinition(
+            """
+            SELECT setting_value FROM workflow_settings
+             WHERE tenant_id=@Tid AND setting_key='sales.over_delivery_allow' AND is_active=1 LIMIT 1
+            """,
+            new { Tid = tenantId }, transaction: tx, cancellationToken: ct));
+        if (allow == "true") return;
+
+        var orderLines = (await conn.QueryAsync<(string OrderItemId, string ItemName, string OrderId)>(new CommandDefinition(
+            """
+            SELECT soi.order_item_id AS OrderItemId, COALESCE(i.item_name, '품목') AS ItemName, soi.order_id AS OrderId
+              FROM sales_order_items soi
+              LEFT JOIN items i ON i.item_id = soi.item_id AND i.tenant_id = soi.tenant_id
+             WHERE soi.tenant_id=@Tid AND soi.order_item_id IN @Ids
+            """,
+            new { Tid = tenantId, Ids = wanted.Keys.ToArray() }, transaction: tx, cancellationToken: ct))).ToList();
+        foreach (var order in orderLines.GroupBy(x => x.OrderId))
+        {
+            var left = await OrderRemaining.OfAsync(OrderRemaining.Sales, conn, tx, tenantId, order.Key, ct);
+            foreach (var line in order)
+            {
+                var remaining = left.GetValueOrDefault(line.OrderItemId);
+                if (wanted[line.OrderItemId] > remaining)
+                {
+                    throw new InvalidOperationException(
+                        $"「{line.ItemName}」은(는) 수주에 남은 수량이 {remaining:#,0.###}개입니다. {wanted[line.OrderItemId]:#,0.###}개로 고칠 수 없습니다.");
+                }
+            }
+        }
+    }
+
+    /// <summary>
     /// 확정한 명세서의 수량을 수주 나간 수량에 더하고 줄 상태를 정한다(20261229 검증 권고). 되돌리는 짝은 <see cref="RevertOrderDeliveredQtyAsync"/>.
     /// </summary>
     /// <remarks>읽은 값에 더해 통째로 적지 않고 「지금 값 + 이번 수량」으로 더한다. 넘게 내보내기를 막는 검사도 같은 문장이 한다.</remarks>
@@ -1721,6 +1769,16 @@ public class SalesService : ISalesService
         var orderRepo = _unitOfWork.Repository<SalesOrder>();
         var orderItemRepo = _unitOfWork.Repository<SalesOrderItem>();
 
+        // 20261230 — 수주 머리를 먼저 잠근다(매입 전환과 같다). 같은 수주의 전환 · 확정 · 매출취소 · 고치기 · 지우기가 한 번에 하나씩만 돌아,
+        //   두 사람이 함께 눌러도 뒤에 온 쪽은 앞에서 만든 명세서와 늘어난 나간 수량을 본다. 거절되면 커밋 없이 닫혀 되돌아간다.
+        using var tx = await _unitOfWork.BeginTransactionAsync(ct);
+        var conn = _unitOfWork.GetDbConnection();
+        var dbTx = tx.DbTransaction;
+        var locked = await conn.ExecuteScalarAsync<string?>(new CommandDefinition(
+            "SELECT order_id FROM sales_orders WHERE order_id=@OrderId AND tenant_id=@TenantId AND is_deleted=0 FOR UPDATE",
+            new { OrderId = orderId, TenantId = tenantId }, transaction: dbTx, cancellationToken: ct));
+        if (locked is null) throw new InvalidOperationException("수주서를 찾을 수 없습니다.");   // 지운 수주도 여기서 멈춘다
+
         var order = await orderRepo.GetByIdAsync(orderId)
             ?? throw new InvalidOperationException("수주서를 찾을 수 없습니다.");
 
@@ -1753,7 +1811,7 @@ public class SalesService : ISalesService
         //      그래서 **미확정(draft) 명세서가 이미 있으면 그것만 막는다.**
         //      확정된 것은 delivered_qty 에 이미 반영되어 잔량이 알아서 줄어든다.
         //   ⚠️ 철자 — sales_deliveries 는 'cancelled'(l 둘)다. sales_returns('canceled')와 다르다.
-        var pendingDeliveryNo = await _db.QueryFirstOrDefaultAsync<string?>(new CommandDefinition(
+        var pendingDeliveryNo = await conn.QueryFirstOrDefaultAsync<string?>(new CommandDefinition(
             """
             SELECT delivery_no FROM sales_deliveries
              WHERE order_id = @OrderId AND tenant_id = @TenantId
@@ -1763,7 +1821,7 @@ public class SalesService : ISalesService
              LIMIT 1
             """,
             new { OrderId = orderId, TenantId = tenantId },
-            cancellationToken: ct));
+            transaction: dbTx, cancellationToken: ct));
         if (pendingDeliveryNo is not null)
         {
             // 작8 교훈: 막는 것 ≠ 알려주는 것. 무엇을 정리해야 하는지 번호로 알려준다.
@@ -1773,17 +1831,19 @@ public class SalesService : ISalesService
         }
 
         var items = await orderItemRepo.FindAsync(x => x.OrderId == orderId);
+        // 20261230 — 고칠 때 새로 더해 수주 줄과 안 이어진 같은 품목도 나간 것으로 센다. 안 세면 그만큼 다시 전환돼 더 나간다.
+        var remaining = await OrderRemaining.OfAsync(OrderRemaining.Sales, conn, dbTx, tenantId, orderId, ct);
         var deliveryItems = items
-            .Where(x => x.OrderedQty - x.DeliveredQty > 0)
+            .Where(x => remaining.GetValueOrDefault(x.OrderItemId) > 0)
             .Select(x => new CreateDeliveryItemRequest
             {
                 OrderItemId = x.OrderItemId,
                 ItemId = x.ItemId,
-                Qty = x.OrderedQty - x.DeliveredQty,
+                Qty = remaining[x.OrderItemId],
                 UnitPrice = x.UnitPrice,
-                SupplyAmount = LineTax.SupplyOf(x.OrderedQty - x.DeliveredQty, x.UnitPrice),
+                SupplyAmount = LineTax.SupplyOf(remaining[x.OrderItemId], x.UnitPrice),
                 // 결함 49 — 과세로 셈해 넘기면 CreateDeliveryAsync 가 면세 · 영세 품목을 0으로, 1원 미만을 회사의 끝전 설정대로 바로잡는다.
-                VatAmount = LineTax.VatOf(LineTax.SupplyOf(x.OrderedQty - x.DeliveredQty, x.UnitPrice), null, LineTax.Round)
+                VatAmount = LineTax.VatOf(LineTax.SupplyOf(remaining[x.OrderItemId], x.UnitPrice), null, LineTax.Round)
             }).ToList();
 
         if (deliveryItems.Count == 0)
@@ -1791,7 +1851,7 @@ public class SalesService : ISalesService
             // 20260827작11 W1 — 매입(PurchaseService.cs:764-771)과 대칭.
             //   전 라인이 이미 출고 완료면 "품목이 없다" 보다 "이미 끝났다" 가 정확하다.
             //   담당자가 뭘 해야 하는지 알려준다.
-            var allClosed = items.Any() && items.All(x => x.OrderedQty - x.DeliveredQty <= 0);
+            var allClosed = items.Any();   // 여기 왔으면 남은 줄이 하나도 없다
             throw new InvalidOperationException(allClosed
                 ? "이미 출고가 완료된 수주서입니다. 거래명세서 목록에서 확인해 주세요."
                 : "전환 가능한 미출고 품목이 없습니다.");
@@ -1810,6 +1870,7 @@ public class SalesService : ISalesService
         // 20260825작5: 이 경로는 OrderId 를 넘기므로 수주 자동생성이 일어나지 않는다.
         // 세 번째 값(AutoCreatedOrderNo)은 항상 null 이라 기존 계약 그대로 두 값만 돌려준다.
         var (deliveryId, documentNumber, _) = await CreateDeliveryAsync(request, ct);
+        await tx.CommitAsync(ct);
         return (deliveryId, documentNumber);
     }
 
@@ -2046,6 +2107,7 @@ public class SalesService : ISalesService
                                  WHERE order_id  = @OrderId
                                    AND tenant_id = @TenantId
                                    AND status    = 'draft'
+                                   AND is_deleted = 0
                                  """;
 
         // 트랜잭션으로 헤더 UPDATE + 품목 DELETE/INSERT를 원자적으로 묶는다
@@ -2134,9 +2196,13 @@ public class SalesService : ISalesService
     // ─────────────────────────────────────────────────────────────────────
     public async Task DeleteSalesOrderAsync(string orderId, string tenantId, CancellationToken ct = default)
     {
-        var row = await _db.QueryFirstOrDefaultAsync<(string Status, byte IsDeleted)?>(new CommandDefinition(
-            "SELECT status AS Status, is_deleted AS IsDeleted FROM sales_orders WHERE order_id=@Id AND tenant_id=@Tid",
-            new { Id = orderId, Tid = tenantId }, cancellationToken: ct))
+        // 20261230 — 전환과 같은 차례다. 수주 머리를 먼저 잠근 뒤 붙은 명세서를 본다. 거절되면 커밋 없이 닫혀 되돌아간다.
+        using var tx = await _unitOfWork.BeginTransactionAsync(ct);
+        var conn = _unitOfWork.GetDbConnection();
+        var dbTx = tx.DbTransaction;
+        var row = await conn.QueryFirstOrDefaultAsync<(string Status, byte IsDeleted)?>(new CommandDefinition(
+            "SELECT status AS Status, is_deleted AS IsDeleted FROM sales_orders WHERE order_id=@Id AND tenant_id=@Tid FOR UPDATE",
+            new { Id = orderId, Tid = tenantId }, transaction: dbTx, cancellationToken: ct))
             ?? throw new InvalidOperationException("수주서를 찾을 수 없습니다.");
 
         if (row.IsDeleted == 1)
@@ -2145,7 +2211,7 @@ public class SalesService : ISalesService
         }
 
         // 판매전환된 라인 차단 — 단, 거래명세서가 cancelled 면 무시(사장님 정책: 삭제=취소).
-        var activeDelivered = await _db.QueryFirstOrDefaultAsync<long>(new CommandDefinition(
+        var activeDelivered = await conn.QueryFirstOrDefaultAsync<long>(new CommandDefinition(
             """
             SELECT COUNT(*)
               FROM sales_delivery_items di
@@ -2157,15 +2223,16 @@ public class SalesService : ISalesService
                AND di.tenant_id = @Tid
                AND sd.status <> 'cancelled'
             """,
-            new { Id = orderId, Tid = tenantId }, cancellationToken: ct));
+            new { Id = orderId, Tid = tenantId }, transaction: dbTx, cancellationToken: ct));
         if (activeDelivered > 0)
         {
             throw new InvalidOperationException("이미 판매전환(출고)된 라인이 있어 삭제할 수 없습니다. 거래명세서를 먼저 취소해주세요.");
         }
 
-        await _db.ExecuteAsync(new CommandDefinition(
+        await conn.ExecuteAsync(new CommandDefinition(
             "UPDATE sales_orders SET is_deleted=1, updated_at=NOW(6) WHERE order_id=@Id AND tenant_id=@Tid",
-            new { Id = orderId, Tid = tenantId }, cancellationToken: ct));
+            new { Id = orderId, Tid = tenantId }, transaction: dbTx, cancellationToken: ct));
+        await tx.CommitAsync(ct);
 
         await _audit.LogAsync("delete", "sales_order", orderId, ct: ct);
     }
