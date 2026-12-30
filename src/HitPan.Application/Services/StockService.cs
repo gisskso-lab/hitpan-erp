@@ -421,6 +421,13 @@ public class StockService : IStockService
         if (req.FromWarehouseId == req.ToWarehouseId)
             throw new InvalidOperationException("출발 창고와 도착 창고가 동일합니다.");
 
+        // 20261230 결함 91 — 받는 창고는 우리 회사가 지금 쓰는 창고여야 한다. 지운 창고로 보내면 재고가 다시 묶인다.
+        //   보내는 창고는 지운 창고여도 된다(거기 남은 재고를 꺼내는 길이다).
+        const string toOpenSql = "SELECT COUNT(*) FROM warehouses WHERE tenant_id = @TenantId AND warehouse_id = @WarehouseId AND is_active = 1";
+        if (await _dbConnection.ExecuteScalarAsync<long>(
+                new CommandDefinition(toOpenSql, new { TenantId = tenantId, WarehouseId = req.ToWarehouseId }, cancellationToken: ct)).ConfigureAwait(false) == 0)
+            throw new InvalidOperationException("받는 창고가 삭제되었거나 없습니다. 창고를 다시 골라 주세요.");
+
         // 출발 창고 가용 수량 확인 — 실 스키마에 available_qty 없음 → current_qty 사용.
         const string checkSql = """
             SELECT COALESCE(current_qty, 0)

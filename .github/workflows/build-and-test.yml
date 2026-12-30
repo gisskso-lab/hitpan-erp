@@ -1447,6 +1447,8 @@ jobs:
           GATES="$GATES|WarehouseSplitSumGate"
           # 결함 92 (12-29) — 중지한 상품의 남은 재고가 재고현황에 나오는지(출하 DDL 격리 DB)
           GATES="$GATES|StoppedItemStockGate"
+          # 결함 91 (12-30) — 재고가 남은 창고는 못 지우고, 지운 창고의 재고는 꺼낼 수 있는지(출하 DDL 격리 DB)
+          GATES="$GATES|WarehouseDeleteGate"
           # 결함 30 · 31 · 32 · 33 · 37 (12-29) — 판매 · 매입 전표의 고쳐 저장 · 확정 · 취소(출하 DDL 격리 DB · 진짜 작업 단위)
           GATES="$GATES|SalesPurchaseVoucherGate"
           # 20261229 결함 17 · 18 · 20 · 21 · 25 — 결재 문서와 업무 문서가 함께 바뀌는지(출하 DDL 로 만든 격리 DB).
