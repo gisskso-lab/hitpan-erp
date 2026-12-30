@@ -169,7 +169,7 @@ public sealed class MoneyFlowJournalGateTests
         using var db = FreshDb();
 
         var id = SeedExpense(db, "접대비", 50000m, 0m, "card");
-        await NewFinance(db).ApproveExpenseAsync(id, Tid, "rejected");
+        await NewFinance(db).ApproveExpenseAsync(id, Tid, "rejected", reason: "잘못 올림");
 
         Assert.Empty(Lines(db, "expense", id));
     }

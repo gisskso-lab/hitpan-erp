@@ -29,6 +29,14 @@ public sealed class WorkReportService : IWorkReportService
     private readonly IDbConnection _db;
     private readonly INotificationService? _notifier;
 
+    // 20261230 결함 27 — 「결재중」인데 살아 있는 결재가 없는 보고서. 예전에 결재가 꺼진 채 올렸거나, 결재자가 퇴사해 회수된 것이다.
+    private const string ApprovalMissing = """
+        (r.status = 'pending' AND NOT EXISTS (
+            SELECT 1 FROM approval_documents ad
+             WHERE ad.tenant_id = r.tenant_id AND ad.doc_type = CONCAT('report_', r.report_type)
+               AND ad.ref_id = r.report_id AND ad.status IN ('pending', 'approved')))
+        """;
+
     public WorkReportService(IDbConnection db, INotificationService? notifier = null)
     {
         _db = db;
@@ -42,7 +50,7 @@ public sealed class WorkReportService : IWorkReportService
 
         // reject_reason 을 함께 내려준다 — 없으면 반려된 사람이 이유를 모른다
         // (같은 병이 연차에 있었고 6/20 에 봉합됐다. 되풀이하지 않는다).
-        const string sql = """
+        const string sql = $"""
             SELECT
               r.report_id     AS ReportId,
               r.employee_id   AS EmployeeId,
@@ -54,7 +62,8 @@ public sealed class WorkReportService : IWorkReportService
               r.status        AS Status,
               r.submitted_at  AS SubmittedAt,
               r.created_at    AS CreatedAt,
-              r.reject_reason AS RejectReason
+              r.reject_reason AS RejectReason,
+              {ApprovalMissing} AS ApprovalMissing
             FROM hr_reports r
             LEFT JOIN employees e
               ON e.employee_id = r.employee_id
@@ -87,8 +96,9 @@ public sealed class WorkReportService : IWorkReportService
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
 
-        const string sql = """
+        const string sql = $"""
             SELECT
+              {ApprovalMissing} AS ApprovalMissing,
               r.report_id     AS ReportId,
               r.employee_id   AS EmployeeId,
               e.emp_name      AS EmployeeName,
@@ -187,6 +197,7 @@ public sealed class WorkReportService : IWorkReportService
         var reportType = WorkReportTypes.Normalize(request.ReportType);
         var (start, end) = NormalizePeriod(reportType, request.PeriodStart, request.PeriodEnd);
         var title = BuildTitle(request.Title, reportType, start, end, employeeName);
+        var (submit, blocker) = await CanSubmitAsync(tenantId, reportType, request.Submit, ct).ConfigureAwait(false);
 
         const string sql = """
             INSERT INTO hr_reports
@@ -214,14 +225,14 @@ public sealed class WorkReportService : IWorkReportService
                 // 경위서가 아니면 비운다 — 다른 종류에 남아 있으면 화면이 헷갈린다.
                 Cause = reportType == WorkReportTypes.Incident ? request.Cause : null,
                 ActionPlan = reportType == WorkReportTypes.Incident ? request.ActionPlan : null,
-                Status = request.Submit ? WorkReportStatuses.Pending : WorkReportStatuses.Draft,
-                SubmittedAt = request.Submit ? DateTime.Now : (DateTime?)null
+                Status = submit ? WorkReportStatuses.Pending : WorkReportStatuses.Draft,
+                SubmittedAt = submit ? DateTime.Now : (DateTime?)null
             },
             cancellationToken: ct)).ConfigureAwait(false);
 
-        if (!request.Submit)
+        if (!submit)
         {
-            return new CreateWorkReportResult { ReportId = reportId, Saved = true };
+            return new CreateWorkReportResult { ReportId = reportId, Saved = true, ApprovalSkipReason = blocker };
         }
 
         // 🔴 새로 쓰면서 바로 결재에 올리는 경로도 같은 판정을 받는다.
@@ -247,13 +258,14 @@ public sealed class WorkReportService : IWorkReportService
         var reportType = WorkReportTypes.Normalize(request.ReportType);
         var (start, end) = NormalizePeriod(reportType, request.PeriodStart, request.PeriodEnd);
         var title = BuildTitle(request.Title, reportType, start, end, null);
+        var (submit, blocker) = await CanSubmitAsync(tenantId, reportType, request.Submit, ct).ConfigureAwait(false);
 
         // 🔴 작성중·반려 상태에서만 고칠 수 있다.
         //    결재중인 보고서를 고치면 결재자가 본 것과 다른 내용이 승인된다.
         //    승인 완료분은 기록이므로 손대지 않는다.
         // 🔴 본인 것만 — 남의 보고서를 고칠 수 없다(WHERE 에 employee_id).
-        const string sql = """
-            UPDATE hr_reports
+        const string sql = $"""
+            UPDATE hr_reports r
             SET report_type   = @ReportType,
                 period_start  = @PeriodStart,
                 period_end    = @PeriodEnd,
@@ -268,7 +280,7 @@ public sealed class WorkReportService : IWorkReportService
             WHERE tenant_id = @TenantId
               AND report_id = @ReportId
               AND employee_id = @EmployeeId
-              AND status IN ('draft', 'rejected')
+              AND (status IN ('draft', 'rejected') OR {ApprovalMissing})
             """;
 
         var affected = await _db.ExecuteAsync(new CommandDefinition(
@@ -285,8 +297,8 @@ public sealed class WorkReportService : IWorkReportService
                 Content = request.Content ?? string.Empty,
                 Cause = reportType == WorkReportTypes.Incident ? request.Cause : null,
                 ActionPlan = reportType == WorkReportTypes.Incident ? request.ActionPlan : null,
-                Status = request.Submit ? WorkReportStatuses.Pending : WorkReportStatuses.Draft,
-                Submit = request.Submit
+                Status = submit ? WorkReportStatuses.Pending : WorkReportStatuses.Draft,
+                Submit = submit
             },
             cancellationToken: ct)).ConfigureAwait(false);
 
@@ -295,10 +307,10 @@ public sealed class WorkReportService : IWorkReportService
             return new SubmitWorkReportResult { Saved = false };
         }
 
-        if (!request.Submit)
+        if (!submit)
         {
-            // 임시저장은 결재와 무관하다.
-            return new SubmitWorkReportResult { Saved = true, ApprovalCreated = false };
+            // 임시저장이거나, 결재를 걸 수 없어 임시저장으로 남긴 것이다(결함 27). 뒤의 것은 까닭을 함께 돌려준다.
+            return new SubmitWorkReportResult { Saved = true, ApprovalCreated = false, ApprovalSkipReason = blocker };
         }
 
         var empName = await GetEmployeeNameAsync(tenantId, employeeId, ct).ConfigureAwait(false);
@@ -318,21 +330,26 @@ public sealed class WorkReportService : IWorkReportService
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
 
-        const string sql = """
-            UPDATE hr_reports
-            SET status = 'pending',
-                submitted_at = NOW(6),
-                reject_reason = NULL,
+        var detail = await GetAsync(tenantId, reportId, ct).ConfigureAwait(false);
+        if (detail is null) return new SubmitWorkReportResult { Saved = false };
+        var (submit, blocker) = await CanSubmitAsync(tenantId, detail.ReportType, true, ct).ConfigureAwait(false);
+
+        // 결함 27 — 결재를 걸 수 없으면 「결재중」으로 바꾸지 않는다. 작성중 · 반려는 그대로 두고, 예전에 갇힌 「결재중」은 작성중으로 풀어 준다.
+        const string sql = $"""
+            UPDATE hr_reports r
+            SET reject_reason = CASE WHEN @Submit THEN NULL ELSE reject_reason END,
+                submitted_at = CASE WHEN @Submit THEN NOW(6) ELSE submitted_at END,
+                status = CASE WHEN @Submit THEN 'pending' WHEN status = 'pending' THEN 'draft' ELSE status END,
                 updated_at = NOW(6)
             WHERE tenant_id = @TenantId
               AND report_id = @ReportId
               AND employee_id = @EmployeeId
-              AND status IN ('draft', 'rejected')
+              AND (status IN ('draft', 'rejected') OR {ApprovalMissing})
             """;
 
         var affected = await _db.ExecuteAsync(new CommandDefinition(
             sql,
-            new { TenantId = tenantId, ReportId = reportId, EmployeeId = employeeId },
+            new { TenantId = tenantId, ReportId = reportId, EmployeeId = employeeId, Submit = submit },
             cancellationToken: ct)).ConfigureAwait(false);
 
         if (affected == 0)
@@ -340,17 +357,7 @@ public sealed class WorkReportService : IWorkReportService
             return new SubmitWorkReportResult { Saved = false };
         }
 
-        var detail = await GetAsync(tenantId, reportId, ct).ConfigureAwait(false);
-        if (detail is null)
-        {
-            // 상태는 바뀌었는데 다시 읽지 못한 경우. 저장은 됐다고 알리되 결재는 장담하지 않는다.
-            return new SubmitWorkReportResult
-            {
-                Saved = true,
-                ApprovalCreated = false,
-                ApprovalSkipReason = "결재 상태를 확인하지 못했습니다. 결재함에서 확인해주세요."
-            };
-        }
+        if (!submit) return new SubmitWorkReportResult { Saved = true, ApprovalSkipReason = blocker };
 
         var (created, skipReason) = await TriggerApprovalAsync(tenantId, reportId, detail.ReportType,
             employeeId, employeeName, detail.Title, ct).ConfigureAwait(false);
@@ -389,6 +396,15 @@ public sealed class WorkReportService : IWorkReportService
     // 헬퍼
     // ───────────────────────────────────────────────────────────────
 
+    /// <summary>지금 올릴 수 있는지 저장하기 전에 묻는다(결함 27). 못 올리면 까닭을 함께 돌려주고, 부르는 쪽은 임시저장으로 남긴다.</summary>
+    private async Task<(bool Submit, string? Blocker)> CanSubmitAsync(string tenantId, string reportType, bool wanted, CancellationToken ct)
+    {
+        if (!wanted) return (false, null);
+        var blocker = await ApprovalTriggerHelper
+            .DescribeApprovalBlockerAsync(_db, tenantId, WorkReportTypes.ToDocType(reportType), ct).ConfigureAwait(false);
+        return (blocker is null, blocker);
+    }
+
     /// <summary>
     /// 결재를 만든다. <b>만들어졌는지, 못 만들었으면 왜인지</b> 돌려준다.
     /// </summary>
@@ -413,9 +429,11 @@ public sealed class WorkReportService : IWorkReportService
             .DescribeApprovalBlockerAsync(_db, tenantId, docType, ct).ConfigureAwait(false);
         if (blocker is not null)
         {
+            await BackToDraftAsync(tenantId, reportId, employeeId, ct).ConfigureAwait(false);
             return (false, blocker);
         }
 
+        var failed = "결재 문서가 만들어지지 않았습니다. 결재설정·결재선을 확인해주세요.";
         try
         {
             await ApprovalTriggerHelper.TryCreateApprovalAsync(
@@ -436,7 +454,8 @@ public sealed class WorkReportService : IWorkReportService
         {
             System.Diagnostics.Trace.TraceWarning(
                 $"[ApprovalTrigger] 보고서 {reportId[..8]} 결재 트리거 실패: {ex}");
-            return (false, "결재 문서를 만들지 못했습니다. 잠시 후 다시 올려주세요.");
+            // 여기서 끝내지 않는다. 결재 문서는 만들어졌는데 알림만 실패했을 수 있어 아래에서 있는지 본다(결함 27).
+            failed = "결재 문서를 만들지 못했습니다. 잠시 후 다시 올려주세요.";
         }
 
         // 🔴 만들었다고 믿지 않고 "있는지" 본다. 위 판정을 통과해도 중복 방지(exists>0)나
@@ -446,10 +465,19 @@ public sealed class WorkReportService : IWorkReportService
             new { TenantId = tenantId, DocType = docType, RefId = reportId },
             cancellationToken: ct)).ConfigureAwait(false);
 
-        return created > 0
-            ? (true, null)
-            : (false, "결재 문서가 만들어지지 않았습니다. 결재설정·결재선을 확인해주세요.");
+        if (created > 0) return (true, null);
+        await BackToDraftAsync(tenantId, reportId, employeeId, ct).ConfigureAwait(false);
+        return (false, failed);
     }
+
+    /// <summary>결재가 안 만들어졌으면 작성중으로 되돌린다(결함 27). 「결재중」에 갇히면 고치지도 다시 올리지도 못한다.</summary>
+    private Task<int> BackToDraftAsync(string tenantId, string reportId, string employeeId, CancellationToken ct)
+        => _db.ExecuteAsync(new CommandDefinition(
+            $"""
+            UPDATE hr_reports r SET status = 'draft', submitted_at = NULL, updated_at = NOW(6)
+             WHERE tenant_id = @TenantId AND report_id = @ReportId AND employee_id = @EmployeeId AND {ApprovalMissing}
+            """,
+            new { TenantId = tenantId, ReportId = reportId, EmployeeId = employeeId }, cancellationToken: ct));
 
     private async Task<string> GetEmployeeNameAsync(string tenantId, string employeeId,
         CancellationToken ct)

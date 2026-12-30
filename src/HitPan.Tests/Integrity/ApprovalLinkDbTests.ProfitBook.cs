@@ -278,7 +278,7 @@ public sealed partial class ApprovalLinkDbTests
         {
             ExpenseDate = Day, Category = category, Description = category, Amount = amount, VatAmount = vat, PaymentMethod = "card",
         }, w.T, w.Emp);
-        if (action is not null) await Finance(db).ApproveExpenseAsync(id, w.T, action, default, w.Owner, "대표");
+        if (action is not null) await Finance(db).ApproveExpenseAsync(id, w.T, action, default, w.Owner, "대표", "까닭");
     }
 
     /// <summary>장부에 안 적힌 옛 경비 한 줄.</summary>

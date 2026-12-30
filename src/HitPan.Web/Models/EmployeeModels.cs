@@ -312,11 +312,41 @@ public sealed class EmployeeResignPrecheckModel
     /// <summary>이 사원이 올린 진행 중 결재 건수.</summary>
     public int PendingRequestCount { get; set; }
 
+    /// <summary>이 사원이 결재자로 든 종류의 진행 중 결재 건수(결함 24). 퇴사하면 회수된다.</summary>
+    public int PendingToApproveCount { get; set; }
+
+    /// <summary>이 사원이 빠진 뒤의 결재선(결함 24).</summary>
+    public List<ResignApprovalLineModel> ApprovalLines { get; set; } = new();
+
+    /// <summary>퇴사 창에 보이는 회수 안내. 회수될 문서가 없으면 null.</summary>
+    public string? RecallNotice => PendingToApproveCount == 0 ? null
+        : $"이 사람이 결재할 문서 {PendingToApproveCount}건은 회수됩니다. 신청자가 다시 올려야 합니다.";
+
+    /// <summary>퇴사한 뒤 묻는 글(결함 24 · DC-267). 결재자로 든 결재선이 없었으면 null.</summary>
+    /// <remarks>누가 마지막 결재자가 됐는지 보이고, 바꿀지 그대로 둘지는 대표가 고른다. 자동으로 바꾸지 않는다.</remarks>
+    public string? ApprovalLineQuestion => ApprovalLines.Count == 0 ? null
+        : "결재자가 퇴사했습니다. 결재선을 변경하시겠습니까? 유지하시겠습니까?\n\n"
+          + string.Join("\n", ApprovalLines.GroupBy(l => l.AfterText)
+              .Select(g => $"· {string.Join(", ", g.Select(l => l.DocTypeLabel))} — {g.Key}"));
+
     /// <summary>로그인 계정 보유 여부. 있으면 퇴사 시 함께 차단된다.</summary>
     public bool HasUserAccount { get; set; }
 
     /// <summary>알릴 것이 있는가.</summary>
     public bool HasWarning => ApprovalLineCount > 0 || PendingRequestCount > 0;
+}
+
+/// <summary>결재자가 퇴사한 뒤 결재선 하나의 모습(결함 24). 서버 ResignApprovalLineDto 와 짝(#12).</summary>
+public sealed class ResignApprovalLineModel
+{
+    public string DocTypeLabel { get; set; } = string.Empty;
+    public string? FinalApproverName { get; set; }
+    public bool FinalIsOwner { get; set; }
+
+    public string AfterText => string.IsNullOrWhiteSpace(FinalApproverName)
+        ? "남은 결재자가 없습니다. 결재자를 정해야 새 문서를 결재에 올릴 수 있습니다."
+        : $"이제 마지막 결재자는 {FinalApproverName}입니다."
+          + (FinalIsOwner ? "" : " 대표님이 아니므로, 유지하면 이 분의 결재로 끝나고 바로 반영됩니다.");
 }
 
 /// <summary>내 연차 한 줄(GET api/employees/me · 20261229 결함 5). 서버 MyLeaveSummaryDto 와 짝(#12).</summary>

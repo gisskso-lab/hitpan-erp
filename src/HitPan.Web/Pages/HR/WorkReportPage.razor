@@ -22,7 +22,7 @@
 <PageHeader Title="보고서관리" Subtitle="일일 · 주간 · 월간 · 경위서 · 출장/외근 작성과 결재" />
 
 <MudTabs Elevation="0" Rounded="true" ApplyEffectsToContainer="true" PanelClass="pt-4"
-         @bind-ActivePanelIndex="_tabIndex">
+         ActivePanelIndex="_tabIndex" ActivePanelIndexChanged="OnTabChangedAsync">
     @foreach (var t in _types)
     {
         <MudTabPanel Text="@WorkReportTypes.DisplayName(t)" />
@@ -150,6 +150,12 @@ else
                             반려 사유: @context.RejectReason
                         </MudText>
                     }
+                    @if (context.ApprovalMissing)
+                    {
+                        <MudText Typo="Typo.caption" Style="color:var(--mud-palette-warning-darken)">
+                            결재가 올라가지 않은 보고서입니다. 다시 올려 주세요.
+                        </MudText>
+                    }
                 </MudTd>
                 <MudTd DataLabel="상태" Style="text-align:center">
                     <MudChip T="string" Size="Size.Small" Variant="Variant.Filled"
@@ -197,6 +203,7 @@ else
     private bool _loading = true;
     private bool _saving;
     private bool _editing;
+    private string _openedText = "";   // 창을 열었을 때의 글
 
     private string CurrentType => _types[Math.Clamp(_tabIndex, 0, _types.Length - 1)];
 
@@ -219,12 +226,25 @@ else
         }
     }
 
+    /// <summary>탭을 누르면 그 종류의 목록을 읽는다(결함 27). 전에는 앞 탭의 목록이 그대로 보였다.</summary>
+    /// <remarks>열어 보기만 한 창은 닫는다. 무엇이든 적은 창은 글이 사라지지 않게 그대로 둔다.</remarks>
+    private async Task OnTabChangedAsync(int index)
+    {
+        if (index == _tabIndex) return;
+        _tabIndex = _loadedTabIndex = index;
+        if (_edit.Written == _openedText) _editing = false;
+        await LoadAsync().ConfigureAwait(false);
+    }
+
     private async Task LoadAsync()
     {
         _loading = true;
         StateHasChanged();
 
-        _list = await ReportSvc.GetListAsync(CurrentType).ConfigureAwait(false);
+        var type = CurrentType;
+        var list = await ReportSvc.GetListAsync(type).ConfigureAwait(false);
+        if (type != CurrentType) return;   // 그 사이 다른 탭을 눌렀다. 늦게 온 답이 새 목록을 덮지 않는다.
+        _list = list;
 
         _loading = false;
         StateHasChanged();
@@ -237,6 +257,7 @@ else
             PeriodStart = DateTime.Today,
             PeriodEnd = DateTime.Today
         };
+        _openedText = _edit.Written;
         _editing = true;
     }
 
@@ -268,6 +289,7 @@ else
                 ? detail.RejectReason
                 : null
         };
+        _openedText = _edit.Written;
         _editing = true;
     }
 
@@ -314,7 +336,7 @@ else
             return;
         }
 
-        ShowSaveResult(outcome, submit);
+        ShowSaveResult(outcome, submit, keptAsDraft: true);
         _editing = false;
         await LoadAsync().ConfigureAwait(false);
     }
@@ -342,7 +364,7 @@ else
     /// 직원은 올렸다고 믿고, 결재자는 영원히 못 받는다 — 되는 척이다.
     /// 이제 안 올라갔으면 <b>왜 안 올라갔는지·무엇을 해야 하는지</b> 를 경고로 띄운다.
     /// </remarks>
-    private void ShowSaveResult(WorkReportSaveOutcome outcome, bool submit)
+    private void ShowSaveResult(WorkReportSaveOutcome outcome, bool submit, bool keptAsDraft = false)
     {
         if (!submit)
         {
@@ -356,9 +378,10 @@ else
             return;
         }
 
-        // 저장은 됐다는 사실과, 결재가 안 갔다는 사실을 함께 알린다.
+        // 임시 저장으로 남았다는 사실과, 결재가 왜 안 갔는지를 함께 알린다(결함 27).
         Snackbar.Add(
-            outcome.ApprovalSkipReason ?? "저장은 됐지만 결재가 올라가지 않았습니다. 결재설정을 확인해주세요.",
+            (keptAsDraft ? "임시 저장했습니다. " : "")
+            + (outcome.ApprovalSkipReason ?? "결재가 올라가지 않았습니다. 결재설정을 확인해주세요."),
             Severity.Warning);
     }
 
@@ -408,6 +431,9 @@ else
         public string? Content { get; set; }
         public string? Cause { get; set; }
         public string? ActionPlan { get; set; }
+
+        /// <summary>사람이 적은 것 모두. 창을 연 뒤 바뀌었는지 볼 때 쓴다.</summary>
+        public string Written => string.Join('|', PeriodStart, PeriodEnd, Title, Content, Cause, ActionPlan);
 
         /// <summary>반려됐을 때만 채운다. 사유를 화면 위에 띄운다.</summary>
         public string? RejectReasonView { get; set; }

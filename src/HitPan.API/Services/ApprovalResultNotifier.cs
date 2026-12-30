@@ -17,6 +17,7 @@ namespace HitPan.API.Services;
 /// <para>
 /// 🔴 <b>결과가 정해지고 저장까지 끝난 뒤에만</b> 부른다. 중간 단계 승인에는 부르지 않는다.
 /// 발송이 실패해도 결재는 그대로다. 까닭은 기록으로 남긴다(헌법 #15).
+/// 요청의 취소 표를 받지 않는다. 저장 직후 누른 사람의 연결이 끊겨도 메시지는 간다(20261231).
 /// </para>
 /// </remarks>
 public sealed class ApprovalResultNotifier
@@ -35,12 +36,12 @@ public sealed class ApprovalResultNotifier
     /// <param name="docType">결재 문서 종류. <c>leave</c> · <c>absence</c> · <c>overtime</c> · <c>expense</c> …</param>
     /// <param name="refId">업무 문서 번호</param>
     /// <param name="actorEmployeeId">승인 · 반려한 사원 번호</param>
-    public async Task NotifyAsync(string tenantId, string docType, string refId, string? actorEmployeeId, bool approved, CancellationToken ct)
+    public async Task NotifyAsync(string tenantId, string docType, string refId, string? actorEmployeeId, bool approved)
     {
         try
         {
             if (string.IsNullOrWhiteSpace(actorEmployeeId)) return;   // 보낼 사람이 사원과 이어져 있지 않다
-            var target = await _approvalService.GetResultTargetAsync(tenantId, docType, refId, ct);
+            var target = await _approvalService.GetResultTargetAsync(tenantId, docType, refId, CancellationToken.None);
             if (target is null)
             {
                 _logger.LogWarning("결재 결과를 알릴 신청자를 찾지 못했습니다 — {DocType} {RefId}", docType, refId);
@@ -50,10 +51,10 @@ public sealed class ApprovalResultNotifier
             // 사장님이 직접 쓰신 문구 그대로. 결재 문서가 없으면 누를 곳도 없으므로 둘째 줄을 뺀다.
             var body = $"\"{target.DocName}\" 가 {(approved ? "승인되었습니다." : "반려되었습니다.")}";
             if (target.ApprovalId is null)
-                await _chatService.SendApprovalMessageAsync(tenantId, actorEmployeeId, target.EmployeeId, body, "", "", "", ct);
+                await _chatService.SendApprovalMessageAsync(tenantId, actorEmployeeId, target.EmployeeId, body, "", "", "", CancellationToken.None);
             else
                 await _chatService.SendApprovalMessageAsync(tenantId, actorEmployeeId, target.EmployeeId,
-                    $"{body}\n클릭하시면 {target.DocName} 결재와 연결됩니다.", "approval", target.ApprovalId, target.DocName, ct);
+                    $"{body}\n클릭하시면 {target.DocName} 결재와 연결됩니다.", "approval_sent", target.ApprovalId, target.DocName, CancellationToken.None);
         }
         catch (Exception ex)
         {

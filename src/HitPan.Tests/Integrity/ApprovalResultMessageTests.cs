@@ -30,7 +30,7 @@ public sealed class ApprovalResultMessageTests
 
             var word = action == "approved" ? "승인" : "반려";
             chat.Verify(c => c.SendApprovalMessageAsync("T", "BOSS", "REQ", $"\"경비\" 가 {word}되었습니다.\n클릭하시면 경비 결재와 연결됩니다.",
-                "approval", "A", "경비", It.IsAny<CancellationToken>()), Times.Exactly(messages));
+                "approval_sent", "A", "경비", It.IsAny<CancellationToken>()), Times.Exactly(messages));
             chat.VerifyNoOtherCalls();
         }
     }
@@ -45,6 +45,23 @@ public sealed class ApprovalResultMessageTests
             new ApprovalResultNotifier(approval.Object, chat.Object, log.Object), default));
         log.Verify(l => l.Log(LogLevel.Warning, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), It.IsAny<TimeoutException>(),
             It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
+    }
+
+    [Fact(DisplayName = "결과 메시지 🔴 저장한 뒤 누른 사람의 연결이 끊겨도 메시지는 간다")]
+    public async Task RequestCancelledAfterSave_StillSends()
+    {
+        var (approval, chat, log) = Mocks("approved", final: true);
+        using var request = new CancellationTokenSource();
+        approval.Setup(a => a.ProcessAsync("A", It.IsAny<ProcessApprovalRequest>(), "T", "BOSS", It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Callback(request.Cancel).ReturnsAsync(new ProcessApprovalResult { IsFinalApproved = true, DocType = "expense", RefId = "R" });
+        // 취소된 표를 받으면 실제 DB 처럼 그 자리에서 멈춘다.
+        approval.Setup(a => a.GetResultTargetAsync("T", "expense", "R", It.IsAny<CancellationToken>()))
+            .Returns((string _, string _, string _, CancellationToken ct) => { ct.ThrowIfCancellationRequested(); return Task.FromResult<ApprovalResultTarget?>(new("A", "REQ", "경비")); });
+
+        await Controller(approval, chat).Process("A", new ProcessApprovalRequest { Action = "approved" },
+            new ApprovalResultNotifier(approval.Object, chat.Object, log.Object), request.Token);
+        chat.Verify(c => c.SendApprovalMessageAsync("T", "BOSS", "REQ", It.IsAny<string>(), It.IsAny<string>(), "A", "경비",
+            It.Is<CancellationToken>(ct => !ct.IsCancellationRequested)), Times.Once);
     }
 
     [Fact(DisplayName = "결함 22 승인 자체가 안 되면 메시지를 보내지 않는다")]

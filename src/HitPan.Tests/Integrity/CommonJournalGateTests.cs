@@ -294,7 +294,7 @@ public sealed partial class CommonJournalGateTests : IClassFixture<LegacyBalance
         Assert.Equal("pending", await ExpenseStatus(expense));
         Assert.Equal("confirmed", await SlipStatus());
         Assert.Equal(0, await EntryCountAsync(db, t));
-        await finance.ApproveExpenseAsync(rejected, t, "rejected");
+        await finance.ApproveExpenseAsync(rejected, t, "rejected", reason: "잘못 올림");
         Assert.Equal("rejected", await ExpenseStatus(rejected));
 
         await SetClosingAsync(db, t, "open");

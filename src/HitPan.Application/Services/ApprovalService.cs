@@ -331,7 +331,10 @@ public class ApprovalService : IApprovalService
                    approver_id AS ApproverId, approver_name AS ApproverName,
                    role_label AS RoleLabel, delegate_id AS DelegateId,
                    delegate_name AS DelegateName, delegate_start AS DelegateStart,
-                   delegate_end AS DelegateEnd
+                   delegate_end AS DelegateEnd,
+                   (delegate_id IS NOT NULL
+                    AND delegate_start IS NOT NULL AND delegate_end IS NOT NULL
+                    AND CURDATE() BETWEEN delegate_start AND delegate_end) AS DelegateActive
             FROM approval_doc_lines
             WHERE tenant_id = @TenantId AND doc_type = @DocType AND is_active = 1
             ORDER BY seq_no
@@ -343,6 +346,16 @@ public class ApprovalService : IApprovalService
     public async Task SaveLinesAsync(SaveApprovalLinesRequest request, string tenantId, CancellationToken ct = default)
     {
         await EnsureOpenAsync(ct);
+
+        // 20261231 — 결재자를 안 고른 줄은 문서가 그 차례에서 멈추고, 기간이 없는 위임은 걸리지 않는다. 저장하지 않고 몇 번째 줄인지 알린다.
+        // 이미 저장된 옛 줄은 고치지 않는다. 화면에서 다시 저장할 때 여기서 걸린다.
+        foreach (var (line, no) in request.Lines.OrderBy(l => l.SeqNo).Select((l, i) => (l, i + 1)))
+        {
+            if (string.IsNullOrWhiteSpace(line.ApproverId))
+                throw new InvalidOperationException($"{no}번째 줄의 결재자를 고르지 않았습니다. 결재자를 고르거나 그 줄을 지운 뒤 저장해 주세요.");
+            if (!string.IsNullOrWhiteSpace(line.DelegateId) && (line.DelegateStart is null || line.DelegateEnd is null))
+                throw new InvalidOperationException($"{no}번째 줄에 대신 결재할 사람은 있는데 기간이 없습니다. 위임시작일과 위임종료일을 넣어 주세요.");
+        }
 
         // P1-7 봉합(2026-06-20): 결재자 유효성 검증. 종전엔 존재하지 않거나 퇴직한 사원도
         // 결재자/위임자로 설정 가능해, 결재 진행 시 "현재 결재자 없음"으로 막혔다. 저장 전에
@@ -453,8 +466,11 @@ public class ApprovalService : IApprovalService
                 "UPDATE approval_doc_lines SET is_active = 0 WHERE tenant_id = @TenantId AND doc_type = @DocType",
                 new { TenantId = tenantId, DocType = request.DocType }, transaction: tx, cancellationToken: ct));
 
-            foreach (var line in request.Lines)
+            // 결함 24 — 결재는 1번부터 시작한다. 보낸 번호가 비었거나 건너뛰었어도 순서대로 1번부터 다시 매긴다.
+            var seqNo = 0;
+            foreach (var line in request.Lines.OrderBy(l => l.SeqNo))
             {
+                seqNo++;
                 // 20261230 결함 28 — 위임결재자를 비웠으면 이름과 기간도 비운다.
                 var delegated = !string.IsNullOrWhiteSpace(line.DelegateId);
                 await _db.ExecuteAsync(new CommandDefinition(
@@ -470,7 +486,7 @@ public class ApprovalService : IApprovalService
                     {
                         TenantId = tenantId,
                         DocType = request.DocType,
-                        line.SeqNo,
+                        SeqNo = seqNo,
                         line.ApproverId,
                         line.ApproverName,
                         line.RoleLabel,
@@ -732,14 +748,17 @@ public class ApprovalService : IApprovalService
             "SELECT approval_id AS ApprovalId, requester_id AS RequesterId, title AS Title FROM approval_documents WHERE tenant_id = @TenantId AND doc_type = @DocType AND ref_id = @RefId",
             new { TenantId = tenantId, DocType = docType, RefId = refId }, cancellationToken: ct));
 
-        var employeeId = doc.ApprovalId is null
+        // 휴직은 관리자가 대신 올릴 수 있다. 결재를 올린 사람이 아니라 휴직하는 직원에게 알린다(20261231).
+        var employeeId = doc.ApprovalId is null || docType == "absence"
             ? await ApprovalLinkHelper.FindSourceEmployeeAsync(_db, tenantId, docType, refId, ct)
             : doc.RequesterId;
         if (string.IsNullOrWhiteSpace(employeeId)) return null;
 
         var name = DocTypeLabels.GetValueOrDefault(docType);
         if (string.IsNullOrWhiteSpace(name)) name = string.IsNullOrWhiteSpace(doc.Title) ? "결재 문서" : doc.Title;
-        return new ApprovalResultTarget(doc.ApprovalId, employeeId, name);
+        // 받는 분이 올린 문서가 아니면 그분의 「내가 보낸 결재」에 없다. 누를 곳을 빼고 결재를 안 쓰는 회사와 같은 글을 보낸다.
+        var isRequester = string.Equals(doc.RequesterId, employeeId, StringComparison.OrdinalIgnoreCase);
+        return new ApprovalResultTarget(isRequester ? doc.ApprovalId : null, employeeId, name);
     }
 
     /// <summary>

@@ -113,6 +113,14 @@ else
                 <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">@FinalApproverWarning</MudAlert>
             }
 
+            @* ── 결함 24 순서가 1번부터가 아니면 새 문서가 아무에게도 안 뜬다 ── *@
+            @if (ApprovalLineItemModel.OrderBroken(_lines))
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">
+                    결재 순서가 1번부터 이어지지 않아, 새로 올린 문서가 아무에게도 안 보일 수 있습니다. [라인 저장]을 누르면 1번부터 다시 매깁니다.
+                </MudAlert>
+            }
+
             @* ── 작20260822작1 G1-[C] 권한 잃은 결재자가 결재선에 남아 있다 ── *@
             @* 🔴 막지 않고 알린다(작업지시서 §7) — 갑자기 막으면 지금 도는 결재가 선다. *@
             @if (_permissionLostNames.Count > 0)
@@ -417,6 +425,7 @@ else
         if (_editingDocType is null) return;
         // 결함 28 — 위임결재자 없이 날짜만 고른 줄은 날짜도 비운다. 화면과 저장된 값이 같아야 한다.
         foreach (var line in _lines.Where(l => string.IsNullOrEmpty(l.DelegateId))) line.ClearDelegate();
+        ApprovalLineItemModel.Renumber(_lines);   // 결함 24
         var error = await ApprovalSvc.SaveLinesAsync(new SaveApprovalLinesModel
         {
             DocType = _editingDocType,

@@ -113,16 +113,21 @@ public sealed class AttendanceClosingService : IAttendanceClosingService
         return row.Id;
     }
 
+    public async Task<string?> FindIdAsync(string tenantId, string month, CancellationToken ct = default)
+    {
+        await EnsureOpenAsync(ct);
+        return await _db.ExecuteScalarAsync<string?>(new CommandDefinition(
+            "SELECT closing_id FROM attendance_closing WHERE tenant_id = @TenantId AND close_month = @Month",
+            new { TenantId = tenantId, Month = month }, cancellationToken: ct));
+    }
+
     public async Task<string> DecideAsync(
         string tenantId, DecideAttendanceClosingRequest req, string actorEmployeeId, string? actorName, CancellationToken ct = default)
     {
         var first = ParseMonth(req.Month);
         if (req.Action is not ("approved" or "rejected")) throw new InvalidOperationException("승인 · 반려 가운데 하나를 골라 주세요.");
 
-        await EnsureOpenAsync(ct);
-        var id = await _db.ExecuteScalarAsync<string?>(new CommandDefinition(
-            "SELECT closing_id FROM attendance_closing WHERE tenant_id = @TenantId AND close_month = @Month",
-            new { TenantId = tenantId, req.Month }, cancellationToken: ct))
+        var id = await FindIdAsync(tenantId, req.Month, ct)
             ?? throw new InvalidOperationException("아직 올리지 않은 달입니다.");
 
         using var tx = _db is DbConnection dbc ? await dbc.BeginTransactionAsync(ct) : _db.BeginTransaction();
