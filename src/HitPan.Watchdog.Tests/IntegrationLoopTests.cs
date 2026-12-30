@@ -21,6 +21,7 @@ namespace HitPan.Watchdog.Tests;
 ///   근본 해법은 Program.cs 의 등록부를 확장 메서드(예: AddWatchdogServices)로 빼서 테스트가
 ///   같은 코드를 호출하는 것이다. 본건(W4-0) 범위 밖이라 백로그로 남긴다.
 /// </summary>
+[Collection(UpdateCheckStampCollection.Name)]
 public class IntegrationLoopTests
 {
     [Fact]
