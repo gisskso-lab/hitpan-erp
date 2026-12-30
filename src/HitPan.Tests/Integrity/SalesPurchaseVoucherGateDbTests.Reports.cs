@@ -172,8 +172,15 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         Assert.Equal(0m, board.MonthlyTrend[^2].SalesAmount);
         var top = Assert.Single(board.TopPartners);
         Assert.Equal((9_900m, "시험 거래처"), (top.TotalAmount, top.PartnerName));
-        var today = await w.Report.GetSalesReportAsync("total", w.T, DateTime.Today, DateTime.Today);
+        var today = await w.Report.GetSalesReportAsync(HitPan.Web.Services.ReturnNotes.DashboardSalesView, w.T, DateTime.Today, DateTime.Today);
         Assert.Equal(board.TodaySales, today.Sum(r => r.TotalAmount));   // 카드를 누르면 가는 화면과 같은 값
+
+        // 화면이 말하는 「반품 뺌 / 안 뺌」이 서버 금액과 맞는지
+        foreach (var view in new[] { "period", "monthly", "item", "partner", "employee", "total" })
+        {
+            var sum = (await w.Report.GetSalesReportAsync(view, w.T, DateTime.Today, DateTime.Today)).Sum(r => r.TotalAmount);
+            Assert.Equal((view, HitPan.Web.Services.ReturnNotes.ForSales(view) == HitPan.Web.Services.ReturnNotes.Net ? 9_900m : 11_000m), (view, sum));
+        }
     }
 
     // ── 결함 79 매입매출장 줄 순서 ──────────────────────────────────

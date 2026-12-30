@@ -20,7 +20,7 @@
 }
 
 <PageTitle>판매현황</PageTitle>
-<MudText Typo="Typo.h6" Class="mb-3">판매현황</MudText>
+<MudText Typo="Typo.h6" Class="mb-3">판매현황 <span style="font-size:0.8rem;color:var(--hitpan-text-faint)">@HitPan.Web.Services.ReturnNotes.ForSales(_viewType)</span></MudText>
 
 <MudPaper Class="pa-3 mb-3" Elevation="0" Style="border:1px solid var(--mud-palette-lines-default);border-radius:12px">
     <div class="hitpan-filter-bar">
@@ -109,6 +109,7 @@
     //   오늘매출(from=to=오늘)·이번달매출(from=월초,to=오늘). 없으면 기존 기본(최근 30일) 유지.
     [Parameter, SupplyParameterFromQuery(Name = "from")] public string? FromQuery { get; set; }
     [Parameter, SupplyParameterFromQuery(Name = "to")] public string? ToQuery { get; set; }
+    [Parameter, SupplyParameterFromQuery(Name = "view")] public string? ViewQuery { get; set; } // 결함 76 — 매출 카드는 반품을 뺀 유형으로 연다
 
     private bool _canView = true; // 결함 97 — 조회가 없으면 자료를 부르지 않는다
 
@@ -116,6 +117,7 @@
     {
         _canView = await new AccountLinkApi(Http, LinkLog).CanViewMenuAsync(AuthState, "DELIVERY");
         if (!_canView) return;
+        _viewType = HitPan.Web.Services.ReturnNotes.SalesView(ViewQuery);
         if (DateTime.TryParse(FromQuery, out var f)) _from = f.Date;
         if (DateTime.TryParse(ToQuery, out var t)) _to = t.Date;
         await SearchAsync();
@@ -186,7 +188,7 @@
     /// <summary>화면을 인쇄한다.</summary>
     /// <summary>엑셀·인쇄가 함께 쓰는 부제(기간·건수).</summary>
     /// <remarks>한 곳에서 만든다 — 따로 만들면 파일과 종이의 기간이 갈린다.</remarks>
-    private string BuildSubtitle() => $"{_from:yyyy-MM-dd} ~ {_to:yyyy-MM-dd} · 확정한 전표만 · 총 {_reportData.Count:N0}건";
+    private string BuildSubtitle() => $"{_from:yyyy-MM-dd} ~ {_to:yyyy-MM-dd} · 확정한 전표만 · {HitPan.Web.Services.ReturnNotes.InSubtitle(HitPan.Web.Services.ReturnNotes.ForSales(_viewType))}총 {_reportData.Count:N0}건";
 
     /// <summary>화면을 인쇄한다. 인쇄창에서 "PDF로 저장" 을 고르면 PDF 가 된다.</summary>
     /// <remarks>
