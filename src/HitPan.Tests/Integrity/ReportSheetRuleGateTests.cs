@@ -234,4 +234,25 @@ public class ReportSheetRuleGateTests
             Assert.Contains("승인하거나 지급했는데 장부에 적히지 않은 것이", page, StringComparison.Ordinal);
         Assert.DoesNotContain("준비 중", Page("Pages/Finance/TrialBalancePage.razor"), StringComparison.Ordinal);
     }
+
+    [Fact(DisplayName = "결함 83 · 85 서버가 준 「옮겨 온 경비」 · 「못 읽음」을 화면 모델이 받고 화면이 건수와 따로 보인다")]
+    public void ProfitAndLedgerPages_ShowMigratedAndFailed()
+    {
+        var web = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
+        T Through<T>(object dto) => System.Text.Json.JsonSerializer.Deserialize<T>(System.Text.Json.JsonSerializer.Serialize(dto, web), web)!;
+        Assert.True(Through<UnpostedSummaryModel>(new HitPan.Application.DTOs.Approval.UnpostedSummaryDto { HasMigratedExpense = true }).HasMigratedExpense);
+        Assert.True(Through<TrialBalanceModel>(new HitPan.Application.DTOs.Approval.TrialBalanceDto { UnpostedCheckFailed = true }).UnpostedCheckFailed);
+
+        // 앞의 건수 안내(else if)에 묶이지 않은 별도의 @if 여야 둘 다 보인다.
+        Assert.Matches(@"\n@if \(_unposted is \{ HasMigratedExpense: true \}\)\s*\{\s*<MudAlert[^>]*>\s*이전 프로그램에서 옮겨 온 경비는 손익에 들어 있지 않습니다\. 이 해의 순이익이 실제보다 커 보일 수 있습니다\.\s*</MudAlert>", Page("Pages/Finance/ProfitPage.razor"));
+        Assert.Matches(@"@if \(_data\.UnpostedCheckFailed\)\s*\{\s*<MudAlert[^>]*>\s*장부에 적히지 않은 것이 있는지 확인하지 못했습니다\.", Page("Pages/Finance/TrialBalancePage.razor"));
+    }
+
+    [Fact(DisplayName = "결함 83 손익 화면 — 손익을 읽은 바로 뒤에 한 번 그리고, 앞 해의 안내를 남기지 않은 채 건수를 읽는다")]
+    public void ProfitPage_DrawsBeforeNotice()
+    {
+        var page = Page("Pages/Finance/ProfitPage.razor");
+        var load = page[page.IndexOf("private async Task LoadAsync()", StringComparison.Ordinal)..page.IndexOf("private async Task ExportExcelAsync()", StringComparison.Ordinal)];
+        Assert.Matches(@"(?s)FinSvc\.GetProfitAsync\(.*_unposted = null;.*_loaded = false;.*StateHasChanged\(\);.*FinSvc\.GetProfitUnpostedAsync\(.*_loaded = true;.*StateHasChanged\(\);", load);
+    }
 }

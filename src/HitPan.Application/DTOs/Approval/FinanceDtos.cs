@@ -219,6 +219,8 @@ public class UnpostedSummaryDto
     public int Count { get; set; }
     /// <summary>「경비 2건」 같은 이름과 건수.</summary>
     public List<string> Sources { get; set; } = new();
+    /// <summary>그해에 이전 프로그램에서 옮겨 온 경비가 있음. 장부에 옛 계정으로 적혀 손익에 안 들어간다. Count에는 안 센다.</summary>
+    public bool HasMigratedExpense { get; set; }
 }
 
 // ── 대시보드 ──
@@ -371,4 +373,7 @@ public class TrialBalanceDto
 
     /// <summary>그 업무의 이름과 건수(화면 안내문용).</summary>
     public List<string> UnpostedSources { get; set; } = new();
+
+    /// <summary>위 건수를 못 읽었음. 0건과 가른다.</summary>
+    public bool UnpostedCheckFailed { get; set; }
 }
