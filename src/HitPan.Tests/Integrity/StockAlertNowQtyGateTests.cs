@@ -150,6 +150,7 @@ public sealed class StockAlertNowQtyGateTests(LegacyBalanceMatchDbFixture fx) : 
               (UUID(), @T, @dup, 'safety_stock', 1, 5, 4, 'pending'), (UUID(), @T, @dup, 'safety_stock', 0, 5, 5, 'pending'),
               (UUID(), @T, @ordered, 'safety_stock', 1, 5, 4, 'ordered')
             """, new { s.T, dup, ordered });
+        await OrderRowAsync(s, ordered, "ordered");   // 12-31 — 「발주함」은 살아 있는 발주서가 있을 때다
         Assert.Equal(4, (await FrontAsync(s)).Count);
         Assert.Equal(new[] { "겹침", "삭제", "중지" }, (await PendingAsync(s)).Select(r => r.ItemName).Order());
 

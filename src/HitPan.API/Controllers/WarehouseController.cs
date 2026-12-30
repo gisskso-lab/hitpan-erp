@@ -170,10 +170,16 @@ public class WarehouseController : ControllerBase
                         AND s.current_qty <> 0)
             """ + string.Concat(StockVouchers.Select(v => $"\n   AND NOT EXISTS (SELECT 1 {DraftFrom(v, "warehouses.tenant_id", "warehouses.warehouse_id")})"));
 
+        // 저장 중인 전표를 먼저 기다린 뒤 창고를 잡는다. 창고부터 잡으면 품목 줄을 적으려는 저장과 서로 기다리다 저장이 밀려난다.
+        var waitSql = string.Concat(StockVouchers.Select(v => $"SELECT 1 {DraftFrom(v, "@tenantId", "@id")} LOCK IN SHARE MODE;\n"));
         int affected;
         try
         {
-            affected = await _db.ExecuteAsync(new CommandDefinition(sql, new { id, tenantId }, cancellationToken: ct));
+            if (_db.State != ConnectionState.Open) _db.Open();
+            using var tx = _db.BeginTransaction();
+            await _db.ExecuteAsync(new CommandDefinition(waitSql, new { id, tenantId }, tx, cancellationToken: ct));
+            affected = await _db.ExecuteAsync(new CommandDefinition(sql, new { id, tenantId }, tx, cancellationToken: ct));
+            tx.Commit();
         }
         catch (MySqlException ex) when (ex.ErrorCode is MySqlErrorCode.LockDeadlock or MySqlErrorCode.LockWaitTimeout or MySqlErrorCode.CommandTimeoutExpired)
         {
