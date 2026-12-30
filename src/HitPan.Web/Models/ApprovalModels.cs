@@ -78,6 +78,18 @@ public class ApprovalDocumentModel
     public string? Memo { get; set; }
     public string? CurrentApproverName { get; set; }
 
+    // 20261230 결함 23 — 이 칸의 수는 문서마다 뜻이 다르다. 연차는 날수, 초과근무는 시간, 경비와 급여는 돈이다.
+    /// <summary>상세 창에서 그 수를 부르는 이름.</summary>
+    public string AmountName => DocType switch { "leave" => "일수", "overtime" => "시간", _ => "금액" };
+    /// <summary>단위를 붙인 글. 수를 쓰지 않는 문서는 「-」.</summary>
+    public string AmountText => DocType switch
+    {
+        "leave" => $"{Amount:0.##}일",
+        "overtime" => $"{Amount:0.##}시간",
+        "expense" or "payslip" => $"{Amount:N0}원",
+        _ => "-",
+    };
+
     // 20261229 결함 20 — 「대기」 목록에서만 온다.
     public bool IsMyTurn { get; set; }
     public bool CanOverride { get; set; }

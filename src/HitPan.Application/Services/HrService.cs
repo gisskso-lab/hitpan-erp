@@ -412,7 +412,7 @@ public class HrService : IHrService
         {
             await ApprovalTriggerHelper.TryCreateApprovalAsync(_db,
                 "expense", id, docNo, title, req.Amount,
-                tenantId, employeeId, "경비신청자", ct, _notifier);
+                tenantId, employeeId, await ApprovalTriggerHelper.RequesterNameAsync(_db, tenantId, employeeId, ct), ct, _notifier);
         }
         catch (Exception ex)
         {

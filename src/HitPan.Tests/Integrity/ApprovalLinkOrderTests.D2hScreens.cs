@@ -27,6 +27,27 @@ public sealed partial class ApprovalLinkOrderTests
                 .SaveLinesAsync(new SaveApprovalLinesModel { DocType = "expense" });
     }
 
+    [Theory(DisplayName = "결함 23 결재관리의 수 칸 — 연차는 일, 초과근무는 시간, 경비와 급여는 원, 나머지는 「-」")]
+    [InlineData("leave", "1", "일수", "1일")]
+    [InlineData("leave", "0.5", "일수", "0.5일")]
+    [InlineData("overtime", "3", "시간", "3시간")]
+    [InlineData("overtime", "2.5", "시간", "2.5시간")]
+    [InlineData("expense", "11000", "금액", "11,000원")]
+    [InlineData("payslip", "3100000", "금액", "3,100,000원")]
+    [InlineData("absence", "0", "금액", "-")]
+    [InlineData("report_daily", "0", "금액", "-")]
+    [InlineData("attendance_closing", "0", "금액", "-")]
+    public void ApprovalAmount_HasUnit(string docType, string amount, string name, string text)
+    {
+        var doc = new ApprovalDocumentModel { DocType = docType, Amount = decimal.Parse(amount, System.Globalization.CultureInfo.InvariantCulture) };
+        Assert.Equal((name, text), (doc.AmountName, doc.AmountText));
+
+        var page = ScreenText("Approval", "ApprovalManagePage.razor");
+        Assert.Contains("@context.AmountText</MudTd>", page, StringComparison.Ordinal);
+        Assert.Contains("@_detail.Document.AmountText</MudText>", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("Amount.ToString(", page, StringComparison.Ordinal);
+    }
+
     private static string ScreenText(params string[] page)
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);

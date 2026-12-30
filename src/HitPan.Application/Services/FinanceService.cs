@@ -491,7 +491,7 @@ public class FinanceService : IFinanceService
             await ApprovalTriggerHelper.TryCreateApprovalAsync(_db,
                 "expense", id, docNo, title,
                 req.Amount + req.VatAmount,
-                tenantId, userId, "경비등록자", ct, _notifier);
+                tenantId, userId, await ApprovalTriggerHelper.RequesterNameAsync(_db, tenantId, userId, ct), ct, _notifier);
         }
         catch (Exception ex)
         {
