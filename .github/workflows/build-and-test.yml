@@ -1451,6 +1451,8 @@ jobs:
           GATES="$GATES|WarehouseDeleteGate"
           # 결함 89 (12-30) — 이송 이력의 옮긴 사람 · 모자랄 때의 글(출하 DDL 격리 DB)
           GATES="$GATES|StockTransferScreenGate"
+          # 결함 94 (12-30) — 안전재고 알림 · 첫 화면이 상품 전체의 지금 수량을 보는지(출하 DDL 격리 DB)
+          GATES="$GATES|StockAlertNowQtyGate"
           # 결함 30 · 31 · 32 · 33 · 37 (12-29) — 판매 · 매입 전표의 고쳐 저장 · 확정 · 취소(출하 DDL 격리 DB · 진짜 작업 단위)
           GATES="$GATES|SalesPurchaseVoucherGate"
           # 20261229 결함 17 · 18 · 20 · 21 · 25 — 결재 문서와 업무 문서가 함께 바뀌는지(출하 DDL 로 만든 격리 DB).

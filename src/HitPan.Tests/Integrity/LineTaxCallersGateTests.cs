@@ -86,8 +86,8 @@ public sealed class LineTaxCallersGateTests
     public async Task AlertOrder_FollowsItemTax(string? taxType, int expected)
     {
         var db = new ScriptedConnection((sql, _) =>
-            sql.Contains("FROM stock_alerts sa") ? new("ItemId,ItemName,ShortageQty,AutoOrderPartnerId,AutoOrderQty,PurchasePrice,Status,ItemType,AutoReceiveOnOrder,TaxType",
-                new object?[] { "I", "자재", 10m, "P", 10m, 1_000m, "pending", "material", false, taxType })
+            sql.Contains("FROM stock_alerts sa") ? new("ItemId,ItemName,ShortageQty,AutoOrderPartnerId,AutoOrderQty,PurchasePrice,Status,ItemType,AutoReceiveOnOrder,TaxType,NowQty,SafetyQty,StillShort",
+                new object?[] { "I", "자재", 10m, "P", 10m, 1_000m, "pending", "material", false, taxType, 0m, 10m, true })
             : null);
         await new BomService(db, Mock.Of<IEventPublisher>(), Mock.Of<IAuditService>()).OrderAlertAsync("A", "T");
         Assert.Equal((decimal)expected, Assert.Single(db.WritesTo("INSERT INTO purchase_orders"))["Vat"]);
