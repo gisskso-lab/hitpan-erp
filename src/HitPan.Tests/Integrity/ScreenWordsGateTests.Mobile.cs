@@ -32,6 +32,18 @@ public sealed partial class ScreenWordsGateTests
         Assert.Contains($"StatusText=\"@(r => HitPan.Web.Helpers.StatusLabel.{kind}({args}))\"", Web("Pages", "Mobile", page), StringComparison.Ordinal);
     }
 
+    [Theory(DisplayName = "휴대폰 판매 목록 · 상세 🔴 PC 와 같은 상태 이름을 부르고 따로 적은 표가 없다")]
+    [InlineData("MobileSalesPage.razor", "row.Status")]
+    [InlineData("MobileSalesDetailPage.razor", "_doc.Status")]
+    public void 휴대폰_판매(string page, string arg)
+    {
+        foreach (var status in new[] { "draft", "confirmed", "invoiced", "e-issued", "cancelled" })
+            Assert.DoesNotMatch("[A-Za-z]", StatusLabel.Delivery(status));
+        var text = Web("Pages", "Mobile", page);
+        Assert.Contains($">@HitPan.Web.Helpers.StatusLabel.Delivery({arg})</span>", text, StringComparison.Ordinal);
+        Assert.DoesNotMatch(@"""(확정|초안)""", text);
+    }
+
     [Fact(DisplayName = "휴대폰 목록 상태 🔴 목록은 받은 이름을 그대로 보이고 따로 적은 표가 없다 · 고르는 칸도 같은 말 · 목록을 쓰는 화면이 늘어도 이름을 빠뜨리지 않는다")]
     public void 휴대폰_목록()
     {

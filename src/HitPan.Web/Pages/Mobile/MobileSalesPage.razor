@@ -73,7 +73,7 @@
                         <span class="hpm-doc-date">@row.OrderDate.ToString("M월 d일")</span>
                     </div>
                     <div class="hpm-doc-card-bot">
-                        <span class="hpm-status-badge hpm-status-@row.Status">@StatusLabel(row.Status)</span>
+                        <span class="hpm-status-badge hpm-status-@row.Status">@HitPan.Web.Helpers.StatusLabel.Delivery(row.Status)</span>
                         <div class="hpm-doc-actions">
                             <button class="hpm-action-btn" @onclick:stopPropagation="true"
                                     @onclick="@(() => ViewPdfAsync(row))">
@@ -112,8 +112,8 @@
         ("today", "오늘"),
         ("week",  "이번 주"),
         ("month", "이번 달"),
-        ("draft", "초안"),
-        ("confirmed", "확정"),
+        ("draft", HitPan.Web.Helpers.StatusLabel.Delivery("draft")),
+        ("confirmed", HitPan.Web.Helpers.StatusLabel.Delivery("confirmed")),
     };
 
     private List<DeliveryListDto> _filtered = new();
@@ -197,14 +197,6 @@
     {
         Nav.NavigateTo("/deliveries");
     }
-
-    private static string StatusLabel(string s) => s switch
-    {
-        "confirmed" => "확정",
-        "draft"     => "초안",
-        "cancelled" => "취소",
-        _           => s
-    };
 
     private static (string from, string to) ChipRange(string chip)
     {
