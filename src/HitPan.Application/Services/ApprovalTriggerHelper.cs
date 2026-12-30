@@ -49,11 +49,13 @@ public static class ApprovalTriggerHelper
 
         if (lineCount == 0)
         {
-            return "결재선이 없어 결재가 올라가지 않았습니다. 설정 → 결재선에서 결재자를 지정해주세요.";
+            return NoLineMessage;
         }
 
         return null;
     }
+
+    internal const string NoLineMessage = "결재선이 없어 결재가 올라가지 않았습니다. 설정 → 결재선에서 결재자를 지정해주세요.";
 
     /// <summary>해당 날짜의 월이 마감되었으면 예외 발생. 거래를 열기 전에 미리 볼 때 쓴다.</summary>
     public static async Task EnsureNotClosedAsync(IDbConnection db, string tenantId, DateTime date, CancellationToken ct)
@@ -186,7 +188,7 @@ public static class ApprovalTriggerHelper
             new CommandDefinition(
                 "SELECT COUNT(*) FROM approval_doc_lines WHERE tenant_id = @TenantId AND doc_type = @DocType AND is_active = 1",
                 new { TenantId = tenantId, DocType = docType }, cancellationToken: ct));
-        if (lineCount == 0) return;
+        if (lineCount == 0) return;   // 단계 수로는 쓰지 않는다. 아래에서 결재 문서를 잠근 뒤 다시 센다.
 
         // 중복 방지. 20261229 결함 18 — 대기 · 승인이면 그대로 두고, 반려 · 취소된 것이면 같은 문서로 다시 연다.
         //   업무 문서 하나에 결재 문서 하나뿐이라(uq_tenant_ref) 새로 만들 수 없다. 전에는 여기서 조용히 끝나
@@ -201,8 +203,7 @@ public static class ApprovalTriggerHelper
         if (state is ApprovalLinkState.Rejected or ApprovalLinkState.Cancelled)
         {
             var reopened = await ApprovalLinkHelper.ReopenAsync(db, tx,
-                new ApprovalReopenValues(tenantId, docType, refId, refNo, title, amount, requesterId, requesterName),
-                lineCount, ct).ConfigureAwait(false);
+                new ApprovalReopenValues(tenantId, docType, refId, refNo, title, amount, requesterId, requesterName), ct).ConfigureAwait(false);
             if (!reopened) return;
         }
 
@@ -211,17 +212,19 @@ public static class ApprovalTriggerHelper
             """
             INSERT INTO approval_documents
               (approval_id, tenant_id, doc_type, ref_id, ref_no, title, amount,
-               status, current_seq, total_lines, requester_id, requester_name, memo, created_by)
+               status, current_seq, requester_id, requester_name, memo, created_by)
             VALUES
               (UUID(), @TenantId, @DocType, @RefId, @RefNo, @Title, @Amount,
-               'pending', 1, @TotalLines, @RequesterId, @RequesterName, '확정 시 자동 생성', @RequesterId)
+               'pending', 1, @RequesterId, @RequesterName, '확정 시 자동 생성', @RequesterId)
             """,
             new
             {
                 TenantId = tenantId, DocType = docType, RefId = refId, RefNo = refNo,
-                Title = title, Amount = amount, TotalLines = lineCount,
+                Title = title, Amount = amount,
                 RequesterId = requesterId, RequesterName = requesterName
             }, transaction: tx, cancellationToken: ct));
+
+        if (await ApprovalLinkHelper.CountStepsAsync(db, tx, tenantId, docType, refId, ct).ConfigureAwait(false) == 0) return;
 
         if (ApprovalLinkHelper.WritesPendingFirst(docType)
             && await ApprovalLinkHelper.GetSourceStateAsync(db, tx, tenantId, docType, refId, ct).ConfigureAwait(false) != ApprovalLinkState.Pending)

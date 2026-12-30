@@ -35,6 +35,7 @@
                GetDate="@(r => r.QuoteDate)"
                GetAmount="@(r => r.TotalAmount)"
                GetStatus="@(r => r.Status)"
+               StatusText="@(r => HitPan.Web.Helpers.StatusLabel.Quotation(r.Status))"
                DocType="quotation"
                GetId="@(r => r.QuoteId)" />
 

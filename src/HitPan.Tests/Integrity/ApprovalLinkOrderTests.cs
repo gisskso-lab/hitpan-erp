@@ -113,7 +113,10 @@ public sealed partial class ApprovalLinkOrderTests
             : sql.Contains("SELECT status FROM approval_documents", StringComparison.Ordinal) && state is not null ? Row(("status", state))
             : null);
         await ApprovalTriggerHelper.TryCreateApprovalAsync(db, "report_daily", "R", "", "t", 0m, "T", "E", "직원", default);
-        Assert.Equal(expected, string.Join(',', db.Writes.Select(w => w.Sql.TrimStart()[..6])));
+        // 결재 문서를 적은 바로 뒤에 단계 수를 한 번 적는다(20261231). 문서를 만들거나 다시 여는 쓰기와 나눠 본다.
+        var steps = db.Writes.Where(w => w.Sql.Contains("SET total_lines", StringComparison.Ordinal)).ToList();
+        Assert.Equal(expected, string.Join(',', db.Writes.Except(steps).Select(w => w.Sql.TrimStart()[..6])));
+        Assert.Equal(expected.Length == 0 ? 0 : 1, steps.Count);
     }
 
     [Theory(DisplayName = "결함 18 낡은 화면의 승인 — 그 사이 다시 올라왔으면 거절. 소수 자리와 시간대 표시가 달라도 같은 때면 통과, 안 보내면 확인 안 함")]

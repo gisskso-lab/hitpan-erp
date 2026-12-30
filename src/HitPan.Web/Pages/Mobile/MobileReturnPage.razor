@@ -44,6 +44,7 @@ else
                GetDate="@(r => r.ReturnDate)"
                GetAmount="@(r => r.TotalAmount)"
                GetStatus="@(r => r.Status)"
+               StatusText="@(r => HitPan.Web.Helpers.StatusLabel.Document(r.Status))"
                DocType="return"
                GetId="@(r => r.ReturnId)" />
 }

@@ -119,6 +119,8 @@ public static class StatusLabel
         return s switch
         {
             "draft"     => "판매완료",
+            "invoiced"  => "계산서발행",   // 판매 목록과 같은 말
+            "e-issued"  => "전자발행",
             "cancelled" => "취소",
             _           => status ?? ""
         };

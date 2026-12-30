@@ -122,6 +122,12 @@ else
                         반려: @context.RejectReason
                     </MudText>
                 }
+                @if (context.ApprovalMissing)
+                {
+                    <MudText Typo="Typo.caption" Style="color:var(--mud-palette-warning-darken)">
+                        결재에 올라가지 않은 휴직입니다. 대표님이 이 화면에서 승인하거나, [수정]에서 다시 올려 주세요.
+                    </MudText>
+                }
             </MudTd>
             <MudTd DataLabel="처리">
                 <div style="display:flex;gap:4px;flex-wrap:wrap">

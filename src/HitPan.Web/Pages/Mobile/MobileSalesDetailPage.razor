@@ -59,7 +59,7 @@
                 <span>@_doc.DeliveryNo</span>
                 <span>·</span>
                 <span>@_doc.OrderDate.ToString("yyyy년 M월 d일")</span>
-                <span class="hpm-status-badge hpm-status-@_doc.Status" style="margin-left:6px">@StatusLabel(_doc.Status)</span>
+                <span class="hpm-status-badge hpm-status-@_doc.Status" style="margin-left:6px">@HitPan.Web.Helpers.StatusLabel.Delivery(_doc.Status)</span>
             </div>
             <div class="hpm-summary-amounts">
                 <div class="hpm-summary-row">
@@ -168,12 +168,4 @@
     }
 
     private void EditFull() => Nav.NavigateTo("/deliveries");
-
-    private static string StatusLabel(string s) => s switch
-    {
-        "confirmed" => "확정",
-        "draft"     => "초안",
-        "cancelled" => "취소",
-        _           => s
-    };
 }
