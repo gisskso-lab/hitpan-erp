@@ -131,7 +131,7 @@ public class SalesReturnSeparationGateTests
     [Fact]
     public void 매출반품현황은_확정분만_집계해야_한다()
     {
-        var svc = ReportService();
+        var svc = ReportSql.All(); // 20261230 결함 76 — 조건이 상수로 모여 완성된 식에서 본다
 
         var wheres = svc.Split('\n')
             .Where(l => l.Contains("WHERE", StringComparison.Ordinal)

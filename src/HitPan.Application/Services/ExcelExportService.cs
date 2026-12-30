@@ -1089,6 +1089,7 @@ public class ExcelExportService
             if (!isNumeric[c]) continue;
             // 누적 열은 합하면 뜻이 없다 — 잔액을 다 더한 값은 아무 의미가 없는 숫자다.
             if (IsRunningTotalColumn(headers[c])) continue;
+            if (IsRateOrPriceColumn(headers[c])) continue; // 결함 86
 
             var colLetter = ws.Cell(headerRow, c + 1).Address.ColumnLetter;
             var cell = ws.Cell(totalRow, c + 1);
@@ -1125,6 +1126,21 @@ public class ExcelExportService
         var h = header.Replace(" ", "");
         return h.Contains("잔액") || h.Contains("잔고") || h.Contains("누계") || h.Contains("누적")
             || h.Contains("재고수량") || h.Contains("현재고");
+    }
+
+    /// <summary>결함 86 — 비율 · 단가 · 순위처럼 <b>더하면 뜻이 없는</b> 열인지 본다.</summary>
+    /// <remarks>
+    /// 열두 달 이익률을 더한 값이나 최저단가를 모두 더한 값은 쓸 데가 없는데, 합계 자리에 찍히면 맞는 숫자처럼 보인다.
+    /// 괄호 속 단위(「이익률(%)」 · 「단가(원)」)를 떼고 <b>끝 낱말</b>로 본다. 그래야 「율무 수량」 · 「효율등급」 · 「단가차액」 같은 열은 안 걸린다.
+    /// 열 이름을 새로 만들면 <c>ReportSheetRuleGateTests</c> 의 표에도 넣는다.
+    /// </remarks>
+    private static bool IsRateOrPriceColumn(string header)
+    {
+        var h = header.Replace(" ", "");
+        if (h.Contains('%')) return true;
+        var unit = h.IndexOf('(');
+        if (unit > 0) h = h[..unit];
+        return h.EndsWith('률') || h.EndsWith('율') || h.EndsWith("단가", StringComparison.Ordinal) || h.EndsWith("순위", StringComparison.Ordinal);
     }
 
     /// <summary>
