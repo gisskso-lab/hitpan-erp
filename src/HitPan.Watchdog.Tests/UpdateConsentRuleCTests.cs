@@ -21,6 +21,7 @@ namespace HitPan.Watchdog.Tests;
 ///
 /// 음성 대조군(봉합 빼면 FAIL)은 개발명세서 §4 표에 실제로 돌린 결과를 적었다.
 /// </summary>
+[Collection(UpdateCheckStampCollection.Name)]
 public sealed class UpdateConsentRuleCTests : IDisposable
 {
     private const string V = "1.3.47";
