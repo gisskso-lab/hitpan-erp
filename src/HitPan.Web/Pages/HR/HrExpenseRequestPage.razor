@@ -9,6 +9,7 @@
 @using HitPan.Web.Models
 @using HitPan.Web.Services
 @inject HrClientService HrSvc
+@inject ExpenseReceiptClient Receipts
 @inject ISnackbar Snackbar
 
 <PageTitle>경비</PageTitle>
@@ -60,6 +61,7 @@
         </MudItem>
         <MudItem xs="12" md="3"><MudTextField T="string" Label="내용" @bind-Value="_edit.Description" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
         <MudItem xs="12" md="2"><MudNumericField T="decimal" Label="금액" @bind-Value="_edit.Amount" Variant="Variant.Outlined" Margin="Margin.Dense" Format="N0" /></MudItem>
+        <MudItem xs="12" md="2"><HitPan.Web.Components.Common.ReceiptPicker @bind-Value="_receipt" /></MudItem>
         <MudItem xs="12" md="1"><MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Class="mt-1" FullWidth="true">신청</MudButton></MudItem>
     </MudGrid>
 </MudPaper>
@@ -68,7 +70,7 @@
     <MudTable Items="_items" Dense="true" Hover="true" Striped="true">
         <HeaderContent>
             <MudTh>지출일</MudTh><MudTh>신청자</MudTh><MudTh>분류</MudTh><MudTh>내용</MudTh>
-            <MudTh Style="text-align:right">금액</MudTh><MudTh>상태</MudTh>
+            <MudTh Style="text-align:right">금액</MudTh><MudTh>영수증</MudTh><MudTh>상태</MudTh>
         </HeaderContent>
         <RowTemplate>
             <MudTd>@context.RequestDate.ToString("yyyy-MM-dd")</MudTd>
@@ -76,6 +78,7 @@
             <MudTd>@context.Category</MudTd>
             <MudTd>@context.Description</MudTd>
             <MudTd Style="text-align:right">@context.Amount.ToString("N0")원</MudTd>
+            <MudTd><HitPan.Web.Components.Common.ReceiptCell Source="hr" ExpenseId="@context.RequestId" HasReceipt="@context.HasReceipt" CanChange="@(context.Status == "pending")" OnChanged="LoadAsync" /></MudTd>
             <MudTd><MudChip T="string" Size="Size.Small" Variant="Variant.Filled" Color="@(context.Status == "approved" ? Color.Success : context.Status == "rejected" ? Color.Error : Color.Warning)">@(context.Status switch { "approved" => "승인", "rejected" => "반려", _ => "대기" })</MudChip></MudTd>
         </RowTemplate>
         <NoRecordsContent><MudText Class="pa-4" Style="color:var(--hitpan-text-faint)">신청된 경비가 없습니다.</MudText></NoRecordsContent>
@@ -86,6 +89,7 @@
     private List<HrExpenseModel> _items = new();
     private CreateHrExpenseModel _edit = new();
     private DateTime? _editDate = DateTime.Today;
+    private PreparedReceipt? _receipt;   // 새 경비에 붙일 영수증
 
     // 옛 [경비 현황] 요약카드 수치
     private int _pendingCount;
@@ -155,6 +159,16 @@
                 ?? "다만 결재가 올라가지 않았습니다. 설정 → 결재설정을 확인해주세요."), Severity.Warning);
         }
 
+        // 저장과 올리기는 두 걸음이다. 올리기만 실패하면 경비는 남고, 목록에서 다시 올릴 수 있다.
+        if (_receipt is not null)
+        {
+            var (uploaded, why) = result?.Id is { Length: > 0 } id
+                ? await Receipts.UploadAsync("hr", id, _receipt)
+                : (false, "저장한 경비를 찾지 못했습니다.");
+            if (!uploaded) Snackbar.Add($"경비는 저장했습니다. 목록에서 영수증을 다시 올려 주세요. ({why})", Severity.Warning);
+        }
+
+        _receipt = null;
         _edit = new();
         _editDate = DateTime.Today;
         // 🔴 LoadAsync 로 부른다 — 목록만 새로 받으면 위 요약카드가 옛 숫자로 남는다.

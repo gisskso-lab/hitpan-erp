@@ -318,6 +318,31 @@ CREATE TABLE `attendance` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
+-- Table structure for table `attendance_closing`
+-- DB-156 — 근태 월마감. 회사 · 달마다 한 줄(20261230 결함 69)
+--
+
+DROP TABLE IF EXISTS `attendance_closing`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `attendance_closing` (
+  `closing_id` varchar(36) NOT NULL,
+  `tenant_id` varchar(36) NOT NULL,
+  `close_month` char(6) NOT NULL COMMENT '마감하는 달 yyyyMM',
+  `status` varchar(20) NOT NULL DEFAULT 'pending' COMMENT 'pending/closed/rejected',
+  `requested_by` varchar(36) NOT NULL COMMENT '올린 사원',
+  `requested_at` datetime(6) NOT NULL,
+  `decided_by` varchar(36) DEFAULT NULL COMMENT '마감 또는 반려한 사원',
+  `decided_at` datetime(6) DEFAULT NULL,
+  `reject_reason` varchar(500) DEFAULT NULL,
+  `created_at` datetime(6) NOT NULL DEFAULT current_timestamp(6),
+  `updated_at` datetime(6) NOT NULL DEFAULT current_timestamp(6) ON UPDATE current_timestamp(6),
+  PRIMARY KEY (`closing_id`),
+  UNIQUE KEY `uq_att_closing_month` (`tenant_id`,`close_month`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='근태 월마감. 회계 월마감(monthly_closing)과 다르다. DB-156';
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
 -- Table structure for table `audit_logs`
 --
 
@@ -1344,6 +1369,30 @@ CREATE TABLE `events` (
   UNIQUE KEY `uq_events_source_hash` (`tenant_id`,`migrated_source_hash`),
   KEY `idx_ev_tenant_date` (`tenant_id`,`event_date`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='POTHER.CALENDAR 일정/달력 (WS-11 축 5)';
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `expense_receipts`
+-- DB-157 — 경비 영수증 파일. 경비 한 건에 한 장(20261230 결함 71)
+--
+
+DROP TABLE IF EXISTS `expense_receipts`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `expense_receipts` (
+  `receipt_id` varchar(36) NOT NULL,
+  `tenant_id` varchar(36) NOT NULL,
+  `source` varchar(10) NOT NULL COMMENT 'hr = hr_expense_requests, acc = expenses',
+  `expense_id` varchar(36) NOT NULL,
+  `original_name` varchar(255) NOT NULL,
+  `content_type` varchar(50) NOT NULL,
+  `file_size` int(11) NOT NULL,
+  `content` longblob NOT NULL COMMENT '파일 그대로. 한 장 3MB 까지',
+  `uploaded_by` varchar(36) NOT NULL COMMENT '올린 사원',
+  `uploaded_at` datetime(6) NOT NULL,
+  PRIMARY KEY (`receipt_id`),
+  UNIQUE KEY `uq_expense_receipt` (`tenant_id`,`source`,`expense_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='경비 영수증 파일. 경비 한 건에 한 장. DB-157';
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -3679,7 +3728,7 @@ INSERT INTO `schema_migrations` (`migration_id`, `app_version`, `success`) VALUE
 ('DB-78','clean-ddl',1),('DB-79','clean-ddl',1),('DB-80','clean-ddl',1),('DB-81','clean-ddl',1),
 ('DB-82','clean-ddl',1),('DB-83','clean-ddl',1),('DB-84','clean-ddl',1),('DB-85','clean-ddl',1),
 ('DB-86','clean-ddl',1),('DB-87','clean-ddl',1),('DB-88','clean-ddl',1),('DB-89','clean-ddl',1),('DB-90','clean-ddl',1),('DB-91','clean-ddl',1),('DB-92','clean-ddl',1),('DB-93','clean-ddl',1),('DB-94','clean-ddl',1),('DB-95','clean-ddl',1),('DB-96','clean-ddl',1),('DB-97','clean-ddl',1),('DB-98','clean-ddl',1),('DB-99','clean-ddl',1),('DB-100','clean-ddl',1),('DB-101','clean-ddl',1),('DB-102','clean-ddl',1),('DB-103','clean-ddl',1),('DB-104','clean-ddl',1),('DB-105','clean-ddl',1),('DB-106','clean-ddl',1),('DB-107','clean-ddl',1),('DB-108','clean-ddl',1),('DB-109','clean-ddl',1),('DB-110','clean-ddl',1),('DB-111','clean-ddl',1),('DB-112','clean-ddl',1),('DB-113','clean-ddl',1),('DB-114','clean-ddl',1),('DB-115','clean-ddl',1),('DB-116','clean-ddl',1),('DB-117','clean-ddl',1),('DB-118','clean-ddl',1),('DB-119','clean-ddl',1),('DB-120','clean-ddl',1),('DB-123','clean-ddl',1),('DB-126','clean-ddl',1),('DB-127','clean-ddl',1),('DB-128','clean-ddl',1),('DB-129','clean-ddl',1),('DB-130','clean-ddl',1),('DB-131','clean-ddl',1),('DB-132','clean-ddl',1),('DB-133','clean-ddl',1),('DB-134','clean-ddl',1),('DB-135','clean-ddl',1),('DB-136','clean-ddl',1),('DB-137','clean-ddl',1),('DB-138','clean-ddl',1),('DB-139','clean-ddl',1),('DB-140','clean-ddl',1),('DB-141','clean-ddl',1),('DB-142','clean-ddl',1),('DB-143','clean-ddl',1),('DB-144','clean-ddl',1),('DB-145','clean-ddl',1),('DB-146','clean-ddl',1),('DB-147','clean-ddl',1),('DB-148','clean-ddl',1),('DB-149','clean-ddl',1),('DB-150','clean-ddl',1),
-('DB-151','clean-ddl',1),('DB-152','clean-ddl',1),('DB-153','clean-ddl',1),('DB-154','clean-ddl',1),('DB-155','clean-ddl',1),('DB-158','clean-ddl',1),('DB-159','clean-ddl',1);
+('DB-151','clean-ddl',1),('DB-152','clean-ddl',1),('DB-153','clean-ddl',1),('DB-154','clean-ddl',1),('DB-155','clean-ddl',1),('DB-156','clean-ddl',1),('DB-157','clean-ddl',1),('DB-158','clean-ddl',1),('DB-159','clean-ddl',1);
 
 --
 -- Table structure for table `service_tickets`

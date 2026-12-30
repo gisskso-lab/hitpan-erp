@@ -60,6 +60,7 @@ TRUNCATE TABLE cashbook;
 TRUNCATE TABLE card_payments;
 TRUNCATE TABLE card_payment_lines;
 TRUNCATE TABLE expenses;
+TRUNCATE TABLE expense_receipts;
 TRUNCATE TABLE hr_expense_requests;
 
 -- 결재 영역
@@ -72,6 +73,7 @@ TRUNCATE TABLE approval_history;
 -- 직원·인사 영역
 TRUNCATE TABLE employees;
 TRUNCATE TABLE attendance;
+TRUNCATE TABLE attendance_closing;
 TRUNCATE TABLE overtime;
 TRUNCATE TABLE leave_requests;
 TRUNCATE TABLE labor_contracts;

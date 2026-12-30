@@ -109,6 +109,8 @@ public class ApprovalDetailModel
     /// <summary>업무 문서가 이미 처리됐을 때의 안내.</summary>
     public string? Notice { get; set; }
     public bool CanResubmit { get; set; }
+    /// <summary>볼 수 있는 영수증이 있으면 어느 경비 표의 것인지. 없으면 null.</summary>
+    public string? ReceiptSource { get; set; }
 }
 
 public class ApprovalContentModel

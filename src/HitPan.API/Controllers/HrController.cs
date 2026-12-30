@@ -179,6 +179,44 @@ public class HrController : ControllerBase
         };
     }
 
+    // ── 20261230 결함 69 — 근태 월마감. 올리는 권한은 근태 대리의 「수정」이고, 승인 · 반려는 서비스가 대표인지 본다. ──
+    [HttpGet("attendance/closing")]
+    [RequirePermission("HR_PROXY", "update")]
+    public async Task<IActionResult> GetAttendanceClosing(
+        [FromQuery] string month, [FromServices] IAttendanceClosingService closing, CancellationToken ct)
+    {
+        var tid = HttpContext.Items["TenantId"]?.ToString();
+        if (string.IsNullOrEmpty(tid)) return Forbid();
+        try { return Ok(await closing.GetAsync(tid, month, HttpContext.Items["EmployeeId"]?.ToString(), ct)); }
+        catch (InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }
+    }
+
+    [HttpPost("attendance/closing")]
+    [RequirePermission("HR_PROXY", "update")]
+    public async Task<IActionResult> SubmitAttendanceClosing(
+        [FromBody] SubmitAttendanceClosingRequest req, [FromServices] IAttendanceClosingService closing, CancellationToken ct)
+    {
+        var tid = HttpContext.Items["TenantId"]?.ToString();
+        var eid = HttpContext.Items["EmployeeId"]?.ToString();
+        if (string.IsNullOrEmpty(tid)) return Forbid();
+        if (string.IsNullOrEmpty(eid)) return NoEmployee();
+        try { return Ok(new { message = await closing.SubmitAsync(tid, req.Month, eid, ct) }); }
+        catch (InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }
+    }
+
+    [HttpPost("attendance/closing/decide")]
+    [RequirePermission("HR_PROXY", "update")]
+    public async Task<IActionResult> DecideAttendanceClosing(
+        [FromBody] DecideAttendanceClosingRequest req, [FromServices] IAttendanceClosingService closing, CancellationToken ct)
+    {
+        var tid = HttpContext.Items["TenantId"]?.ToString();
+        var eid = HttpContext.Items["EmployeeId"]?.ToString();
+        if (string.IsNullOrEmpty(tid)) return Forbid();
+        if (string.IsNullOrEmpty(eid)) return NoEmployee();
+        try { return Ok(new { message = await closing.DecideAsync(tid, req, eid, HttpContext.Items["UserName"]?.ToString(), ct) }); }
+        catch (InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }
+    }
+
     [HttpGet("attendance/{attendanceId}/history")]
     [RequirePermission("HR", "view")]
     public async Task<IActionResult> GetCheckOutHistory(string attendanceId, CancellationToken ct)

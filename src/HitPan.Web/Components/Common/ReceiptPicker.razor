@@ -1,0 +1,41 @@
+@namespace HitPan.Web.Components.Common
+@using HitPan.Web.Services
+@using Microsoft.AspNetCore.Components.Forms
+@inject ExpenseReceiptClient Receipts
+@inject ISnackbar Snackbar
+
+@* 20261230 결함 71 — 새 경비에 붙일 영수증 고르기. 경비를 저장한 뒤 화면이 따로 올린다. *@
+@if (Visible)
+{
+    <MudFileUpload T="IBrowserFile" FilesChanged="PickAsync" Accept=".jpg,.jpeg,.png,.pdf" MaximumFileCount="1">
+        <ActivatorContent>
+            <MudTooltip Text="jpg · png · pdf 한 장, 3MB까지">
+                <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.AttachFile" Disabled="@_busy" Class="mt-1">
+                    @(Value is null ? "영수증 고르기" : "영수증 바꾸기")
+                </MudButton>
+            </MudTooltip>
+        </ActivatorContent>
+    </MudFileUpload>
+    @if (Value is not null)
+    {
+        <MudText Typo="Typo.caption" Style="word-break:break-all">@Value.Name</MudText>
+    }
+}
+
+@code {
+    [Parameter] public PreparedReceipt? Value { get; set; }
+    [Parameter] public EventCallback<PreparedReceipt?> ValueChanged { get; set; }
+    /// <summary>올릴 수 있는 분에게만 보인다. 막는 것은 서버다.</summary>
+    [Parameter] public bool Visible { get; set; } = true;
+    private bool _busy;
+
+    private async Task PickAsync(IBrowserFile? file)
+    {
+        if (file is null) return;
+        _busy = true;
+        var (ready, error) = await Receipts.PrepareAsync(file);
+        _busy = false;
+        if (ready is null) { Snackbar.Add(error ?? "파일을 읽지 못했습니다.", Severity.Warning); return; }
+        await ValueChanged.InvokeAsync(ready);
+    }
+}

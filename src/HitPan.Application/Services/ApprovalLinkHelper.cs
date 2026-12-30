@@ -177,6 +177,7 @@ public static class ApprovalLinkHelper
         "leave" => "결재가 진행 중인 휴가 신청입니다. 결재관리에서 결재선대로 처리해 주세요.",
         "absence" => "결재가 진행 중인 휴직입니다. 결재관리에서 결재선대로 처리해 주세요.",
         "overtime" => "결재가 진행 중인 초과근무입니다. 결재관리에서 결재선대로 처리해 주세요.",
+        "attendance_closing" => "결재가 진행 중인 근태 마감입니다. 결재관리에서 결재선대로 처리해 주세요.",
         _ => "결재가 진행 중인 문서입니다. 결재관리에서 결재선대로 처리해 주세요.",
     };
 
@@ -249,6 +250,7 @@ public static class ApprovalLinkHelper
         "overtime" => ["SELECT status FROM overtime WHERE tenant_id = @TenantId AND overtime_id = @RefId"],
         "resignation" => ["SELECT status FROM resignation_letters WHERE tenant_id = @TenantId AND resignation_id = @RefId"],
         "payslip" => ["SELECT status FROM payroll_slips WHERE tenant_id = @TenantId AND slip_id = @RefId"],
+        AttendanceClosingService.DocType => ["SELECT status FROM attendance_closing WHERE tenant_id = @TenantId AND closing_id = @RefId"],
         // 경비는 적히는 표가 둘이다. 직원 신청을 먼저 본다.
         "expense" =>
         [
@@ -266,8 +268,8 @@ public static class ApprovalLinkHelper
         "confirmed" when docType == "payslip" => ApprovalLinkState.Pending,
         "paid" => ApprovalLinkState.Approved,
         "pending" => ApprovalLinkState.Pending,
-        // 휴직중 · 복직 · 퇴사완료는 승인된 뒤의 상태다.
-        "approved" or "active" or "returned" or "completed" => ApprovalLinkState.Approved,
+        // 휴직중 · 복직 · 퇴사완료 · 근태 마감은 승인된 뒤의 상태다.
+        "approved" or "active" or "returned" or "completed" or "closed" => ApprovalLinkState.Approved,
         "rejected" => ApprovalLinkState.Rejected,
         _ => ApprovalLinkState.Cancelled,   // 작성중 · 취소 · 철회 — 결재를 기다리지 않는다
     };

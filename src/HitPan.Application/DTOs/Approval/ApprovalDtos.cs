@@ -160,6 +160,9 @@ public class ApprovalDetailDto
 
     /// <summary>보는 사람이 지금 [다시 올리기]를 누를 수 있는가.</summary>
     public bool CanResubmit { get; set; }
+
+    /// <summary>경비 문서에 영수증이 있고 보는 사람이 볼 수 있으면 어느 경비 표의 것인지(hr · acc). 아니면 null(20261230 결함 71).</summary>
+    public string? ReceiptSource { get; set; }
 }
 
 /// <summary>결재 상세의 내용 한 줄.</summary>

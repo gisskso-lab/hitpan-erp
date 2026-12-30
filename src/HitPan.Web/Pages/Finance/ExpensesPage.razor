@@ -4,6 +4,7 @@
 @using HitPan.Web.Models
 @using HitPan.Web.Services
 @inject FinanceClientService FinSvc
+@inject ExpenseReceiptClient Receipts
 @inject ISnackbar Snackbar
 @inject HttpClient Http
 @inject ILogger<AccountLinkApi> LinkLog
@@ -46,6 +47,8 @@
                 <MudSelectItem Value="@("personal")">개인카드</MudSelectItem>
             </MudSelect>
         </MudItem>
+        @* 결함 71 — 회계 경비의 영수증은 「회계」 수정 권한이 있어야 올린다(서버와 같은 권한) *@
+        <MudItem xs="12" md="2"><HitPan.Web.Components.Common.ReceiptPicker @bind-Value="_receipt" Visible="@_actions.Update" /></MudItem>
         <MudItem xs="12" md="2">
             <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Class="mt-1" FullWidth="true">등록</MudButton>
         </MudItem>
@@ -89,7 +92,10 @@
             <MudTd Style="text-align:right">@context.Amount.ToString("N0")</MudTd>
             <MudTd Style="text-align:right">@context.VatAmount.ToString("N0")</MudTd>
             <MudTd>@context.PaymentMethod</MudTd>
-            <MudTd>@(context.ReceiptYn ? "O" : "X")</MudTd>
+            <MudTd>
+                <HitPan.Web.Components.Common.ReceiptCell Source="@context.Source" ExpenseId="@context.ExpenseId" HasReceipt="@context.HasReceipt" OldMark="@context.ReceiptYn"
+                             CanChange="@(context.Source == "acc" && context.ApprovalStatus == "pending" && _actions.Update)" OnChanged="ReloadAsync" />
+            </MudTd>
             <MudTd>
                 @* 결함 15 — 승인 · 반려는 「회계」 수정이 있는 분에게만. 없으면 상태만 보인다. *@
                 @if (context.ApprovalStatus == "pending" && !_actions.Update)
@@ -130,6 +136,7 @@
     private List<ExpenseModel> _items = new();
     private CreateExpenseModel _edit = new();
     private DateTime? _editDate = DateTime.Today;
+    private PreparedReceipt? _receipt;   // 새 경비에 붙일 영수증
     private string _filterStatus = "pending"; // 헌법 #19·#25 정합 — 기본 미결재만 표시
 
     // 결재 상태 필터 (DOM 4MB → 50행 영역, 27,640행 폭탄 봉합)
@@ -145,6 +152,8 @@
         _items = await FinSvc.GetExpensesAsync();
     }
 
+    private async Task ReloadAsync() => _items = await FinSvc.GetExpensesAsync();
+
     private async Task ProcessAsync(string id, string action)
     {
         var (ok, message) = await FinSvc.ProcessExpenseDetailedAsync(id, action);
@@ -157,8 +166,19 @@
         if (string.IsNullOrWhiteSpace(_edit.Description)) { Snackbar.Add("내용을 입력해주세요.", Severity.Warning); return; }
         if (_edit.Amount <= 0) { Snackbar.Add("금액을 입력해주세요.", Severity.Warning); return; }
         _edit.ExpenseDate = _editDate ?? DateTime.Today;
-        var (ok, message) = await FinSvc.CreateExpenseDetailedAsync(_edit);
-        if (ok) { Snackbar.Add("등록됨", Severity.Success); _edit = new(); _editDate = DateTime.Today; _items = await FinSvc.GetExpensesAsync(); }
-        else Snackbar.Add(message ?? "등록하지 못했습니다.", Severity.Error);
+        var (id, message) = await FinSvc.CreateExpenseReturningIdAsync(_edit);
+        if (id is null) { Snackbar.Add(message ?? "등록하지 못했습니다.", Severity.Error); return; }
+        Snackbar.Add("등록됨", Severity.Success);
+
+        // 저장과 올리기는 두 걸음이다. 올리기만 실패하면 경비는 남고, 목록에서 다시 올릴 수 있다.
+        if (_receipt is not null)
+        {
+            var (uploaded, why) = await Receipts.UploadAsync("acc", id, _receipt);
+            if (!uploaded) Snackbar.Add($"경비는 저장했습니다. 목록에서 영수증을 다시 올려 주세요. ({why})", Severity.Warning);
+        }
+        _receipt = null;
+        _edit = new();
+        _editDate = DateTime.Today;
+        await ReloadAsync();
     }
 }
