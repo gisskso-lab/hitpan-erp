@@ -494,7 +494,7 @@ public partial class PurchaseReceiptPage : ComponentBase
                 {
                     // 🔴 20260827작8 W2 — 본문에 연결된 반품전표 번호가 실려 온다. 버리지 않는다.
                     var body = await resp.Content.ReadAsStringAsync();
-                    Snackbar.Add($"삭제 불가 — {ApiErrorText.Extract(body, (int)resp.StatusCode)}",
+                    Snackbar.Add(ApiErrorText.Notice("삭제 불가 —", ApiErrorText.ExtractOr(ApiErrorText.DeleteUnknownText, body, (int)resp.StatusCode)),
                         Severity.Error,
                         cfg => { cfg.RequireInteraction = true; cfg.ShowCloseIcon = true; });
                     return;
@@ -552,7 +552,7 @@ public partial class PurchaseReceiptPage : ComponentBase
         var (ok, returnId, returnNo, error) = await DeliveryService.ConvertReceiptToReturnAsync(_draft.Id);
         if (!ok)
         {
-            Snackbar.Add($"반품 전환에 실패했습니다. {error}", Severity.Error);
+            Snackbar.Add(ApiErrorText.Notice("반품으로 전환하지 못했습니다.", error), Severity.Error);
             return;
         }
 

@@ -53,6 +53,37 @@ public sealed class PurchaseReceiptConfirmGateTests
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(body, "_isConfirming = true;"));
     }
 
+    [Fact(DisplayName = "매입 일괄 확정 — 도는 동안 단추 둘(일괄 · 하나씩)을 잠그고, 못 한 까닭은 앞의 몇 건과 「외 N건」")]
+    public void Bulk_LocksAndShortens()
+    {
+        var body = Method("Components/Purchase/PurchaseReceiptList.razor.cs", "private async Task BulkConfirmAsync()");
+        InOrder(body, "if (_isBulkConfirming || _confirmingId is not null) return;", "_isBulkConfirming = true;", "StateHasChanged", "try", "ConfirmPurchaseReceiptAsync(", "finally", "_isBulkConfirming = false;");
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(body, @"ApiErrorText\.Few\(failed\)").Count);
+        Assert.DoesNotContain("string.Join", body);
+        InOrder(Method("Components/Purchase/PurchaseReceiptList.razor.cs", "private async Task ConfirmOneAsync("), "_isBulkConfirming) return;", "ConfirmPurchaseReceiptAsync(");
+
+        var razor = TestSource.Read("src", "HitPan.Web", "Components", "Purchase", "PurchaseReceiptList.razor");
+        Assert.Matches(@"OnClick=""BulkConfirmAsync"" Disabled=""@\([^""]*_isBulkConfirming\)""", razor);
+        Assert.Contains("|| _isBulkConfirming || _confirmingId == context.ReceiptId)", razor);
+    }
+
+    [Fact(DisplayName = "고객에게 가는 거절 글에 영어 상태 이름(draft · confirmed)이 없다 — 판매 · 매입 서비스와 두 목록")]
+    public void Rejections_NoEnglishStatus()
+    {
+        foreach (var path in new[]
+        {
+            new[] { "src", "HitPan.Application", "Services", "SalesService.cs" },
+            new[] { "src", "HitPan.Application", "Services", "PurchaseService.cs" },
+            new[] { "src", "HitPan.Web", "Components", "Sales", "SalesOrderList.razor.cs" },
+            new[] { "src", "HitPan.Web", "Components", "Purchase", "PurchaseReceiptList.razor.cs" },
+        })
+        {
+            var bad = System.Text.RegularExpressions.Regex.Matches(SourceText.StripComments(TestSource.Read(path)), @"""[^""\r\n]*(draft|confirmed)[^""\r\n]*""")
+                .Select(m => System.Text.RegularExpressions.Regex.Replace(m.Value, @"\{[^}}]*\}", "")).Where(s => s.Contains("draft") || s.Contains("confirmed")).Where(s => s.Any(c => c is >= '가' and <= '힣')).ToList();
+            Assert.True(bad.Count == 0, $"{path[^1]}: {string.Join(" | ", bad)}");
+        }
+    }
+
     [Theory(DisplayName = "결함 36 매입 화면 둘은 확정 요청을 직접 만들지 않고, 예외의 영어 글을 보이지 않는다")]
     [InlineData("Pages/Purchase/PurchaseReceiptPage.razor.cs")]
     [InlineData("Components/Purchase/PurchaseReceiptList.razor.cs")]

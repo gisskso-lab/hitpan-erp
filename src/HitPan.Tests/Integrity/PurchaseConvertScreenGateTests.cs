@@ -42,7 +42,7 @@ public sealed class PurchaseConvertScreenGateTests
         using var http = new HttpClient(new Broken(throws)) { BaseAddress = new Uri("http://t/") };
         var service = new DeliveryService(http, NullLogger<DeliveryService>.Instance);
         Assert.Equal((null, ApiErrorText.ConvertUnknownText), await service.ConvertOrderToReceiptWithErrorAsync("p1"));
-        if (throws) Assert.Equal((false, ApiErrorText.DeleteUnknownText), await service.DeletePurchaseOrderAsync("p1"));
+        Assert.Equal((false, ApiErrorText.DeleteUnknownText), await service.DeletePurchaseOrderAsync("p1"));
     }
 
     [Fact(DisplayName = "발주 목록의 일괄 전환이 안 되면 안쪽 번호표가 아니라 발주 번호로 모두 알리고, 발주 화면은 예외 글을 보이지 않음(D3g 검증 권고 3)")]
@@ -50,7 +50,7 @@ public sealed class PurchaseConvertScreenGateTests
     {
         var list = TestSource.Read("src", "HitPan.Web", "Components", "Purchase", "PurchaseOrderList.razor.cs");
         Assert.Contains("failures.Add($\"발주 {order.PoNo}: ", list);
-        Assert.Contains("string.Join(\" / \", failures)", list);
+        Assert.Contains("ApiErrorText.Few(failures)", list);
         Assert.DoesNotContain("{poId}:", list);
         Assert.DoesNotContain("ex.Message", TestSource.Read("src", "HitPan.Web", "Pages", "Purchase", "PurchaseOrderPage.razor.cs"));
     }
