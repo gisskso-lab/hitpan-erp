@@ -168,6 +168,25 @@ public sealed class PayrollService(HttpClient http, ILogger<PayrollService> logg
         CancellationToken ct = default)
         => PostAsync($"api/payroll/severance/{severanceId}/confirm", null, ct);
 
+    public Task<(bool Ok, string? Message)> CancelSeveranceAsync(string severanceId,
+        CancellationToken ct = default)
+        => PostAsync($"api/payroll/severance/{severanceId}/cancel", null, ct);
+
+    /// <summary>퇴직금 창의 사원 고르기(퇴사자 포함). 실패는 <c>null</c>.</summary>
+    public async Task<List<SeveranceEmployeeModel>?> GetSeveranceEmployeesAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            return await http.GetFromJsonAsync<List<SeveranceEmployeeModel>>("api/payroll/severance/employees", ct).ConfigureAwait(false)
+                   ?? new List<SeveranceEmployeeModel>();
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "퇴직금 사원 목록 조회 실패");
+            return null;
+        }
+    }
+
     // ───────────────────────────────────────────────────────────────
 
     private async Task<(bool Ok, string? Message)> PostAsync(string url, object? body,

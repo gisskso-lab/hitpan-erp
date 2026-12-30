@@ -121,6 +121,9 @@ public sealed class PayrollSlipLineDto
     public int SortOrder { get; set; }
     public bool IsTaxable { get; set; } = true;
     public string? Memo { get; set; }
+
+    /// <summary>이 항목이 옮겨 온 초과근무(20261230 결함 66). 손으로 적은 항목이면 null.</summary>
+    public string? OvertimeId { get; set; }
 }
 
 /// <summary>급여 명세 저장 요청. 🔴 금액을 전부 사람이 넣는다.</summary>
@@ -174,6 +177,22 @@ public sealed class PayrollContextDto
 
     /// <summary>담당자가 봐야 할 것들. 계산을 막지는 않는다.</summary>
     public List<string> Notes { get; set; } = new();
+
+    /// <summary>그 달 말일까지 근무한 승인 초과근무(금액 있는 것). 자동으로 넣지 않는다(20261230 결함 66).</summary>
+    public List<PayrollOvertimeDto> Overtimes { get; set; } = new();
+}
+
+/// <summary>급여에 넣자고 보여 주는 승인 초과근무 한 건(20261230 결함 66).</summary>
+public sealed class PayrollOvertimeDto
+{
+    public string OvertimeId { get; set; } = "";
+    public string EmployeeId { get; set; } = "";
+    public DateTime WorkDate { get; set; }
+    public decimal Hours { get; set; }
+    public decimal Amount { get; set; }
+
+    /// <summary>이미 넣어 둔 이 달 명세. 아직 안 넣었으면 null.</summary>
+    public string? SlipId { get; set; }
 }
 
 /// <summary>
@@ -244,6 +263,26 @@ public sealed class SaveSeveranceRequest
     public DateTime? PayDate { get; set; }
     public string? CalcBasis { get; set; }
     public string? Memo { get; set; }
+}
+
+/// <summary>퇴직금 창에서 고르는 사원(퇴사자 포함). 날짜와 최근 명세 합계는 참고값이다(20261230 결함 65).</summary>
+public sealed class SeveranceEmployeeDto
+{
+    public string EmployeeId { get; set; } = "";
+    public string EmployeeName { get; set; } = "";
+    public string? DeptName { get; set; }
+    public DateTime JoinDate { get; set; }
+    public DateTime? ResignDate { get; set; }
+    public bool IsActive { get; set; }
+
+    /// <summary>확정 · 지급한 최근 급여 명세(많아야 셋)의 수 · 총지급액 합 · 첫 달과 끝 달. 없으면 0 과 null.</summary>
+    public int RecentMonths { get; set; }
+    public decimal RecentPayTotal { get; set; }
+    public string? RecentFrom { get; set; }
+    public string? RecentTo { get; set; }
+
+    /// <summary>취소하지 않은 퇴직금 건수. 있으면 화면이 알리고 묻는다(중간정산이 있어 막지 않는다).</summary>
+    public int LiveCount { get; set; }
 }
 
 /// <summary>진행 단계 이름표.</summary>

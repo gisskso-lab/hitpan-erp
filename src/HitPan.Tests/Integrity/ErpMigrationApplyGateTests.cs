@@ -573,6 +573,36 @@ public sealed class ErpMigrationApplyGateTests : IDisposable
         }
     }
 
+    [Fact(DisplayName = "G-W13-8 결함 65 뒤 번호(158 · 159)가 먼저 적용된 DB — 실물 적용기가 153 만 돌려 퇴직급여 계정을 만들고, 두 번째 실행은 0건")]
+    public async Task G_W13_8_앞_번호가_나중에_들어와도_돈다()
+    {
+        const string gate = "G-W13-8 앞 번호 153";
+        if (!await _db.ReadyAsync(gate)) return;
+        await using var db = await _db.OpenAsync();
+        const string t = "g-w13-8";
+        await db.ExecuteAsync("INSERT INTO accounts (account_code, tenant_id, account_name, account_type) VALUES ('80100', @t, '급여', 'expense')", new { t });
+        Assert.Equal(1, await db.ExecuteAsync("DELETE FROM schema_migrations WHERE migration_id = 'DB-153'"));
+        Assert.Equal(2, await db.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM schema_migrations WHERE migration_id IN ('DB-158', 'DB-159') AND success = 1"));
+
+        MigrationGateDb.MaterializeRepoSql();
+        try
+        {
+            var first = await _db.RunRealRunnerAsync();
+            Assert.True(first.Success, $"[{gate}] {first.FailedMigrationId}: {first.FailureMessage}");
+            Assert.Equal(new[] { "DB-153" }, first.AppliedMigrationIds);
+            Assert.Equal("퇴직급여|expense", await db.ExecuteScalarAsync<string>(
+                "SELECT CONCAT_WS('|', account_name, account_type) FROM accounts WHERE tenant_id = @t AND account_code = '80600'", new { t }));
+
+            var second = await _db.RunRealRunnerAsync();
+            Assert.True(second.Success, $"[{gate}] 2회차: {second.FailureMessage}");
+            Assert.Empty(second.AppliedMigrationIds);
+        }
+        finally
+        {
+            MigrationGateDb.CleanRunnerSqlDir();
+        }
+    }
+
     private static string FirstLine(string? s) =>
         string.IsNullOrWhiteSpace(s) ? "(사유 없음)" : s.Split('\n')[0].Trim();
 

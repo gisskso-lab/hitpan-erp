@@ -199,7 +199,8 @@ public class HrService : IHrService
         var sql = """
             SELECT o.overtime_id AS OvertimeId, o.employee_id AS EmployeeId, e.emp_name AS EmployeeName,
                    o.work_date AS WorkDate, o.start_time AS StartTime, o.end_time AS EndTime,
-                   o.hours AS Hours, o.overtime_type AS OvertimeType, o.reason AS Reason, o.status AS Status
+                   o.hours AS Hours, o.overtime_type AS OvertimeType, o.reason AS Reason, o.status AS Status,
+                   o.amount AS Amount
             FROM overtime o
             LEFT JOIN employees e ON e.employee_id = o.employee_id
             WHERE o.tenant_id = @TenantId
@@ -216,16 +217,19 @@ public class HrService : IHrService
 
     public async Task<string> CreateOvertimeAsync(CreateOvertimeRequest req, string tenantId, string employeeId, CancellationToken ct = default)
     {
+        // 20261230 결함 66 — 자정을 넘긴 근무는 다음 날 끝난 것으로 센다. 저장하기 전에 시각과 금액부터 본다.
+        var hours = OvertimeJournalHelper.Hours(req.StartTime, req.EndTime);
+        if (req.Amount < 0m)
+            throw new InvalidOperationException("수당 금액은 0보다 작을 수 없습니다.");
         await EnsureOpenAsync(ct);
         var id = Guid.NewGuid().ToString();
-        var hours = Math.Round((req.EndTime - req.StartTime).TotalHours, 1);
         await _db.ExecuteAsync(new CommandDefinition(
             """
-            INSERT INTO overtime (overtime_id, tenant_id, employee_id, work_date, start_time, end_time, hours, overtime_type, reason, status)
-            VALUES (@Id, @TenantId, @EmpId, @WorkDate, @Start, @End, @Hours, @Type, @Reason, 'pending')
+            INSERT INTO overtime (overtime_id, tenant_id, employee_id, work_date, start_time, end_time, hours, overtime_type, reason, status, amount)
+            VALUES (@Id, @TenantId, @EmpId, @WorkDate, @Start, @End, @Hours, @Type, @Reason, 'pending', @Amount)
             """,
             new { Id = id, TenantId = tenantId, EmpId = employeeId, req.WorkDate,
-                  Start = req.StartTime, End = req.EndTime, Hours = hours, Type = req.OvertimeType, req.Reason }, cancellationToken: ct));
+                  Start = req.StartTime, End = req.EndTime, Hours = hours, Type = req.OvertimeType, req.Reason, req.Amount }, cancellationToken: ct));
 
         // 작(2026-08-21) V2 — 사장님 결재: "결재로 일원화" / 오더 7번 "초과근무신청서 작성시 결재메뉴로".
         //
@@ -236,6 +240,7 @@ public class HrService : IHrService
         // ⚠️ amount 자리에 hours 를 넣는다. 연차가 LeaveDays 를 넣는 것과 같은 방식이다
         //    (LeaveRequestService.cs:120). 이 자리는 '금액' 이 아니라 '기준값' 으로 쓰인다 —
         //    고객이 결재설정에서 자동승인 기준을 시간으로 잡을 수 있다(예: 2시간 미만은 결재 불요).
+        //    20261230 결함 66 — 수당 금액은 여기에도 제목에도 넣지 않는다. 제목은 알림에 그대로 뜬다. 결재자는 상세에서 본다.
         //
         // ⚠️ 예외를 삼키지 않는다(헌법 #15). 결재 트리거가 실패해도 초과근무 신청 자체는
         //    이미 저장됐으므로 되돌리지 않는다 — 연차·보고서가 쓰는 방식과 같다.
@@ -291,6 +296,10 @@ public class HrService : IHrService
                 tx.Rollback();
                 return false;   // 없거나 이미 처리됨 — 결재 문서도 그대로 둔다
             }
+
+            // 20261230 결함 66 — 이번에 승인된 것만 장부에 적는다. 못 적으면 승인도 되돌아간다.
+            if (status == "approved")
+                await OvertimeJournalHelper.PostApprovedAsync(_db, tx, tenantId, overtimeId, actorEmployeeId, ct);
 
             tx.Commit();
             return true;

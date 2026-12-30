@@ -237,8 +237,8 @@ public sealed class PayrollController : ControllerBase
 
         try
         {
-            await _service.ConfirmSlipAsync(tenantId, Actor(), slipId, ct).ConfigureAwait(false);
-            return Ok(new { ok = true });
+            var notice = await _service.ConfirmSlipAsync(tenantId, Actor(), slipId, ct).ConfigureAwait(false);
+            return Ok(new { ok = true, message = notice });
         }
         catch (InvalidOperationException ex)
         {
@@ -257,9 +257,9 @@ public sealed class PayrollController : ControllerBase
 
         try
         {
-            await _service.MarkPaidAsync(tenantId, Actor(), slipId,
+            var notice = await _service.MarkPaidAsync(tenantId, Actor(), slipId,
                 body?.PayDate ?? DateTime.Today, ct).ConfigureAwait(false);
-            return Ok(new { ok = true });
+            return Ok(new { ok = true, message = notice });
         }
         catch (InvalidOperationException ex)
         {
@@ -350,6 +350,37 @@ public sealed class PayrollController : ControllerBase
         {
             return BadRequest(new { message = ex.Message });
         }
+    }
+
+    /// <summary>확정한 퇴직금 취소. 회계장부에 반대 기록이 남는다.</summary>
+    [HttpPost("severance/{severanceId}/cancel")]
+    [RequirePermission(Menu, "delete")]
+    public async Task<IActionResult> CancelSeverance(string severanceId, CancellationToken ct)
+    {
+        var tenantId = HttpContext.Items["TenantId"]?.ToString();
+        if (string.IsNullOrEmpty(tenantId)) return Forbid();
+
+        try
+        {
+            var notice = await _service.CancelSeveranceAsync(tenantId, Actor(), severanceId, ct)
+                .ConfigureAwait(false);
+            return Ok(new { ok = true, message = notice });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    /// <summary>퇴직금 창의 사원 고르기(퇴사자 포함). 전 직원 명단이라 <see cref="GetContext"/> 와 같은 권한 확인을 한다.</summary>
+    [HttpGet("severance/employees")]
+    [RequirePermission(Menu, "view")]
+    public async Task<IActionResult> GetSeveranceEmployees(CancellationToken ct)
+    {
+        var tenantId = HttpContext.Items["TenantId"]?.ToString();
+        if (string.IsNullOrEmpty(tenantId)) return Forbid();
+
+        return Ok(await _service.GetSeveranceEmployeesAsync(tenantId, ct).ConfigureAwait(false));
     }
 
     /// <summary>지급 방식·진행 단계 목록 — 화면이 고르게 한다.</summary>

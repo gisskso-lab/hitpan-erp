@@ -111,6 +111,9 @@ public class OvertimeDto
     public string OvertimeType { get; set; } = string.Empty;
     public string? Reason { get; set; }
     public string Status { get; set; } = string.Empty;
+
+    /// <summary>수당 금액. 0 = 적지 않음. null = 보는 사람에게 급여 조회 권한이 없어 서버가 비운 것(20261230 결함 66).</summary>
+    public decimal? Amount { get; set; }
 }
 
 public class CreateOvertimeRequest
@@ -120,6 +123,9 @@ public class CreateOvertimeRequest
     public TimeSpan EndTime { get; set; }
     public string OvertimeType { get; set; } = "weekday";
     public string? Reason { get; set; }
+
+    /// <summary>수당 금액. 사람이 적는다. 안 적으면 0이고 회계장부에 안 적힌다(20261230 결함 66).</summary>
+    public decimal Amount { get; set; }
 }
 
 // ── HR 경비신청 ──
