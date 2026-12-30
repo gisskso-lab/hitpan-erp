@@ -37,7 +37,7 @@ public sealed partial class ApprovalLinkDbTests
             await PressAsync(w.Boss, "approved");
             Assert.Empty(await MessagesAsync(db, w));
             await PressAsync(w.Owner, "approved");
-            Assert.Equal((w.Owner, "\"경비\" 가 승인되었습니다.\n클릭하시면 경비 결재와 연결됩니다.", "approval", approvalId), Assert.Single(await MessagesAsync(db, w)));
+            Assert.Equal((w.Owner, "\"경비\" 가 승인되었습니다.\n클릭하시면 경비 결재와 연결됩니다.", "approval_sent", approvalId), Assert.Single(await MessagesAsync(db, w)));
             return;
         }
         var (who, action, word) = kind switch { "reject1" => (w.Boss, "rejected", "반려"), "delegated" => (w.Boss, "approved", "승인"), _ => (w.Owner, "approved", "승인") };
@@ -75,7 +75,7 @@ public sealed partial class ApprovalLinkDbTests
             Assert.False(await PressAsync(w, id, approve), "이미 처리한 것을 또 처리했다.");
 
             var body = $"\"{name}\" 가 {(approve ? "승인" : "반려")}되었습니다.";
-            Assert.Equal(useApproval ? (w.Owner, $"{body}\n클릭하시면 {name} 결재와 연결됩니다.", "approval", approvalId) : (w.Owner, body, "", ""),
+            Assert.Equal(useApproval ? (w.Owner, $"{body}\n클릭하시면 {name} 결재와 연결됩니다.", "approval_sent", approvalId) : (w.Owner, body, "", ""),
                 Assert.Single(await MessagesAsync(db, w)));
         }
 

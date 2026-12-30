@@ -102,6 +102,9 @@ public sealed class WorkReportListDto
     /// <summary>반려 사유. 🔴 이걸 안 내려주면 반려된 사람이 이유를 모른다.</summary>
     public string? RejectReason { get; set; }
 
+    /// <summary>「결재중」인데 살아 있는 결재가 없는가(결함 27). 고쳐서 다시 올릴 수 있다.</summary>
+    public bool ApprovalMissing { get; set; }
+
     public string ReportTypeLabel => WorkReportTypes.DisplayName(ReportType);
     public string StatusLabel => WorkReportStatuses.DisplayName(Status);
 }
@@ -131,6 +134,9 @@ public sealed class WorkReportDetailDto
     public string? RejectReason { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
+
+    /// <summary>「결재중」인데 살아 있는 결재가 없는가(결함 27). 고쳐서 다시 올릴 수 있다.</summary>
+    public bool ApprovalMissing { get; set; }
 
     public string ReportTypeLabel => WorkReportTypes.DisplayName(ReportType);
     public string StatusLabel => WorkReportStatuses.DisplayName(Status);

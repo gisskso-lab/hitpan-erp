@@ -158,7 +158,7 @@ public sealed class AbsenceController : ControllerBase
         {
             await _service.ApproveAsync(tenantId, CurrentEmployeeId() ?? "unknown", absenceId, ct)
                 .ConfigureAwait(false);
-            await resultNotifier.NotifyAsync(tenantId, "absence", absenceId, CurrentEmployeeId(), approved: true, ct).ConfigureAwait(false);   // 결함 22
+            await resultNotifier.NotifyAsync(tenantId, "absence", absenceId, CurrentEmployeeId(), approved: true).ConfigureAwait(false);   // 결함 22
             return Ok(new { ok = true });
         }
         catch (InvalidOperationException ex)
@@ -180,7 +180,7 @@ public sealed class AbsenceController : ControllerBase
         {
             await _service.RejectAsync(tenantId, CurrentEmployeeId() ?? "unknown", absenceId, body?.Reason, ct)
                 .ConfigureAwait(false);
-            await resultNotifier.NotifyAsync(tenantId, "absence", absenceId, CurrentEmployeeId(), approved: false, ct).ConfigureAwait(false);   // 결함 22
+            await resultNotifier.NotifyAsync(tenantId, "absence", absenceId, CurrentEmployeeId(), approved: false).ConfigureAwait(false);   // 결함 22
             return Ok(new { ok = true });
         }
         catch (InvalidOperationException ex)

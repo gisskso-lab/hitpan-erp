@@ -68,7 +68,7 @@ public sealed partial class ApprovalLinkOrderTests
         Assert.DoesNotContain(approval.Writes, w => w.Sql.Contains("journal", StringComparison.Ordinal));
 
         var rejected = new ScriptDb(doc);
-        await new FinanceService(rejected, Mock.Of<IAuditService>(), Mock.Of<INotificationService>()).ApproveExpenseAsync("R", "T", "rejected");
+        await new FinanceService(rejected, Mock.Of<IAuditService>(), Mock.Of<INotificationService>()).ApproveExpenseAsync("R", "T", "rejected", reason: "금액이 다릅니다");
         Assert.Equal(1, rejected.Commits);
     }
 }

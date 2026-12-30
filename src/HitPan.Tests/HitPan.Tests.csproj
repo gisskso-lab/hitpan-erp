@@ -225,6 +225,8 @@
     <Compile Include="..\HitPan.Web\Models\AttendanceClosingModels.cs" Link="Linked\AttendanceClosingModels.cs" />
     <!-- 20261229 결함 64 · 67 — 급여 화면의 단추가 언제 보이는지 실제로 불러 잰다(순수 C#). -->
     <Compile Include="..\HitPan.Web\Models\AbsenceModels.cs" Link="Linked\AbsenceModels.cs" />
+    <Compile Include="..\HitPan.Web\Services\AbsenceService.cs" Link="Linked\WebAbsenceService.cs" />
+    <Compile Include="..\HitPan.Web\Models\WorkReportModels.cs" Link="Linked\WorkReportModels.cs" />
     <Compile Include="..\HitPan.Web\Models\PayrollModels.cs" Link="Linked\PayrollModels.cs" />
     <!-- 결함 88 (12-29) — 재고현황 화면이 유형마다 보이는 칸을 실제로 불러 잰다(순수 C# · StockStatusGateTests). -->
     <!-- 20261229 결함 48 · 52 — 「이미 적힌 돈」 후보 읽기와 계정과목 거절 까닭을 실제로 불러 잰다(순수 C# · CashbookScreenGateTests). -->

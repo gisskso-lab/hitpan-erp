@@ -39,6 +39,9 @@ public class ApprovalLineDto
     public string? DelegateName { get; set; }
     public DateTime? DelegateStart { get; set; }
     public DateTime? DelegateEnd { get; set; }
+
+    /// <summary>오늘이 위임 기간 안인가. 결재 권한 확인과 같은 조건이다.</summary>
+    public bool DelegateActive { get; set; }
 }
 
 /// <summary>결재 라인 저장 요청 (문서유형별 일괄 저장)</summary>

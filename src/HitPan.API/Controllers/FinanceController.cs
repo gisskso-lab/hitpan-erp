@@ -118,7 +118,7 @@ public class FinanceController : ControllerBase
         if (string.IsNullOrEmpty(tid)) return Forbid();
         var actor = HttpContext.Items["EmployeeId"]?.ToString();
         await _svc.ApproveExpenseAsync(id, tid, req.Action, ct, actor, HttpContext.Items["UserName"]?.ToString(), req.Reason);
-        await resultNotifier.NotifyAsync(tid, "expense", id, actor, approved: req.Action == "approved", ct);   // 결함 22
+        await resultNotifier.NotifyAsync(tid, "expense", id, actor, approved: req.Action == "approved");   // 결함 22
         return Ok(new { message = req.Action == "approved" ? "승인됨" : "반려됨" });
     }
 

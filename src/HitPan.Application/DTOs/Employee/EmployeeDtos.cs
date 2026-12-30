@@ -251,9 +251,26 @@ public sealed class EmployeeResignPrecheckDto
     /// <summary>이 사원이 올린 진행 중(pending) 결재 건수.</summary>
     public int PendingRequestCount { get; set; }
 
+    /// <summary>이 사원이 결재자로 든 종류의 진행 중 결재 건수(결함 24). 퇴사하면 회수된다.</summary>
+    public int PendingToApproveCount { get; set; }
+
+    /// <summary>이 사원이 빠진 뒤의 결재선(결함 24). 결재자로 든 종류만 싣는다.</summary>
+    public List<ResignApprovalLineDto> ApprovalLines { get; set; } = new();
+
     /// <summary>로그인 계정 보유 여부. 있으면 퇴사 처리 시 함께 차단된다.</summary>
     public bool HasUserAccount { get; set; }
 
     /// <summary>알릴 것이 있는가.</summary>
     public bool HasWarning => ApprovalLineCount > 0 || PendingRequestCount > 0;
+}
+
+/// <summary>결재자가 퇴사한 뒤 결재선 하나의 모습(결함 24).</summary>
+public sealed class ResignApprovalLineDto
+{
+    public string DocTypeLabel { get; set; } = string.Empty;
+
+    /// <summary>남은 줄의 마지막 결재자. 남은 사람이 없으면 null.</summary>
+    public string? FinalApproverName { get; set; }
+
+    public bool FinalIsOwner { get; set; }
 }
