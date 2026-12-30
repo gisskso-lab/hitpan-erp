@@ -119,6 +119,26 @@ public sealed partial class LeaveAttendanceContractDbGateTests : IClassFixture<L
         Assert.Equal(0, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM leave_requests WHERE tenant_id = @T", new { a.T }));
     }
 
+    [Theory(DisplayName = "연차 신청 — 한 번에 99일까지 되고, 100일과 거꾸로 된 날짜는 화면과 같은 글로 거절하며 신청을 안 남긴다")]
+    [InlineData(99.0, "2026-12-01", "2027-06-01", true)]
+    [InlineData(100.0, "2026-12-01", "2027-06-01", false)]
+    [InlineData(1.0, "2026-12-01", "2026-12-01", true)]
+    [InlineData(1.0, "2026-12-02", "2026-12-01", false)]
+    public async Task 서버가_일수와_날짜를_확인(double days, string start, string end, bool ok)
+    {
+        await using var db = await OpenAsync(nameof(서버가_일수와_날짜를_확인));
+        if (db is null) return;
+        var a = await NewCompanyAsync(db, "가나상사");
+        var request = Request(a, (decimal)days);
+        (request.StartDate, request.EndDate) = (DateTime.Parse(start), DateTime.Parse(end));
+
+        var ex = await Record.ExceptionAsync(() => Leave(db).CreateAsync(a.T, request));
+        Assert.Equal(HitPan.Web.Helpers.LeaveRule.Problem(request.StartDate, request.EndDate, request.LeaveDays), ex?.Message);
+        Assert.Equal(ok, ex is null);
+        Assert.Equal(ok ? (decimal?)days : null,
+            await db.ExecuteScalarAsync<decimal?>("SELECT leave_days FROM leave_requests WHERE tenant_id = @T", new { a.T }));
+    }
+
     [Fact(DisplayName = "결함 74 옛 반차 기록은 그대로 읽힌다")]
     public async Task 옛_반차기록은_그대로_읽힌다()
     {

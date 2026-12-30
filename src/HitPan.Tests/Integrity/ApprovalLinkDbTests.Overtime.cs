@@ -102,7 +102,7 @@ public sealed partial class ApprovalLinkDbTests
             var approval = await ApprovalIdAsync(db, w, "overtime", id);
             await ProcessAsync(db, w, approval, w.Boss, "approved");
             var results = await Task.WhenAll(
-                Task.Run(() => Record.ExceptionAsync(() => new HrService(db).ApproveOvertimeAsync(id, w.T, "approved", default, w.Boss, "부장"))),
+                Task.Run(() => Record.ExceptionAsync(() => new HrService(db).ApproveOvertimeAsync(id, w.T, "approved", default, w.Owner, "대표"))),
                 Task.Run(() => Record.ExceptionAsync(() => ProcessAsync(other, w, approval, w.Owner, "approved"))));
             Assert.All(results.Where(r => r is not null), r => Assert.IsType<InvalidOperationException>(r));
             Assert.Equal(("approved", "approved", round),

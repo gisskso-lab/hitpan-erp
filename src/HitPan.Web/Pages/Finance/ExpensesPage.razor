@@ -96,7 +96,7 @@
                 {
                     <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@(context.InApproval ? "결재 중" : "대기")</MudChip>
                 }
-                else if (context.ShowInApproval(_isOwner))
+                else if (context.ShowInApproval(context.CanProcess))
                 {
                     @* 결재 순서 — 결재가 진행 중이면 결재관리에서 결재선대로 처리한다. 대표에게는 단추를 그대로 보인다. *@
                     <MudTooltip Text="결재관리에서 결재선대로 처리합니다">
@@ -138,12 +138,10 @@
 
     // 결함 15 — 등록 · 승인 · 반려 단추를 그릴지(「회계」 등록 · 수정). 못 읽으면 감춘다.
     private MenuActionsModel _actions = new();
-    private bool _isOwner;
 
     protected override async Task OnInitializedAsync()
     {
         _actions = await new AccountLinkApi(Http, LinkLog).GetMenuActionsAsync(AuthState, "ACCOUNTING");
-        _isOwner = HitPan.Web.Helpers.AccountTypeHelper.IsTenantAdmin((await AuthState.GetAuthenticationStateAsync()).User);
         _items = await FinSvc.GetExpensesAsync();
     }
 

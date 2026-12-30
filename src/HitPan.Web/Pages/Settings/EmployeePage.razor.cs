@@ -179,6 +179,7 @@ public partial class EmployeePage : ComponentBase
     // 20261230 결함 73 — 「휴가 현황」 카드는 고른 사원의 총 · 사용 · 남은 연차. 고른 사원이 없으면 「-」.
     private EmployeeListItemModel? SelectedLeaveRow => _employees.FirstOrDefault(e => e.EmployeeId == _selectedEmployeeId);
     private string? _selectedPendingLeaveId;
+    private LeaveRequestModel? SelectedPendingLeave => _leaveRequests.FirstOrDefault(x => x.RequestId == _selectedPendingLeaveId);
 
     /// <summary>
     /// 흐름 연결 (사장님 오더 2026-08-10, 20260810작4).
@@ -564,10 +565,10 @@ public partial class EmployeePage : ComponentBase
             return;
         }
 
-        var ok = await LeaveSvc.ApproveAsync(_selectedPendingLeaveId).ConfigureAwait(false);
+        var (ok, why) = await LeaveSvc.ApproveAsync(_selectedPendingLeaveId).ConfigureAwait(false);
         if (!ok)
         {
-            Snackbar.Add("승인 처리 실패.", Severity.Error);
+            Snackbar.Add(why ?? "승인 처리 실패.", Severity.Error);
             return;
         }
 
@@ -587,10 +588,10 @@ public partial class EmployeePage : ComponentBase
             return;
         }
 
-        var ok = await LeaveSvc.RejectAsync(_selectedPendingLeaveId, "관리자 반려").ConfigureAwait(false);
+        var (ok, why) = await LeaveSvc.RejectAsync(_selectedPendingLeaveId, "관리자 반려").ConfigureAwait(false);
         if (!ok)
         {
-            Snackbar.Add("반려 처리 실패.", Severity.Error);
+            Snackbar.Add(why ?? "반려 처리 실패.", Severity.Error);
             return;
         }
 

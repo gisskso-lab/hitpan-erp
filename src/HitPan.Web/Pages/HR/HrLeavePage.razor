@@ -215,14 +215,24 @@ else
                 @* 결함 15 — 승인 · 반려는 서버가 대표만 받는다. 다른 분에게는 단추를 그리지 않는다. *@
                 @if (context.Status == "pending" && _isOwner)
                 {
-                    <MudTooltip Text="승인">
-                        <MudIconButton Icon="@Icons.Material.Filled.Check" Color="Color.Success" Size="Size.Small"
-                                       OnClick="@(() => ConfirmApprove(context))" />
-                    </MudTooltip>
-                    <MudTooltip Text="반려">
-                        <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Error" Size="Size.Small"
-                                       OnClick="@(() => OpenRejectDialog(context))" />
-                    </MudTooltip>
+                    @* 결재 순서 — 결재가 진행 중이면 결재관리에서 결재선대로 처리한다. *@
+                    if (context.ShowInApproval)
+                    {
+                        <MudTooltip Text="결재관리에서 결재선대로 처리합니다">
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Info">결재 중</MudChip>
+                        </MudTooltip>
+                    }
+                    else
+                    {
+                        <MudTooltip Text="승인">
+                            <MudIconButton Icon="@Icons.Material.Filled.Check" Color="Color.Success" Size="Size.Small"
+                                           OnClick="@(() => ConfirmApprove(context))" />
+                        </MudTooltip>
+                        <MudTooltip Text="반려">
+                            <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Error" Size="Size.Small"
+                                           OnClick="@(() => OpenRejectDialog(context))" />
+                        </MudTooltip>
+                    }
                 }
                 else
                 {
@@ -625,7 +635,7 @@ else
 
         if (confirmed == true)
         {
-            var success = await LeaveService.ApproveAsync(item.RequestId);
+            var (success, why) = await LeaveService.ApproveAsync(item.RequestId);
             if (success)
             {
                 Snackbar.Add("승인되었습니다.", Severity.Success);
@@ -634,7 +644,7 @@ else
             }
             else
             {
-                Snackbar.Add("승인 처리에 실패했습니다.", Severity.Error);
+                Snackbar.Add(why ?? "승인 처리에 실패했습니다.", Severity.Error);
             }
         }
     }

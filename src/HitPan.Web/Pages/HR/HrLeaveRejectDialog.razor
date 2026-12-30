@@ -1,5 +1,6 @@
 @namespace HitPan.Web.Pages.HrUi
 @inject HitPan.Web.Services.LeaveRequestService LeaveService
+@inject ISnackbar Snackbar
 
 <MudDialog>
     <DialogContent>
@@ -38,7 +39,7 @@
         _submitting = true;
         StateHasChanged();
 
-        var success = await LeaveService.RejectAsync(RequestId, _reason);
+        var (success, why) = await LeaveService.RejectAsync(RequestId, _reason);
 
         _submitting = false;
 
@@ -48,6 +49,7 @@
         }
         else
         {
+            Snackbar.Add(why ?? "반려하지 못했습니다.", Severity.Error);
             MudDialog.Cancel();
         }
     }

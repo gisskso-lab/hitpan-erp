@@ -40,7 +40,7 @@ public sealed class AbsenceController : ControllerBase
         // 🔴 일반 직원이 employeeId 를 바꿔 보내도 본인 것만 나가게 **서버가 덮는다.**
         var scoped = IsAdmin() ? employeeId : CurrentEmployeeId();
 
-        var list = await _service.GetListAsync(tenantId, scoped, status, from, to, ct).ConfigureAwait(false);
+        var list = await _service.GetListAsync(tenantId, scoped, status, from, to, ct, CurrentEmployeeId()).ConfigureAwait(false);
         return Ok(list);
     }
 

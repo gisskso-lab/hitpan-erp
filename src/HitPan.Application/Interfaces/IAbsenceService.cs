@@ -15,7 +15,7 @@ public interface IAbsenceService
 {
     /// <summary>휴직 목록. 관리자는 전원, 일반 직원은 본인 것만.</summary>
     Task<List<AbsenceDto>> GetListAsync(string tenantId, string? employeeId, string? status,
-        DateTime? from, DateTime? to, CancellationToken ct = default);
+        DateTime? from, DateTime? to, CancellationToken ct = default, string? viewerEmployeeId = null);
 
     /// <summary>휴직 한 건.</summary>
     Task<AbsenceDto?> GetAsync(string tenantId, string absenceId, CancellationToken ct = default);
