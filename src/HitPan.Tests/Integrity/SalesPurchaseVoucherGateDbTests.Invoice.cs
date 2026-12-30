@@ -188,6 +188,30 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         Assert.Equal(new DateTime(2026, 12, 30), (await w.Tax.ListAsync(w.T, null, null, null)).Single(r => r.InvoiceId == note.InvoiceId).WrittenDate);
     }
 
+    [Theory(DisplayName = "결함 44 발행이력 — 비고와 원 계산서 번호가 오고, 국세청에 보낸 계산서만 「보냄」으로 와서 서버의 취소 거절과 같음")]
+    [InlineData("etax_status = 'issued'")]
+    [InlineData("etax_issued_at = NOW(6)")]
+    [InlineData("etax_confirmed_at = NOW(6)")]
+    [InlineData("hometax_approval_no = 'A1'")]
+    public async Task InvoiceList_RemarkOriginalAndSent(string sent)
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(InvoiceList_RemarkOriginalAndSent));
+        if (w is null) return;
+        var (delivery, ret) = await w.ReturnedAsync(20m, 18m);
+        var original = await w.IssueInvoiceAsync(delivery);
+        var note = await w.IssueCreditNoteAsync(ret);
+        await w.Db.ExecuteAsync($"UPDATE tax_invoices SET {sent} WHERE invoice_id = @Id", new { Id = original.InvoiceId });
+
+        var rows = await w.Tax.ListAsync(w.T, null, null, null);
+        var first = rows.Single(r => r.InvoiceId == original.InvoiceId);
+        Assert.Equal((2000m, 200m, null, null, 1), (first.AmountTotal, first.VatTotal, first.Remark, first.OriginalInvoiceNo, first.Sent));
+        var minus = rows.Single(r => r.InvoiceId == note.InvoiceId);
+        Assert.Equal((-1800m, -180m, $"반품전표 : {note.ReturnNo}", original.InvoiceNo, 0), (minus.AmountTotal, minus.VatTotal, minus.Remark, minus.OriginalInvoiceNo, minus.Sent));
+
+        await w.RefusedAsync(() => w.CancelInvoiceAsync(original.InvoiceId));
+        await w.CancelInvoiceAsync(note.InvoiceId);
+    }
+
     private sealed partial class World
     {
         public static (string Sql, object Arg) HoldDelivery(string delivery)

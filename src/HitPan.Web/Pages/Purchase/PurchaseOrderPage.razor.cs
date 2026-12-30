@@ -352,7 +352,8 @@ public partial class PurchaseOrderPage : ComponentBase
         catch (Exception ex)
         {
             // 네트워크·직렬화 오류도 동일 — 저장 실패를 위장하지 않는다. dirty 유지로 입력 보존.
-            Snackbar.Add($"발주서 저장 실패: {ex.Message}. 저장되지 않았습니다. 다시 시도해주세요.", Severity.Error);
+            LinkLog.LogWarning(ex, "발주서 저장의 답을 받지 못했습니다");
+            Snackbar.Add(_isNew ? ApiErrorText.NewSaveUnknownText : ApiErrorText.SaveConnectionText, Severity.Error);
         }
     }
 
@@ -436,7 +437,8 @@ public partial class PurchaseOrderPage : ComponentBase
             }
             catch (Exception ex)
             {
-                Snackbar.Add($"삭제 중 오류: {ex.Message}", Severity.Error);
+                LinkLog.LogWarning(ex, "발주서 삭제의 답을 받지 못했습니다");
+                Snackbar.Add(ApiErrorText.DeleteUnknownText, Severity.Error);
                 return;
             }
         }
@@ -500,7 +502,8 @@ public partial class PurchaseOrderPage : ComponentBase
         }
         catch (Exception ex)
         {
-            Snackbar.Add($"매입전환 중 오류: {ex.Message}", Severity.Error);
+            LinkLog.LogWarning(ex, "매입전환 처리 중 오류");
+            Snackbar.Add(ApiErrorText.ConvertUnknownText, Severity.Error);
         }
     }
 
