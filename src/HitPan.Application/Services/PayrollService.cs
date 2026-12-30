@@ -1138,8 +1138,9 @@ public sealed class PayrollService : IPayrollService
         // 실지급액만 서버가 뺀다(빼기 하나까지 사람에게 시키면 오타가 난다).
         var net = request.SeveranceAmount - request.TaxAmount;
 
-        var payType = SeverancePayTypeLabels.All.ContainsKey(request.PayType ?? "")
-            ? request.PayType! : "direct";
+        // 빈 값은 자사관리로 본다. 모르는 값은 뭉개지 않고 멈춘다 — 장부에 적을지가 갈리는 값이다.
+        var payType = string.IsNullOrWhiteSpace(request.PayType) ? SeverancePayTypeLabels.Company
+            : SeverancePayTypeLabels.Normalize(request.PayType) ?? throw new InvalidOperationException(SeverancePayTypeUnknown);
 
         var isNew = string.IsNullOrWhiteSpace(request.SeveranceId);
         var id = isNew ? Guid.NewGuid().ToString() : request.SeveranceId!;
@@ -1231,6 +1232,7 @@ public sealed class PayrollService : IPayrollService
     }
 
     private const string SeveranceTaxTooBig = "공제액이 퇴직금보다 큽니다. 금액을 확인해 주세요.";
+    private const string SeverancePayTypeUnknown = "퇴직금의 지급 방식을 알 수 없습니다. 「자사관리」와 「운용기관관리」 가운데 하나를 골라 저장해 주세요.";
     private const string SeveranceNotDraft = "확정할 수 없습니다. 이미 확정됐거나 없는 건입니다.";
     private const string SeveranceNotConfirmed = "취소할 수 없습니다. 확정한 퇴직금만 취소할 수 있습니다.";
 
@@ -1242,13 +1244,14 @@ public sealed class PayrollService : IPayrollService
         public decimal Amount { get; set; }
         public decimal Tax { get; set; }
         public DateTime? PayDate { get; set; }
+        public string PayType { get; set; } = "";
     }
 
     /// <summary>확정 · 취소의 첫 문장. 먼저 온 사람이 끝날 때까지 기다렸다가 끝난 뒤의 상태를 읽는다.</summary>
     private Task<LockedSeverance?> LockSeveranceAsync(IDbTransaction tx, string tenantId, string severanceId, CancellationToken ct)
         => _db.QueryFirstOrDefaultAsync<LockedSeverance>(new CommandDefinition(
             """
-            SELECT status AS Status, employee_id AS EmployeeId, severance_amount AS Amount, tax_amount AS Tax, pay_date AS PayDate
+            SELECT status AS Status, employee_id AS EmployeeId, severance_amount AS Amount, tax_amount AS Tax, pay_date AS PayDate, pay_type AS PayType
               FROM severance_payments WHERE tenant_id = @TenantId AND severance_id = @Id FOR UPDATE
             """,
             new { TenantId = tenantId, Id = severanceId }, transaction: tx, cancellationToken: ct));
@@ -1272,7 +1275,10 @@ public sealed class PayrollService : IPayrollService
                 $"계정과목 {code}번이 「{name}」이고 비용 계정이 아니라서 확정하지 않았습니다. 퇴직금은 {code}번 비용 계정에 적습니다. 고객지원에 알려 주세요.");
     }
 
-    /// <summary>퇴직금 확정. 상태와 회계장부를 한 거래로 묶는다(20261230 결함 65).</summary>
+    /// <summary>
+    /// 퇴직금 확정. 상태와 회계장부를 한 거래로 묶는다(20261230 결함 65).
+    /// 운용기관관리는 회사 돈이 안 나가므로 상태만 바꾼다. 장부에 쓰는 계정 · 지급일 · 마감도 보지 않는다.
+    /// </summary>
     public async Task ConfirmSeveranceAsync(string tenantId, string actorId, string severanceId,
         CancellationToken ct = default)
     {
@@ -1285,14 +1291,19 @@ public sealed class PayrollService : IPayrollService
                 var row = await LockSeveranceAsync(tx, tenantId, severanceId, ct).ConfigureAwait(false);
                 if (row?.Status != "draft")
                     throw new InvalidOperationException(SeveranceNotDraft);
-                if (row.PayDate is not { } payDate)
+                var companyPaid = SeverancePayTypeLabels.IsCompanyPaid(row.PayType)
+                    ?? throw new InvalidOperationException(SeverancePayTypeUnknown);
+                if (companyPaid && row.PayDate is null)
                     throw new InvalidOperationException("지급일을 넣은 뒤 확정해 주세요. 그 날짜로 회계장부에 적습니다.");
                 if (row.Tax > row.Amount)
                     throw new InvalidOperationException(SeveranceTaxTooBig);
 
-                await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tx, tenantId, payDate, ct).ConfigureAwait(false);
-                if (row.Amount != 0m)
-                    await EnsureSeveranceAccountAsync(tx, tenantId, ct).ConfigureAwait(false);
+                if (companyPaid)
+                {
+                    await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tx, tenantId, row.PayDate!.Value, ct).ConfigureAwait(false);
+                    if (row.Amount != 0m)
+                        await EnsureSeveranceAccountAsync(tx, tenantId, ct).ConfigureAwait(false);
+                }
 
                 var affected = await _db.ExecuteAsync(new CommandDefinition(
                     """
@@ -1307,11 +1318,14 @@ public sealed class PayrollService : IPayrollService
                 if (affected == 0)
                     throw new InvalidOperationException(SeveranceNotDraft);
 
-                var name = await _db.QueryFirstOrDefaultAsync<string?>(new CommandDefinition(
-                    "SELECT emp_name FROM employees WHERE tenant_id = @TenantId AND employee_id = @EmpId",
-                    new { TenantId = tenantId, EmpId = row.EmployeeId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
-                await AutoJournalHelper.RecordSeveranceAsync(
-                    _db, tx, tenantId, severanceId, payDate.Date, row.Amount, row.Tax, actorId, name, ct).ConfigureAwait(false);
+                if (companyPaid)
+                {
+                    var name = await _db.QueryFirstOrDefaultAsync<string?>(new CommandDefinition(
+                        "SELECT emp_name FROM employees WHERE tenant_id = @TenantId AND employee_id = @EmpId",
+                        new { TenantId = tenantId, EmpId = row.EmployeeId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+                    await AutoJournalHelper.RecordSeveranceAsync(
+                        _db, tx, tenantId, severanceId, row.PayDate!.Value.Date, row.Amount, row.Tax, actorId, name, ct).ConfigureAwait(false);
+                }
                 tx.Commit();
             }
             catch
@@ -1346,10 +1360,12 @@ public sealed class PayrollService : IPayrollService
                     throw new InvalidOperationException(SeveranceNotConfirmed);
 
                 // 되돌리는 기록은 원래 기록과 같은 날짜로 적는다. 그 달이 마감됐으면 여기서 멈춘다.
-                var postedOn = await _db.QueryFirstOrDefaultAsync<DateTime?>(new CommandDefinition(
+                var entryDate = await _db.QueryFirstOrDefaultAsync<DateTime?>(new CommandDefinition(
                     "SELECT entry_date FROM journal_entries WHERE tenant_id = @TenantId AND source_type = 'severance' AND source_id = @Id",
-                    new { TenantId = tenantId, Id = severanceId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false)
-                    ?? row.PayDate;
+                    new { TenantId = tenantId, Id = severanceId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+                // 장부를 건드리는지는 방식이 아니라 기록이 있는지로 가른다. 운용기관관리인데 옛날에 적힌 것도 되돌려야 한다.
+                var recordOnly = entryDate is null && SeverancePayTypeLabels.IsCompanyPaid(row.PayType) == false;
+                var postedOn = recordOnly ? null : entryDate ?? row.PayDate;
                 if (postedOn is { } day)
                     await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tx, tenantId, day, ct).ConfigureAwait(false);
 
@@ -1362,7 +1378,7 @@ public sealed class PayrollService : IPayrollService
                 if (affected == 0)
                     throw new InvalidOperationException(SeveranceNotConfirmed);
 
-                var reversed = await AutoJournalHelper.RecordSeveranceCancelAsync(
+                ReverseResult? reversed = recordOnly ? null : await AutoJournalHelper.RecordSeveranceCancelAsync(
                     _db, tx, tenantId, severanceId, postedOn ?? DateTime.Today, actorId, ct).ConfigureAwait(false);
                 if (reversed == ReverseResult.AlreadyReversed)
                     throw new InvalidOperationException(SeveranceNotConfirmed);

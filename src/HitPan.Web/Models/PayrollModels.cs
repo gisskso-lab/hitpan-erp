@@ -189,6 +189,23 @@ public sealed class SeverancePaymentModel
 
     /// <summary>확정한 것만 취소한다. 취소한 건은 보기만 한다(20261230 결함 65).</summary>
     public bool CanCancel => Status is "confirmed";
+
+    /// <summary>운용기관이 준 돈인가. 확정해도 회계장부에 적지 않는다.</summary>
+    public bool IsFundPaid => SeverancePayTypeLabels.IsCompanyPaid(PayType) == false;
+
+    /// <summary>확정하기 전에 묻는 글. 지급일이 있어야 확정하는 것은 회사가 낸 돈뿐이다.</summary>
+    public string ConfirmQuestion
+        => $"{EmployeeName} 님의 퇴직금 {SeveranceAmount:#,0}원(실지급 {NetAmount:#,0}원)을 확정합니까? "
+           + (IsFundPaid ? "운용기관관리라서 기록만 하고 회계장부에는 적지 않습니다. "
+               : SeveranceAmount == 0m ? "0원이라 회계장부에는 적지 않습니다. "
+               : $"{PayDate:yyyy-MM-dd} 날짜로 회계장부에 기록됩니다. ")
+           + "확정하면 고칠 수 없습니다.";
+
+    /// <summary>확정을 취소하기 전에 묻는 글. 앞서 장부에 적힌 운용기관관리 건도 있어 반대 기록을 함께 알린다.</summary>
+    public string CancelQuestion
+        => (IsFundPaid ? $"{EmployeeName} 님의 퇴직금 확정을 취소합니다. 회계장부에 적힌 기록이 있으면 반대 기록이 남습니다. "
+               : $"{EmployeeName} 님의 퇴직금 확정을 취소하면 회계장부에 반대 기록이 남습니다. ")
+           + "다시 낼 때는 [퇴직금 등록] 으로 새로 만듭니다. 취소합니까?";
 }
 
 /// <summary>퇴직금 창에서 고르는 사원(퇴사자 포함). 서버 <c>SeveranceEmployeeDto</c> 와 짝(#12).</summary>
@@ -261,21 +278,45 @@ public static class PayrollLineTypeLabels
         => string.IsNullOrWhiteSpace(code) ? "" : (Map.TryGetValue(code, out var v) ? v : code);
 }
 
-/// <summary>퇴직금 지급 방식 이름표. ⚠️ Application 쪽과 같아야 한다.</summary>
+/// <summary>퇴직금 지급 방식 두 가지. ⚠️ Application 쪽과 같아야 한다.</summary>
 public static class SeverancePayTypeLabels
 {
+    /// <summary>자사관리 — 회사 통장에서 나간 돈(IRP 계좌로 보낸 것 포함). 확정하면 회계장부에 적는다.</summary>
+    public const string Company = "direct";
+
+    /// <summary>운용기관관리 — 퇴직연금 운용기관이 준 돈. 기록만 하고 회계장부에 적지 않는다.</summary>
+    public const string Fund = "fund";
+
+    /// <summary>고를 수 있는 둘.</summary>
     private static readonly Dictionary<string, string> Map = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["direct"] = "회사 직접지급",
-        ["db"] = "퇴직연금 DB형",
-        ["dc"] = "퇴직연금 DC형",
-        ["irp"] = "IRP 계좌",
+        ["direct"] = "자사관리",
+        ["fund"] = "운용기관관리",
+    };
+
+    /// <summary>옛 값이 지금의 어느 방식인가. 저장된 옛 값은 고치지 않고 읽을 때만 잇는다.</summary>
+    private static readonly Dictionary<string, string> Old = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["irp"] = Company,
+        ["db"] = Fund,
+        ["dc"] = Fund,
     };
 
     public static IReadOnlyDictionary<string, string> All => Map;
 
+    /// <summary>지금의 두 값 가운데 하나로 바꾼다. 모르는 값 · 빈 값이면 null.</summary>
+    public static string? Normalize(string? code)
+        => string.IsNullOrWhiteSpace(code) ? null
+            : Old.TryGetValue(code, out var now) ? now
+            : string.Equals(code, Fund, StringComparison.OrdinalIgnoreCase) ? Fund
+            : string.Equals(code, Company, StringComparison.OrdinalIgnoreCase) ? Company : null;
+
+    /// <summary>회사가 낸 돈인가(= 회계장부에 적는가). 모르는 값 · 빈 값이면 null 이고, 어느 쪽으로도 보지 않는다.</summary>
+    public static bool? IsCompanyPaid(string? code) => Normalize(code) switch { Company => true, Fund => false, _ => null };
+
+    /// <summary>모르는 값은 그대로 돌려준다 — 뭉개면 잘못된 값이 정상으로 보인다.</summary>
     public static string Of(string? code)
-        => string.IsNullOrWhiteSpace(code) ? "" : (Map.TryGetValue(code, out var v) ? v : code);
+        => string.IsNullOrWhiteSpace(code) ? "" : (Map.TryGetValue(Normalize(code) ?? code, out var v) ? v : code);
 }
 
 // ══════════════════════════════════════════════════════════════════════

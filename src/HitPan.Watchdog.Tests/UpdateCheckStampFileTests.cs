@@ -25,6 +25,7 @@ namespace HitPan.Watchdog.Tests;
 ///   개발 PC 정상작동은 검증이 아니다(사장님 2026-07-06) — C·D 는 **파일 조작 판정**이라
 ///   환경 의존이 없어 여기서 확정할 수 있는 범위다.
 /// </summary>
+[Collection(UpdateCheckStampCollection.Name)]
 public class UpdateCheckStampFileTests : IDisposable
 {
     private readonly UpdateCheckStampFile _sut = new(NullLogger<UpdateCheckStampFile>.Instance);
@@ -179,4 +180,14 @@ public class UpdateCheckStampFileTests : IDisposable
         Assert.NotNull(read);
         Assert.True(Math.Abs((read!.Value - past).TotalSeconds) < 1);
     }
+}
+
+/// <summary>
+/// 「마지막 확인 시각」 파일(<c>update-check.stamp</c>) 하나를 함께 쓰는 시험들을 차례로 돌린다.
+/// 워치독을 실제로 돌리는 시험이 같은 때에 지금 시각을 적으면 여기서 적은 시각이 덮여 깜빡인다(병렬 기본값).
+/// </summary>
+[CollectionDefinition(Name)]
+public sealed class UpdateCheckStampCollection
+{
+    public const string Name = "UpdateCheckStamp";
 }

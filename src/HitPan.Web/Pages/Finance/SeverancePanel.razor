@@ -8,6 +8,7 @@
 @* 20261230 결함 65 — 급여 관리의 「퇴직금」 탭.
    평균임금 · 퇴직금 · 세금은 시스템이 셈하지 않는다. 비워 두고 사람이 적는다.
    제안하는 것은 입사일 · 퇴사일 · 근속일수뿐이고 모두 고칠 수 있다.
+   지급 방식은 둘이다. 자사관리만 확정할 때 회계장부에 적힌다.
    볼 수 있는 범위와 단추를 누를 수 있는지는 서버가 정한다. *@
 
 <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap" class="mb-3">
@@ -168,15 +169,19 @@ else
                     }
                 </MudSelect>
                 <MudDatePicker Label="지급일" @bind-Date="_payDate" Variant="Variant.Outlined" Margin="Margin.Dense"
-                               DateFormat="yyyy-MM-dd" HelperText="확정하면 이 날짜로 회계장부에 적힙니다." />
+                               DateFormat="yyyy-MM-dd" HelperText="@(FundPicked ? "비워 두어도 됩니다." : "확정하면 이 날짜로 회계장부에 적힙니다.")" />
             </div>
 
-            @if (_edit.PayType != "direct")
-            {
-                <MudAlert Severity="Severity.Info" Dense="true">
-                    연금기관이 내는 돈이 아니라, 회사가 이번에 실제로 낸 돈만 적으세요.
-                </MudAlert>
-            }
+            <MudAlert Severity="Severity.Info" Dense="true">
+                @if (FundPicked)
+                {
+                    <text>운용기관관리 — 퇴직연금 운용기관이 준 돈입니다. 기록만 하고 회계장부에는 적지 않습니다. 적립금이 모자라 회사가 보탠 돈은 「자사관리」로 한 건 더 등록해 주세요.</text>
+                }
+                else
+                {
+                    <text>자사관리 — 회사 통장에서 나간 돈입니다(IRP 계좌로 보낸 것 포함). 확정하면 회계장부에 저절로 적힙니다.</text>
+                }
+            </MudAlert>
 
             <MudTextField T="string" Label="산정 근거" @bind-Value="_edit.CalcBasis" MaxLength="500" Lines="2"
                           Variant="Variant.Outlined" Margin="Margin.Dense" Placeholder="어떻게 셈한 금액인지 적어 두면 나중에 설명하기 쉽습니다." />
@@ -211,6 +216,8 @@ else
     private decimal? _tax;
 
     private readonly DialogOptions _dialogOptions = new() { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseOnEscapeKey = true };
+
+    private bool FundPicked => SeverancePayTypeLabels.IsCompanyPaid(_edit.PayType) == false;
 
     private SeveranceEmployeeModel? Selected => _employees.FirstOrDefault(e => e.EmployeeId == _edit.EmployeeId);
 
@@ -249,7 +256,7 @@ else
                 SeveranceId = row.SeveranceId,
                 EmployeeId = row.EmployeeId,
                 ServiceDays = row.ServiceDays,
-                PayType = row.PayType,
+                PayType = SeverancePayTypeLabels.Normalize(row.PayType) ?? row.PayType,   // 옛 값은 이은 이름이 골라져 있게
                 CalcBasis = row.CalcBasis,
                 Memo = row.Memo,
             };
@@ -318,16 +325,14 @@ else
 
     private async Task ConfirmAsync(SeverancePaymentModel item)
     {
-        if (item.PayDate is not { } payDate)
+        if (item.PayDate is null && !item.IsFundPaid)
         {
             Snackbar.Add("지급일이 비어 있습니다. [수정] 에서 지급일을 넣어 주세요.", Severity.Warning);
             return;
         }
 
         var confirmed = await DialogService.ShowMessageBoxAsync("퇴직금 확정",
-            $"{item.EmployeeName} 님의 퇴직금 {item.SeveranceAmount:#,0}원(실지급 {item.NetAmount:#,0}원)을 확정합니까? "
-            + (item.SeveranceAmount == 0m ? "0원이라 회계장부에는 적지 않습니다. " : $"{payDate:yyyy-MM-dd} 날짜로 회계장부에 기록됩니다. ")
-            + "확정하면 고칠 수 없습니다.",
+            item.ConfirmQuestion,
             yesText: "확정", cancelText: "돌아가기");
         if (confirmed != true) return;
 
@@ -337,7 +342,7 @@ else
     private async Task CancelAsync(SeverancePaymentModel item)
     {
         var confirmed = await DialogService.ShowMessageBoxAsync("퇴직금 확정 취소",
-            $"{item.EmployeeName} 님의 퇴직금 확정을 취소하면 회계장부에 반대 기록이 남습니다. 다시 낼 때는 [퇴직금 등록] 으로 새로 만듭니다. 취소합니까?",
+            item.CancelQuestion,
             yesText: "취소하기", cancelText: "돌아가기");
         if (confirmed != true) return;
 
