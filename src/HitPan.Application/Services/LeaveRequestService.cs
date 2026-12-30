@@ -77,7 +77,12 @@ public sealed class LeaveRequestService : ILeaveRequestService
             throw new InvalidOperationException("반차는 신청할 수 없습니다. 휴가는 1일 단위로 신청해 주세요.");
         if (request.LeaveDays != decimal.Truncate(request.LeaveDays))
             throw new InvalidOperationException("휴가는 1일 단위로 신청합니다. 일수를 고쳐 주세요.");
+        if (request.LeaveDays > MaxDays)
+            throw new InvalidOperationException($"한 번에 {MaxDays}일까지 신청할 수 있습니다.");
     }
+
+    /// <summary>한 번에 신청할 수 있는 일수. 일수 칸이 <c>decimal(3,1)</c> 이라 99.9 까지만 담긴다.</summary>
+    public const int MaxDays = 99;
 
     public async Task<string?> GetOverRemainingNoticeAsync(string tenantId, string employeeId, string? leaveType, decimal days,
         CancellationToken ct = default)
@@ -96,6 +101,8 @@ public sealed class LeaveRequestService : ILeaveRequestService
     public async Task<string> CreateAsync(string tenantId, CreateLeaveRequest request, CancellationToken ct = default)
     {
         EnsureWholeDays(request);
+        if (request.EndDate.Date < request.StartDate.Date)
+            throw new InvalidOperationException("종료일이 시작일보다 앞입니다. 날짜를 다시 골라 주세요.");
         await EnsureOpenAsync(ct).ConfigureAwait(false);
 
         // 봉합 (2026-06-23, 5차 전수조사 LV-W-03 P2): 종전엔 request.EmployeeId 를 활성사원 검증 없이

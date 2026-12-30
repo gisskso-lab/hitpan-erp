@@ -12,6 +12,9 @@ public static class LeaveRule
     /// <summary>일수 칸 아래에 늘 보이는 안내.</summary>
     public const string DaysHelp = "월요일부터 금요일까지만 셉니다. 공휴일이 있으면 고쳐 주세요.";
 
+    /// <summary>한 번에 신청할 수 있는 일수. 서버(<c>LeaveRequestService.MaxDays</c>)와 같다.</summary>
+    public const int MaxDays = 99;
+
     /// <summary>시작일과 종료일 사이의 월 ~ 금 날수. 날짜가 비었거나 거꾸로면 0.</summary>
     public static decimal SuggestDays(DateTime? start, DateTime? end)
     {
@@ -28,6 +31,7 @@ public static class LeaveRule
         if (start is null || end is null) return "시작일과 종료일을 선택하세요.";
         if (end.Value.Date < start.Value.Date) return "종료일이 시작일보다 앞입니다. 날짜를 다시 골라 주세요.";
         if (days != decimal.Truncate(days)) return "휴가는 1일 단위로 신청합니다. 일수를 고쳐 주세요.";
+        if (days > MaxDays) return $"한 번에 {MaxDays}일까지 신청할 수 있습니다.";
         return days < 1m ? "주말만 골랐거나 일수가 비었습니다. 쉬는 일수를 적어 주세요." : null;
     }
 
