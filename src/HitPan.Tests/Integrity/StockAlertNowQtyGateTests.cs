@@ -165,20 +165,135 @@ public sealed class StockAlertNowQtyGateTests(LegacyBalanceMatchDbFixture fx) : 
         Assert.Equal("pending", await s.Db.ExecuteScalarAsync<string>("SELECT status FROM stock_alerts WHERE tenant_id = @T", new { x.T }));   // 남의 회사 알림은 그대로
     }
 
-    [Fact(DisplayName = "94-6 발주했다 취소 · 삭제한 상품 — 첫 화면은 계속 모자람으로 세고 알림도 목록에 남는다(지금 동작 기록: 상태는 「발주함」)")]
-    public async Task OrderedThenCancelled_NotLost()
+    [Fact(DisplayName = "94-6 🔴 발주했다 취소 · 삭제한 상품은 다시 「부족」으로 알리고, 그 알림으로 또 발주할 수 있다")]
+    public async Task OrderedThenCancelled_ShortAgain()
     {
         if (Skip("94-6")) return;
         await using var s = await StockStatusSeed.OpenAsync(fx);
         var item = await ItemAsync(s, "가", 5);
-        await Bom(s).OrderAlertAsync(Assert.Single(await PendingAsync(s)).AlertId, s.T);
         foreach (var set in new[] { "status = 'cancelled'", "is_deleted = 1" })
         {
+            await Bom(s).OrderAlertAsync(Assert.Single(await PendingAsync(s)).AlertId, s.T);
+            Assert.Equal("ordered", Assert.Single(await Bom(s).GetAlertsAsync(s.T)).Status);
             await s.Db.ExecuteAsync($"UPDATE purchase_orders SET {set} WHERE tenant_id = @T", new { s.T });
             Assert.Equal(1, (await FrontAsync(s)).Count);
             var row = Assert.Single(await Bom(s).GetAlertsAsync(s.T));
-            Assert.Equal((item, "ordered", 5m), (row.ItemId, row.Status, row.ShortageQty));
+            Assert.Equal((item, "pending", 5m), (row.ItemId, row.Status, row.ShortageQty));
+            Assert.Equal("pending", await s.Db.ExecuteScalarAsync<string>("SELECT status FROM stock_alerts WHERE alert_id = @AlertId", new { row.AlertId }));
         }
+    }
+
+    private static async Task OrderRowAsync(StockStatusSeed s, string item, string status, bool auto = true, bool deleted = false) =>
+        await s.Db.ExecuteAsync("""
+            INSERT INTO purchase_orders (po_id, tenant_id, po_no, partner_id, po_date, status, total_amount, vat_amount, is_auto, is_deleted, created_at, updated_at)
+            VALUES (@id, @T, LEFT(@id, 20), @T, CURDATE(), @status, 0, 0, @auto, @deleted, NOW(6), NOW(6));
+            INSERT INTO purchase_order_items (po_item_id, po_id, tenant_id, item_id, ordered_qty, received_qty, unit_price, supply_amount, vat_amount, item_status)
+            VALUES (UUID(), @id, @T, @item, 5, 0, 0, 0, 0, 'pending')
+            """, new { id = Guid.NewGuid().ToString(), s.T, item, status, auto, deleted });
+
+    [Fact(DisplayName = "94-9 「발주함」은 살아 있는 자동발주(저장 · 발주 · 일부 입고)가 있을 때만 — 판매 쪽 자동발주 후보와 같은 조건. 넉넉한 것 · 중지한 것은 부족으로 안 되돌린다")]
+    public async Task Ordered_OnlyWhileAutoOrderLives()
+    {
+        if (Skip("94-9")) return;
+        await using var s = await StockStatusSeed.OpenAsync(fx);
+        await using var x = await StockStatusSeed.OpenAsync(fx);
+        await ItemAsync(x, "남의것", 5);
+        var a = await s.WarehouseAsync("본사");
+        async Task<string> OrderedAsync(string name, bool active = true)
+        {
+            var id = await ItemAsync(s, name, 5, active: active);
+            await s.Db.ExecuteAsync("INSERT INTO stock_alerts (alert_id, tenant_id, item_id, alert_type, current_qty, safety_qty, shortage_qty, status) VALUES (UUID(), @T, @id, 'safety_stock', 0, 5, 5, 'ordered')", new { s.T, id });
+            return id;
+        }
+        foreach (var live in new[] { "draft", "ordered", "partial" }) await OrderRowAsync(s, await OrderedAsync("산 " + live), live);
+        await OrderRowAsync(s, await OrderedAsync("받음"), "received");
+        await OrderRowAsync(s, await OrderedAsync("손으로"), "ordered", auto: false);
+        await OrderRowAsync(x, await OrderedAsync("남의 발주"), "ordered");
+        var off = await OrderedAsync("자동발주 끔");   // 확정 뒤 만드는 알림은 이런 상품에도 생긴다. 잃으면 안 된다.
+        await s.Db.ExecuteAsync("UPDATE items SET auto_order_enabled = 0 WHERE item_id = @off", new { off });
+        await InAsync(s, await OrderedAsync("넉넉"), a, 20);
+        await OrderedAsync("중지", active: false);
+
+        var rows = (await Bom(s).GetAlertsAsync(s.T)).ToLookup(r => r.Status, r => r.ItemName);
+        Assert.Equal(new[] { "남의 발주", "받음", "손으로", "자동발주 끔" }, rows["pending"].Order());
+        Assert.Equal(new[] { "넉넉", "산 draft", "산 ordered", "산 partial", "중지" }, rows["ordered"].Order());
+
+        // 판매 쪽 자동발주 후보가 쓰는 조건이 바뀌면 여기도 같이 바뀌어야 한다.
+        static string Flat(string sql) => System.Text.RegularExpressions.Regex.Replace(sql, @"\s+", " ");
+        var root = StockTransferScreenTests.Web("Pages", "Bom.razor").Length > 0 ? AppContext.BaseDirectory : "";
+        while (!Directory.Exists(Path.Combine(root, "src", "HitPan.Application"))) root = Path.GetDirectoryName(root)!;
+        foreach (var file in new[] { "SalesService.cs", "BomService.cs" })
+            Assert.Contains("AND po.is_auto = 1 AND po.is_deleted = 0 AND po.status IN ('draft','ordered','partial')", Flat(File.ReadAllText(Path.Combine(root, "src", "HitPan.Application", "Services", file))));
+    }
+
+    [Fact(DisplayName = "94-10 🔴 다른 연결이 알림 줄을 잡고 있어도(매입확정 중) 목록은 읽고, 이제 넉넉한 것은 안 보인다. 새로 모자란 것을 못 적으면 빼고 보이지 않고 못 읽었다고 한다")]
+    public async Task Locked_ListStillReads()
+    {
+        if (Skip("94-10")) return;
+        await using var s = await StockStatusSeed.OpenAsync(fx);
+        await using var other = await StockStatusSeed.OpenAsync(fx);
+        var a = await s.WarehouseAsync("본사");
+        var (enough, few, cancelled) = (await ItemAsync(s, "이제 넉넉", 5), await ItemAsync(s, "모자람", 5), await ItemAsync(s, "발주 취소", 5));
+        Assert.Equal(3, (await PendingAsync(s)).Count);
+        await InAsync(s, enough, a, 20);
+        await s.Db.ExecuteAsync("UPDATE stock_alerts SET status = 'ordered' WHERE item_id = @cancelled", new { cancelled });
+        await s.Db.ExecuteAsync("SET SESSION innodb_lock_wait_timeout = 2");
+
+        await using (var tx = await other.Db.BeginTransactionAsync())
+        {
+            await other.Db.ExecuteAsync("SELECT alert_id FROM stock_alerts WHERE tenant_id = @T FOR UPDATE", new { s.T }, tx);
+            Assert.Equal(new[] { "모자람", "발주 취소" }, (await PendingAsync(s)).Select(r => r.ItemName).Order());
+
+            await ItemAsync(s, "새로 모자람", 5);
+            await Assert.ThrowsAnyAsync<System.Data.Common.DbException>(() => Bom(s).GetAlertsAsync(s.T));
+        }
+        Assert.Equal(new[] { "모자람", "발주 취소", "새로 모자람" }, (await PendingAsync(s)).Select(r => r.ItemName).Order());
+    }
+
+    [Fact(DisplayName = "94-11 🔴 두 사람이 함께 열어도 둘 다 다 보이고 한 상품에 한 줄이다")]
+    public async Task TwoOpenTogether()
+    {
+        if (Skip("94-11")) return;
+        for (var round = 0; round < 8; round++)
+        {
+            await using var s = await StockStatusSeed.OpenAsync(fx);
+            await using var second = await StockStatusSeed.OpenAsync(fx);
+            var a = await s.WarehouseAsync("본사");
+            var stale = await ItemAsync(s, "이제 넉넉", 5);
+            await PendingAsync(s);
+            await InAsync(s, stale, a, 20);
+            for (var i = 0; i < 12; i++) await ItemAsync(s, $"상품{i:00}", 5);
+            var want = Enumerable.Range(0, 12).Select(i => $"상품{i:00}").ToArray();
+
+            var both = await Task.WhenAll(new[] { s, second }.Select(who => Task.Run(() => Bom(who).GetAlertsAsync(s.T))));
+            foreach (var rows in both) Assert.Equal(want, rows.Select(r => r.ItemName).Order());
+            Assert.Equal(want.Length, (await Bom(s).GetAlertsAsync(s.T)).Count);
+        }
+    }
+
+    [Fact(DisplayName = "94-12 🔴 매입확정(재고를 늘린 뒤 알림을 닫음)과 목록 열기가 겹쳐도 매입확정은 밀려나지 않고 목록도 읽힌다")]
+    public async Task ConfirmAndListOverlap()
+    {
+        if (Skip("94-12")) return;
+        await using var s = await StockStatusSeed.OpenAsync(fx);
+        await using var buyer = await StockStatusSeed.OpenAsync(fx);
+        var a = await s.WarehouseAsync("본사");
+        var (bought, stale) = (await ItemAsync(s, "사는 중", 5), await ItemAsync(s, "이제 넉넉", 5));
+        await PendingAsync(s);
+        await InAsync(s, bought, a, 1);
+        await InAsync(s, stale, a, 20);
+        await s.Db.ExecuteAsync("SET SESSION innodb_lock_wait_timeout = 3");
+
+        // PurchaseService.ConfirmReceiptAsync 와 같은 차례: 재고 줄 → 알림 줄, 한 거래.
+        await using var tx = await buyer.Db.BeginTransactionAsync();
+        await buyer.Db.ExecuteAsync("UPDATE item_stock SET current_qty = current_qty + 30 WHERE tenant_id = @T AND item_id = @bought", new { s.T, bought }, tx);
+        var list = Task.Run(() => Bom(s).GetAlertsAsync(s.T));
+        await Task.WhenAny(list, Task.Delay(1500));
+        await buyer.Db.ExecuteAsync("UPDATE stock_alerts SET status = 'received', updated_at = NOW(6) WHERE tenant_id = @T AND item_id IN (@bought) AND status IN ('pending', 'ordered')", new { s.T, bought }, tx);
+        await tx.CommitAsync();
+
+        Assert.DoesNotContain(await list, r => r.ItemName == "이제 넉넉");
+        Assert.Equal(new[] { ("사는 중", "received") }, (await Bom(s).GetAlertsAsync(s.T)).Select(r => (r.ItemName, r.Status)));
     }
 
     [Fact(DisplayName = "94-7 확정 뒤 바로 만드는 알림도 같은 식 — 두 창고 합이 넉넉하면 0 · 모자라면 1(지금 합계) · 중지한 상품 0")]
@@ -208,6 +323,6 @@ public sealed class StockAlertScreenTests
         Assert.Matches(@"@if \(_data\.LowStockCount == 0\)\s*\{\s*<span class=""hp-kpi-delta hp-up"">▲ 안전재고 위</span>", StockTransferScreenTests.Web("Pages", "Dashboard.razor"));
         Assert.Contains("reasons.Add($\"{a.ItemName}: {r.FailReason}\");", StockTransferScreenTests.Web("Pages", "Items.razor"));
         Assert.Contains(": r.FailReason, Severity.Warning);", StockTransferScreenTests.Web("Pages", "Bom.razor"));
-        Assert.Contains("FailReason = ApiErrorText.Extract(body, (int)res.StatusCode)", StockTransferScreenTests.Web("Services", "BomService.cs"));
+        Assert.Contains("FailReason = ApiErrorText.ExtractOr(ApiErrorText.AutoOrderUnknownText, body, (int)res.StatusCode)", StockTransferScreenTests.Web("Services", "BomService.cs"));
     }
 }

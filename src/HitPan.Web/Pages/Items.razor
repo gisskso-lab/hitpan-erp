@@ -27,6 +27,14 @@
 @* 사장님 헌법 (2026-04-27): 안전재고 미달 자재가 평소에도 사장님 눈에 띄어야 함.
    상품마스터가 평소 안전망. stock_alerts 'pending' 을 읽어서 배너로 노출.
    배너 클릭 → 자동발주 다이얼로그 → 발주서/매입확정/원클릭 사슬 *@
+@if (_alertsFailed)
+{
+    @* 20261231 — 못 읽은 것을 「부족 0건」으로 보이지 않는다 *@
+    <MudAlert Severity="Severity.Warning" Class="mb-4">
+        재고 부족 알림을 불러오지 못했습니다. 모자란 상품이 없다는 뜻이 아닙니다.
+        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary" OnClick="LoadSafetyAlerts">다시 읽기</MudButton>
+    </MudAlert>
+}
 @if (_safetyAlerts.Count > 0)
 {
     <MudPaper Elevation="0" Class="pa-3 mb-4"
@@ -245,12 +253,15 @@ else
     //                매입확정하면 서버가 'received' 로 닫으므로 저절로 사라진다.
     //   ③ received = "매입처리까지 완료되어 재고에 반영되었습니다" — 🔴 30분간(서버가 잘라서 준다)
     //   🔴 스낵바로는 ②를 못 한다 — 몇 초 뒤 사라져서 "매입처리 될 때까지" 가 안 된다.
+    private bool _alertsFailed; // 20261231 — 알림을 못 읽었다
     private List<StockAlertModel> _orderedAlerts = new();
     private List<StockAlertModel> _chainedAlerts = new();
 
     private async Task LoadSafetyAlerts()
     {
-        var alerts = await BomApi.GetAlertsAsync() ?? new List<StockAlertModel>();
+        var alerts = await BomApi.GetAlertsAsync();
+        _alertsFailed = alerts is null;
+        alerts ??= new List<StockAlertModel>();
 
         _safetyAlerts = alerts
             .Where(a => string.Equals(a.Status, "pending", StringComparison.OrdinalIgnoreCase))
