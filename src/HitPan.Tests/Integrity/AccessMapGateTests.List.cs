@@ -120,5 +120,9 @@ public sealed partial class AccessMapGateTests
         "d4f901a0df023b05",
         "df56eac8281e7d75",
         "e5c35c8eae7a5844",
+        // 20261230 결함 71 경비 영수증 — 범위는 ExpenseReceiptService 가 부를 때마다 본다
+        "2ff79ddf0334ced5",
+        "4ef6e7e090eb9882",
+        "fa89dacbd265d4af",
     };
 }
