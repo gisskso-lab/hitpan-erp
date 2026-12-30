@@ -79,7 +79,7 @@ public class ReportSheetRuleGateTests
         "안전재고", "진행중미입고",
         "공급가액", "공급가", "부가세", "합계", "견적금액", "판매금액", "미납품금액", "미입고금액", "당기 매출", "전년 매출", "당기 매입", "전년 매입", "증감액",
         "입금", "출금", "수금액", "지급액", "미수금", "미지급금", "0~30일", "31~60일", "61~90일", "90일+", "전표에 안 붙은 수금 · 반품", "전표에 안 붙은 지급 · 반품",
-        "매출", "매입", "매출총이익", "경비", "순이익", "원가", "이익", "여신한도", "연체일수",
+        "매출", "매입", "매출총이익", "경비", "급여", "순이익", "원가", "이익", "여신한도", "연체일수",
     };
 
     private static readonly string[] Blank =
@@ -191,5 +191,47 @@ public class ReportSheetRuleGateTests
         Assert.Equal(-1_980m, VoucherSheets.ReturnRowTotal(1_800m, 180m));
         Assert.Equal(-1_980m, VoucherSheets.ReturnRowTotal(-1_800m, -180m));
         Assert.Contains("TotalAmount = VoucherSheets.ReturnRowTotal(r.TotalAmount, r.VatAmount)", Page("Components/Sales/SalesListDialog.razor"), StringComparison.Ordinal);
+    }
+
+    // ── 결함 83 · 84 · 85 화면 ──────────────────────────────────────
+
+    [Fact(DisplayName = "결함 84 부가세 엑셀 — 과세 · 면세 · 경비 · 합계 줄이 화면 표와 같은 자료에서 나온다")]
+    public void VatSheet_SameRowsAsScreen()
+    {
+        var csv = VatSheet.Csv(new VatSummaryModel
+        {
+            Period = "2026년 하반기", SalesCount = 3, SalesTaxableSupply = 80_000m, SalesExemptSupply = 5_000m, SalesSupply = 85_000m, SalesVat = 8_000m,
+            PurchaseCount = 4, PurchaseTaxableSupply = 90_000m, PurchaseExemptSupply = 4_000m, PurchaseSupply = 94_000m, PurchaseSlipVat = 9_000m,
+            ExpenseVat = 9_000m, ExpenseVatCount = 2, PurchaseVat = 18_000m, NetVat = -10_000m,
+        }, new DateTime(2026, 12, 30, 9, 0, 0)).ReplaceLineEndings("\n");
+        Assert.Contains("""
+            구분,건수,공급가액,세액
+            매출 과세,,80000,8000
+            매출 면세,,5000,0
+            매출 합계,3,85000,8000
+            매입 과세,,90000,9000
+            매입 면세,,4000,0
+            매입 경비 부가세(접대비 제외),2,,9000
+            매입 합계,4,94000,18000
+
+            환급세액,10000
+            """.ReplaceLineEndings("\n"), csv, StringComparison.Ordinal);
+
+        var page = Page("Pages/Finance/VatReportPage.razor");
+        foreach (var call in new[] { "VatSheet.Sales(_vat)", "VatSheet.Purchase(_vat)", "VatSheet.Csv(_vat, " }) Assert.Contains(call, page, StringComparison.Ordinal);
+        Assert.DoesNotMatch(@"부가가치세법|제\s*\d+\s*조", page + csv);
+    }
+
+    [Fact(DisplayName = "결함 83 손익 화면 — 급여가 카드 · 표 · 엑셀에 있고, 장부에 없는 건수와 「확인하지 못함」을 가른다 · 결함 85 회계장부의 「준비 중」 글이 없다")]
+    public void ProfitAndLedgerPages_TellTheTruth()
+    {
+        var profit = Page("Pages/Finance/ProfitPage.razor");
+        Assert.Equal(3, Regex.Matches(profit, @"\.PayrollAmount").Count);
+        Assert.Contains("\"경비\", \"급여\", \"순이익\"", profit, StringComparison.Ordinal);
+        Assert.Contains("_unposted is null", profit, StringComparison.Ordinal);
+        Assert.Contains("_unposted is { Count: > 0 }", profit, StringComparison.Ordinal);
+        foreach (var page in new[] { profit, Page("Pages/Finance/TrialBalancePage.razor") })
+            Assert.Contains("승인하거나 지급했는데 장부에 적히지 않은 것이", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("준비 중", Page("Pages/Finance/TrialBalancePage.razor"), StringComparison.Ordinal);
     }
 }

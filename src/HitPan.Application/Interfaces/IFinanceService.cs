@@ -33,6 +33,9 @@ public interface IFinanceService
     // 손익현황
     Task<List<ProfitSummaryDto>> GetProfitAsync(string tenantId, int year, CancellationToken ct = default);
 
+    /// <summary>그해에 승인하거나 지급했는데 장부에 없어 손익에서 빠진 것의 건수.</summary>
+    Task<UnpostedSummaryDto> GetProfitUnpostedAsync(string tenantId, int year, CancellationToken ct = default);
+
     // 정합성 검증
     Task<DataIntegrityReport> CheckIntegrityAsync(string tenantId, CancellationToken ct = default);
 

@@ -71,7 +71,7 @@
             <MudPaper Elevation="0" Class="pa-4 hitpan-card" Style="border-left:4px solid var(--hitpan-warning)">
                 <MudText Typo="Typo.caption" Style="color:var(--mud-palette-text-secondary)">매입세액</MudText>
                 <MudText Typo="Typo.h5" Style="font-weight:700;color:var(--hitpan-warning)">₩@_vat.PurchaseVat.ToString("N0")</MudText>
-                <MudText Typo="Typo.body2" Style="color:var(--mud-palette-text-secondary)">공급가액 ₩@_vat.PurchaseSupply.ToString("N0") / @_vat.PurchaseCount 건</MudText>
+                <MudText Typo="Typo.body2" Style="color:var(--mud-palette-text-secondary)">공급가액 ₩@_vat.PurchaseSupply.ToString("N0") / @_vat.PurchaseCount 건 · 경비 부가세 ₩@_vat.ExpenseVat.ToString("N0") 포함</MudText>
             </MudPaper>
         </MudItem>
         <MudItem xs="12" md="4">
@@ -119,20 +119,38 @@
             <MudItem xs="12" md="6">
                 <MudText Typo="Typo.subtitle2" Style="color:var(--hitpan-primary);font-weight:600">매출</MudText>
                 <MudSimpleTable Dense="true" Class="mt-2" Style="border-radius:8px;overflow:hidden">
+                    <thead>
+                        <tr><th>구분</th><th style="text-align:right">건수</th><th style="text-align:right">공급가액</th><th style="text-align:right">세액</th></tr>
+                    </thead>
                     <tbody>
-                        <tr><td>건수</td><td style="text-align:right;font-weight:500">@_vat.SalesCount 건</td></tr>
-                        <tr><td>공급가액</td><td style="text-align:right">₩@_vat.SalesSupply.ToString("N0")</td></tr>
-                        <tr style="background:var(--hitpan-primary-soft)"><td style="font-weight:600">매출세액</td><td style="text-align:right;font-weight:600;color:var(--hitpan-primary)">₩@_vat.SalesVat.ToString("N0")</td></tr>
+                        @foreach (var r in VatSheet.Sales(_vat))
+                        {
+                            <tr style="@(r.IsTotal ? "background:var(--hitpan-primary-soft);font-weight:600" : "")">
+                                <td>@r.Label</td>
+                                <td style="text-align:right">@(r.Count is null ? "" : $"{r.Count:N0} 건")</td>
+                                <td style="text-align:right">@(r.Supply is null ? "" : $"₩{r.Supply:N0}")</td>
+                                <td style="@(r.IsTotal ? "text-align:right;color:var(--hitpan-primary)" : "text-align:right")">₩@r.Vat.ToString("N0")</td>
+                            </tr>
+                        }
                     </tbody>
                 </MudSimpleTable>
             </MudItem>
             <MudItem xs="12" md="6">
                 <MudText Typo="Typo.subtitle2" Style="color:var(--hitpan-warning);font-weight:600">매입</MudText>
                 <MudSimpleTable Dense="true" Class="mt-2" Style="border-radius:8px;overflow:hidden">
+                    <thead>
+                        <tr><th>구분</th><th style="text-align:right">건수</th><th style="text-align:right">공급가액</th><th style="text-align:right">세액</th></tr>
+                    </thead>
                     <tbody>
-                        <tr><td>건수</td><td style="text-align:right;font-weight:500">@_vat.PurchaseCount 건</td></tr>
-                        <tr><td>공급가액</td><td style="text-align:right">₩@_vat.PurchaseSupply.ToString("N0")</td></tr>
-                        <tr style="background:var(--hitpan-warning-soft)"><td style="font-weight:600">매입세액</td><td style="text-align:right;font-weight:600;color:var(--hitpan-warning)">₩@_vat.PurchaseVat.ToString("N0")</td></tr>
+                        @foreach (var r in VatSheet.Purchase(_vat))
+                        {
+                            <tr style="@(r.IsTotal ? "background:var(--hitpan-warning-soft);font-weight:600" : "")">
+                                <td>@r.Label</td>
+                                <td style="text-align:right">@(r.Count is null ? "" : $"{r.Count:N0} 건")</td>
+                                <td style="text-align:right">@(r.Supply is null ? "" : $"₩{r.Supply:N0}")</td>
+                                <td style="@(r.IsTotal ? "text-align:right;color:var(--hitpan-warning)" : "text-align:right")">₩@r.Vat.ToString("N0")</td>
+                            </tr>
+                        }
                     </tbody>
                 </MudSimpleTable>
             </MudItem>
@@ -229,21 +247,9 @@
     {
         if (_vat is null) return;
 
-        var netLabel = _vat.NetVat >= 0 ? "납부세액" : "환급세액";
-        var csv = new System.Text.StringBuilder();
-        csv.AppendLine("부가세 신고자료");
-        csv.AppendLine($"기간,{_vat.Period}");
-        csv.AppendLine($"출력일,{DateTime.Now:yyyy-MM-dd HH:mm}");
-        csv.AppendLine();
-        csv.AppendLine("구분,건수,공급가액,세액");
-        csv.AppendLine($"매출,{_vat.SalesCount},{_vat.SalesSupply},{_vat.SalesVat}");
-        csv.AppendLine($"매입,{_vat.PurchaseCount},{_vat.PurchaseSupply},{_vat.PurchaseVat}");
-        csv.AppendLine();
-        csv.AppendLine($"{netLabel},{Math.Abs(_vat.NetVat)}");
-
         // UTF-8 BOM 포함 (한글 엑셀 호환)
         var bytes = System.Text.Encoding.UTF8.GetPreamble()
-            .Concat(System.Text.Encoding.UTF8.GetBytes(csv.ToString())).ToArray();
+            .Concat(System.Text.Encoding.UTF8.GetBytes(VatSheet.Csv(_vat, DateTime.Now))).ToArray();
         var base64 = Convert.ToBase64String(bytes);
         var fileName = $"부가세신고자료_{_year}년_{(_half == 1 ? "상반기" : "하반기")}.csv";
         await Js.InvokeVoidAsync("eval",
