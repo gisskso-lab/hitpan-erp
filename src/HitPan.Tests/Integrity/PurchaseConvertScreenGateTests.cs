@@ -34,6 +34,27 @@ public sealed class PurchaseConvertScreenGateTests
         Assert.Contains("StatusLabel.PurchaseOrderPageStatus(detail.Status)", page);
     }
 
+    [Theory(DisplayName = "끊기거나 중간에서 답이 끊기면 — 영어 글 대신 매입 목록부터 보라는 한글(D3g 검증 권고 3)")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Broken_AsksToCheckList(bool throws)
+    {
+        using var http = new HttpClient(new Broken(throws)) { BaseAddress = new Uri("http://t/") };
+        var service = new DeliveryService(http, NullLogger<DeliveryService>.Instance);
+        Assert.Equal((null, ApiErrorText.ConvertUnknownText), await service.ConvertOrderToReceiptWithErrorAsync("p1"));
+        if (throws) Assert.Equal((false, ApiErrorText.DeleteUnknownText), await service.DeletePurchaseOrderAsync("p1"));
+    }
+
+    [Fact(DisplayName = "발주 목록의 일괄 전환이 안 되면 안쪽 번호표가 아니라 발주 번호로 모두 알리고, 발주 화면은 예외 글을 보이지 않음(D3g 검증 권고 3)")]
+    public void List_ShowsOrderNumber()
+    {
+        var list = TestSource.Read("src", "HitPan.Web", "Components", "Purchase", "PurchaseOrderList.razor.cs");
+        Assert.Contains("failures.Add($\"발주 {order.PoNo}: ", list);
+        Assert.Contains("string.Join(\" / \", failures)", list);
+        Assert.DoesNotContain("{poId}:", list);
+        Assert.DoesNotContain("ex.Message", TestSource.Read("src", "HitPan.Web", "Pages", "Purchase", "PurchaseOrderPage.razor.cs"));
+    }
+
     [Theory(DisplayName = "결함 35 다 받은 발주(received)만 전환 단추가 막히고, 일부만 받은 발주는 눌린다")]
     [InlineData("received", "Closed")]
     [InlineData("partial", "Partial")]
@@ -52,6 +73,13 @@ public sealed class PurchaseConvertScreenGateTests
         var button = System.Text.RegularExpressions.Regex.Match(service, $@"const string {message} = ""[^""]*\[([^\]]+)\]");
         Assert.True(button.Success, $"{message} 에 [단추] 안내가 없다.");
         Assert.Contains($">{button.Groups[1].Value}</MudButton>", TestSource.Read("src", "HitPan.Web", "Pages", "Purchase", page));
+    }
+
+    private sealed class Broken(bool throws) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) => throws
+            ? Task.FromException<HttpResponseMessage>(new HttpRequestException("No such host is known"))
+            : Task.FromResult(new HttpResponseMessage(HttpStatusCode.GatewayTimeout) { Content = new StringContent("<html>timeout</html>") });
     }
 
     private sealed class Reply(string body) : HttpMessageHandler

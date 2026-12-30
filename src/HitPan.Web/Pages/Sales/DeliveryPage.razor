@@ -967,6 +967,13 @@
             await SaveAsync();
         }
 
+        // 20261230 결함 36 — 확정은 서버에 저장된 줄로 하고, 끝나면 전표를 다시 읽는다. 고친 것이 남아 있으면 먼저 저장하게 한다.
+        if (_hasUnsavedChanges)
+        {
+            Snackbar.Add(ReturnConfirmGuard.UnsavedText, Severity.Warning);
+            return;
+        }
+
         _isConfirming = true;
         try
         {
@@ -977,6 +984,8 @@
             // 정상 확정 후에도 안전재고 이하/0 자동발주 후보 있으면 다이얼로그.
             if (!string.IsNullOrWhiteSpace(_draft.Id))
             {
+                _draft.Status = "confirmed";
+                await LoadOrderToGrid(_draft.Id);   // 결함 36 — 확정된 상태 · 단추 · 서버가 정한 세금으로 다시 보인다
                 await CheckAutoOrderAsync(_draft.Id);
             }
         }
@@ -1506,6 +1515,13 @@
                 cancelText: "취소");
             if (proceed != true) return;
 
+            // 20261230 결함 36 — 고친 것이 남아 있으면 먼저 저장하게 한다. 그대로 확정하면 화면과 다른 값이 확정된다.
+            if (_hasUnsavedChanges)
+            {
+                Snackbar.Add(ReturnConfirmGuard.UnsavedText, Severity.Warning);
+                return;
+            }
+
             try
             {
                 var shortages = await DeliveryService.ConfirmAsync(_draft);
@@ -1599,6 +1615,14 @@
             {
                 await LoadOrderToGrid(item.OrderId);
             }
+
+            return;
+        }
+
+        // 20261230 결함 36 — 목록에서 [판매확정]한 것이 지금 연 명세서일 수 있다. 고르지 않고 닫아도 다시 읽어 상태와 단추를 맞춘다.
+        if (!_isNew && !_isReturnMode && !_hasUnsavedChanges && _draft is { Status: "draft", Id: { Length: > 0 } openedId })
+        {
+            await LoadOrderToGrid(openedId);
         }
     }
 

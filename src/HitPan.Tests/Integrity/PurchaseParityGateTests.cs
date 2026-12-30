@@ -148,10 +148,10 @@ public class PurchaseParityGateTests
         var body = cs[at..Math.Min(cs.Length, at + 2200)];
 
         // 실제로 확정 API 를 부르는가 — 껍데기 메서드 차단.
-        Assert.Contains("/confirm", body, StringComparison.Ordinal);
+        // 20261230 결함 36 — 주소와 멱등키는 화면이 아니라 이 함수가 만든다(PurchaseReceiptConfirmGateTests 가 보낸 요청을 본다).
+        Assert.Contains("DeliveryService.ConfirmPurchaseReceiptAsync(row.ReceiptId)", body, StringComparison.Ordinal);
         // 두 번 나가는 것을 막는가(화면 잠금 + 서버 멱등키 둘 다).
         Assert.Contains("_confirmingId", body, StringComparison.Ordinal);
-        Assert.Contains("Idempotency-Key", body, StringComparison.Ordinal);
     }
 
     /// <summary>

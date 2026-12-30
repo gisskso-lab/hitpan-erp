@@ -777,7 +777,16 @@ public partial class ReturnPage : ComponentBase
         var title = isSalesReturn ? "매출반품 목록" : "매입반품 목록";
         var dlg = await DialogService.ShowAsync<PurchaseReturnList>(title, parameters, options);
         var result = await dlg.Result;
-        if (result is null || result.Canceled) return;
+        if (result is null || result.Canceled)
+        {
+            // 20261230 결함 36 — 목록에서 확정한 것이 지금 연 반품일 수 있다. 고르지 않고 닫아도 다시 읽어 상태와 단추를 맞춘다.
+            if (!_isNew && !_hasUnsavedChanges && _status == "Draft" && !string.IsNullOrWhiteSpace(_draft?.Id))
+            {
+                await LoadReturnAsync(_draft.Id, IsLoadedReturnOnScreen ? _loadedReturnIsSales : isSalesReturn, announce: false);
+            }
+
+            return;
+        }
 
         var returnId = result.Data as string;
         if (string.IsNullOrWhiteSpace(returnId)) return;
@@ -961,6 +970,7 @@ public partial class ReturnPage : ComponentBase
             {
                 Snackbar.Add("반품 확정 완료 — Reverse 원장이 발행되었습니다.", Severity.Success);
                 _status = "Confirmed";
+                await LoadReturnAsync(_draft.Id, isSalesReturn, announce: false);   // 20261230 결함 36 — 서버가 정한 값으로 다시 보인다
                 await InvokeAsync(StateHasChanged);
             }
             else

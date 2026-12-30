@@ -197,9 +197,14 @@ public class PurchaseService : IPurchaseService
         if (string.IsNullOrWhiteSpace(request.PartnerId)) throw new InvalidOperationException("공급처는 필수입니다.");
         if (request.Items.Count == 0) throw new InvalidOperationException("발주 품목은 1건 이상이어야 합니다.");
 
-        var (status, oldDate) = await _db.QueryFirstOrDefaultAsync<(string? Status, DateTime PoDate)>(new CommandDefinition(
-            "SELECT status AS Status, po_date AS PoDate FROM purchase_orders WHERE po_id=@Id AND tenant_id=@Tid AND is_deleted=0",
-            new { Id = poId, Tid = tenantId }, cancellationToken: ct));
+        // 20261230 — 전환(ConvertOrderToReceiptAsync)과 같은 차례다. 발주 머리를 먼저 잠근 뒤 붙은 매입을 본다. 거절되면 커밋 없이 닫혀 되돌아간다.
+        using var tx = await _unitOfWork.BeginTransactionAsync(ct);
+        var conn = _unitOfWork.GetDbConnection();
+        var dbTx = tx.DbTransaction;
+
+        var (status, oldDate) = await conn.QueryFirstOrDefaultAsync<(string? Status, DateTime PoDate)>(new CommandDefinition(
+            "SELECT status AS Status, po_date AS PoDate FROM purchase_orders WHERE po_id=@Id AND tenant_id=@Tid AND is_deleted=0 FOR UPDATE",
+            new { Id = poId, Tid = tenantId }, transaction: dbTx, cancellationToken: ct));
         if (status is null) throw new InvalidOperationException("발주서를 찾을 수 없습니다.");
         if (!string.Equals(status, "draft", StringComparison.OrdinalIgnoreCase))
         {
@@ -208,31 +213,27 @@ public class PurchaseService : IPurchaseService
         }
 
         // DC-215 — 매입이 붙은 발주는 어느 매입명세서 때문인지 번호를 알려 준다.
-        var receiptNos = (await _db.QueryAsync<string>(new CommandDefinition(
+        var receiptNos = (await conn.QueryAsync<string>(new CommandDefinition(
             """
             SELECT receipt_no FROM purchase_receipts
              WHERE po_id=@Id AND tenant_id=@Tid AND status <> 'cancelled'
              ORDER BY receipt_no
             """,
-            new { Id = poId, Tid = tenantId }, cancellationToken: ct))).ToList();
+            new { Id = poId, Tid = tenantId }, transaction: dbTx, cancellationToken: ct))).ToList();
         if (receiptNos.Count > 0)
         {
             throw new InvalidOperationException(
                 $"매입명세서({string.Join(", ", receiptNos)})로 이어진 발주서라 고칠 수 없습니다. 매입명세서를 먼저 정리하세요.");
         }
 
-        await ItemTenantGuard.EnsureItemsBelongToTenantAsync(_db, tenantId, request.Items.Select(x => x.ItemId), null, ct);
+        await ItemTenantGuard.EnsureItemsBelongToTenantAsync(conn, tenantId, request.Items.Select(x => x.ItemId), dbTx, ct);
 
         foreach (var x in request.Items) x.SupplyAmount = LineTax.WonSupply(x.SupplyAmount);   // 20261230 D9 2번 — 공급가도 줄마다 원 단위
         var vats = await LineTaxNormalizer.NormalizeVatAsync(
-            _db, null, tenantId, request.Items.Select(x => new LineTaxInput(x.ItemId, x.SupplyAmount, x.VatAmount)).ToList(), ct);
+            conn, dbTx, tenantId, request.Items.Select(x => new LineTaxInput(x.ItemId, x.SupplyAmount, x.VatAmount)).ToList(), ct);
 
-        using var tx = await _unitOfWork.BeginTransactionAsync(ct);
         try
         {
-            var conn = _unitOfWork.GetDbConnection();
-            var dbTx = tx.DbTransaction;
-
             var headers = await conn.ExecuteAsync(new CommandDefinition(
                 """
                 UPDATE purchase_orders
@@ -410,23 +411,66 @@ public class PurchaseService : IPurchaseService
             new { Tid = tenantId }, transaction: tx, cancellationToken: ct));
         if (allow == "true") return;
 
-        var orderLines = await conn.QueryAsync<(string PoItemId, string ItemName, decimal Ordered, decimal Received)>(new CommandDefinition(
+        var orderLines = (await conn.QueryAsync<(string PoItemId, string ItemName, string PoId)>(new CommandDefinition(
             """
-            SELECT poi.po_item_id AS PoItemId, COALESCE(i.item_name, '품목') AS ItemName, poi.ordered_qty AS Ordered, poi.received_qty AS Received
+            SELECT poi.po_item_id AS PoItemId, COALESCE(i.item_name, '품목') AS ItemName, poi.po_id AS PoId
               FROM purchase_order_items poi
               LEFT JOIN items i ON i.item_id = poi.item_id AND i.tenant_id = poi.tenant_id
              WHERE poi.tenant_id=@Tid AND poi.po_item_id IN @Ids
             """,
-            new { Tid = tenantId, Ids = wanted.Keys.ToArray() }, transaction: tx, cancellationToken: ct));
+            new { Tid = tenantId, Ids = wanted.Keys.ToArray() }, transaction: tx, cancellationToken: ct))).ToList();
+        var remainings = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
+        foreach (var poId in orderLines.Select(x => x.PoId).Distinct())
+        {
+            foreach (var (id, qty) in await GetOrderRemainingAsync(conn, tx, tenantId, poId, ct)) remainings[id] = qty;
+        }
+
         foreach (var line in orderLines)
         {
-            var remaining = line.Ordered - line.Received;
+            var remaining = remainings[line.PoItemId];
             if (wanted[line.PoItemId] > remaining)
             {
                 throw new InvalidOperationException(
                     $"「{line.ItemName}」은(는) 발주에 남은 수량이 {remaining:#,0.###}개입니다. {wanted[line.PoItemId]:#,0.###}개로 고칠 수 없습니다.");
             }
         }
+    }
+
+    /// <summary>발주 줄마다 아직 받지 않은 수량(0 아래로는 안 간다). 전환과 매입 고쳐 저장이 함께 쓴다.</summary>
+    /// <remarks>
+    /// 20261230 — 이 발주에서 나온 확정 매입에 든 같은 품목은, 고칠 때 새로 더해 발주 줄과 안 이어진 줄이어도 받은 것으로 센다.
+    /// 어느 발주 줄의 것인지는 전표에 적지 않는다(DocumentLineLink ③ — 모르면 잇지 않는다). 여기서 셀 때만 덜 받은 줄부터 채운다.
+    /// </remarks>
+    private static async Task<Dictionary<string, decimal>> GetOrderRemainingAsync(
+        IDbConnection conn, IDbTransaction tx, string tenantId, string poId, CancellationToken ct)
+    {
+        var arg = new { PoId = poId, Tid = tenantId };
+        var lines = await conn.QueryAsync<(string PoItemId, string ItemId, decimal Remaining)>(new CommandDefinition(
+            """
+            SELECT po_item_id AS PoItemId, item_id AS ItemId, ordered_qty - received_qty AS Remaining
+              FROM purchase_order_items WHERE po_id=@PoId AND tenant_id=@Tid
+             ORDER BY po_item_id
+            """, arg, transaction: tx, cancellationToken: ct));
+        var unlinked = (await conn.QueryAsync<(string ItemId, decimal Qty)>(new CommandDefinition(
+            """
+            SELECT pri.item_id AS ItemId, SUM(pri.qty) AS Qty
+              FROM purchase_receipts pr
+              JOIN purchase_receipt_items pri ON pri.receipt_id = pr.receipt_id AND pri.tenant_id = pr.tenant_id
+             WHERE pr.po_id=@PoId AND pr.tenant_id=@Tid AND pr.status='confirmed'
+               AND COALESCE(pri.po_item_id, '')='' AND pri.item_id IS NOT NULL
+             GROUP BY pri.item_id
+            """, arg, transaction: tx, cancellationToken: ct))).ToDictionary(x => x.ItemId, x => x.Qty, StringComparer.OrdinalIgnoreCase);
+
+        var result = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
+        foreach (var line in lines)
+        {
+            var left = Math.Max(0m, line.Remaining);
+            var used = Math.Min(left, unlinked.GetValueOrDefault(line.ItemId));
+            if (used > 0m) unlinked[line.ItemId] -= used;
+            result[line.PoItemId] = left - used;
+        }
+
+        return result;
     }
 
     /// <summary>창고가 빈 매입 줄을 채운다 — 품목 기본창고, 없으면 회사 기본창고. 저장과 고쳐 저장이 함께 쓴다.</summary>
@@ -999,9 +1043,10 @@ public class PurchaseService : IPurchaseService
         using var tx = await _unitOfWork.BeginTransactionAsync(ct);
         var conn = _unitOfWork.GetDbConnection();
         var dbTx = tx.DbTransaction;
-        await conn.ExecuteScalarAsync<string?>(new CommandDefinition(
-            "SELECT po_id FROM purchase_orders WHERE po_id=@PoId AND tenant_id=@Tid FOR UPDATE",
+        var locked = await conn.ExecuteScalarAsync<string?>(new CommandDefinition(
+            "SELECT po_id FROM purchase_orders WHERE po_id=@PoId AND tenant_id=@Tid AND is_deleted=0 FOR UPDATE",
             new { PoId = poId, Tid = tenantId }, transaction: dbTx, cancellationToken: ct));
+        if (locked is null) throw new InvalidOperationException("발주서를 찾을 수 없습니다.");   // 앞에서 지운 발주도 여기서 멈춘다
 
         var po = await poRepo.GetByIdAsync(poId)
             ?? throw new InvalidOperationException("발주서를 찾을 수 없습니다.");
@@ -1047,25 +1092,27 @@ public class PurchaseService : IPurchaseService
         }
 
         var items = await poItemRepo.FindAsync(x => x.PoId == poId);
+        // 20261230 — 고칠 때 새로 더해 발주 줄과 안 이어진 같은 품목도 받은 것으로 센다. 안 세면 그만큼 다시 전환돼 재고가 더 들어간다.
+        var remaining = await GetOrderRemainingAsync(conn, dbTx, tenantId, poId, ct);
         var receiptItems = items
-            .Where(x => x.OrderedQty - x.ReceivedQty > 0)
+            .Where(x => remaining.GetValueOrDefault(x.PoItemId) > 0)
             .Select(x => new CreateReceiptItemRequest
             {
                 PoItemId = x.PoItemId,
                 ItemId = x.ItemId,
                 WarehouseId = x.WarehouseId ?? string.Empty,
-                Qty = x.OrderedQty - x.ReceivedQty,
+                Qty = remaining[x.PoItemId],
                 UnitPrice = x.UnitPrice,
-                SupplyAmount = LineTax.SupplyOf(x.OrderedQty - x.ReceivedQty, x.UnitPrice),
+                SupplyAmount = LineTax.SupplyOf(remaining[x.PoItemId], x.UnitPrice),
                 // 결함 49 — 과세로 셈해 넘기면 CreateReceiptAsync 가 면세 · 영세 품목을 0으로, 1원 미만을 회사의 끝전 설정대로 바로잡는다.
-                VatAmount = LineTax.VatOf(LineTax.SupplyOf(x.OrderedQty - x.ReceivedQty, x.UnitPrice), null, LineTax.Round)
+                VatAmount = LineTax.VatOf(LineTax.SupplyOf(remaining[x.PoItemId], x.UnitPrice), null, LineTax.Round)
             }).ToList();
 
         if (receiptItems.Count == 0)
         {
             // 모든 라인이 이미 입고 완료(received_qty >= ordered_qty)면, 보통은 dd89274 의
             // 자동 매입처리(autoReceive) 로 이미 끝난 PO. 사용자가 발주서 목록에서 또 누른 경우.
-            var allClosed = items.Any() && items.All(x => x.OrderedQty - x.ReceivedQty <= 0);
+            var allClosed = items.Any();   // 여기 왔으면 남은 줄이 하나도 없다
             var msg = allClosed
                 ? "다 받은 발주입니다. 매입명세서 목록에서 확인해 주세요."
                 : "전환 가능한 미입고 품목이 없습니다.";
@@ -2123,7 +2170,9 @@ public class PurchaseService : IPurchaseService
         if (!string.Equals(status, "draft", StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException(
-                $"「{PurchaseStatusLabels.Return(status)}」 상태의 반품전표는 삭제할 수 없습니다. " + ReturnBookedHint);
+                $"「{PurchaseStatusLabels.Return(status)}」 상태의 반품전표는 삭제할 수 없습니다."
+                // 20261230 — [반품취소] 단추는 확정한 반품에만 있다. 이미 취소한 반품에는 안내하지 않는다.
+                + (string.Equals(status, "confirmed", StringComparison.OrdinalIgnoreCase) ? " " + ReturnBookedHint : string.Empty));
         }
 
         // 🔴 W1-4 — 원장 가드. 판정 기준은 **원장이 움직였느냐**(사장님).
@@ -2299,9 +2348,13 @@ public class PurchaseService : IPurchaseService
     {
         // dynamic 캐스팅(long·byte 변환) 시 InvalidCastException 으로 500 회귀가 발생해
         // 강타입 record 로 교체. is_deleted 는 TINYINT(1) → byte 매핑.
-        var row = await _db.QueryFirstOrDefaultAsync<(string Status, byte IsDeleted)?>(new CommandDefinition(
-            "SELECT status AS Status, is_deleted AS IsDeleted FROM purchase_orders WHERE po_id=@Id AND tenant_id=@Tid",
-            new { Id = poId, Tid = tenantId }, cancellationToken: ct))
+        // 20261230 — 전환 · 고치기와 같은 차례다. 발주 머리를 먼저 잠근 뒤 붙은 매입을 본다. 거절되면 커밋 없이 닫혀 되돌아간다.
+        using var tx = await _unitOfWork.BeginTransactionAsync(ct);
+        var conn = _unitOfWork.GetDbConnection();
+        var dbTx = tx.DbTransaction;
+        var row = await conn.QueryFirstOrDefaultAsync<(string Status, byte IsDeleted)?>(new CommandDefinition(
+            "SELECT status AS Status, is_deleted AS IsDeleted FROM purchase_orders WHERE po_id=@Id AND tenant_id=@Tid FOR UPDATE",
+            new { Id = poId, Tid = tenantId }, transaction: dbTx, cancellationToken: ct))
             ?? throw new InvalidOperationException("발주서를 찾을 수 없습니다.");
 
         if (row.IsDeleted == 1)
@@ -2328,7 +2381,7 @@ public class PurchaseService : IPurchaseService
         //
         // 🔴 W1-3 — **어느 전표 때문인지 번호를 알려준다**(사장님 지시).
         //   종전엔 "매입전환된 라인이 있어" 라고만 해서 담당자가 무엇을 정리해야 할지 몰랐다.
-        var blockingReceipts = (await _db.QueryAsync<string>(new CommandDefinition(
+        var blockingReceipts = (await conn.QueryAsync<string>(new CommandDefinition(
             """
             SELECT DISTINCT pr.receipt_no
               FROM purchase_receipt_items pri
@@ -2341,7 +2394,7 @@ public class PurchaseService : IPurchaseService
                AND pr.status <> 'cancelled'
              ORDER BY pr.receipt_no
             """,
-            new { Id = poId, Tid = tenantId }, cancellationToken: ct))).ToList();
+            new { Id = poId, Tid = tenantId }, transaction: dbTx, cancellationToken: ct))).ToList();
         if (blockingReceipts.Count > 0)
         {
             throw new InvalidOperationException(
@@ -2360,9 +2413,10 @@ public class PurchaseService : IPurchaseService
                 "임시저장 상태에서만 삭제할 수 있습니다.");
         }
 
-        await _db.ExecuteAsync(new CommandDefinition(
+        await conn.ExecuteAsync(new CommandDefinition(
             "UPDATE purchase_orders SET is_deleted=1, updated_at=NOW(6) WHERE po_id=@Id AND tenant_id=@Tid",
-            new { Id = poId, Tid = tenantId }, cancellationToken: ct));
+            new { Id = poId, Tid = tenantId }, transaction: dbTx, cancellationToken: ct));
+        await tx.CommitAsync(ct);
 
         await _audit.LogAsync("delete", "purchase_order", poId, ct: ct);
     }
