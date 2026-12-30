@@ -295,6 +295,30 @@ public sealed class FaxService : IFaxService
         return rows.ToList();
     }
 
+    /// <inheritdoc/>
+    public async Task<List<FaxHistoryDto>> GetHistoryAsync(
+        string tenantId, IReadOnlyCollection<string> documentTypes, int limit = 100, CancellationToken ct = default)
+    {
+        await EnsureOpenAsync(ct).ConfigureAwait(false);
+        if (limit is < 1 or > 1000) limit = 100;
+
+        const string sql = """
+            SELECT fax_id AS FaxId, sent_at AS SentAt, document_type AS DocumentType,
+                   document_no AS DocumentNo, partner_id AS PartnerId,
+                   recipient_fax_no AS RecipientFaxNo, recipient_name AS RecipientName,
+                   page_count AS PageCount, provider AS Provider,
+                   status AS Status, error_message AS ErrorMessage
+              FROM fax_send_history
+             WHERE tenant_id = @TenantId
+               AND document_type IN @Types
+             ORDER BY sent_at DESC LIMIT @Limit
+            """;
+        var rows = await _db.QueryAsync<FaxHistoryDto>(new CommandDefinition(
+            sql, new { TenantId = tenantId, Types = documentTypes, Limit = limit }, cancellationToken: ct))
+            .ConfigureAwait(false);
+        return rows.ToList();
+    }
+
     // ─── 내부 ───────────────────────────────────────────
 
     /// <summary>

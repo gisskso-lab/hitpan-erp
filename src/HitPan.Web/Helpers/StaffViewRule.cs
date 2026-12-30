@@ -57,13 +57,23 @@ public static class StaffViewRule
     {
         ["HR"] = new[] { "view" },                                // 결함 4
         ["PARTNER"] = new[] { "update", "delete" },               // 결함 97 — 업체 특별단가만. 업체 등록 · 고침은 대표 계정만
-        ["TAX_INVOICE"] = new[] { "view", "create", "delete" },   // 결함 97 — 「출력」은 결함 98 때 함께 그린다
+        ["TAX_INVOICE"] = new[] { "view", "create", "delete", "export" },   // 결함 97 · 98
         ["STOCK"] = new[] { "view", "create" }                    // 결함 97
+    };
+
+    /// <summary>
+    /// 결함 98 — 「출력」 칸을 그리는 줄. 서버가 문서를 내보낼 때 보는 줄뿐이고 다른 줄에는 안 그린다.
+    /// <c>USERS</c> 는 문서가 아니다 — 옛 권한 화면의 「전체허용」이 이 줄에 남기는 자국(네 칸)으로 서버가 단계를 가르므로 그대로 둔다.
+    /// </summary>
+    private static readonly HashSet<string> ExportMenus = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "QUOTATION", "SALES_ORDER", "DELIVERY", "TAX_INVOICE", "PURCHASE_ORDER", "PURCHASE", "USERS"
     };
 
     /// <summary>권한표에서 이 줄의 이 칸을 그리는가. <paramref name="action"/> = view · create · update · delete · export. 권한 화면 셋이 이것으로만 가른다.</summary>
     public static bool ShowCell(string? menuCode, string action) =>
-        !DrawnCells.TryGetValue(menuCode ?? "", out var cells) || cells.Contains(action, StringComparer.Ordinal);
+        (action != "export" || ExportMenus.Contains(menuCode ?? ""))
+        && (!DrawnCells.TryGetValue(menuCode ?? "", out var cells) || cells.Contains(action, StringComparer.Ordinal));
 
     /// <summary>권한표의 한 줄 아래에 보일 글. 없으면 <c>null</c>.</summary>
     public static string? MenuRowNote(string? menuCode) =>
@@ -85,7 +95,7 @@ public static class StaffViewRule
 
     /// <summary>
     /// 20261230 결함 97 — 업데이트 안내. 권한 설정 화면 위에 펼쳐 보인다(접을 수 있음). 이 글 없이 내보내지 않는다(시험이 막는다).
-    /// 인쇄 · 메일 문장은 결함 98 때 끝에 더한다.
+    /// 끝 문장(인쇄 · 메일)은 결함 98.
     /// </summary>
     public const string UpdateGuide =
         "판매 · 매입 · 재고 권한을 이제 「권한 설정」에서 사람마다 정합니다. "
@@ -94,7 +104,8 @@ public static class StaffViewRule
         + "「세금계산서」는 새로 생긴 칸이라 전에 「전체허용」한 직원도 꺼져 있습니다. "
         + "계산서를 발행할 직원은 「세금계산서」의 조회 · 등록과 「거래명세서」의 조회를 함께 켜 주세요. "
         + "업체 특별단가는 「업체마스터」의 수정(저장) · 삭제(지우기)를 켠 직원도 할 수 있습니다. "
-        + "예전에 켜 둔 칸은 그대로 적용되니 함께 확인해 주세요.";
+        + "예전에 켜 둔 칸은 그대로 적용되니 함께 확인해 주세요. "
+        + "문서를 인쇄하거나 엑셀 · PDF로 받거나 메일 · 팩스로 보낼 직원은 그 문서의 「조회」와 「출력」을 함께 켜 주세요.";
 
     /// <summary>하루 보기 연차 칸의 안내(결함 2). 대표는 전부 보므로 없다.</summary>
     public static string? LeaveNote(bool isOwner) =>

@@ -14,6 +14,9 @@ public interface IFaxService
     Task<TestFaxResponse> TestConnectionAsync(string tenantId, CancellationToken ct = default);
     Task<SendFaxResponse> SendDocumentAsync(string tenantId, string? userId, SendFaxRequest req, CancellationToken ct = default);
     Task<List<FaxHistoryDto>> GetHistoryAsync(string tenantId, string? documentType, int limit = 100, CancellationToken ct = default);
+
+    /// <summary>결함 98 — 적은 종류의 기록만(새것부터). 조회문 안에서 거르므로 다른 종류가 앞에 많아도 빠지지 않는다.</summary>
+    Task<List<FaxHistoryDto>> GetHistoryAsync(string tenantId, IReadOnlyCollection<string> documentTypes, int limit = 100, CancellationToken ct = default);
 }
 
 /// <summary>

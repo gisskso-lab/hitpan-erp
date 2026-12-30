@@ -34,6 +34,9 @@ public sealed class MenuAccessModel
     /// <summary>[삭제] — 아직 저장하지 않은 전표는 화면만 비우므로 누구나, 저장한 전표는 「삭제」.</summary>
     public bool CanDelete(bool isNew) => isNew || Actions.Delete;
 
+    /// <summary>결함 98 — [인쇄] · [엑셀] · [PDF] · [이메일]. 「조회」와 「출력」이 둘 다 있을 때만 그린다. 서버의 문과 같다.</summary>
+    public bool CanSendOut => CanView && Actions.Export;
+
     public static MenuAccessModel Of(UsersLevelModel? me, bool isOwner, string menuCode) => new()
     {
         CanView = isOwner || UsersLevelModel.CanView(me, menuCode),

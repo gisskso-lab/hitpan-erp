@@ -11,6 +11,9 @@ public interface IEmailService
     Task<TestSmtpResponse> TestSmtpAsync(string tenantId, CancellationToken ct = default);
     Task<SendEmailResponse> SendDocumentAsync(string tenantId, string? userId, SendDocumentEmailRequest req, CancellationToken ct = default);
     Task<List<EmailHistoryDto>> GetHistoryAsync(string tenantId, string? documentType, int limit = 100, CancellationToken ct = default);
+
+    /// <summary>결함 98 — 적은 종류의 기록만(새것부터). 조회문 안에서 거르므로 다른 종류가 앞에 많아도 빠지지 않는다.</summary>
+    Task<List<EmailHistoryDto>> GetHistoryAsync(string tenantId, IReadOnlyCollection<string> documentTypes, int limit = 100, CancellationToken ct = default);
 }
 
 /// <summary>문서 PDF 렌더링 서비스.</summary>

@@ -123,6 +123,7 @@ public sealed class PayslipDownloadGateTests
         public Task<TestSmtpResponse> TestSmtpAsync(string t, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<SendEmailResponse> SendDocumentAsync(string t, string? u, SendDocumentEmailRequest r, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<List<EmailHistoryDto>> GetHistoryAsync(string t, string? d, int l = 100, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<List<EmailHistoryDto>> GetHistoryAsync(string t, IReadOnlyCollection<string> d, int l = 100, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     // ══════════════════════════════════════════════════════════════════
