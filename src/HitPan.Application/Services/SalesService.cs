@@ -2427,6 +2427,12 @@ public class SalesService : ISalesService
                         }, transaction: tx, cancellationToken: ct));
                 }
 
+                // 발주한 상품의 부족 알림을 「발주함」으로 — 상품 화면에서 발주할 때(BomService.OrderAlertAsync)와 같은 규칙.
+                //   그래야 매입을 확정할 때 「매입까지 끝남」으로 닫힌다. 발주가 안 되면 같이 되돌아간다.
+                await _db.ExecuteAsync(new CommandDefinition(
+                    "UPDATE stock_alerts SET status = 'ordered', updated_at = NOW(6) WHERE tenant_id = @Tid AND item_id IN @Items AND status = 'pending'",
+                    new { Tid = tenantId, Items = lines.Select(x => x.ItemId).Distinct().ToList() }, transaction: tx, cancellationToken: ct));
+
                 tx.Commit();
                 await _audit.LogAsync("create", "purchase_order", poId,
                     afterJson: $"{{\"source\":\"auto_order\",\"po_no\":\"{poNo}\",\"item_count\":{lines.Count}}}",
