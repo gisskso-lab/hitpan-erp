@@ -450,7 +450,7 @@ public partial class SalesOrderPage : ComponentBase
             var (result, error) = await DeliveryService.ConvertOrderToDeliveryWithErrorAsync(_draft.Id);
             if (result is null)
             {
-                Snackbar.Add($"거래명세서로 전환하지 못했습니다. {error}", Severity.Error); // 결함 97 — 까닭을 버리지 않는다
+                Snackbar.Add(ApiErrorText.Notice("거래명세서로 전환하지 못했습니다.", error), Severity.Error); // 결함 97 — 까닭을 버리지 않는다
                 return;
             }
 
@@ -458,7 +458,8 @@ public partial class SalesOrderPage : ComponentBase
         }
         catch (Exception ex)
         {
-            Snackbar.Add($"판매전환 중 오류: {ex.Message}", Severity.Error);
+            LinkLog.LogWarning(ex, "판매전환 중 오류");
+            Snackbar.Add(ApiErrorText.ConvertDeliveryUnknownText, Severity.Error);
         }
     }
 

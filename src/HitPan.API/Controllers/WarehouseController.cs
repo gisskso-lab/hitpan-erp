@@ -25,9 +25,13 @@ public class WarehouseController : ControllerBase
     /// <summary>
     /// 테넌트의 활성 창고 목록 조회
     /// </summary>
+    /// <remarks>
+    /// 20261230 결함 91 — 두 표시를 안 붙이면 예전과 똑같이 쓰는 창고만 준다.
+    /// <c>includeStocked</c> = 지웠지만 재고가 남은 창고도(이송의 보내는 창고) · <c>includeDeleted</c> = 지운 창고 모두(창고 관리의 [다시 쓰기]).
+    /// </remarks>
     [HttpGet]
     [Authorize(Policy = "TenantOnly")]
-    public async Task<IActionResult> GetList(CancellationToken ct)
+    public async Task<IActionResult> GetList(CancellationToken ct, [FromQuery] bool includeStocked = false, [FromQuery] bool includeDeleted = false)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
         if (string.IsNullOrEmpty(tenantId)) return Forbid();
@@ -46,12 +50,18 @@ public class WarehouseController : ControllerBase
                    updated_at  AS UpdatedAt
               FROM warehouses
              WHERE tenant_id = @tenantId
-               AND is_active = 1
-             ORDER BY wh_code
+               AND (is_active = 1
+                    OR @includeDeleted
+                    OR (@includeStocked AND EXISTS (
+                          SELECT 1 FROM item_stock s
+                           WHERE s.tenant_id = warehouses.tenant_id
+                             AND s.warehouse_id = warehouses.warehouse_id
+                             AND s.current_qty <> 0)))
+             ORDER BY is_active DESC, wh_code
             """;
 
         var list = await _db.QueryAsync<WarehouseDto>(
-            new CommandDefinition(sql, new { tenantId }, cancellationToken: ct));
+            new CommandDefinition(sql, new { tenantId, includeStocked, includeDeleted }, cancellationToken: ct));
         return Ok(list);
     }
 
@@ -119,6 +129,7 @@ public class WarehouseController : ControllerBase
     /// <summary>
     /// 창고 소프트 삭제 (is_active = 0)
     /// </summary>
+    /// <remarks>20261230 결함 91 — 재고(마이너스 포함)가 남은 창고는 지우지 않는다. 지우면 화면 목록에서 빠져 꺼낼 길이 없다.</remarks>
     [HttpDelete("{id}")]
     [Authorize(Policy = "TenantAdminOnly")]
     public async Task<IActionResult> Delete(string id, CancellationToken ct)
@@ -132,6 +143,52 @@ public class WarehouseController : ControllerBase
                    updated_at = NOW()
              WHERE warehouse_id = @id
                AND tenant_id   = @tenantId
+               AND NOT EXISTS (
+                     SELECT 1 FROM item_stock s
+                      WHERE s.tenant_id = warehouses.tenant_id
+                        AND s.warehouse_id = warehouses.warehouse_id
+                        AND s.current_qty <> 0)
+            """;
+
+        var affected = await _db.ExecuteAsync(
+            new CommandDefinition(sql, new { id, tenantId }, cancellationToken: ct));
+        if (affected > 0) return Ok();
+
+        // 0줄 — 없는 창고인지, 재고가 남은 것인지 가른다.
+        const string leftSql = """
+            SELECT COUNT(DISTINCT CASE WHEN s.current_qty > 0 THEN s.item_id END)     AS PlusItems,
+                   COALESCE(SUM(CASE WHEN s.current_qty > 0 THEN s.current_qty END), 0) AS PlusQty,
+                   COUNT(DISTINCT CASE WHEN s.current_qty < 0 THEN s.item_id END)     AS MinusItems,
+                   COUNT(DISTINCT CASE WHEN s.current_qty <> 0 AND i.is_deleted = 1 THEN s.item_id END) AS DeletedItems
+              FROM warehouses w
+              LEFT JOIN item_stock s ON s.tenant_id = w.tenant_id AND s.warehouse_id = w.warehouse_id
+              LEFT JOIN items i ON i.tenant_id = s.tenant_id AND i.item_id = s.item_id
+             WHERE w.warehouse_id = @id
+               AND w.tenant_id   = @tenantId
+             GROUP BY w.warehouse_id
+            """;
+        var left = await _db.QuerySingleOrDefaultAsync<WarehouseLeftStock>(
+            new CommandDefinition(leftSql, new { id, tenantId }, cancellationToken: ct));
+        return left is null ? NotFound() : Conflict(new { message = left.ToText() });
+    }
+
+    /// <summary>
+    /// 지운 창고 다시 쓰기 (is_active = 1) — 20261230 결함 91. 같은 코드로 새로 만들 수 없고,
+    /// 마이너스로 묶인 재고는 이송으로 꺼낼 수 없어 이 길이 있어야 한다. 권한은 지우기와 같다.
+    /// </summary>
+    [HttpPut("{id}/restore")]
+    [Authorize(Policy = "TenantAdminOnly")]
+    public async Task<IActionResult> Restore(string id, CancellationToken ct)
+    {
+        var tenantId = HttpContext.Items["TenantId"]?.ToString();
+        if (string.IsNullOrEmpty(tenantId)) return Forbid();
+
+        const string sql = """
+            UPDATE warehouses
+               SET is_active  = 1,
+                   updated_at = NOW()
+             WHERE warehouse_id = @id
+               AND tenant_id   = @tenantId
             """;
 
         var affected = await _db.ExecuteAsync(
@@ -142,6 +199,27 @@ public class WarehouseController : ControllerBase
 }
 
 // --- DTO 클래스 ---
+
+/// <summary>지우지 못한 창고에 남은 재고(결함 91) — 사람에게 보일 글을 만든다.</summary>
+public class WarehouseLeftStock
+{
+    public int PlusItems { get; set; }
+    public decimal PlusQty { get; set; }
+    public int MinusItems { get; set; }
+    public int DeletedItems { get; set; }
+
+    public string ToText()
+    {
+        var deleted = DeletedItems > 0 ? $" 이 가운데 {DeletedItems}품목은 삭제된 상품입니다." : "";
+        return (PlusItems > 0, MinusItems > 0) switch
+        {
+            (true, false) => $"재고가 {PlusItems}품목 {PlusQty:#,0.##}개 남아 있어 지울 수 없습니다.{deleted} 재고 이송으로 옮긴 뒤 다시 지워 주세요.",
+            (true, true) => $"재고가 {PlusItems}품목 {PlusQty:#,0.##}개 남아 있고, 수량이 마이너스인 상품도 {MinusItems}품목 있어 지울 수 없습니다.{deleted} 재고 이송으로 옮기고 재고 실사로 마이너스를 맞춘 뒤 다시 지워 주세요.",
+            (false, true) => $"수량이 마이너스인 상품이 {MinusItems}품목 있어 지울 수 없습니다.{deleted} 재고 실사로 수량을 맞춘 뒤 다시 지워 주세요.",
+            _ => "창고를 지우지 못했습니다. 다시 시도해 주세요."   // 그 사이 재고가 모두 빠진 것
+        };
+    }
+}
 
 /// <summary>창고 조회 DTO</summary>
 public class WarehouseDto

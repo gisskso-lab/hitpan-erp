@@ -429,7 +429,7 @@ public partial class PurchaseOrderPage : ComponentBase
                     //    서버는 어느 매입전표 때문에 막혔는지 번호까지 담아 보내는데
                     //    그게 사장님께 도달하지 못했다 (1.3.28 실측 반려).
                     var body = await resp.Content.ReadAsStringAsync();
-                    Snackbar.Add($"삭제 불가 — {ApiErrorText.Extract(body, (int)resp.StatusCode)}",
+                    Snackbar.Add(ApiErrorText.Notice("삭제 불가 —", ApiErrorText.ExtractOr(ApiErrorText.DeleteUnknownText, body, (int)resp.StatusCode)),
                         Severity.Error,
                         cfg => { cfg.RequireInteraction = true; cfg.ShowCloseIcon = true; });
                     return;

@@ -55,6 +55,11 @@
             </MudGrid>
         </MudPaper>
 
+        @if (_status == "Canceled")
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">취소한 반품입니다. 고치거나 지우거나 다시 확정할 수 없습니다. 새 반품이 필요하면 새로 만들어 주세요.</MudAlert>
+        }
+
         @if (!IsSalesReturnLines && !_purchase.CanView)
         {
             @* 20261229 결함 3 — 판매반품도 이 화면에서 다루므로 화면은 닫지 않고, 매입반품일 때만 알린다. *@
@@ -80,12 +85,12 @@
                        OnClick="LoadFromReceiptAsync"
                        Disabled="@(_status != "Draft" || _isLoadingReceipt)">매입불러오기</MudButton>
             }
-            @if (CanSaveReturn)
+            @if (CanSaveReturn && _status != "Canceled")
             {
             <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" OnClick="SaveAsync">저장</MudButton>
             }
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Undo" OnClick="CancelAsync">취소</MudButton>
-            @if (CanDeleteReturn)
+            @if (CanDeleteReturn && _status != "Canceled")
             {
             <MudButton Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.Delete" OnClick="DeleteConfirmAsync">삭제</MudButton>
             }

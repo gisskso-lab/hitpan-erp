@@ -227,13 +227,25 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
         using var content = new StringContent("{}", Encoding.UTF8, "application/json");
         using var req = new HttpRequestMessage(HttpMethod.Post, $"api/sales/deliveries/{draft.Id}/confirm") { Content = content };
         req.Headers.TryAddWithoutValidation("Idempotency-Key", draft.Id);
-        using var resp = await http.SendAsync(req, ct);
+        HttpResponseMessage sent;
+        try
+        {
+            sent = await http.SendAsync(req, ct);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            // 20261230 — 영어 예외 글을 보이지 않는다. 이미 확정됐을 수 있으므로 안 됐다고 하지 않는다.
+            logger.LogWarning(ex, "거래명세서 확정의 답을 받지 못했습니다");
+            throw new InvalidOperationException(ApiErrorText.ConfirmUnknownText, ex);
+        }
+
+        using var resp = sent;
         if (!resp.IsSuccessStatusCode)
         {
             // §절대원칙 #20 — 실패를 성공으로 위장하면 재고 미차감 무결성 붕괴.
             var body = await resp.Content.ReadAsStringAsync(ct);
             // 20261230 결함 97 — 서버 답을 통째로 보이지 않고 사람이 읽을 까닭만.
-            throw new InvalidOperationException($"거래명세서를 확정하지 못했습니다. {ApiErrorText.Extract(body, (int)resp.StatusCode)}");
+            throw new InvalidOperationException(ApiErrorText.Notice("거래명세서를 확정하지 못했습니다.", ApiErrorText.ExtractOr(ApiErrorText.ConfirmUnknownText, body, (int)resp.StatusCode)));
         }
 
         try
@@ -262,7 +274,7 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
                 // 실패 응답 — 전 건을 서버 응답 본문과 함께 실패로 기록한다.
                 // (기존 코드는 실패 ID를 Success 리스트에 담아 위장해서 UI가 성공으로 착각하게 했다.)
                 var err = await resp.Content.ReadAsStringAsync(ct);
-                var reason = ApiErrorText.Extract(err, (int)resp.StatusCode); // 결함 97 — 사람이 읽을 까닭만
+                var reason = ApiErrorText.ExtractOr(ApiErrorText.ConfirmUnknownText, err, (int)resp.StatusCode); // 결함 97 — 사람이 읽을 까닭만
                 return new BulkConfirmApiResponse
                 {
                     Success = new List<string>(),
@@ -277,11 +289,12 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
         }
         catch (Exception ex)
         {
+            logger.LogWarning(ex, "거래명세서 일괄 확정의 답을 받지 못했습니다");
             return new BulkConfirmApiResponse
             {
                 Success = new List<string>(),
                 Failed = deliveryIds
-                    .Select(id => new BulkConfirmFailedItem { Id = id, Reason = ex.Message })
+                    .Select(id => new BulkConfirmFailedItem { Id = id, Reason = ApiErrorText.ConfirmUnknownText })
                     .ToList()
             };
         }
@@ -370,7 +383,7 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
             if (!resp.IsSuccessStatusCode)
             {
                 var err = await resp.Content.ReadAsStringAsync(ct);
-                return (null, ApiErrorText.Extract(err, (int)resp.StatusCode)); // 결함 97 — 사람이 읽을 까닭만
+                return (null, ApiErrorText.ExtractOr(ApiErrorText.ConvertDeliveryUnknownText, err, (int)resp.StatusCode)); // 결함 97 — 사람이 읽을 까닭만
             }
 
             var body = await resp.Content.ReadFromJsonAsync<ConvertToDeliveryResponse>(JsonOptions, ct);
@@ -378,7 +391,8 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
         }
         catch (Exception ex)
         {
-            return (null, ex.Message);
+            logger.LogWarning(ex, "판매전환의 답을 받지 못했습니다");
+            return (null, ApiErrorText.ConvertDeliveryUnknownText);
         }
     }
 
@@ -466,12 +480,12 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
                 ct);
             if (res.IsSuccessStatusCode) return new DeliverySaveResult(true, null, null);
             return new DeliverySaveResult(false, null,
-                ApiErrorText.Extract(await res.Content.ReadAsStringAsync(ct), (int)res.StatusCode));
+                ApiErrorText.ExtractOr(ApiErrorText.DeleteUnknownText, await res.Content.ReadAsStringAsync(ct), (int)res.StatusCode));
         }
         catch (Exception ex)
         {
             logger.LogWarning(ex, "거래명세서 삭제 실패");
-            return new DeliverySaveResult(false, null, ApiErrorText.ServerUnreachableText);
+            return new DeliverySaveResult(false, null, ApiErrorText.DeleteUnknownText);
         }
     }
 
@@ -489,11 +503,12 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
             if (res.IsSuccessStatusCode) return (true, null);
 
             var body = await res.Content.ReadAsStringAsync(ct);
-            return (false, ApiErrorText.Extract(body, (int)res.StatusCode));
+            return (false, ApiErrorText.ExtractOr(ApiErrorText.CancelUnknownText, body, (int)res.StatusCode));
         }
         catch (Exception ex)
         {
-            return (false, ex.Message);
+            logger.LogWarning(ex, "매출취소의 답을 받지 못했습니다");
+            return (false, ApiErrorText.CancelUnknownText);
         }
     }
 
@@ -587,11 +602,12 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
                 $"api/purchase/receipts/{Uri.EscapeDataString(receiptId)}", ct);
             if (resp.IsSuccessStatusCode) return (true, null);
             var body = await resp.Content.ReadAsStringAsync(ct);
-            return (false, string.IsNullOrWhiteSpace(body) ? $"HTTP {(int)resp.StatusCode}" : body);
+            return (false, ApiErrorText.ExtractOr(ApiErrorText.DeleteUnknownText, body, (int)resp.StatusCode));
         }
         catch (Exception ex)
         {
-            return (false, ex.Message);
+            logger.LogWarning(ex, "매입명세서 삭제의 답을 받지 못했습니다");
+            return (false, ApiErrorText.DeleteUnknownText);
         }
     }
 
@@ -768,7 +784,7 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
                 $"api/purchase/orders/{Uri.EscapeDataString(poId)}", ct);
             if (resp.IsSuccessStatusCode) return (true, null);
             var body = await resp.Content.ReadAsStringAsync(ct);
-            return (false, ApiErrorText.Extract(body, (int)resp.StatusCode));
+            return (false, ApiErrorText.ExtractOr(ApiErrorText.DeleteUnknownText, body, (int)resp.StatusCode));
         }
         catch (Exception ex)
         {
@@ -800,11 +816,12 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
                 $"api/sales/orders/{Uri.EscapeDataString(orderId)}", ct);
             if (resp.IsSuccessStatusCode) return (true, null);
             var body = await resp.Content.ReadAsStringAsync(ct);
-            return (false, ApiErrorText.Extract(body, (int)resp.StatusCode)); // 결함 97 — 사람이 읽을 까닭만
+            return (false, ApiErrorText.ExtractOr(ApiErrorText.DeleteUnknownText, body, (int)resp.StatusCode)); // 결함 97 — 사람이 읽을 까닭만
         }
         catch (Exception ex)
         {
-            return (false, ex.Message);
+            logger.LogWarning(ex, "수주서 삭제의 답을 받지 못했습니다");
+            return (false, ApiErrorText.DeleteUnknownText);
         }
     }
 
@@ -831,11 +848,12 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
                 $"api/purchase/returns/{Uri.EscapeDataString(returnId)}", ct);
             if (resp.IsSuccessStatusCode) return (true, null);
             var body = await resp.Content.ReadAsStringAsync(ct);
-            return (false, string.IsNullOrWhiteSpace(body) ? $"HTTP {(int)resp.StatusCode}" : body);
+            return (false, ApiErrorText.ExtractOr(ApiErrorText.DeleteUnknownText, body, (int)resp.StatusCode));
         }
         catch (Exception ex)
         {
-            return (false, ex.Message);
+            logger.LogWarning(ex, "매입반품 삭제의 답을 받지 못했습니다");
+            return (false, ApiErrorText.DeleteUnknownText);
         }
     }
 
@@ -862,14 +880,15 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
                 new StringContent("{}", Encoding.UTF8, "application/json"), ct);
 
             var body = await resp.Content.ReadAsStringAsync(ct);
-            if (!resp.IsSuccessStatusCode) return (false, null, null, body);
+            if (!resp.IsSuccessStatusCode) return (false, null, null, ApiErrorText.ExtractOr(ApiErrorText.ConvertReturnUnknownText, body, (int)resp.StatusCode));
 
             var created = System.Text.Json.JsonSerializer.Deserialize<ConvertToReturnResult>(body, JsonOptions);
             return (true, created?.ReturnId, created?.ReturnNo, null);
         }
         catch (Exception ex)
         {
-            return (false, null, null, ex.Message);
+            logger.LogWarning(ex, "반품전환의 답을 받지 못했습니다");
+            return (false, null, null, ApiErrorText.ConvertReturnUnknownText);
         }
     }
 
@@ -893,12 +912,12 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
             if (resp.IsSuccessStatusCode) return (true, null);
 
             var body = await resp.Content.ReadAsStringAsync(ct);
-            return (false, ApiErrorText.Extract(body, (int)resp.StatusCode));
+            return (false, ApiErrorText.ExtractOr(ApiErrorText.ConfirmUnknownText, body, (int)resp.StatusCode));
         }
         catch (Exception ex)
         {
             logger.LogWarning(ex, "매입반품 확정 요청 실패");
-            return (false, ApiErrorText.ServerUnreachableText);
+            return (false, ApiErrorText.ConfirmUnknownText);
         }
     }
 
@@ -913,12 +932,12 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
             if (resp.IsSuccessStatusCode) return (true, null);
 
             var body = await resp.Content.ReadAsStringAsync(ct);
-            return (false, ApiErrorText.Extract(body, (int)resp.StatusCode));
+            return (false, ApiErrorText.ExtractOr(ApiErrorText.CancelUnknownText, body, (int)resp.StatusCode));
         }
         catch (Exception ex)
         {
             logger.LogWarning(ex, "매입반품 취소 요청 실패");
-            return (false, ApiErrorText.ServerUnreachableText);
+            return (false, ApiErrorText.CancelUnknownText);
         }
     }
 
@@ -1067,12 +1086,12 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
                 $"api/sales/returns/{Uri.EscapeDataString(returnId)}", ct);
             if (resp.IsSuccessStatusCode) return (true, null);
             var body = await resp.Content.ReadAsStringAsync(ct);
-            return (false, ApiErrorText.Extract(body, (int)resp.StatusCode));
+            return (false, ApiErrorText.ExtractOr(ApiErrorText.DeleteUnknownText, body, (int)resp.StatusCode));
         }
         catch (Exception ex)
         {
             logger.LogWarning(ex, "판매반품 지우기 요청 실패");
-            return (false, ApiErrorText.ServerUnreachableText);
+            return (false, ApiErrorText.DeleteUnknownText);
         }
     }
 
@@ -1090,12 +1109,12 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
             if (resp.IsSuccessStatusCode) return (true, null);
 
             var body = await resp.Content.ReadAsStringAsync(ct);
-            return (false, ApiErrorText.Extract(body, (int)resp.StatusCode));
+            return (false, ApiErrorText.ExtractOr(ApiErrorText.ConfirmUnknownText, body, (int)resp.StatusCode));
         }
         catch (Exception ex)
         {
             logger.LogWarning(ex, "판매반품 확정 요청 실패");
-            return (false, ApiErrorText.ServerUnreachableText);
+            return (false, ApiErrorText.ConfirmUnknownText);
         }
     }
 
@@ -1110,12 +1129,12 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
             if (resp.IsSuccessStatusCode) return (true, null);
 
             var body = await resp.Content.ReadAsStringAsync(ct);
-            return (false, ApiErrorText.Extract(body, (int)resp.StatusCode));
+            return (false, ApiErrorText.ExtractOr(ApiErrorText.CancelUnknownText, body, (int)resp.StatusCode));
         }
         catch (Exception ex)
         {
             logger.LogWarning(ex, "판매반품 취소 요청 실패");
-            return (false, ApiErrorText.ServerUnreachableText);
+            return (false, ApiErrorText.CancelUnknownText);
         }
     }
 }

@@ -76,6 +76,11 @@
             }
         </MudPaper>
 
+        @if (_status == "Canceled")
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">취소한 반품입니다. 고치거나 지우거나 다시 확정할 수 없습니다. 새 반품이 필요하면 새로 만들어 주세요.</MudAlert>
+        }
+
         <MudToolBar Dense="true" Style="overflow-x:auto;flex-wrap:nowrap" Class="pa-1 gap-1">
             @* 20260825작7 — 사장님 오더: "판매목록 불러오는 버튼이 있어야 됨".
                고객이 반품해 오면 원 거래를 찾아 품목을 그대로 가져온다.
@@ -86,12 +91,12 @@
                        Disabled="@(_status != "Draft" || _isLoadingDelivery)">판매불러오기</MudButton>
             <MudDivider Vertical="true" FlexItem="true" />
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Add" OnClick="AddNewAsync">추가</MudButton>
-            @if (_delivery.CanSave(_isNew))
+            @if (_delivery.CanSave(_isNew) && _status != "Canceled")
             {
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" OnClick="SaveAsync">저장</MudButton>
             }
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Undo" OnClick="CancelAsync">취소</MudButton>
-            @if (_delivery.CanDelete(_isNew))
+            @if (_delivery.CanDelete(_isNew) && _status != "Canceled")
             {
                 <MudButton Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.Delete" OnClick="DeleteConfirmAsync">삭제</MudButton>
             }

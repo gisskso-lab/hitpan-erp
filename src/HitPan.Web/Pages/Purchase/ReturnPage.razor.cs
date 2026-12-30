@@ -334,6 +334,7 @@ public partial class ReturnPage : ComponentBase
         var docLabel = isSalesReturn ? "매출반품" : "매입반품";
 
         _isSaving = true;
+        var creating = _isNew;
         try
         {
             if (_isNew)
@@ -343,7 +344,7 @@ public partial class ReturnPage : ComponentBase
                 if (!resp.IsSuccessStatusCode)
                 {
                     var body = await resp.Content.ReadAsStringAsync();
-                    Snackbar.Add($"{docLabel} 저장 불가 — {ApiErrorText.Extract(body, (int)resp.StatusCode)}", Severity.Error);
+                    Snackbar.Add(ApiErrorText.Notice($"{docLabel} 저장 불가 —", ApiErrorText.ExtractNewSave(body, (int)resp.StatusCode)), Severity.Error);
                     return;
                 }
                 var created = await resp.Content.ReadFromJsonAsync<ReturnCreatedResponse>();
@@ -382,7 +383,8 @@ public partial class ReturnPage : ComponentBase
         }
         catch (Exception ex)
         {
-            Snackbar.Add($"반품 저장 오류: {ex.Message}", Severity.Error);
+            LinkLog.LogWarning(ex, "반품 저장의 답을 받지 못했습니다");
+            Snackbar.Add(creating ? ApiErrorText.NewSaveUnknownText : ApiErrorText.SaveConnectionText, Severity.Error);
         }
         finally
         {
@@ -456,7 +458,7 @@ public partial class ReturnPage : ComponentBase
                     var body = await resp.Content.ReadAsStringAsync();
                     // 🔴 20260827작8 W3 — 표시 방식을 5개 화면 공용 헬퍼로 통일.
                     //    (여기가 원래 유일하게 body 를 읽던 자리 = 1-3 만 통과한 이유)
-                    Snackbar.Add($"삭제 불가 — {ApiErrorText.Extract(body, (int)resp.StatusCode)}",
+                    Snackbar.Add(ApiErrorText.Notice("삭제 불가 —", ApiErrorText.ExtractOr(ApiErrorText.DeleteUnknownText, body, (int)resp.StatusCode)),
                         Severity.Error,
                         cfg => { cfg.RequireInteraction = true; cfg.ShowCloseIcon = true; });
                     return;
@@ -465,7 +467,8 @@ public partial class ReturnPage : ComponentBase
             }
             catch (Exception ex)
             {
-                Snackbar.Add($"삭제 중 오류: {ex.Message}", Severity.Error);
+                LinkLog.LogWarning(ex, "반품 삭제의 답을 받지 못했습니다");
+                Snackbar.Add(ApiErrorText.DeleteUnknownText, Severity.Error);
                 return;
             }
             finally
@@ -865,8 +868,7 @@ public partial class ReturnPage : ComponentBase
         _returnReasonMemo = detail.ReturnReasonMemo;
         _loadedReturnReason = detail.ReturnReason;
         _loadedLines.UnionWith(lines.Where(l => !l.IsPlaceholder));
-        _status = string.Equals(detail.Status, "confirmed", StringComparison.OrdinalIgnoreCase)
-            ? "Confirmed" : "Draft";
+        _status = HitPan.Web.Helpers.StatusLabel.ReturnPageStatus(detail.Status);
         _isNew = false;
         _hasUnsavedChanges = false;
         _selectedLine = null;
@@ -975,7 +977,7 @@ public partial class ReturnPage : ComponentBase
             }
             else
             {
-                Snackbar.Add($"반품 확정 실패: {err}", Severity.Error);
+                Snackbar.Add(ApiErrorText.Notice("반품을 확정하지 못했습니다.", err), Severity.Error);
             }
         }
         finally
@@ -1032,7 +1034,7 @@ public partial class ReturnPage : ComponentBase
             }
             else
             {
-                Snackbar.Add($"반품 취소 실패: {err}", Severity.Error);
+                Snackbar.Add(ApiErrorText.Notice("반품을 취소하지 못했습니다.", err), Severity.Error);
             }
         }
         finally

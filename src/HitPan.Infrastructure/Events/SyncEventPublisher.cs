@@ -3,6 +3,7 @@ using System.Data.Common;
 using Dapper;
 using HitPan.Application.Events;
 using HitPan.Application.Interfaces;
+using HitPan.Application.Services;
 
 namespace HitPan.Infrastructure.Events;
 
@@ -92,25 +93,29 @@ public sealed class SyncEventPublisher : IEventPublisher
     {
         foreach (var itemId in itemIds.Distinct(StringComparer.Ordinal))
         {
+            // 20261230 결함 94 — 알림 목록(BomService.GetAlertsAsync)과 같은 식 · 같은 상품 범위(중지 · 지운 상품 빼기).
             var info = await _db.QueryFirstOrDefaultAsync<SafetyStockInfo>(new CommandDefinition(
-                """
+                $"""
                 SELECT
-                  COALESCE(s.current_qty, 0) AS CurrentQty,
-                  COALESCE(i.safety_stock, i.safe_stock, 0) AS SafetyStock,
+                  COALESCE(q.qty, 0) AS CurrentQty,
+                  {StockQty.SafetyValue} AS SafetyStock,
                   COALESCE(i.auto_order_enabled, 0) AS AutoOrderEnabled,
                   i.auto_order_partner_id AS PartnerId,
                   COALESCE(i.auto_order_qty, 0) AS OrderQty
                 FROM items i
-                LEFT JOIN item_stock s
-                  ON s.tenant_id = i.tenant_id
-                 AND s.item_id = i.item_id
+                LEFT JOIN ({StockQty.NowByItem}) q
+                  ON q.tenant_id = i.tenant_id
+                 AND q.item_id = i.item_id
                 WHERE i.item_id = @ItemId
                   AND i.tenant_id = @TenantId
+                  AND i.is_deleted = 0
+                  AND i.is_active = 1
+                  AND {StockQty.IsShort}
                 """,
                 new { ItemId = itemId, TenantId = tenantId },
                 cancellationToken: ct)).ConfigureAwait(false);
 
-            if (info is null || info.CurrentQty > info.SafetyStock || info.SafetyStock <= 0)
+            if (info is null)
             {
                 continue;
             }

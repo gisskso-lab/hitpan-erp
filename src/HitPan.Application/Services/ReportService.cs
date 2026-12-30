@@ -157,7 +157,7 @@ public class ReportService : IReportService
         string? partner = null, CancellationToken ct = default)
     {
         // 사장님 결재 2026-04-29: 수주현황 6종 풀스택.
-        // backorder: ordered_qty > delivered_qty / delivery: delivery_date 기준
+        // backorder: 남은 수량(OrderRemaining)이 있는 줄 / delivery: delivery_date 기준
         var sql = viewType switch
         {
             "partner" => SO_BY_PARTNER,
@@ -174,7 +174,8 @@ public class ReportService : IReportService
                 TenantId = tenantId,
                 From = from?.Date,
                 To = to?.Date,
-                Partner = partner
+                Partner = partner,
+                OrderId = (string?)null   // OrderRemaining — 한 장이 아니라 모두 센다
             }, cancellationToken: ct));
 
         return rows.ToList();
@@ -238,16 +239,17 @@ public class ReportService : IReportService
         """;
 
     // 납기별 — 묶기만 납기일(sales_orders.delivery_date)로 한다. 기간은 수주일로 거른다(결함 80 — 기간별 합과 같아야 한다).
-    private const string SO_BY_DELIVERY = """
+    private const string SO_BY_DELIVERY = $"""
         SELECT
             COALESCE(DATE_FORMAT(so.delivery_date, '%Y-%m-%d'), '미지정') AS Label,
             COUNT(DISTINCT so.order_id) AS Count,
-            COALESCE(SUM(soi.ordered_qty - soi.delivered_qty), 0) AS Qty,
+            COALESCE(SUM(r.left_qty), 0) AS Qty,
             COALESCE(SUM(soi.supply_amount), 0) AS SupplyAmount,
             COALESCE(SUM(soi.vat_amount), 0) AS VatAmount,
             COALESCE(SUM(soi.supply_amount + soi.vat_amount), 0) AS TotalAmount
         FROM sales_orders so
         LEFT JOIN sales_order_items soi ON soi.order_id = so.order_id AND soi.tenant_id = so.tenant_id
+        LEFT JOIN ({OrderRemaining.Sales}) r ON r.order_item_id = soi.order_item_id
         LEFT JOIN partners p ON p.partner_id = so.partner_id AND p.tenant_id = so.tenant_id
         WHERE so.tenant_id = @TenantId AND so.is_deleted = 0 AND so.status <> 'cancelled' AND so.is_auto = 0
           AND (@From IS NULL OR so.order_date >= @From)
@@ -257,21 +259,21 @@ public class ReportService : IReportService
         ORDER BY so.delivery_date
         """;
 
-    // 미납품 현황 — ordered_qty > delivered_qty 인 품목/업체
-    private const string SO_BACKORDER = """
+    // 미납품 현황 — 남은 수량(OrderRemaining)이 있는 수주 줄. 납품수량 = 수주수량 − 남은 수량.
+    private const string SO_BACKORDER = $"""
         SELECT
             CONCAT(i.item_name, ' / ', p.partner_name) AS Label,
             COUNT(DISTINCT so.order_id) AS Count,
-            COALESCE(SUM(soi.ordered_qty - soi.delivered_qty), 0) AS Qty,
-            COALESCE(SUM((soi.ordered_qty - soi.delivered_qty) * soi.unit_price), 0) AS SupplyAmount,
+            COALESCE(SUM(r.left_qty), 0) AS Qty,
+            COALESCE(SUM(r.left_qty * soi.unit_price), 0) AS SupplyAmount,
             COALESCE(SUM(soi.ordered_qty), 0) AS VatAmount,
-            COALESCE(SUM(soi.delivered_qty), 0) AS TotalAmount
+            COALESCE(SUM(soi.ordered_qty - r.left_qty), 0) AS TotalAmount
         FROM sales_order_items soi
         INNER JOIN sales_orders so ON so.order_id = soi.order_id AND so.tenant_id = soi.tenant_id
+        INNER JOIN ({OrderRemaining.Sales}) r ON r.order_item_id = soi.order_item_id
         LEFT JOIN items i ON i.item_id = soi.item_id AND i.tenant_id = soi.tenant_id
         LEFT JOIN partners p ON p.partner_id = so.partner_id AND p.tenant_id = so.tenant_id
         WHERE so.tenant_id = @TenantId AND so.is_deleted = 0 AND so.status <> 'cancelled' AND so.is_auto = 0
-          AND soi.ordered_qty > soi.delivered_qty
           AND (@From IS NULL OR so.order_date >= @From)
           AND (@To IS NULL OR so.order_date <= @To)
           AND (@Partner IS NULL OR i.item_name LIKE CONCAT('%', @Partner, '%')
@@ -617,7 +619,7 @@ public class ReportService : IReportService
     {
         // 사장님 결재 2026-04-29: 발주현황 7종 풀스택. 사장님 §7번 요청 처리.
         // - forecast(발주예상량): 안전재고 미달 + 미발주분 산출
-        // - backorder(미입고): ordered_qty - received_qty > 0
+        // - backorder(미입고): 남은 수량(OrderRemaining)이 있는 줄
         // - delivery(납기별): expected_date 기준 그룹
         // - price(발주단가): 품목별 최저/최고/평균 단가
         var sql = viewType switch
@@ -637,7 +639,8 @@ public class ReportService : IReportService
                 TenantId = tenantId,
                 From = from?.Date,
                 To = to?.Date,
-                Partner = partner
+                Partner = partner,
+                OrderId = (string?)null   // OrderRemaining — 한 장이 아니라 모두 센다
             }, cancellationToken: ct));
 
         return rows.ToList();
@@ -701,7 +704,7 @@ public class ReportService : IReportService
 
     // 발주예상량 산출 — 안전재고(items.safe_stock) 미달분 - 진행중 발주잔량(저장한 발주도 이미 시킨 것으로 본다 · 더 받은 줄은 0 · 결함 80).
     // Qty: 부족수량 / SupplyAmount: 안전재고 / VatAmount: 현재고 / TotalAmount: 진행중 미입고분.
-    private const string PO_FORECAST = """
+    private const string PO_FORECAST = $"""
         SELECT
             i.item_name AS Label,
             0 AS Count,
@@ -709,26 +712,20 @@ public class ReportService : IReportService
                 COALESCE(i.safe_stock, 0)
                   - COALESCE((SELECT SUM(s.current_qty) FROM item_stock s
                               WHERE s.tenant_id = i.tenant_id AND s.item_id = i.item_id), 0)
-                  - COALESCE((SELECT SUM(GREATEST(poi2.ordered_qty - poi2.received_qty, 0))
-                              FROM purchase_order_items poi2
-                              INNER JOIN purchase_orders po2
-                                ON po2.po_id = poi2.po_id AND po2.tenant_id = poi2.tenant_id
-                              WHERE po2.tenant_id = i.tenant_id AND poi2.item_id = i.item_id
-                                AND po2.status IN ('draft', 'ordered', 'partial')
-                                AND po2.is_deleted = 0), 0),
+                  - COALESCE(coming.qty, 0),
                 0
             ) AS Qty,
             COALESCE(i.safe_stock, 0) AS SupplyAmount,
             COALESCE((SELECT SUM(s.current_qty) FROM item_stock s
                       WHERE s.tenant_id = i.tenant_id AND s.item_id = i.item_id), 0) AS VatAmount,
-            COALESCE((SELECT SUM(GREATEST(poi2.ordered_qty - poi2.received_qty, 0))
-                      FROM purchase_order_items poi2
-                      INNER JOIN purchase_orders po2
-                        ON po2.po_id = poi2.po_id AND po2.tenant_id = poi2.tenant_id
-                      WHERE po2.tenant_id = i.tenant_id AND poi2.item_id = i.item_id
-                        AND po2.status IN ('draft', 'ordered', 'partial')
-                        AND po2.is_deleted = 0), 0) AS TotalAmount
+            COALESCE(coming.qty, 0) AS TotalAmount
         FROM items i
+        LEFT JOIN (SELECT poi2.item_id, SUM(r.left_qty) AS qty
+                     FROM purchase_order_items poi2
+                     INNER JOIN purchase_orders po2 ON po2.po_id = poi2.po_id AND po2.tenant_id = poi2.tenant_id
+                     INNER JOIN ({OrderRemaining.Purchase}) r ON r.po_item_id = poi2.po_item_id
+                    WHERE po2.tenant_id = @TenantId AND po2.status IN ('draft', 'ordered', 'partial') AND po2.is_deleted = 0
+                    GROUP BY poi2.item_id) coming ON coming.item_id = i.item_id
         WHERE i.tenant_id = @TenantId AND i.is_deleted = 0 AND i.is_active = 1
           AND COALESCE(i.safe_stock, 0) > 0
           AND (@Partner IS NULL OR i.item_name LIKE CONCAT('%', @Partner, '%'))
@@ -737,16 +734,17 @@ public class ReportService : IReportService
         """;
 
     // 납기별 발주현황 — 묶기만 납기일(expected_date · NULL이면 '미지정')로 한다. 기간은 발주일로 거른다(결함 80 — 기간별 합과 같아야 한다).
-    private const string PO_BY_DELIVERY = """
+    private const string PO_BY_DELIVERY = $"""
         SELECT
             COALESCE(DATE_FORMAT(po.expected_date, '%Y-%m-%d'), '미지정') AS Label,
             COUNT(DISTINCT po.po_id) AS Count,
-            COALESCE(SUM(poi.ordered_qty - poi.received_qty), 0) AS Qty,
+            COALESCE(SUM(r.left_qty), 0) AS Qty,
             COALESCE(SUM(poi.supply_amount), 0) AS SupplyAmount,
             COALESCE(SUM(poi.vat_amount), 0) AS VatAmount,
             COALESCE(SUM(poi.supply_amount + poi.vat_amount), 0) AS TotalAmount
         FROM purchase_orders po
         INNER JOIN purchase_order_items poi ON poi.po_id = po.po_id AND poi.tenant_id = po.tenant_id
+        LEFT JOIN ({OrderRemaining.Purchase}) r ON r.po_item_id = poi.po_item_id
         LEFT JOIN partners p ON p.partner_id = po.partner_id AND p.tenant_id = po.tenant_id
         WHERE po.tenant_id = @TenantId AND po.is_deleted = 0 AND po.status <> 'cancelled'
           AND (@From IS NULL OR po.po_date >= @From)
@@ -756,22 +754,22 @@ public class ReportService : IReportService
         ORDER BY po.expected_date
         """;
 
-    // 미입고 현황 — ordered_qty > received_qty 인 품목.
-    // Qty: 미입고수량 = ordered - received, SupplyAmount: 미입고금액.
-    private const string PO_BACKORDER = """
+    // 미입고 현황 — 남은 수량(OrderRemaining)이 있는 발주 줄.
+    // Qty: 미입고수량 = 남은 수량, SupplyAmount: 미입고금액, TotalAmount: 입고수량 = 발주수량 − 남은 수량.
+    private const string PO_BACKORDER = $"""
         SELECT
             CONCAT(i.item_name, ' / ', p.partner_name) AS Label,
             COUNT(DISTINCT po.po_id) AS Count,
-            COALESCE(SUM(poi.ordered_qty - poi.received_qty), 0) AS Qty,
-            COALESCE(SUM((poi.ordered_qty - poi.received_qty) * poi.unit_price), 0) AS SupplyAmount,
+            COALESCE(SUM(r.left_qty), 0) AS Qty,
+            COALESCE(SUM(r.left_qty * poi.unit_price), 0) AS SupplyAmount,
             COALESCE(SUM(poi.ordered_qty), 0) AS VatAmount,
-            COALESCE(SUM(poi.received_qty), 0) AS TotalAmount
+            COALESCE(SUM(poi.ordered_qty - r.left_qty), 0) AS TotalAmount
         FROM purchase_order_items poi
         INNER JOIN purchase_orders po ON po.po_id = poi.po_id AND po.tenant_id = poi.tenant_id
+        INNER JOIN ({OrderRemaining.Purchase}) r ON r.po_item_id = poi.po_item_id
         LEFT JOIN items i ON i.item_id = poi.item_id AND i.tenant_id = poi.tenant_id
         LEFT JOIN partners p ON p.partner_id = po.partner_id AND p.tenant_id = po.tenant_id
         WHERE po.tenant_id = @TenantId AND po.is_deleted = 0 AND po.status <> 'cancelled'
-          AND poi.ordered_qty > poi.received_qty
           AND (@From IS NULL OR po.po_date >= @From)
           AND (@To IS NULL OR po.po_date <= @To)
           AND (@Partner IS NULL OR i.item_name LIKE CONCAT('%', @Partner, '%')

@@ -48,6 +48,15 @@ public static class ApiErrorText
     /// <summary>20261230 — <b>삭제</b>가 끊겼을 때 쓰는 글.</summary>
     public const string DeleteUnknownText = "삭제되었는지 확인하지 못했습니다. 목록에 남아 있는지 본 뒤 남아 있을 때만 다시 시도해 주세요.";
 
+    /// <summary>20261230 — <b>판매전환</b>(수주 → 거래명세서)이 끊겼을 때 쓰는 글.</summary>
+    public const string ConvertDeliveryUnknownText = "거래명세서가 만들어졌는지 확인하지 못했습니다. 거래명세서 목록을 먼저 본 뒤 없을 때만 다시 눌러 주세요.";
+
+    /// <summary>20261230 — <b>반품전환</b>(매입명세서 → 매입반품)이 끊겼을 때 쓰는 글.</summary>
+    public const string ConvertReturnUnknownText = "반품이 만들어졌는지 확인하지 못했습니다. 반품 목록을 먼저 본 뒤 없을 때만 다시 눌러 주세요.";
+
+    /// <summary>20261230 — 확정한 전표의 <b>취소</b>가 끊겼을 때 쓰는 글.</summary>
+    public const string CancelUnknownText = "취소되었는지 확인하지 못했습니다. 전표를 다시 열어 아직 확정 상태일 때만 다시 눌러 주세요.";
+
     /// <summary>서버 PC 가 꺼졌거나 중간에서 끊겨, 서버가 아닌 곳이 답했을 때 쓰는 글.</summary>
     public const string ServerUnreachableText = "서버에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.";
 
@@ -149,7 +158,22 @@ public static class ApiErrorText
     /// <see cref="NewSaveUnknownText"/>, 나머지는 <see cref="Extract"/> 와 같다.
     /// </summary>
     public static string ExtractNewSave(string? body, int statusCode) =>
-        MayHaveReachedServer(statusCode) ? NewSaveUnknownText : Extract(body, statusCode);
+        ExtractOr(NewSaveUnknownText, body, statusCode);
+
+    /// <summary>실패 본문 → 표시 문장. 서버가 일을 끝냈을 수 있으면(<see cref="MayHaveReachedServer"/>) 안 됐다고 하지 않고 <paramref name="unknown"/> 을 준다.</summary>
+    public static string ExtractOr(string unknown, string? body, int statusCode) =>
+        MayHaveReachedServer(statusCode) ? unknown : Extract(body, statusCode);
+
+    /// <summary>안 된 알림 한 줄. 됐는지 모르는 글이면 앞에 「못 했습니다」를 붙이지 않는다.</summary>
+    public static string Notice(string failedTitle, string? error) =>
+        error is NewSaveUnknownText or ConvertUnknownText or ConvertDeliveryUnknownText or ConvertReturnUnknownText
+            or ConfirmUnknownText or CancelUnknownText or DeleteUnknownText
+            ? error
+            : $"{failedTitle} {error ?? "알 수 없는 오류"}";
+
+    /// <summary>여러 건의 까닭을 앞의 몇 건만 잇고 나머지는 「외 N건」으로 줄인다.</summary>
+    public static string Few(IReadOnlyCollection<string> reasons, int shown = 3) =>
+        string.Join(" / ", reasons.Take(shown)) + (reasons.Count > shown ? $" 외 {reasons.Count - shown}건" : "");
 
     /// <summary>새로 저장이 안 된 알림 한 줄. 됐는지 모를 때는 앞에 「저장 실패」를 붙이지 않는다.</summary>
     public static string NewSaveNotice(string failedTitle, string? error) =>
