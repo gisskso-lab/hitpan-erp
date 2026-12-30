@@ -160,6 +160,17 @@ public static class ApprovalLinkHelper
     }
 
     /// <summary>결재가 진행 중인 문서를 업무 화면에서 처리하려 할 때 보이는 글.</summary>
+    /// <summary>결재를 올린 사람인가. 결재 문서를 잠그고 본다. 사원과 이어지지 않은 계정은 누구와도 같다고 보지 않는다.</summary>
+    internal static async Task<bool> IsRequesterAsync(
+        IDbConnection db, IDbTransaction tx, string tenantId, string docType, string refId, string? actorEmployeeId, CancellationToken ct)
+    {
+        var requester = await db.QueryFirstOrDefaultAsync<string?>(new CommandDefinition(
+            "SELECT requester_id FROM approval_documents WHERE tenant_id = @TenantId AND doc_type = @DocType AND ref_id = @RefId FOR UPDATE",
+            new { TenantId = tenantId, DocType = docType, RefId = refId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+        return !string.IsNullOrWhiteSpace(actorEmployeeId) && actorEmployeeId != "unknown"
+            && string.Equals(requester, actorEmployeeId, StringComparison.OrdinalIgnoreCase);
+    }
+
     internal static string InApprovalMessage(string docType) => docType switch
     {
         "expense" => ExpenseApproverGuard.InApprovalMessage,

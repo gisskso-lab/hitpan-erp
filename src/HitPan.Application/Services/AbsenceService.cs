@@ -83,7 +83,9 @@ public sealed class AbsenceService : IAbsenceService
           a.reject_reason      AS RejectReason,
           a.created_at         AS CreatedAt,
           (a.status = 'pending' AND EXISTS (SELECT 1 FROM approval_documents ad
-                      WHERE ad.tenant_id = a.tenant_id AND ad.doc_type = 'absence' AND ad.ref_id = a.absence_id AND ad.status = 'pending')) AS InApproval
+                      WHERE ad.tenant_id = a.tenant_id AND ad.doc_type = 'absence' AND ad.ref_id = a.absence_id AND ad.status = 'pending')) AS InApproval,
+          (SELECT ad.requester_id FROM approval_documents ad
+            WHERE ad.tenant_id = a.tenant_id AND ad.doc_type = 'absence' AND ad.ref_id = a.absence_id AND ad.status = 'pending') AS ApprovalRequesterId
         FROM employee_leave_of_absence a
         LEFT JOIN employees e  ON e.employee_id = a.employee_id AND e.tenant_id = a.tenant_id
         LEFT JOIN departments d ON d.dept_id = e.dept_id        AND d.tenant_id = a.tenant_id
@@ -140,7 +142,7 @@ public sealed class AbsenceService : IAbsenceService
     // ───────────────────────────────────────────────────────────────
 
     public async Task<SaveAbsenceResult> SaveAsync(string tenantId, string actorId, string actorName,
-        SaveAbsenceRequest request, CancellationToken ct = default)
+        SaveAbsenceRequest request, CancellationToken ct = default, bool isAdmin = false)
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
 
@@ -244,44 +246,65 @@ public sealed class AbsenceService : IAbsenceService
         }
         else
         {
-            // 결재가 끝난 건은 못 고친다 — 승인된 내용이 뒤에서 바뀌면 결재가 무의미해진다.
-            var current = await _db.QueryFirstOrDefaultAsync<string>(new CommandDefinition(
-                "SELECT status FROM employee_leave_of_absence WHERE tenant_id=@TenantId AND absence_id=@AbsenceId",
-                new { TenantId = tenantId, AbsenceId = absenceId },
-                cancellationToken: ct)).ConfigureAwait(false);
+            // 보고 고치는 것을 한 거래로 묶는다. 잠그는 차례는 승인 · 반려 · 취소와 같이 결재 문서 → 휴직이다.
+            // 결재 문서가 아직 없어도 그 자리가 잠겨, 고치기가 끝날 때까지 결재가 올라가지 못한다.
+            using var tx = _db.BeginTransaction();
+            try
+            {
+                var approval = await ApprovalLinkHelper.GetStateAsync(_db, tx, tenantId, DocType, absenceId, ct).ConfigureAwait(false);
+                var (owner, current) = await _db.QueryFirstOrDefaultAsync<(string? EmployeeId, string? Status)>(new CommandDefinition(
+                    "SELECT employee_id AS EmployeeId, status AS Status FROM employee_leave_of_absence WHERE tenant_id=@TenantId AND absence_id=@AbsenceId FOR UPDATE",
+                    new { TenantId = tenantId, AbsenceId = absenceId },
+                    transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
 
-            if (current is null)
-                throw new InvalidOperationException("휴직 건을 찾을 수 없습니다.");
+                if (current is null)
+                    throw new InvalidOperationException("휴직 건을 찾을 수 없습니다.");
 
-            if (current is "approved" or "active" or "returned")
-                throw new InvalidOperationException($"이미 {AbsenceStatusLabels.Of(current)} 상태라 고칠 수 없습니다.");
+                // 누구 것인지는 보낸 값이 아니라 저장된 줄로 본다.
+                if (!isAdmin && !string.Equals(owner, actorId, StringComparison.OrdinalIgnoreCase))
+                    throw new UnauthorizedAccessException("본인의 휴직만 고칠 수 있습니다.");
 
-            await _db.ExecuteAsync(new CommandDefinition(
-                """
-                UPDATE employee_leave_of_absence
-                SET employee_id = @EmployeeId,
-                    start_date  = @StartDate,
-                    end_date    = @EndDate,
-                    reason      = @Reason,
-                    pay_type    = @PayType,
-                    pay_amount  = @PayAmount,
-                    pay_note    = @PayNote,
-                    updated_at  = NOW(6)
-                WHERE tenant_id = @TenantId AND absence_id = @AbsenceId
-                """,
-                new
-                {
-                    AbsenceId = absenceId,
-                    TenantId = tenantId,
-                    EmployeeId = request.EmployeeId,
-                    StartDate = request.StartDate.Date,
-                    EndDate = request.EndDate.Date,
-                    Reason = request.Reason,
-                    PayType = payType,
-                    PayAmount = request.PayAmount,
-                    PayNote = request.PayNote
-                },
-                cancellationToken: ct)).ConfigureAwait(false);
+                // 결재가 끝난 건은 못 고친다 — 승인된 내용이 뒤에서 바뀌면 결재가 무의미해진다.
+                if (current is "approved" or "active" or "returned")
+                    throw new InvalidOperationException($"이미 {AbsenceStatusLabels.Of(current)} 상태라 고칠 수 없습니다.");
+
+                // 결재가 진행 중인 건도 같은 까닭으로 못 고친다. 화면의 「결재 중」(InApproval)과 같은 조건이다.
+                if (current == "pending" && approval == ApprovalLinkState.Pending)
+                    throw new InvalidOperationException("결재가 진행 중인 휴직은 고칠 수 없습니다. 취소한 뒤 다시 올려 주세요.");
+
+                await _db.ExecuteAsync(new CommandDefinition(
+                    """
+                    UPDATE employee_leave_of_absence
+                    SET employee_id = @EmployeeId,
+                        start_date  = @StartDate,
+                        end_date    = @EndDate,
+                        reason      = @Reason,
+                        pay_type    = @PayType,
+                        pay_amount  = @PayAmount,
+                        pay_note    = @PayNote,
+                        updated_at  = NOW(6)
+                    WHERE tenant_id = @TenantId AND absence_id = @AbsenceId
+                    """,
+                    new
+                    {
+                        AbsenceId = absenceId,
+                        TenantId = tenantId,
+                        EmployeeId = request.EmployeeId,
+                        StartDate = request.StartDate.Date,
+                        EndDate = request.EndDate.Date,
+                        Reason = request.Reason,
+                        PayType = payType,
+                        PayAmount = request.PayAmount,
+                        PayNote = request.PayNote
+                    },
+                    transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+                tx.Commit();
+            }
+            catch
+            {
+                tx.Rollback();
+                throw;
+            }
         }
 
         if (request.Submit)
@@ -532,8 +555,9 @@ public sealed class AbsenceService : IAbsenceService
         {
             try
             {
-                // 결재 순서 — 결재가 진행 중이면 본인이 거두는 것 말고는 승인 · 반려와 같은 검사를 거친다. 이미 승인된 휴직은 앞과 같다.
-                if (!isOwn && status != "approved")
+                // 결재 순서 — 결재가 진행 중이면 본인이나 결재를 올린 사람이 거두는 것 말고는 승인 · 반려와 같은 검사를 거친다. 이미 승인된 휴직은 앞과 같다.
+                if (!isOwn && status != "approved"
+                    && !await ApprovalLinkHelper.IsRequesterAsync(_db, tx, tenantId, DocType, absenceId, actorId, ct).ConfigureAwait(false))
                     await ApprovalLinkHelper.EnsureLineOrderAsync(_db, tx, tenantId, DocType, absenceId, actorId, ct).ConfigureAwait(false);
 
                 await ApprovalLinkHelper.CloseLinkedAsync(_db, tx, tenantId, DocType, absenceId, "cancelled",

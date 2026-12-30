@@ -80,7 +80,23 @@ public sealed partial class ApprovalLinkOrderTests
     public void Absence_ShowsCancel(string status, bool inApproval, bool canProcess, string? me, bool expected)
     {
         Assert.Equal(expected, new AbsenceModel { EmployeeId = "EMP", Status = status, InApproval = inApproval, CanProcess = canProcess }.ShowCancel(me));
+        // 결재를 올린 분도 본인과 같다
+        Assert.Equal(expected, new AbsenceModel { EmployeeId = "SOMEONE", ApprovalRequesterId = "EMP", Status = status, InApproval = inApproval, CanProcess = canProcess }.ShowCancel(me));
         Assert.Contains("@if (context.ShowCancel(_myEmployeeId))", TestSource.Read("src", "HitPan.Web", "Pages", "HR", "AbsencePage.razor"), StringComparison.Ordinal);
+    }
+
+    [Theory(DisplayName = "휴직 신청 고치기 — 결재 중인 줄에는 [수정]이 없다. 그 밖의 줄은 앞과 같다")]
+    [InlineData("pending", true, false)]
+    [InlineData("pending", false, true)]
+    [InlineData("draft", false, true)]
+    [InlineData("rejected", false, true)]
+    [InlineData("approved", false, false)]
+    [InlineData("cancelled", false, false)]
+    public void Absence_ShowsEdit(string status, bool inApproval, bool expected)
+    {
+        Assert.Equal(expected, new AbsenceModel { Status = status, InApproval = inApproval }.CanEdit);
+        Assert.Equal(expected, new AbsenceModel { Status = status, InApproval = inApproval, CanProcess = true }.CanEdit);   // 대표도 같다
+        Assert.Contains("@if (context.CanEdit)", TestSource.Read("src", "HitPan.Web", "Pages", "HR", "AbsencePage.razor"), StringComparison.Ordinal);
     }
 
     [Fact(DisplayName = "결재 순서 — 서버가 준 「결재 중」 · 「처리할 수 있음」이 화면까지 온다")]
@@ -90,11 +106,11 @@ public sealed partial class ApprovalLinkOrderTests
         T Read<T>(object dto) => JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(dto, web), web)!;
 
         var leave = Read<LeaveRequestModel>(new LeaveRequestListDto { InApproval = true, CanProcess = true });
-        var absence = Read<AbsenceModel>(new HitPan.Application.DTOs.Leave.AbsenceDto { InApproval = true, CanProcess = true });
+        var absence = Read<AbsenceModel>(new HitPan.Application.DTOs.Leave.AbsenceDto { InApproval = true, CanProcess = true, ApprovalRequesterId = "R" });
         var overtime = Read<OvertimeModel>(new OvertimeDto { InApproval = true, CanProcess = true });
         var expense = Read<ExpenseModel>(new HitPan.Application.DTOs.Approval.ExpenseDto { InApproval = true, CanProcess = true });
         Assert.Equal((true, true), (leave.InApproval, leave.CanProcess));
-        Assert.Equal((true, true), (absence.InApproval, absence.CanProcess));
+        Assert.Equal((true, true, "R"), (absence.InApproval, absence.CanProcess, absence.ApprovalRequesterId));
         Assert.Equal((true, true), (overtime.InApproval, overtime.CanProcess));
         Assert.Equal((true, true), (expense.InApproval, expense.CanProcess));
     }
