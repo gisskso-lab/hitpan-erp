@@ -714,6 +714,26 @@ public class ApprovalService : IApprovalService
     }
 
     /// <summary>
+    /// 결재 결과를 알릴 신청자. 결재 문서가 있으면 올린 사람, 없으면(결재를 안 쓰는 회사) 업무 문서의 사원이다(20261230 결함 22).
+    /// </summary>
+    public async Task<ApprovalResultTarget?> GetResultTargetAsync(string tenantId, string docType, string refId, CancellationToken ct = default)
+    {
+        await EnsureOpenAsync(ct);
+        var doc = await _db.QueryFirstOrDefaultAsync<(string? ApprovalId, string? RequesterId, string? Title)>(new CommandDefinition(
+            "SELECT approval_id AS ApprovalId, requester_id AS RequesterId, title AS Title FROM approval_documents WHERE tenant_id = @TenantId AND doc_type = @DocType AND ref_id = @RefId",
+            new { TenantId = tenantId, DocType = docType, RefId = refId }, cancellationToken: ct));
+
+        var employeeId = doc.ApprovalId is null
+            ? await ApprovalLinkHelper.FindSourceEmployeeAsync(_db, tenantId, docType, refId, ct)
+            : doc.RequesterId;
+        if (string.IsNullOrWhiteSpace(employeeId)) return null;
+
+        var name = DocTypeLabels.GetValueOrDefault(docType);
+        if (string.IsNullOrWhiteSpace(name)) name = string.IsNullOrWhiteSpace(doc.Title) ? "결재 문서" : doc.Title;
+        return new ApprovalResultTarget(doc.ApprovalId, employeeId, name);
+    }
+
+    /// <summary>
     /// 결재 상세 창. 업무 문서의 내용까지 싣는다(20261229 결함 18 · 권한 확인).
     /// </summary>
     /// <returns>볼 수 있는 사람이 아니면 null. 없는 문서와 같은 답을 준다.</returns>

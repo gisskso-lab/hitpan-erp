@@ -240,6 +240,31 @@ public static class ApprovalLinkHelper
         return ApprovalLinkState.None;
     }
 
+    /// <summary>업무 화면에서 바로 승인 · 반려하는 문서의 신청자(20261230 결함 22). 그런 종류가 아니거나 문서가 없으면 null.</summary>
+    internal static async Task<string?> FindSourceEmployeeAsync(
+        IDbConnection db, string tenantId, string docType, string refId, CancellationToken ct)
+    {
+        string[] sources = docType switch
+        {
+            "leave" => ["SELECT employee_id FROM leave_requests WHERE tenant_id = @TenantId AND request_id = @RefId"],
+            "absence" => ["SELECT employee_id FROM employee_leave_of_absence WHERE tenant_id = @TenantId AND absence_id = @RefId"],
+            "overtime" => ["SELECT employee_id FROM overtime WHERE tenant_id = @TenantId AND overtime_id = @RefId"],
+            "expense" =>
+            [
+                "SELECT employee_id FROM hr_expense_requests WHERE tenant_id = @TenantId AND request_id = @RefId",
+                "SELECT employee_id FROM expenses WHERE tenant_id = @TenantId AND expense_id = @RefId",
+            ],
+            _ => [],
+        };
+        foreach (var sql in sources)
+        {
+            var found = await db.QueryFirstOrDefaultAsync<string?>(new CommandDefinition(
+                sql, new { TenantId = tenantId, RefId = refId }, cancellationToken: ct)).ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(found)) return found;
+        }
+        return null;
+    }
+
     /// <summary>업무 문서와 이어지는 종류인가. 옛 ERP 전표 결재는 이어지지 않는다.</summary>
     internal static bool HasSource(string docType) => SourceStatusSql(docType).Length > 0;
 

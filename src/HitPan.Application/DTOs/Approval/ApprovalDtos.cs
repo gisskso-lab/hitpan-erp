@@ -93,6 +93,12 @@ public class ApprovalDocumentDto
     public bool OverrideFinishes { get; set; }
 }
 
+/// <summary>결재 결과 메시지를 받을 신청자(20261230 결함 22).</summary>
+/// <param name="ApprovalId">결재 문서 번호. 결재를 안 쓰는 회사라 결재 문서가 없으면 null.</param>
+/// <param name="EmployeeId">신청한 사원 번호.</param>
+/// <param name="DocName">메시지에 쓸 문서 이름.</param>
+public sealed record ApprovalResultTarget(string? ApprovalId, string EmployeeId, string DocName);
+
 /// <summary>결재 요청 생성</summary>
 public class CreateApprovalRequest
 {
