@@ -35,6 +35,7 @@
                GetDate="@(r => r.PoDate)"
                GetAmount="@(r => r.TotalAmount)"
                GetStatus="@(r => r.Status)"
+               StatusText="@(r => HitPan.Web.Helpers.StatusLabel.PurchaseOrder(r.Status))"
                DocType="purchase-order"
                GetId="@(r => r.PoId)" />
 
