@@ -1,3 +1,4 @@
+using HitPan.API.Authorization;
 using HitPan.API.Services;
 using HitPan.Application.DTOs.Sales;
 using Microsoft.AspNetCore.Authorization;
@@ -7,7 +8,8 @@ namespace HitPan.API.Controllers;
 
 [ApiController]
 [Route("api/delivery")]
-[Authorize(Policy = "SalesOnly")]
+// 20261230 결함 97 — 권한 확인은 함수마다 붙인 표식이 한다. 새 함수에도 반드시 붙인다(전수표 시험이 본다).
+[Authorize(Policy = "TenantOnly")]
 public class DeliveryBatchController : ControllerBase
 {
     private readonly IDeliveryBatchService _batchService;
@@ -18,6 +20,7 @@ public class DeliveryBatchController : ControllerBase
     }
 
     [HttpPost("batch")]
+    [RequirePermission("DELIVERY", "create")]
     public async Task<ActionResult<List<BatchSaveResult>>> BatchSave(
         [FromBody] List<CreateDeliveryRequest> requests,
         CancellationToken ct)

@@ -44,7 +44,8 @@ public sealed class PermissionFilter : IAsyncAuthorizationFilter
 
         if (!allowed)
         {
-            context.Result = new ForbidResult();
+            // 20261230 결함 97 — 상태는 그대로 403, 무엇을 켜야 하는지 글을 함께 준다.
+            context.Result = PermissionDenied.Result((_menuCode, _action));
         }
     }
 }

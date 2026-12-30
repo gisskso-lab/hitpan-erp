@@ -5,7 +5,16 @@
 @inject HttpClient Http
 @inject IJSRuntime Js
 @inject ISnackbar Snackbar
+@inject AuthenticationStateProvider AuthState
+@inject ILogger<AccountLinkApi> LinkLog
 @inject GridExportService GridExport
+
+@if (!_canView)
+{
+    @* 20261230 결함 97 — 볼 권한이 없으면 부르지 않고 켤 칸을 알리는 안내 한 장만 보인다. *@
+    <HitPan.Web.Components.Common.NoPermissionView Text="@(HitPan.Web.Helpers.MenuDenied.View("STOCK"))" />
+    return;
+}
 
 <PageTitle>재고이송 현황</PageTitle>
 <PageHeader Title="재고이송 현황" Subtitle="창고 간 이동 내역 조회" />
@@ -83,7 +92,14 @@
                 r.FromWarehouse.Contains(_searchText, StringComparison.OrdinalIgnoreCase) ||
                 r.ToWarehouse.Contains(_searchText, StringComparison.OrdinalIgnoreCase));
 
-    protected override async Task OnInitializedAsync() => await SearchAsync();
+    private bool _canView = true; // 결함 97 — 조회가 없으면 자료를 부르지 않는다
+
+    protected override async Task OnInitializedAsync()
+    {
+        _canView = await new AccountLinkApi(Http, LinkLog).CanViewMenuAsync(AuthState, "STOCK");
+        if (!_canView) return;
+        await SearchAsync();
+    }
 
     /// <summary>이송 현황을 조회한다.</summary>
     private async Task SearchAsync()

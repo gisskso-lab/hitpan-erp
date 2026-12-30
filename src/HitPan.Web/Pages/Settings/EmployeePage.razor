@@ -396,21 +396,46 @@ else
                         <div style="display:flex;align-items:center;justify-content:space-between;border-bottom:0.5px solid var(--mud-palette-lines-default);padding:4px 0">
                             <MudText Style="font-size:12px">@perm.MenuName</MudText>
                             <div style="display:flex;gap:2px">
-                                <MudCheckBox T="bool" @bind-Value="perm.CanView" Dense="true" Color="Color.Primary" />
-                                @if (!HitPan.Web.Helpers.StaffViewRule.ViewOnlyMenu(perm.MenuCode))
+                                @* 안 그리는 칸은 자리만 채운다 — 나머지 칸이 다른 줄과 같은 자리에 오게 *@
+                                @if (HitPan.Web.Helpers.StaffViewRule.ShowCell(perm.MenuCode, "view"))
                                 {
-                                <MudCheckBox T="bool" @bind-Value="perm.CanCreate" Dense="true" Color="Color.Primary" />
-                                <MudCheckBox T="bool" @bind-Value="perm.CanUpdate" Dense="true" Color="Color.Primary" />
-                                <MudCheckBox T="bool" @bind-Value="perm.CanDelete" Dense="true" Color="Color.Primary" />
-                                <MudCheckBox T="bool" @bind-Value="perm.CanExport" Dense="true" Color="Color.Primary" />
+                                    <MudCheckBox T="bool" @bind-Value="perm.CanView" Dense="true" Color="Color.Primary" />
                                 }
                                 else
                                 {
-                                    @for (var blank = 0; blank < 4; blank++)
-                                    {
-                                        @* 자리만 채운다 — 「조회」 칸이 다른 줄과 같은 자리에 오게 *@
-                                        <MudCheckBox T="bool" Value="false" Disabled="true" Dense="true" Style="visibility:hidden" aria-hidden="true" />
-                                    }
+                                    <MudCheckBox T="bool" Value="false" Disabled="true" Dense="true" Style="visibility:hidden" aria-hidden="true" />
+                                }
+                                @if (HitPan.Web.Helpers.StaffViewRule.ShowCell(perm.MenuCode, "create"))
+                                {
+                                    <MudCheckBox T="bool" @bind-Value="perm.CanCreate" Dense="true" Color="Color.Primary" />
+                                }
+                                else
+                                {
+                                    <MudCheckBox T="bool" Value="false" Disabled="true" Dense="true" Style="visibility:hidden" aria-hidden="true" />
+                                }
+                                @if (HitPan.Web.Helpers.StaffViewRule.ShowCell(perm.MenuCode, "update"))
+                                {
+                                    <MudCheckBox T="bool" @bind-Value="perm.CanUpdate" Dense="true" Color="Color.Primary" />
+                                }
+                                else
+                                {
+                                    <MudCheckBox T="bool" Value="false" Disabled="true" Dense="true" Style="visibility:hidden" aria-hidden="true" />
+                                }
+                                @if (HitPan.Web.Helpers.StaffViewRule.ShowCell(perm.MenuCode, "delete"))
+                                {
+                                    <MudCheckBox T="bool" @bind-Value="perm.CanDelete" Dense="true" Color="Color.Primary" />
+                                }
+                                else
+                                {
+                                    <MudCheckBox T="bool" Value="false" Disabled="true" Dense="true" Style="visibility:hidden" aria-hidden="true" />
+                                }
+                                @if (HitPan.Web.Helpers.StaffViewRule.ShowCell(perm.MenuCode, "export"))
+                                {
+                                    <MudCheckBox T="bool" @bind-Value="perm.CanExport" Dense="true" Color="Color.Primary" />
+                                }
+                                else
+                                {
+                                    <MudCheckBox T="bool" Value="false" Disabled="true" Dense="true" Style="visibility:hidden" aria-hidden="true" />
                                 }
                             </div>
                         </div>

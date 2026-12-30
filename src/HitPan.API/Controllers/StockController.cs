@@ -1,3 +1,4 @@
+using HitPan.API.Authorization;
 using HitPan.Application.DTOs.Stock;
 using HitPan.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
@@ -7,7 +8,8 @@ namespace HitPan.API.Controllers;
 
 [ApiController]
 [Route("api/stock")]
-[Authorize(Policy = "SalesOnly")]
+// 20261230 결함 97 — 권한 확인은 함수마다 붙인 표식이 한다. 새 함수에도 반드시 붙인다(전수표 시험이 본다).
+[Authorize(Policy = "TenantOnly")]
 public class StockController : ControllerBase
 {
     private readonly IStockService _stockService;
@@ -18,6 +20,7 @@ public class StockController : ControllerBase
     }
 
     [HttpGet("balance")]
+    [RequirePermission("STOCK", "view")]
     public async Task<IActionResult> GetBalance(CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -28,6 +31,7 @@ public class StockController : ControllerBase
     }
 
     [HttpPost("ledger")]
+    [RequirePermission("STOCK", "view")]
     public async Task<IActionResult> GetLedger([FromBody] StockLedgerQueryRequest request, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -41,6 +45,7 @@ public class StockController : ControllerBase
 
     /// <summary>재고 실사 조정 실행</summary>
     [HttpPost("adjust")]
+    [RequirePermission("STOCK", "create")]
     public async Task<IActionResult> AdjustStock([FromBody] StockAdjustRequest request, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -53,6 +58,7 @@ public class StockController : ControllerBase
 
     /// <summary>재고 조정 이력 조회</summary>
     [HttpGet("adjust/history")]
+    [RequirePermission("STOCK", "view")]
     public async Task<IActionResult> GetAdjustHistory([FromQuery] DateTime? from, [FromQuery] DateTime? to, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -66,6 +72,7 @@ public class StockController : ControllerBase
 
     /// <summary>재고 이송 실행</summary>
     [HttpPost("transfer")]
+    [RequirePermission("STOCK", "create")]
     public async Task<IActionResult> TransferStock([FromBody] StockTransferRequest request, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -78,6 +85,7 @@ public class StockController : ControllerBase
 
     /// <summary>재고 이송 이력 조회</summary>
     [HttpGet("transfer/history")]
+    [RequirePermission("STOCK", "view")]
     public async Task<IActionResult> GetTransferHistory([FromQuery] DateTime? from, [FromQuery] DateTime? to, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -91,6 +99,7 @@ public class StockController : ControllerBase
 
     /// <summary>창고 분리(자사/위탁) 현황 조회</summary>
     [HttpGet("warehouse-split")]
+    [RequirePermission("STOCK", "view")]
     public async Task<IActionResult> GetWarehouseSplit(CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();

@@ -1,4 +1,5 @@
 using HitPan.Web.Models;
+using Microsoft.AspNetCore.Components.Authorization;
 using HitPan.Web.Services;
 using Microsoft.AspNetCore.Components;
 using MudBlazor;
@@ -16,6 +17,15 @@ namespace HitPan.Web.Components.Sales;
 /// </remarks>
 public partial class SalesOrderList : ComponentBase
 {
+    // 20261230 결함 97 — 권한 읽기에 쓴다.
+    [Inject] private HttpClient Http { get; set; } = default!;
+    [Inject] private ILogger<AccountLinkApi> LinkLog { get; set; } = default!;
+    [Inject] private AuthenticationStateProvider AuthState { get; set; } = default!;
+
+    // 「수주서」 칸(목록 = 조회 · 지우기 = 삭제) · 「거래명세서」 칸(판매로 전환 = 등록 · 일괄 확정 = 수정) — 결함 97
+    private MenuAccessModel _order = new();
+    private MenuAccessModel _delivery = new();
+
     // 조회 시작일 (기본: 7일 전)
     private DateTime? _startDate = DateTime.Today.AddDays(-7);
 
@@ -85,6 +95,9 @@ public partial class SalesOrderList : ComponentBase
     /// </summary>
     protected override async Task OnInitializedAsync()
     {
+        var access = await new AccountLinkApi(Http, LinkLog).GetMenuAccessAsync(AuthState, "SALES_ORDER", "DELIVERY");
+        (_order, _delivery) = (access[0], access[1]);
+
         // 초기 로드 시 취소 토큰은 기본값을 사용한다.
         await LoadAsync(CancellationToken.None);
     }
@@ -147,6 +160,8 @@ public partial class SalesOrderList : ComponentBase
     /// <param name="ct">HTTP 요청 취소용 토큰</param>
     private async Task LoadAsync(CancellationToken ct = default)
     {
+        if (!_order.CanView) return;
+
         // 수주서 전용 API를 호출한다.
         // 4/29 §20 핫픽스: 'all' 은 서버 미전송으로 변환 (전체 조회)
         _rows = await DeliveryService.GetOrderListAsync(
@@ -227,6 +242,12 @@ public partial class SalesOrderList : ComponentBase
                 row.Status = "confirmed";
                 row.IsChecked = false;
             }
+        }
+
+        // 20261230 결함 97 — 종전엔 안 된 건을 아무 데도 알리지 않았다.
+        if (result.Failed.Count > 0)
+        {
+            Snackbar.Add($"{result.Failed.Count}건을 확정하지 못했습니다. {result.Failed[0].Reason}", Severity.Error);
         }
 
         _selectedRows = _rows.Where(x => x.IsChecked).ToList();

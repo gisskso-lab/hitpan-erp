@@ -3,6 +3,7 @@ using System.Security.Claims;
 using HitPan.Web.Components.Common;
 using HitPan.Web.Components.Sales; // ShowAsync<SalesOrderList> 등 코드비하인드에서 컴포넌트 타입을 인식한다(_Imports.razor 는 .cs 에 적용되지 않음).
 using HitPan.Web.Models;
+using Microsoft.AspNetCore.Components.Authorization;
 using HitPan.Web.Services;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Routing;
@@ -18,6 +19,17 @@ namespace HitPan.Web.Pages.SalesOrderUi;
 /// </summary>
 public partial class SalesOrderPage : ComponentBase
 {
+    // 20261230 결함 97 — 권한 읽기에 쓴다.
+    [Inject] private HttpClient Http { get; set; } = default!;
+    [Inject] private ILogger<AccountLinkApi> LinkLog { get; set; } = default!;
+    [Inject] private AuthenticationStateProvider AuthState { get; set; } = default!;
+
+    // 「수주서」 칸 — 저장 = 등록(새 수주) · 수정, 삭제 = 삭제, 목록 = 조회(결함 97)
+    private MenuAccessModel _order = new();
+
+    // 판매전환 — 새 거래명세서를 만드는 일이라 「거래명세서」 등록이다(결함 97)
+    private bool _canConvertToDelivery;
+
     // 거래처 캐시
     private List<PartnerListRow>? _partnerCache;
 
@@ -53,6 +65,9 @@ public partial class SalesOrderPage : ComponentBase
     protected override async Task OnInitializedAsync()
     {
         await SettingsSvc.LoadVatRoundingAsync();   // 화면의 세금 셈을 회사 설정에 맞춘다(20261230 D9 2번)
+        var access = await new AccountLinkApi(Http, LinkLog).GetMenuAccessAsync(AuthState, "SALES_ORDER", "DELIVERY");
+        (_order, _canConvertToDelivery) = (access[0], access[1].Actions.Create);
+        if (!_order.CanOpen) return;
         _itemCache = await ItemsApi.GetListAsync() ?? new();
         _draft = new DeliveryDraftModel
         {
@@ -432,10 +447,10 @@ public partial class SalesOrderPage : ComponentBase
 
         try
         {
-            var result = await DeliveryService.ConvertOrderToDeliveryAsync(_draft.Id);
+            var (result, error) = await DeliveryService.ConvertOrderToDeliveryWithErrorAsync(_draft.Id);
             if (result is null)
             {
-                Snackbar.Add("판매전환에 실패했습니다.", Severity.Error);
+                Snackbar.Add($"거래명세서로 전환하지 못했습니다. {error}", Severity.Error); // 결함 97 — 까닭을 버리지 않는다
                 return;
             }
 

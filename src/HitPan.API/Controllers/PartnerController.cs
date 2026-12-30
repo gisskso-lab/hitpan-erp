@@ -82,8 +82,9 @@ public class PartnerController : ControllerBase
         return Ok(result);
     }
 
+    // 20261230 결함 97 — 권한 확인(찾기 값만 준다 · 업체 목록과 같은 문)
     [HttpGet("search")]
-    [Authorize(Policy = "SalesOnly")]
+    [Authorize(Policy = "TenantOnly")]
     public async Task<IActionResult> SearchPartners([FromQuery] string q, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -174,6 +175,7 @@ public class PartnerController : ControllerBase
 
     [HttpGet("{id}/master-special-prices")]
     [Authorize(Policy = "TenantOnly")]
+    [RequireAnyPermission("QUOTATION:view", "SALES_ORDER:view", "DELIVERY:view", "PURCHASE_ORDER:view", "PURCHASE:view", "PARTNER:update", "PARTNER:delete")] // 20261230 결함 97
     public async Task<IActionResult> GetMasterSpecialPrices(string id, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -280,7 +282,8 @@ public class PartnerController : ControllerBase
     }
 
     [HttpGet("{id}/special-prices")]
-    [Authorize(Policy = "SalesOnly")]
+    [Authorize(Policy = "TenantOnly")]
+    [RequireAnyPermission("QUOTATION:view", "SALES_ORDER:view", "DELIVERY:view", "PURCHASE_ORDER:view", "PURCHASE:view", "PARTNER:update", "PARTNER:delete")] // 20261230 결함 97
     public async Task<IActionResult> GetSpecialPrices(string id, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -299,7 +302,8 @@ public class PartnerController : ControllerBase
     }
 
     [HttpPost("{id}/special-prices")]
-    [Authorize(Policy = "SalesManager")]
+    [Authorize(Policy = "TenantOnly")]
+    [RequirePermission("PARTNER", "update")] // 20261230 결함 97
     public async Task<IActionResult> UpsertSpecialPrice(string id, [FromBody] SpecialPriceUpsertDto dto, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -323,19 +327,25 @@ public class PartnerController : ControllerBase
     /// </para>
     ///
     /// <para>
-    /// 🔴 권한은 <b>조회 계열</b>(<c>SalesOnly</c>)로 둔다. 단가 <b>등록</b>은
-    /// <c>SalesManager</c> 지만, 이 값은 명세서를 쓰는 실무자가 <b>보기만</b> 하는 것이라
+    /// 🔴 권한은 <b>그 단가를 쓰는 전표의 조회</b>로 둔다(20261230 결함 97) — 판 값은 견적 · 수주 · 명세서 가운데 하나,
+    /// 산 값은 발주 · 매입 가운데 하나. 이 값은 전표를 쓰는 실무자가 <b>보기만</b> 하는 것이라
     /// 등록 권한을 요구하면 <b>정작 쓸 사람이 못 본다.</b>
     /// ⚠️ 담당업체 제한(<c>sales_user</c>)은 위 조회 API 와 <b>똑같이</b> 건다 — 남의 업체 단가는 못 본다.
     /// </para>
     /// </remarks>
     [HttpGet("{id}/price-hint/{itemId}")]
-    [Authorize(Policy = "SalesOnly")]
+    [Authorize(Policy = "TenantOnly")]
+    [RequireAnyPermission("QUOTATION:view", "SALES_ORDER:view", "DELIVERY:view", "PURCHASE_ORDER:view", "PURCHASE:view")] // 20261230 결함 97
     public async Task<IActionResult> GetPriceHint(
         string id, string itemId, [FromQuery] bool purchase, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
         if (string.IsNullOrEmpty(tenantId)) return Forbid();
+
+        // 20261230 결함 97 — 위 표식은 「전표 하나라도」까지만 본다. 묻는 값의 쪽은 여기서 가른다.
+        var mine = purchase ? PurchasePriceViewers : SalesPriceViewers;
+        if (!await HasAnyViewAsync(tenantId, mine, ct).ConfigureAwait(false))
+            return PermissionDenied.Result(mine.Select(m => (m, "view")).ToArray());
 
         var role = User.FindFirst(ClaimTypes.Role)?.Value;
         var employeeId = User.FindFirst("employee_id")?.Value;
@@ -350,8 +360,23 @@ public class PartnerController : ControllerBase
         return Ok(hint);
     }
 
+    private static readonly string[] SalesPriceViewers = { "QUOTATION", "SALES_ORDER", "DELIVERY" };
+    private static readonly string[] PurchasePriceViewers = { "PURCHASE_ORDER", "PURCHASE" };
+
+    private async Task<bool> HasAnyViewAsync(string tenantId, string[] menus, CancellationToken ct)
+    {
+        var userId = HttpContext.Items["UserId"]?.ToString();
+        if (string.IsNullOrEmpty(userId)) return false;
+        foreach (var menu in menus)
+        {
+            if (await _permission.HasPermissionAsync(userId, tenantId, menu, "view", ct).ConfigureAwait(false)) return true;
+        }
+        return false;
+    }
+
     [HttpDelete("{id}/special-prices/{itemId}")]
-    [Authorize(Policy = "SalesManager")]
+    [Authorize(Policy = "TenantOnly")]
+    [RequirePermission("PARTNER", "delete")] // 20261230 결함 97
     public async Task<IActionResult> DeleteSpecialPrice(string id, string itemId, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();

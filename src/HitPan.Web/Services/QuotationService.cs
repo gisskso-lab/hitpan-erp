@@ -209,9 +209,23 @@ public sealed class QuotationService(HttpClient http, ILogger<QuotationService> 
     /// 견적서를 삭제한다.
     /// </summary>
     public async Task<bool> DeleteAsync(string id, CancellationToken ct = default)
+        => (await DeleteWithMessageAsync(id, ct)).Success;
+
+    /// <summary>견적서를 지우고, 막혔으면 화면에 보일 까닭을 함께 돌려준다(20261230 결함 97).</summary>
+    public async Task<QuotationSaveResult> DeleteWithMessageAsync(string id, CancellationToken ct = default)
     {
-        using var response = await http.DeleteAsync($"api/quotations/{Uri.EscapeDataString(id)}", ct);
-        return response.IsSuccessStatusCode;
+        try
+        {
+            using var response = await http.DeleteAsync($"api/quotations/{Uri.EscapeDataString(id)}", ct);
+            return response.IsSuccessStatusCode
+                ? new QuotationSaveResult(true, id, null)
+                : new QuotationSaveResult(false, id, await ReadErrorAsync(response, ct));
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "견적서 삭제 실패");
+            return new QuotationSaveResult(false, id, ApiErrorText.ServerUnreachableText);
+        }
     }
 
     /// <summary>
@@ -219,14 +233,23 @@ public sealed class QuotationService(HttpClient http, ILogger<QuotationService> 
     /// </summary>
     public async Task<string?> ConvertToSalesOrderAsync(string id, CancellationToken ct = default)
     {
+        var converted = await ConvertToSalesOrderWithMessageAsync(id, ct);
+        return converted.Success ? converted.Id : null;
+    }
+
+    /// <summary>수주서로 전환하고, 막혔으면 화면에 보일 까닭을 함께 돌려준다(20261230 결함 97). 됐으면 <c>Id</c> = 수주.</summary>
+    public async Task<QuotationSaveResult> ConvertToSalesOrderWithMessageAsync(string id, CancellationToken ct = default)
+    {
         using var response = await http.PostAsync($"api/quotations/{Uri.EscapeDataString(id)}/convert", new StringContent("{}"), ct);
         if (!response.IsSuccessStatusCode)
         {
-            return null;
+            return new QuotationSaveResult(false, null, await ReadErrorAsync(response, ct));
         }
 
         var body = await response.Content.ReadFromJsonAsync<ConvertResponse>(JsonOptions, ct);
-        return body?.ConvertedOrderId;
+        return string.IsNullOrWhiteSpace(body?.ConvertedOrderId)
+            ? new QuotationSaveResult(false, null, "수주번호를 받지 못했습니다. 수주서 목록을 먼저 확인해 주세요.")
+            : new QuotationSaveResult(true, body.ConvertedOrderId, null);
     }
 
     /// <summary>

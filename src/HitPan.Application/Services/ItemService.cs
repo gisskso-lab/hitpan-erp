@@ -353,8 +353,8 @@ public sealed class ItemService : IItemService
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
 
-        // 안내 글에 BOM 완제품 이름을 적을지. 권한 서비스가 같은 연결을 쓰므로 트랜잭션을 열기 전에 읽는다.
-        var showBomNames = await CanSeeBomAsync(tenantId, ct).ConfigureAwait(false);
+        // 안내 글에 BOM 완제품 이름 · 전표 번호를 적을지. 권한 서비스가 같은 연결을 쓰므로 트랜잭션을 열기 전에 읽는다.
+        var viewable = await ViewableNoticeMenusAsync(tenantId, ct).ConfigureAwait(false);
 
         // DF-E-042-— (20261227 · DC-174 K58) — 재고 · BOM · 진행 중인 전표가 남으면 지우지 않는다. 검사와 지움은 한 트랜잭션.
         // READ COMMITTED: 잠금을 기다리는 사이 들어온 전표를 다음 문장이 보게 한다.
@@ -366,7 +366,7 @@ public sealed class ItemService : IItemService
                 transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
             if (target is null || target.IsDeleted) return; // 없거나 다른 사람이 먼저 지웠다 — 바꿀 것이 없다.
 
-            await MasterDeleteGuard.EnsureItemDeletableAsync(_db, tx, tenantId, itemId, target.Name, showBomNames, ct).ConfigureAwait(false);
+            await MasterDeleteGuard.EnsureItemDeletableAsync(_db, tx, tenantId, itemId, target.Name, viewable, ct).ConfigureAwait(false);
 
             await _db.ExecuteAsync(new CommandDefinition(
                 """
@@ -388,22 +388,27 @@ public sealed class ItemService : IItemService
         await _audit.LogAsync("delete", "item", itemId, ct: ct);
     }
 
-    /// <summary>「BOM 자재명세서」 조회 권한 — 대표는 늘 참. 모르거나 못 읽으면 거짓(이름을 뺀다).</summary>
-    private async Task<bool> CanSeeBomAsync(string tenantId, CancellationToken ct)
+    /// <summary>삭제 안내에 이름 · 번호를 적어도 되는 권한 줄(「조회」) — 대표는 모두. 모르거나 못 읽으면 비운다(이름을 뺀다).</summary>
+    private async Task<IReadOnlySet<string>> ViewableNoticeMenusAsync(string tenantId, CancellationToken ct)
     {
+        var viewable = new HashSet<string>(StringComparer.Ordinal);
         try
         {
             var userId = _services.GetService<ICurrentTenant>()?.UserId;
             var permission = _services.GetService<IPermissionService>();
-            if (permission is null || string.IsNullOrEmpty(userId)) return false;
-            return await permission.HasPermissionAsync(userId, tenantId, "BOM", "view", ct).ConfigureAwait(false);
+            if (permission is null || string.IsNullOrEmpty(userId)) return viewable;
+            foreach (var menu in MasterDeleteGuard.ItemNoticeMenus)
+            {
+                if (await permission.HasPermissionAsync(userId, tenantId, menu, "view", ct).ConfigureAwait(false)) viewable.Add(menu);
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             var logger = _services.GetService<ILogger<ItemService>>() ?? (ILogger)NullLogger.Instance;
-            logger.LogWarning(ex, "[ItemService.DeleteAsync] BOM 조회 권한을 못 읽음 — 안내 글에서 BOM 이름을 뺀다 tenant={TenantId}", tenantId);
-            return false;
+            logger.LogWarning(ex, "[ItemService.DeleteAsync] 조회 권한을 못 읽음 — 안내 글에서 이름 · 번호를 뺀다 tenant={TenantId}", tenantId);
+            viewable.Clear();
         }
+        return viewable;
     }
 
     private sealed class DeleteTarget

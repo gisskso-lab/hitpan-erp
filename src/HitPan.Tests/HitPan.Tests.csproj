@@ -70,6 +70,10 @@
     <!-- 20261227 (DC-753 · 설계 §4-2) — AccountLinkApi 의 「조회」 판정이 대표 판정(순수 C#)을 함께 쓴다. -->
     <Compile Include="..\HitPan.Web\Helpers\AccountTypeHelper.cs" Link="Linked\AccountTypeHelper.cs" />
     <!-- 20261229 결함 1 · 2 — 직원 화면 표시 규칙(순수 C#)을 실제로 불러 서버 판정과 맞댄다 -->
+    <!-- 20261230 결함 97 — 권한 안내 글 · 거절 알림 한 번 · 특별단가 저장 결과를 실제로 부른다. -->
+    <Compile Include="..\HitPan.Web\Helpers\MenuDenied.cs" Link="Linked\MenuDenied.cs" />
+    <Compile Include="..\HitPan.Web\Services\ForbiddenNotice.cs" Link="Linked\ForbiddenNotice.cs" />
+    <Compile Include="..\HitPan.Web\Services\SpecialPriceService.cs" Link="Linked\SpecialPriceService.cs" />
     <Compile Include="..\HitPan.Web\Helpers\StaffViewRule.cs" Link="Linked\StaffViewRule.cs" />
     <Compile Include="..\HitPan.Web\Models\UserModels.cs" Link="Linked\UserModels.cs" />
     <Compile Include="..\HitPan.Web\Models\PermissionModels.cs" Link="Linked\PermissionModels.cs" />
