@@ -154,6 +154,11 @@ public sealed class ExpenseReceiptService : IExpenseReceiptService
             && await ApprovalService.HasOverridePermissionAsync(db, tenantId, viewer, ct);
     }
 
+    /// <summary>경비 목록이 함께 읽는 잠김 표시. 아래 <see cref="EnsureCanChangeAsync"/> 가 결재 때문에 막는 때와 같다.</summary>
+    internal static string LockedSql(string expense, string idColumn) =>
+        $"EXISTS (SELECT 1 FROM approval_documents k WHERE k.tenant_id = {expense}.tenant_id AND k.doc_type = 'expense' AND k.ref_id = {expense}.{idColumn} "
+        + "AND (k.status = 'approved' OR (k.status = 'pending' AND k.current_seq > 1)))";
+
     /// <summary>
     /// 올리고 바꾸고 지우는 것은 「대기」이고 아직 아무도 승인하지 않았을 때만. 직원 신청은 본인만, 회계 경비는 등록한 본인과 「회계」 수정 권한.
     /// </summary>
@@ -174,7 +179,7 @@ public sealed class ExpenseReceiptService : IExpenseReceiptService
         if (!allowed) throw new UnauthorizedAccessException("이 경비의 영수증을 바꿀 권한이 없습니다.");
         if (expense.Status != "pending") throw new InvalidOperationException("처리가 끝난 경비의 영수증은 바꿀 수 없습니다.");
         if (approval.Status == "approved" || (approval.Status == "pending" && approval.Seq > 1))
-            throw new InvalidOperationException("이미 승인한 결재자가 있어 영수증을 바꿀 수 없습니다. 바꾸려면 반려를 받은 뒤 다시 올려 주세요.");
+            throw new InvalidOperationException("이미 승인한 결재자가 있어 영수증을 바꿀 수 없습니다. 바꾸려면 반려를 받은 뒤 새로 등록해 주세요.");
     }
 
     /// <summary>우리 회사의 경비 줄. 사원은 직원 신청이면 신청한 사람, 회계 경비면 등록한 사람이다. 거래 안이면 잠근다(보는 사이에 승인되지 않게).</summary>

@@ -22,10 +22,15 @@ public sealed class EmailClientService(HttpClient http)
         try
         {
             using var res = await http.PostAsync("api/email/settings/test", null, ct).ConfigureAwait(false);
-            if (!res.IsSuccessStatusCode) return new TestSmtpResultModel { Success = false, Error = $"HTTP {(int)res.StatusCode}" };
+            if (!res.IsSuccessStatusCode)
+                return new TestSmtpResultModel { Success = false, Error = ApiErrorText.Extract(await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false), (int)res.StatusCode) };
             return await res.Content.ReadFromJsonAsync<TestSmtpResultModel>(cancellationToken: ct).ConfigureAwait(false) ?? new();
         }
-        catch (Exception ex) { return new TestSmtpResultModel { Success = false, Error = ex.Message }; }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[Email.TestSmtp] {ex.Message}");
+            return new TestSmtpResultModel { Success = false, Error = ApiErrorText.ServerUnreachableText }; // 내려받기와 같은 글
+        }
     }
 
     public async Task<SendEmailResultModel> SendDocumentAsync(SendDocumentEmailModel req, CancellationToken ct = default)

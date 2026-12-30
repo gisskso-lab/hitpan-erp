@@ -335,11 +335,11 @@ public sealed class StockAlertIdempotencyGateTests
          WHERE tenant_id='{Tid}' AND status='pending';
         """);
 
-    /// <summary>매입확정 — <c>PurchaseService</c> 가 pending·ordered 를 received 로 닫고 재고를 올린다.</summary>
+    /// <summary>매입확정 — <c>PurchaseService</c> 가 ordered 는 received, pending 은 dismissed 로 닫고 재고를 올린다.</summary>
     private static void ConfirmReceipt(MySqlConnection db, decimal newQty)
     {
         Exec(db, $"""
-            UPDATE stock_alerts SET status='received', updated_at=NOW(6)
+            UPDATE stock_alerts SET status=CASE status WHEN 'ordered' THEN 'received' ELSE 'dismissed' END, updated_at=NOW(6)
              WHERE tenant_id='{Tid}' AND status IN ('pending','ordered');
             """);
         SetStock(db, newQty);

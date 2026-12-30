@@ -47,25 +47,26 @@ public sealed class ChatbotService(HttpClient http, ILogger<ChatbotService> logg
     /// <summary>
     /// AI 직원 초안을 승인(확정 + 워크플로우 연쇄)한다 — /api/chatbot/approve-action 호출.
     /// 사람이 승인 버튼을 눌렀을 때만 호출(헌법 #6: 확정은 사람).
-    /// 성공 시 처리 메시지(거래명세서 확정 + 수주 자동생성 등) 반환, 실패 시 null.
+    /// 되면 처리 메시지(거래명세서 확정 + 수주 자동생성 등), 안 되면 까닭. 답을 못 받으면 확정됐을 수 있으므로 상태부터 보게 한다.
     /// </summary>
-    public async Task<string?> ApproveActionAsync(string kind, string draftId, bool chain = true, CancellationToken ct = default)
+    public async Task<(string? Done, string? Error)> ApproveActionAsync(string kind, string draftId, bool chain = true, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(draftId)) return null;
+        if (string.IsNullOrWhiteSpace(draftId)) return (null, "승인할 초안 정보가 없습니다.");
         try
         {
             using var res = await http.PostAsJsonAsync("api/chatbot/approve-action",
                 new { kind, draftId, chain }, ct).ConfigureAwait(false);
-            if (!res.IsSuccessStatusCode) return null;
+            if (!res.IsSuccessStatusCode)
+                return (null, ApiErrorText.ExtractOr(ApiErrorText.ConfirmUnknownText, await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false), (int)res.StatusCode));
 
             var dto = await res.Content.ReadFromJsonAsync<ApproveActionResultModel>(cancellationToken: ct)
                 .ConfigureAwait(false);
-            return dto is { Succeeded: true } ? dto.Message : null;
+            return dto is { Succeeded: true } ? (dto.Message, null) : (null, dto?.Message ?? ApiErrorText.ConfirmUnknownText);
         }
         catch (Exception ex)
         {
             logger.LogWarning(ex, "도우미 초안 승인 실패 (kind={Kind} draftId={DraftId})", kind, draftId);
-            return null;
+            return (null, ApiErrorText.ConfirmUnknownText);
         }
     }
 

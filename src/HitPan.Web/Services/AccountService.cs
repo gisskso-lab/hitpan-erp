@@ -26,25 +26,16 @@ public sealed class AccountService(HttpClient http)
     /// 종전 관례처럼 <c>catch { return new(); }</c> 로 삼키면 401·500 이
     /// <b>"조회 0건" 으로 위장</b>돼, 장부가 비었는지 고장인지 알 수 없다
     /// (20260825작18 에서 같은 자리를 봉합했다). 회계장부는 숫자가 근거라 더더욱 안 된다.
+    /// 권한 거절은 고장과 갈라 <c>Denied</c> 로 준다(결함 16).
     /// </remarks>
-    public async Task<TrialBalanceModel?> GetTrialBalanceAsync(
+    public Task<(TrialBalanceModel? Data, bool Denied)> GetTrialBalanceAsync(
         DateTime? from, DateTime? to, CancellationToken ct = default)
     {
-        try
-        {
-            var qs = new List<string>();
-            if (from.HasValue) qs.Add($"from={from:yyyy-MM-dd}");
-            if (to.HasValue) qs.Add($"to={to:yyyy-MM-dd}");
-            var path = "api/finance/trial-balance" + (qs.Count > 0 ? "?" + string.Join("&", qs) : "");
-
-            return await http.GetFromJsonAsync<TrialBalanceModel>(path, ct).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            // 헌법 #15 — 빈 catch 금지.
-            Console.Error.WriteLine("[작4] 시산표 조회 실패: " + ex.GetType().Name + ": " + ex.Message);
-            return null;
-        }
+        var qs = new List<string>();
+        if (from.HasValue) qs.Add($"from={from:yyyy-MM-dd}");
+        if (to.HasValue) qs.Add($"to={to:yyyy-MM-dd}");
+        var path = "api/finance/trial-balance" + (qs.Count > 0 ? "?" + string.Join("&", qs) : "");
+        return DeniedAwareList.GetOneAsync<TrialBalanceModel>(http, path, "AccountService.GetTrialBalanceAsync", ct);
     }
 
     // 20261229 결함 52 — 안 되면 서버가 알려 준 까닭을 함께 돌려준다. 화면은 이 셋을 부른다.
