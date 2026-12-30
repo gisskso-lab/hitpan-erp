@@ -1588,32 +1588,25 @@ public class SalesService : ISalesService
         await SyncOrderStatusAsync(conn, tx, tenantId, orderId, ct);
     }
 
-    /// <summary>수주 머리 상태를 줄 상태로 다시 셈한다. 확정과 취소가 같이 부른다.</summary>
-    private static Task SyncOrderStatusAsync(
+    /// <summary>수주 머리 상태를 다시 셈한다. 확정과 취소가 같이 부른다.</summary>
+    /// <remarks>20261230 — 남은 수량은 전환과 같은 셈(<see cref="OrderRemaining"/>)을 쓴다. 수주 줄과 안 이어진 같은 품목까지 다 나갔으면 출고완료다.</remarks>
+    private static async Task SyncOrderStatusAsync(
         IDbConnection conn, IDbTransaction? tx, string tenantId, string orderId, CancellationToken ct)
-        => conn.ExecuteAsync(new CommandDefinition(
-            """
-            UPDATE sales_orders so
-            LEFT JOIN (
-                SELECT order_id,
-                       SUM(CASE WHEN item_status='closed'  THEN 1 ELSE 0 END) AS closed_cnt,
-                       SUM(CASE WHEN item_status='partial' THEN 1 ELSE 0 END) AS partial_cnt,
-                       COUNT(*) AS total_cnt
-                FROM sales_order_items
-                WHERE order_id = @OrderId
-                GROUP BY order_id
-            ) s ON s.order_id = so.order_id
-            SET so.status = CASE
-                               WHEN s.closed_cnt = s.total_cnt THEN 'closed'
-                               WHEN s.closed_cnt > 0 OR s.partial_cnt > 0 THEN 'partial'
-                               ELSE 'confirmed'
-                            END,
-                so.updated_at = NOW(6)
-            WHERE so.order_id = @OrderId AND so.tenant_id = @TenantId
+    {
+        var status = await conn.ExecuteScalarAsync<string>(new CommandDefinition(
+            $"""
+            SELECT CASE WHEN SUM(soi.item_status = 'closed' OR r.order_item_id IS NULL) = COUNT(*) THEN 'closed'
+                        WHEN SUM(soi.item_status IN ('closed', 'partial') OR r.order_item_id IS NULL OR r.left_qty < soi.ordered_qty) > 0 THEN 'partial'
+                        ELSE 'confirmed' END
+              FROM sales_order_items soi
+              LEFT JOIN ({OrderRemaining.Sales}) r ON r.order_item_id = soi.order_item_id
+             WHERE soi.order_id = @OrderId AND soi.tenant_id = @TenantId
             """,
-            new { OrderId = orderId, TenantId = tenantId },
-            transaction: tx,
-            cancellationToken: ct));
+            new { OrderId = orderId, TenantId = tenantId }, transaction: tx, cancellationToken: ct));
+        await conn.ExecuteAsync(new CommandDefinition(
+            "UPDATE sales_orders SET status = @Status, updated_at = NOW(6) WHERE order_id = @OrderId AND tenant_id = @TenantId",
+            new { Status = status, OrderId = orderId, TenantId = tenantId }, transaction: tx, cancellationToken: ct));
+    }
 
     private sealed class DeliveredLineRow
     {
