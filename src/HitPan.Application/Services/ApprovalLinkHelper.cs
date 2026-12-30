@@ -254,6 +254,7 @@ public static class ApprovalLinkHelper
                 "SELECT employee_id FROM hr_expense_requests WHERE tenant_id = @TenantId AND request_id = @RefId",
                 "SELECT employee_id FROM expenses WHERE tenant_id = @TenantId AND expense_id = @RefId",
             ],
+            AttendanceClosingService.DocType => ["SELECT requested_by FROM attendance_closing WHERE tenant_id = @TenantId AND closing_id = @RefId"],
             _ => [],
         };
         foreach (var sql in sources)

@@ -450,7 +450,7 @@ public sealed class ChatGuardTests
     {
         // 20261230 결함 22 — 보내는 몸이 ApprovalController 에서 공통 자리로 옮겨 갔다. 부르는 자리도 함께 본다.
         var code = ReadSource("src", "HitPan.API", "Services", "ApprovalResultNotifier.cs");
-        foreach (var (controller, calls) in new[] { ("Approval", 1), ("LeaveRequest", 2), ("Absence", 2), ("Hr", 1), ("Finance", 1) })
+        foreach (var (controller, calls) in new[] { ("Approval", 1), ("LeaveRequest", 2), ("Absence", 2), ("Hr", 2), ("Finance", 1) })
         {
             var caller = StripComments(ReadSource("src", "HitPan.API", "Controllers", controller + "Controller.cs"));
             Assert.Equal((controller, calls), (controller, Regex.Matches(caller, @"resultNotifier\.NotifyAsync\(").Count));

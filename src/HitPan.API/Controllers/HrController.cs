@@ -208,13 +208,21 @@ public class HrController : ControllerBase
     [HttpPost("attendance/closing/decide")]
     [RequirePermission("HR_PROXY", "update")]
     public async Task<IActionResult> DecideAttendanceClosing(
-        [FromBody] DecideAttendanceClosingRequest req, [FromServices] IAttendanceClosingService closing, CancellationToken ct)
+        [FromBody] DecideAttendanceClosingRequest req, [FromServices] IAttendanceClosingService closing,
+        [FromServices] ApprovalResultNotifier resultNotifier, CancellationToken ct)
     {
         var tid = HttpContext.Items["TenantId"]?.ToString();
         var eid = HttpContext.Items["EmployeeId"]?.ToString();
         if (string.IsNullOrEmpty(tid)) return Forbid();
         if (string.IsNullOrEmpty(eid)) return NoEmployee();
-        try { return Ok(new { message = await closing.DecideAsync(tid, req, eid, HttpContext.Items["UserName"]?.ToString(), ct) }); }
+        try
+        {
+            var message = await closing.DecideAsync(tid, req, eid, HttpContext.Items["UserName"]?.ToString(), ct);
+            // 저장이 끝난 뒤 올린 사람에게 한 번 알린다. 본인이 올린 것이면 보내지 않는다(메신저가 거른다).
+            if (await closing.FindIdAsync(tid, req.Month, ct) is { } id)
+                await resultNotifier.NotifyAsync(tid, "attendance_closing", id, eid, approved: req.Action == "approved", ct);
+            return Ok(new { message });
+        }
         catch (InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }
     }
 
