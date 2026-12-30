@@ -825,6 +825,20 @@ public sealed class UserService : IUserService
                 "다른 화면에서 이 사원에 먼저 계정을 연결했습니다. 목록을 새로 보고 확인하세요.");
         }
 
+        // ⑤ 결함 12 — 계정이 없을 때 켜 둔 권한(사원번호로 저장됨)의 주인을 새 계정으로 바꾼다. 같은 거래라 연결과 함께 되거나 함께 되돌아간다.
+        //   복사가 아니라 옮김이다 — 계정을 없앴다 다시 만들 때 옛 권한이 되살아나지 않는다. 새 번호라 겹치는 줄은 없다.
+        //   죽은 연결(deadId)이면 옮기지 않는다 — 그때 권한 화면은 사원번호로 저장된 줄을 보여 주지 않으므로 대표가 본 것과 다르게 켜진다.
+        if (deadId is null)
+            await _db.ExecuteAsync(new CommandDefinition(
+                """
+                UPDATE user_permissions
+                SET user_id = @UserId, updated_at = NOW(6)
+                WHERE tenant_id = @TenantId
+                  AND user_id = @EmployeeId
+                """,
+                new { UserId = userId, TenantId = tenantId, dto.EmployeeId },
+                transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+
         tx.Commit();
 
         // ⬛ var afterJson = $"{{\"email\":\"{loginId}\",\"user_name\":\"{userName}\",\"role\":\"{roleStr}\",\"account_type\":\"{accountType}\",\"employee_id\":\"{dto.EmployeeId}\"}}";
