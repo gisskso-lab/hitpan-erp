@@ -20,6 +20,8 @@ public class PermissionService : IPermissionService
     private static readonly List<(string Code, string Name)> MenuList =
     [
         ("DELIVERY", "거래명세서"),
+        // 20261230 결함 97 — 계산서 발행과 명세서 확정을 다른 사람이 맡을 수 있게 가른 줄. 기본 꺼짐(#11).
+        ("TAX_INVOICE", "세금계산서"),
         ("QUOTATION", "견적서"),
         ("PURCHASE_ORDER", "발주서"),
         ("SALES_ORDER", "수주서"),
@@ -66,6 +68,9 @@ public class PermissionService : IPermissionService
         ("USERS_ACCOUNT", "계정설정"),
         ("USERS_SEAT", "구독계정추가")
     ];
+
+    /// <summary>20261230 결함 97 — 권한 줄의 이름(「권한 설정」 화면과 같은 이름). 없는 코드면 <c>null</c>.</summary>
+    public static string? MenuNameOf(string code) => MenuList.FirstOrDefault(m => m.Code == code).Name;
 
     /// <summary>20261005작5 — 「직원 계정 관리」 단계 코드(단계 1·2·3 순).</summary>
     public static readonly string[] UsersLevelCodes = ["USERS", "USERS_ACCOUNT", "USERS_SEAT"];

@@ -336,6 +336,36 @@ public sealed class MasterDeleteGuardGateTests : IClassFixture<LegacyBalanceMatc
         Assert.Equal(counted, await ItemBlockedAsync(db, y, "직원-줄없음"));
     }
 
+    [Theory(DisplayName = "2 결함 97 전표 번호는 그 전표의 조회가 켜진 사람에게만 보인다 · 막는 것과 건수는 같다")]
+    [InlineData("quotation", "QUOTATION")]
+    [InlineData("sales_order", "SALES_ORDER")]
+    [InlineData("sales_delivery", "DELIVERY")]
+    [InlineData("sales_return", "DELIVERY")]
+    [InlineData("purchase_order", "PURCHASE_ORDER")]
+    [InlineData("purchase_receipt", "PURCHASE")]
+    [InlineData("purchase_return", "PURCHASE")]
+    public async Task 상품_전표번호와_조회권한(string kind, string menu)
+    {
+        if (Skip(nameof(상품_전표번호와_조회권한))) return;
+        await using var db = await OpenAsync();
+        var i = await NewItemAsync(db, _t);
+        var (_, no) = await NewDocAsync(db, _t, kind, "draft", await NewPartnerAsync(db, _t), i);
+        foreach (var (user, view, on) in new[] { ("전표-켬", menu, 1), ("전표-끔", menu, 0), ("전표-딴칸", "BOM", 1) })
+            await db.ExecuteAsync("INSERT INTO user_permissions (perm_id, tenant_id, user_id, menu_code, can_view) VALUES (UUID(), @T, @U, @M, @V)",
+                new { T = _t, U = user + kind, M = view, V = on });
+
+        var named = $"{Docs[kind].Label} 1건({no})이 남아";
+        var counted = $"{Docs[kind].Label} 1건이 남아";
+        Assert.Contains(named, await ItemBlockedAsync(db, i));
+        Assert.Contains(named, await ItemBlockedAsync(db, i, "전표-켬" + kind));
+        foreach (var user in new[] { "전표-끔" + kind, "전표-딴칸" + kind, "직원-줄없음" })
+        {
+            var text = await ItemBlockedAsync(db, i, user);
+            Assert.Contains(counted, text);
+            Assert.DoesNotContain(no, text);
+        }
+    }
+
     [Fact(DisplayName = "2 창고 +5 · −5 는 합계가 0 이어도 막는다")]
     public async Task 상품_창고별_재고()
     {

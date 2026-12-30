@@ -1,3 +1,4 @@
+using HitPan.API.Authorization;
 using HitPan.Application.DTOs.Sales;
 using HitPan.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
@@ -10,7 +11,8 @@ namespace HitPan.API.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/quotations")]
-[Authorize(Policy = "SalesOnly")]
+// 20261230 결함 97 — 권한 확인은 함수마다 붙인 표식이 한다. 새 함수에도 반드시 붙인다(전수표 시험이 본다).
+[Authorize(Policy = "TenantOnly")]
 public class QuotationController : ControllerBase
 {
     // 견적서 서비스다.
@@ -35,6 +37,7 @@ public class QuotationController : ControllerBase
     /// <param name="ct">취소 토큰이다.</param>
     /// <returns>견적서 목록이다.</returns>
     [HttpGet]
+    [RequirePermission("QUOTATION", "view")]
     public async Task<IActionResult> GetList(
         [FromQuery] DateTime? from,
         [FromQuery] DateTime? to,
@@ -59,6 +62,7 @@ public class QuotationController : ControllerBase
     /// <param name="ct">취소 토큰이다.</param>
     /// <returns>견적서 상세다.</returns>
     [HttpGet("{id}")]
+    [RequirePermission("QUOTATION", "view")]
     public async Task<IActionResult> Get(string id, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -83,6 +87,7 @@ public class QuotationController : ControllerBase
     /// <param name="ct">취소 토큰이다.</param>
     /// <returns>생성된 견적서 식별자다.</returns>
     [HttpPost]
+    [RequirePermission("QUOTATION", "create")]
     public async Task<IActionResult> Create([FromBody] CreateQuotationRequest request, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -103,6 +108,7 @@ public class QuotationController : ControllerBase
     /// <param name="ct">취소 토큰이다.</param>
     /// <returns>수정 결과다.</returns>
     [HttpPut("{id}")]
+    [RequirePermission("QUOTATION", "update")]
     public async Task<IActionResult> Update(string id, [FromBody] UpdateQuotationRequest request, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -122,6 +128,7 @@ public class QuotationController : ControllerBase
     /// <param name="ct">취소 토큰이다.</param>
     /// <returns>삭제 결과다.</returns>
     [HttpDelete("{id}")]
+    [RequirePermission("QUOTATION", "delete")]
     public async Task<IActionResult> Delete(string id, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -141,6 +148,7 @@ public class QuotationController : ControllerBase
     /// <param name="ct">취소 토큰이다.</param>
     /// <returns>전환된 수주서 식별자다.</returns>
     [HttpPost("{id}/convert")]
+    [RequirePermission("SALES_ORDER", "create")]
     public async Task<IActionResult> ConvertToSalesOrder(string id, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();

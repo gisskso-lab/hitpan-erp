@@ -24,6 +24,7 @@ public class ReportController : ControllerBase
     /// </summary>
     [HttpGet("quotations")]
     [Authorize(Policy = "TenantOnly")]
+    [RequirePermission("QUOTATION", "view")] // 20261230 결함 97
     public async Task<IActionResult> GetQuotationReport(
         [FromQuery] string view = "period",
         [FromQuery] DateTime? from = null,
@@ -47,6 +48,7 @@ public class ReportController : ControllerBase
     /// </summary>
     [HttpGet("sales-orders")]
     [Authorize(Policy = "TenantOnly")]
+    [RequirePermission("SALES_ORDER", "view")] // 20261230 결함 97
     public async Task<IActionResult> GetSalesOrderReport(
         [FromQuery] string view = "period",
         [FromQuery] DateTime? from = null,
@@ -70,6 +72,7 @@ public class ReportController : ControllerBase
     /// </summary>
     [HttpGet("sales")]
     [Authorize(Policy = "TenantOnly")]
+    [RequirePermission("DELIVERY", "view")] // 20261230 결함 97
     public async Task<IActionResult> GetSalesReport(
         [FromQuery] string view = "period",
         [FromQuery] DateTime? from = null,
@@ -170,6 +173,7 @@ public class ReportController : ControllerBase
     /// </remarks>
     [HttpGet("sales-returns")]
     [Authorize(Policy = "TenantOnly")]
+    [RequirePermission("DELIVERY", "view")] // 20261230 결함 97
     public async Task<IActionResult> GetSalesReturnReport(
         [FromQuery] string view = "period",
         [FromQuery] DateTime? from = null,
@@ -192,6 +196,7 @@ public class ReportController : ControllerBase
     /// </summary>
     [HttpGet("sales-ranking")]
     [Authorize(Policy = "TenantOnly")]
+    [RequirePermission("DELIVERY", "view")] // 20261230 결함 97
     public async Task<IActionResult> GetSalesRanking(
         [FromQuery] string view = "partner",
         [FromQuery] DateTime? from = null,
@@ -220,6 +225,8 @@ public class ReportController : ControllerBase
     [NonAction]
     [HttpGet("sales-profitability")]
     [Authorize(Policy = "TenantOnly")]
+    [RequirePermission("DELIVERY", "view")] // 20261230 결함 97 — 둘 다 있어야 한다(다시 열 때를 위해 붙여 둔다)
+    [RequirePermission("PURCHASE", "view")]
     public async Task<IActionResult> GetSalesProfitability(
         [FromQuery] string view = "partner",
         [FromQuery] DateTime? from = null,
@@ -243,6 +250,7 @@ public class ReportController : ControllerBase
     /// </summary>
     [HttpGet("sales-statistics")]
     [Authorize(Policy = "TenantOnly")]
+    [RequirePermission("DELIVERY", "view")] // 20261230 결함 97
     public async Task<IActionResult> GetSalesStatistics(
         [FromQuery] string view = "item-monthly",
         [FromQuery] DateTime? from = null,
@@ -314,6 +322,7 @@ public class ReportController : ControllerBase
     /// </summary>
     [HttpGet("stock-ledger")]
     [Authorize(Policy = "TenantOnly")]
+    [RequirePermission("STOCK", "view")] // 20261230 결함 97
     public async Task<IActionResult> GetStockLedger(
         [FromQuery] string view = "item",
         [FromQuery] DateTime? from = null,
@@ -341,6 +350,7 @@ public class ReportController : ControllerBase
     /// </summary>
     [HttpGet("stock-status")]
     [Authorize(Policy = "TenantOnly")]
+    [RequirePermission("STOCK", "view")] // 20261230 결함 97
     public async Task<IActionResult> GetStockStatus(
         [FromQuery] string view = "current",
         [FromQuery] string? keyword = null,

@@ -214,11 +214,18 @@ public class BomController : ControllerBase
     /// </remarks>
     [HttpPost("alerts/{alertId}/order")]
     [RequirePermission("BOM", "create")]
-    public async Task<IActionResult> Order(string alertId, [FromQuery] bool autoReceive, CancellationToken ct)
+    [RequirePermission("PURCHASE_ORDER", "create")] // 20261230 결함 97
+    public async Task<IActionResult> Order(
+        string alertId, [FromQuery] bool autoReceive, [FromServices] IPermissionService permission, CancellationToken ct)
     {
         var tid = HttpContext.Items["TenantId"]?.ToString();
         if (string.IsNullOrEmpty(tid)) return Forbid();
-        var result = await _svc.OrderAlertAsync(alertId, tid, autoReceive, ct).ConfigureAwait(false);
+        // 20261230 결함 97 — 매입까지 이어 하려면 매입 권한도 있어야 한다. 없으면 발주서까지만 만들고 까닭을 적는다.
+        var skipReceive = autoReceive
+            && !await PermissionDenied.CanAutoReceiveAsync(permission, HttpContext.Items["UserId"]?.ToString(), tid, ct).ConfigureAwait(false);
+        var result = await _svc.OrderAlertAsync(alertId, tid, autoReceive && !skipReceive, ct).ConfigureAwait(false);
+        if (skipReceive && result.OrderCreated && string.IsNullOrWhiteSpace(result.ChainSkippedReason))
+            result.ChainSkippedReason = PermissionDenied.AutoReceiveSkipped;
         return Ok(result);
     }
 }

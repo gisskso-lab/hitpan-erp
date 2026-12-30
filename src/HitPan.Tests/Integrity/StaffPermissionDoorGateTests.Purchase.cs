@@ -135,8 +135,8 @@ public sealed partial class StaffPermissionDoorGateTests
         var start = page.IndexOf("EnforcedMenus = new(", StringComparison.Ordinal);
         var lines = page[start..page.IndexOf("};", start, StringComparison.Ordinal)].Split('\n').Where(l => !l.TrimStart().StartsWith("//", StringComparison.Ordinal));
         var shown = Regex.Matches(string.Join('\n', lines), "\"([A-Z_]+)\"").Select(m => m.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
-        var served = ApiDoor.ReadAll().SelectMany(d => d.Marks.Split(',', StringSplitOptions.RemoveEmptyEntries))
-            .Where(m => !m.StartsWith("LEVEL:", StringComparison.Ordinal)).Select(m => m.Split(':')[0]).Distinct(StringComparer.Ordinal).ToList();
+        var served = ApiDoor.ReadAll().SelectMany(d => d.Slots).Select(m => m.Split(':')[0]).Distinct(StringComparer.Ordinal).ToList();
+        foreach (var code in new[] { "QUOTATION", "SALES_ORDER", "DELIVERY", "TAX_INVOICE", "STOCK", "PARTNER" }) Assert.Contains(code, served); // 20261230 결함 97
         Assert.Contains("PURCHASE", served);
         Assert.Contains("PURCHASE_ORDER", served);
         Assert.Empty(served.Except(shown, StringComparer.Ordinal));

@@ -400,30 +400,31 @@ public class ReturnMeasuredRejectGateTests
         //   AuthorizeView 가 렌더되는 순간 InvalidOperationException 으로 목록이 통째로 죽었다
         //   (사장님 1.3.14 실측 반려 ②③ — "확정버튼없음" + "들어가면 오류").
         //   ⇒ 화면 Roles 를 요구하던 이 줄이 바로 그 사고를 고정하고 있었다.
-        //   권한은 서버가 강제한다 — 아래 서버_매출반품_확정취소는_SalesManager_정책이다() 가 지킨다.
+        //   권한은 서버가 강제한다 — 아래 서버_매출반품_확정취소는_거래명세서_권한이다() 가 지킨다.
         //   다이얼로그 안 AuthorizeView 금지는 DialogAuthorizeViewGateTests 가 지킨다.
         Assert.DoesNotContain("<AuthorizeView", list, StringComparison.Ordinal);
     }
 
     /// <summary>
-    /// 서버의 매출반품 확정·취소가 <c>SalesManager</c> 정책을 유지해야 한다.
+    /// 서버의 매출반품 확정·취소가 「거래명세서」 권한(확정 = 수정 · 취소 = 삭제)을 유지해야 한다.
     /// </summary>
     /// <remarks>
     /// 화면만 맞춰 놓고 서버 정책이 바뀌면 다시 어긋난다 — 양쪽을 함께 고정한다.
     /// </remarks>
     [Fact]
-    public void 서버_매출반품_확정취소는_SalesManager_정책이다()
+    public void 서버_매출반품_확정취소는_거래명세서_권한이다()
     {
         var ctrl = CodeLines(Read("src", "HitPan.API", "Controllers", "SalesController.cs"));
 
-        foreach (var route in new[] { "returns/{id}/confirm", "returns/{id}/cancel" })
+        // 20261230 결함 97 — 역할이 아니라 권한 표: 확정 = 수정 · 취소 = 삭제
+        foreach (var (route, action) in new[] { ("returns/{id}/confirm", "update"), ("returns/{id}/cancel", "delete") })
         {
             var i = ctrl.IndexOf($"[HttpPost(\"{route}\")]", StringComparison.Ordinal);
             Assert.True(i > 0, $"{route} 엔드포인트를 찾아야 한다");
 
             // 바로 다음 줄에 정책이 붙어 있어야 한다.
             var next = ctrl.Substring(i, Math.Min(200, ctrl.Length - i));
-            Assert.Contains("Policy = \"SalesManager\"", next, StringComparison.Ordinal);
+            Assert.Contains($"[RequirePermission(\"DELIVERY\", \"{action}\")]", next, StringComparison.Ordinal);
         }
     }
 }

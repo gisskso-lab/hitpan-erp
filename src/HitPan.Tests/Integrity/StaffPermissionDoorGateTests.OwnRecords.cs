@@ -26,7 +26,7 @@ public sealed partial class StaffPermissionDoorGateTests
         Assert.Equal(OwnRecordDoors, all.Where(d => d.Key.StartsWith(nameof(HrController) + ".", StringComparison.Ordinal) && !d.Closed)
             .Select(d => d.Key).OrderBy(k => k, StringComparer.Ordinal));
         // 권한표에서 「인사」 줄의 나머지 칸을 안 그리는 근거 — 읽는 함수가 생기면 그 칸도 다시 그려야 한다
-        var hr = all.SelectMany(d => d.Marks.Split(' ', ',', '+')).Where(m => m.StartsWith("HR:", StringComparison.Ordinal)).Distinct();
+        var hr = all.SelectMany(d => d.Slots).Where(m => m.StartsWith("HR:", StringComparison.Ordinal)).Distinct();
         Assert.Equal(new[] { "HR:view" }, hr);
     }
 
