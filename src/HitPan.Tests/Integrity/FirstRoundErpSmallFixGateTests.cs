@@ -296,6 +296,8 @@ public sealed class FirstRoundErpSmallFixGateTests
     {
         Assert.Equal(Forbidden, ApiErrorText.Extract("", 403));
         Assert.Equal(Forbidden, ApiErrorText.Extract(null, 403));
+        Assert.Equal(Forbidden, ApiErrorText.Extract("{}", 403));                 // 결함 97 — 본문은 있는데 읽을 까닭이 없음
+        Assert.Equal(Forbidden, ApiErrorText.Extract("{\"error\":403}", 403));
         Assert.Equal("인증된 기기가 아닙니다.", ApiErrorText.Extract("{\"error\":\"x\",\"message\":\"인증된 기기가 아닙니다.\"}", 403));
         Assert.Equal("서버 오류 (500)", ApiErrorText.Extract("", 500));
         Assert.Equal("알 수 없는 오류", ApiErrorText.Extract("", null));

@@ -6,6 +6,7 @@ using Dapper;
 using HitPan.API.Authorization;
 using HitPan.API.Controllers;
 using HitPan.API.Middleware;
+using HitPan.Application.Common;
 using HitPan.Application.DTOs.Bom;
 using HitPan.Application.DTOs.Sales;
 using HitPan.Application.Interfaces;
@@ -118,6 +119,37 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         Assert.Equal(mayReceive ? "1" : "0", await w.OneAsync("SELECT COUNT(*) FROM purchase_receipts WHERE tenant_id = @T"));
         Assert.Equal(mayReceive ? "1" : "0", await w.OneAsync("SELECT COUNT(*) FROM stock_ledger WHERE tenant_id = @T"));
         Assert.Equal(!mayReceive, System.Text.RegularExpressions.Regex.Unescape(body).Contains(PermissionDenied.AutoReceiveSkipped, StringComparison.Ordinal));
+        if (bom) return;
+
+        // 서버의 실제 답을 화면의 판정에 그대로 넣는다 — 매입까지 됐으면 완료 알림 하나 · 「발주서까지만」 0(생산이 이어진다).
+        var shown = System.Text.Json.JsonSerializer.Deserialize<List<HitPan.Web.Models.AutoOrderResultModel>>(
+            body, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!;
+        Assert.Equal(mayReceive, Assert.Single(HitPan.Web.Services.AutoOrderPrompt.ResultNotices(shown, autoReceive: true)).Ok);
+        Assert.Equal(mayReceive ? 0 : 1, HitPan.Web.Services.AutoOrderPrompt.OnlyOrdered(shown).Count);
+    }
+
+    [Fact(DisplayName = "97-6 🔴 매입할 달이 마감돼 매입에서 막힌 자동 발주 — 발주서는 남고, 화면은 「발주하지 못했습니다」가 아니라 발주서 번호와 까닭을 보인다")]
+    public async Task StaffDoor_AutoOrderReceiptBlocked()
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(StaffDoor_AutoOrderReceiptBlocked));
+        if (w is null) return;
+        var (item, _) = await w.ShortItemAsync();
+        await w.CloseMonthAsync($"{BusinessDate.Today:yyyyMM}");
+        var staff = await w.StaffAsync("PURCHASE_ORDER:create", "PURCHASE:create+update");
+        using var host = await w.DoorHostAsync();
+
+        var body = await Ok(host, staff, "/api/sales/auto-orders?autoReceive=true", new List<AutoOrderCandidateDto>
+            { new() { ItemId = item, ItemName = "시험 품목", ItemType = "material", PartnerId = w.Partner, PartnerName = "시험 거래처", SuggestedOrderQty = 5m, UnitPrice = 100m } });
+
+        Assert.Equal("1", await w.OneAsync("SELECT COUNT(*) FROM purchase_orders WHERE tenant_id = @T"));
+        Assert.Equal("0", await w.OneAsync("SELECT COUNT(*) FROM stock_ledger WHERE tenant_id = @T"));
+        var shown = System.Text.Json.JsonSerializer.Deserialize<List<HitPan.Web.Models.AutoOrderResultModel>>(
+            body, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!;
+        var (text, ok) = Assert.Single(HitPan.Web.Services.AutoOrderPrompt.ResultNotices(shown, autoReceive: true));
+        Assert.False(ok);
+        Assert.StartsWith("발주서 1건을 만들었습니다: " + shown[0].PoNo, text, StringComparison.Ordinal);
+        Assert.Contains("매입까지 하지 못했습니다.", text, StringComparison.Ordinal);
+        Assert.Single(HitPan.Web.Services.AutoOrderPrompt.OnlyOrdered(shown));
     }
 
     [Fact(DisplayName = "97-6 🔴 「BOM」 등록만 켠 직원 — 발주는 403 이고 발주서 0, 생산은 그대로 된다")]
