@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using HitPan.Web.Services;
 using Xunit;
 
 namespace HitPan.Tests.Integrity;
@@ -100,8 +101,12 @@ public sealed class SalesReturnVisibleInListGateTests
     {
         var src = ReadStripped(Dialog);
 
+        // 부호는 VoucherSheets.ReturnRowTotal 이 붙인다. 글자가 아니라 나온 값으로 잰다(서버가 어느 부호로 주어도 음수).
+        Assert.Equal(-110m, VoucherSheets.ReturnRowTotal(100m, 10m));
+        Assert.Equal(-110m, VoucherSheets.ReturnRowTotal(-100m, -10m));
+
         Assert.True(
-            Regex.IsMatch(src, @"TotalAmount\s*=\s*-\s*Math\.Abs\s*\("),
+            Regex.IsMatch(src, @"TotalAmount\s*=\s*VoucherSheets\.ReturnRowTotal\s*\("),
             "반품 줄 금액이 (−)가 아니다. 사장님이 「마이너스 전표」라 부르는 그 표기다 — "
             + "양수로 보이면 판매와 구분이 안 된다.");
     }
