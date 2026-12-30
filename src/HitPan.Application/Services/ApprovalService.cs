@@ -455,6 +455,8 @@ public class ApprovalService : IApprovalService
 
             foreach (var line in request.Lines)
             {
+                // 20261230 결함 28 — 위임결재자를 비웠으면 이름과 기간도 비운다.
+                var delegated = !string.IsNullOrWhiteSpace(line.DelegateId);
                 await _db.ExecuteAsync(new CommandDefinition(
                     """
                     INSERT INTO approval_doc_lines
@@ -472,10 +474,10 @@ public class ApprovalService : IApprovalService
                         line.ApproverId,
                         line.ApproverName,
                         line.RoleLabel,
-                        line.DelegateId,
-                        line.DelegateName,
-                        line.DelegateStart,
-                        line.DelegateEnd
+                        DelegateId = delegated ? line.DelegateId : null,
+                        DelegateName = delegated ? line.DelegateName : null,
+                        DelegateStart = delegated ? line.DelegateStart : null,
+                        DelegateEnd = delegated ? line.DelegateEnd : null
                     }, transaction: tx, cancellationToken: ct));
             }
 

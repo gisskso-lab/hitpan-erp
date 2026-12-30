@@ -54,6 +54,9 @@ public class ApprovalLineItemModel
     public string? DelegateName { get; set; }
     public DateTime? DelegateStart { get; set; }
     public DateTime? DelegateEnd { get; set; }
+
+    /// <summary>위임결재자를 비운다. 기간도 함께 비워야 다음 위임에 옛 날짜가 따라가지 않는다(20261230 결함 28).</summary>
+    public void ClearDelegate() => (DelegateId, DelegateName, DelegateStart, DelegateEnd) = (null, null, null, null);
 }
 
 // ── 결재 문서 ──

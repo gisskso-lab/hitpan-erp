@@ -61,6 +61,18 @@ public sealed partial class ApprovalLinkOrderTests
         Assert.Equal("영수증 없음", System.Text.Json.JsonDocument.Parse(sent.Sent!).RootElement.GetProperty("reason").GetString());
     }
 
+    [Fact(DisplayName = "결함 28 결재 설정에서 위임결재자를 지울 수 있고, 지우면 기간도 비워진다")]
+    public void Delegate_CanBeCleared()
+    {
+        var line = new ApprovalLineItemModel { ApproverId = "A", ApproverName = "대표", DelegateId = "D", DelegateName = "부장", DelegateStart = Day, DelegateEnd = Day };
+        line.ClearDelegate();
+        Assert.Equal((null, null, null, null, "A"), (line.DelegateId, line.DelegateName, line.DelegateStart, line.DelegateEnd, line.ApproverId));
+
+        var page = ScreenText("Settings", "ApprovalSettingsPage.razor");
+        Assert.Contains("OnDelegateChanged(context, e))\" Clearable=\"true\"", page, StringComparison.Ordinal);
+        Assert.Contains("line.ClearDelegate();\r\n            RecomputePermissionLost();".Replace("\r\n", page.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n"), page, StringComparison.Ordinal);
+    }
+
     private static string ScreenText(params string[] page)
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
