@@ -78,7 +78,7 @@ public sealed partial class ApprovalLinkOrderTests
             sql => sql.Contains("SELECT status FROM overtime", StringComparison.Ordinal) ? Row(("status", source)) : doc(sql),
             sql => sql.Contains("UPDATE overtime", StringComparison.Ordinal) ? 0 : 1);
         var ex = await Record.ExceptionAsync(() => new ApprovalService(db, Mock.Of<IAuditService>())
-            .ProcessAsync("A", new ProcessApprovalRequest { Action = action }, "T", "BOSS", "부장"));
+            .ProcessAsync("A", new ProcessApprovalRequest { Action = action, Comment = "까닭" }, "T", "BOSS", "부장"));
         Assert.Equal(saved, ex is null);
         Assert.Equal(saved ? (1, 0) : (0, 1), (db.Commits, db.Rollbacks));
     }
@@ -208,7 +208,7 @@ public sealed partial class ApprovalLinkOrderTests
         {
             var db = new ScriptDb(Doc("payslip", seq));
             var ex = await Record.ExceptionAsync(() => new ApprovalService(db, Mock.Of<IAuditService>())
-                .ProcessAsync("A", new ProcessApprovalRequest { Action = action, Override = true }, "T", who, "x"));
+                .ProcessAsync("A", new ProcessApprovalRequest { Action = action, Comment = "까닭", Override = true }, "T", who, "x"));
             if (passes) { Assert.Null(ex); Assert.Equal(1, db.Commits); continue; }
             Assert.Equal("급여명세서는 「급여」 조회 권한이 있어야 대신 결재할 수 있습니다. 대표님께 요청해 주세요.", Assert.IsType<InvalidOperationException>(ex).Message);
             Assert.Empty(db.Writes);
@@ -224,7 +224,7 @@ public sealed partial class ApprovalLinkOrderTests
     {
         var db = new ScriptDb(Doc("overtime", seq: 1, requester: who));
         var ex = await Record.ExceptionAsync(() => new ApprovalService(db, Mock.Of<IAuditService>())
-            .ProcessAsync("A", new ProcessApprovalRequest { Action = action, Override = byOverride }, "T", who, "x"));
+            .ProcessAsync("A", new ProcessApprovalRequest { Action = action, Comment = "까닭", Override = byOverride }, "T", who, "x"));
         if (passes) { Assert.Null(ex); return; }
         Assert.Equal("본인이 올린 문서는 직권으로 처리할 수 없습니다. 결재 차례를 기다리거나 대표님께 요청해 주세요.", Assert.IsType<InvalidOperationException>(ex).Message);
         Assert.Empty(db.Writes);

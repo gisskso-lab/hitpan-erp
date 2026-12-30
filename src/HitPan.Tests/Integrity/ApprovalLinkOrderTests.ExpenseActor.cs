@@ -50,7 +50,7 @@ public sealed partial class ApprovalLinkOrderTests
     {
         var db = new ScriptDb(ExpenseBy(by, seq));
         var ex = await Record.ExceptionAsync(() => new ApprovalService(db, Mock.Of<IAuditService>())
-            .ProcessAsync("A", new ProcessApprovalRequest { Action = action }, "T", "BOSS", "부장"));
+            .ProcessAsync("A", new ProcessApprovalRequest { Action = action, Comment = "까닭" }, "T", "BOSS", "부장"));
         AssertActorResult(db, ex, ok);
     }
 

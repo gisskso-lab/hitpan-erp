@@ -57,7 +57,7 @@ public static class AutoOrderPrompt
             notices.Add(($"발주서 {part.Count()}건을 만들었습니다: {string.Join(", ", part.Select(r => r.PoNo))}\n{part.Key}", false));
 
         foreach (var fail in results.Where(r => !r.Success && string.IsNullOrWhiteSpace(r.PoNo)).GroupBy(r => string.IsNullOrWhiteSpace(r.Reason) ? "까닭을 받지 못했습니다." : r.Reason.Trim()))
-            notices.Add(($"발주하지 못했습니다{(fail.Count() > 1 ? $"({fail.Count()}건)" : "")}. {fail.Key}", false));
+            notices.Add((ApiErrorText.Notice($"발주하지 못했습니다{(fail.Count() > 1 ? $"({fail.Count()}건)" : "")}.", fail.Key), false));
         return notices;
     }
 

@@ -375,7 +375,7 @@ public sealed partial class StaffPermissionDoorGateTests
         Assert.Equal(denied, (await new FaxClientService(Answer(HttpStatusCode.Forbidden, body)).SendDocumentAsync(new())).Error);
     }
 
-    [Theory(DisplayName = "문서 내보내기 권한 정리 — 메일 · 팩스 보내기가 끊기면 내려받기와 같은 우리말 글이 보인다")]
+    [Theory(DisplayName = "문서 내보내기 권한 정리 — 메일 · 팩스 보내기가 끊기면 보냈는지 모른다는 우리말, 내려받기는 앞과 같은 우리말")]
     [InlineData(0)]
     [InlineData(1)]
     public async Task 보내기가_끊기면_우리말(int kind)
@@ -384,8 +384,9 @@ public sealed partial class StaffPermissionDoorGateTests
         var expected = HitPan.Web.Services.ApiErrorText.ServerUnreachableText;
         var mail = await new EmailClientService(Cut()).SendDocumentAsync(new());
         var fax = await new FaxClientService(Cut()).SendDocumentAsync(new());
-        Assert.Equal((false, expected), (mail.Success, mail.Error));
-        Assert.Equal((false, expected), (fax.Success, fax.Error));
+        // 12-31 — 보내기는 이미 갔을 수 있어 「다시 시도」라고 하지 않는다.
+        Assert.Equal((false, HitPan.Web.Services.ApiErrorText.SendUnknownText), (mail.Success, mail.Error));
+        Assert.Equal((false, HitPan.Web.Services.ApiErrorText.SendUnknownText), (fax.Success, fax.Error));
         Assert.Equal((null, expected), await DocumentDownloadLink.GetAsync(Cut(), "delivery", "d1", "pdf"));
     }
 

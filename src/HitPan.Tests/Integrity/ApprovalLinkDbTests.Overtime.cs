@@ -70,7 +70,7 @@ public sealed partial class ApprovalLinkDbTests
         Assert.Equal(("pending", "pending", 0), (await OvertimeStatusAsync(db, id), await ApprovalStatusAsync(db, approval), await EntriesAsync(db, w, "overtime")));
 
         if (screen) Assert.True(await new HrService(db).ApproveOvertimeAsync(id, w.T, "rejected", default, w.Owner, "대표"));
-        else await ProcessAsync(db, w, approval, w.Owner, "rejected");
+        else await ProcessAsync(db, w, approval, w.Owner, "rejected", "까닭");
         Assert.Equal(("rejected", "rejected", 0), (await OvertimeStatusAsync(db, id), await ApprovalStatusAsync(db, approval), await EntriesAsync(db, w, "overtime")));
     }
 

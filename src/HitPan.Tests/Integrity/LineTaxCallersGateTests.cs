@@ -16,6 +16,7 @@ using Xunit;
 using ItemListModel = HitPan.Web.Models.ItemListModel;
 using LineModel = HitPan.Web.Models.DeliveryLineModel;
 using QuoteLine = HitPan.Web.Models.QuotationLineModel;
+using BomService = HitPan.Application.Services.BomService;
 
 namespace HitPan.Tests.Integrity;
 
