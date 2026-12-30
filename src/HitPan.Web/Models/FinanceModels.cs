@@ -86,6 +86,15 @@ public class VatSummaryModel
     public decimal NetVat { get; set; }
     public int SalesCount { get; set; }
     public int PurchaseCount { get; set; }
+
+    // 20261230 결함 84 — 공급가액 합계 = 과세 + 면세(영세는 과세 쪽에 세액 0). 매입세액 = 매입 전표의 세액 + 경비 부가세(접대비 뺌).
+    public decimal SalesTaxableSupply { get; set; }
+    public decimal SalesExemptSupply { get; set; }
+    public decimal PurchaseTaxableSupply { get; set; }
+    public decimal PurchaseExemptSupply { get; set; }
+    public decimal PurchaseSlipVat { get; set; }
+    public decimal ExpenseVat { get; set; }
+    public int ExpenseVatCount { get; set; }
 }
 
 // ── 경비 ──
@@ -129,9 +138,20 @@ public class ProfitSummaryModel
     public decimal SalesAmount { get; set; }
     public decimal PurchaseAmount { get; set; }
     public decimal ExpenseAmount { get; set; }
+    /// <summary>급여 + 퇴직급여(20261230 결함 83).</summary>
+    public decimal PayrollAmount { get; set; }
     public decimal GrossProfit { get; set; }
     public decimal NetProfit { get; set; }
     public decimal ProfitRate { get; set; }
+}
+
+/// <summary>장부에 없어 손익에서 빠진 것의 건수와 이름(20261230 결함 83).</summary>
+public class UnpostedSummaryModel
+{
+    public int Count { get; set; }
+    public List<string> Sources { get; set; } = new();
+    /// <summary>그해에 이전 프로그램에서 옮겨 온 경비가 있음(손익에 안 들어간다).</summary>
+    public bool HasMigratedExpense { get; set; }
 }
 
 // ── 계정과목 ──
@@ -171,11 +191,14 @@ public class TrialBalanceModel
     /// <summary>차변합 == 대변합. <b>서버가 판정한 값</b>을 그대로 쓴다(화면이 다시 빼지 않는다).</summary>
     public bool IsBalanced { get; set; }
 
-    /// <summary>아직 장부에 안 잡히는 업무 건수(수금·지급·경비).</summary>
+    /// <summary>승인하거나 지급했는데 장부에 없는 업무 건수.</summary>
     public int UnpostedCount { get; set; }
 
     /// <summary>안내문에 쓸 이름들 (예: "수금 12건").</summary>
     public List<string> UnpostedSources { get; set; } = new();
+
+    /// <summary>위 건수를 못 읽었음. 0건과 가른다.</summary>
+    public bool UnpostedCheckFailed { get; set; }
 }
 
 public class AccountModel

@@ -80,17 +80,18 @@ else
         </MudAlert>
     }
 
-    @* ── 아직 장부에 안 들어오는 업무 안내 ──────────────────────────────
-         🔴 이게 없으면 담당자가 "수금 100건인데 장부엔 0건" 을 보고 고장으로 오해한다.
-           없는 것을 없다고 말해주는 것도 기능이다(히트판 정신 — 쉬움).
-         ⚠️ 3·4차에서 기표가 붙으면 이 안내는 저절로 사라진다. *@
-    @if (_data.UnpostedCount > 0)
+    @* 20261230 결함 85 — 장부에 적혔어야 하는데 없는 것만 알린다. 대기 · 반려 · 지운 것은 세지 않고, 0건이면 안 보인다. *@
+    @if (_data.UnpostedCheckFailed)
     {
         <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">
-            아래 업무는 <b>아직 회계장부에 반영되지 않습니다</b> —
-            @string.Join(" · ", _data.UnpostedSources).
-            현재 장부에는 <b>매입·판매·생산·계산서</b>만 모입니다.
-            (수금·지급·경비 연결은 준비 중입니다)
+            장부에 적히지 않은 것이 있는지 확인하지 못했습니다. [조회]를 다시 눌러 주세요.
+        </MudAlert>
+    }
+    else if (_data.UnpostedCount > 0)
+    {
+        <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">
+            승인하거나 지급했는데 장부에 적히지 않은 것이 <b>@_data.UnpostedCount.ToString("N0")건</b> 있습니다 —
+            @string.Join(" · ", _data.UnpostedSources)
         </MudAlert>
     }
 

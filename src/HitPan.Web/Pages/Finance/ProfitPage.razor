@@ -8,7 +8,7 @@
 
 <PageTitle>손익 현황</PageTitle>
 
-<PageHeader Title="손익 현황" Subtitle="월별 매출·매입·경비·순이익 집계">
+<PageHeader Title="손익 현황" Subtitle="월별 매출·매입·경비·급여·순이익 집계">
     <Actions>
         <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="LoadAsync">조회</MudButton>
         <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.TableChart" OnClick="ExportExcelAsync">엑셀</MudButton>
@@ -18,25 +18,31 @@
 
 @* KPI 요약 *@
 <MudGrid Spacing="2" Class="mb-3">
-    <MudItem xs="12" sm="3">
+    <MudItem Style="@KpiCell">
         <KpiCard Color="KpiCard.KpiColor.Primary"
                  Icon="@Icons.Material.Filled.TrendingUp"
                  Label="연간 매출"
                  Value="@_items.Sum(x => x.SalesAmount).ToString("N0")" />
     </MudItem>
-    <MudItem xs="12" sm="3">
+    <MudItem Style="@KpiCell">
         <KpiCard Color="KpiCard.KpiColor.Warning"
                  Icon="@Icons.Material.Filled.ShoppingCart"
                  Label="연간 매입"
                  Value="@_items.Sum(x => x.PurchaseAmount).ToString("N0")" />
     </MudItem>
-    <MudItem xs="12" sm="3">
+    <MudItem Style="@KpiCell">
         <KpiCard Color="KpiCard.KpiColor.Purple"
                  Icon="@Icons.Material.Filled.Paid"
                  Label="경비 합계"
                  Value="@_items.Sum(x => x.ExpenseAmount).ToString("N0")" />
     </MudItem>
-    <MudItem xs="12" sm="3">
+    <MudItem Style="@KpiCell">
+        <KpiCard Color="KpiCard.KpiColor.Info"
+                 Icon="@Icons.Material.Filled.Badge"
+                 Label="급여 합계"
+                 Value="@_items.Sum(x => x.PayrollAmount).ToString("N0")" />
+    </MudItem>
+    <MudItem Style="@KpiCell">
         <KpiCard Color="@(_items.Sum(x => x.NetProfit) >= 0 ? KpiCard.KpiColor.Success : KpiCard.KpiColor.Error)"
                  Icon="@Icons.Material.Filled.Savings"
                  Label="순이익"
@@ -44,6 +50,27 @@
                  Value="@_items.Sum(x => x.NetProfit).ToString("N0")" />
     </MudItem>
 </MudGrid>
+
+@* 20261230 결함 83 — 경비와 급여는 회계장부에서 읽는다. 장부에 없는 것은 손익에서 빠지므로 그 사실을 알린다. *@
+@if (_loaded && _unposted is null)
+{
+    <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">
+        장부에 적히지 않은 경비 · 급여가 있는지 확인하지 못했습니다. [조회]를 다시 눌러 주세요.
+    </MudAlert>
+}
+else if (_unposted is { Count: > 0 })
+{
+    <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">
+        승인하거나 지급했는데 장부에 적히지 않은 것이 <b>@_unposted.Count.ToString("N0")건</b> 있습니다 —
+        @string.Join(" · ", _unposted.Sources). 이 금액은 손익에 들어 있지 않습니다.
+    </MudAlert>
+}
+@if (_unposted is { HasMigratedExpense: true })
+{
+    <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">
+        이전 프로그램에서 옮겨 온 경비는 손익에 들어 있지 않습니다. 이 해의 순이익이 실제보다 커 보일 수 있습니다.
+    </MudAlert>
+}
 
 <SectionCard Title="조회 조건">
     <MudGrid Spacing="2">
@@ -61,6 +88,7 @@
             <MudTh Style="text-align:right">매입</MudTh>
             <MudTh Style="text-align:right">매출총이익</MudTh>
             <MudTh Style="text-align:right">경비</MudTh>
+            <MudTh Style="text-align:right">급여</MudTh>
             <MudTh Style="text-align:right;font-weight:600">순이익</MudTh>
             <MudTh Style="text-align:right">이익률</MudTh>
         </HeaderContent>
@@ -70,6 +98,7 @@
             <MudTd Style="text-align:right">@context.PurchaseAmount.ToString("N0")</MudTd>
             <MudTd Style="text-align:right">@context.GrossProfit.ToString("N0")</MudTd>
             <MudTd Style="text-align:right">@context.ExpenseAmount.ToString("N0")</MudTd>
+            <MudTd Style="text-align:right">@context.PayrollAmount.ToString("N0")</MudTd>
             <MudTd Style="@($"text-align:right;font-weight:600;color:{(context.NetProfit >= 0 ? "var(--hitpan-income)" : "var(--hitpan-expense)")}")">@context.NetProfit.ToString("N0")</MudTd>
             <MudTd Style="text-align:right">@context.ProfitRate.ToString("N1")%</MudTd>
         </RowTemplate>
@@ -82,10 +111,32 @@
 </SectionCard>
 
 @code {
+    // 카드 다섯 장을 한 줄에 고르게 놓는다. 좁은 화면에서는 저절로 다음 줄로 내려간다.
+    private const string KpiCell = "flex:1 1 180px;max-width:100%";
+
     private List<ProfitSummaryModel> _items = new();
+    private UnpostedSummaryModel? _unposted;
+    private bool _loaded;
+    private int _turn;
     private int _year = DateTime.Today.Year;
     protected override async Task OnInitializedAsync() => await LoadAsync();
-    private async Task LoadAsync() { _items = await FinSvc.GetProfitAsync(_year); StateHasChanged(); }
+    private async Task LoadAsync()
+    {
+        // 손익을 먼저 그리고 안내는 뒤에 붙인다. 그 사이 다시 조회하면 앞 조회의 답은 버린다(다른 해의 안내가 붙지 않게).
+        var (turn, year) = (++_turn, _year);
+        var items = await FinSvc.GetProfitAsync(year);
+        if (turn != _turn) return;
+        _items = items;
+        _unposted = null;
+        _loaded = false;
+        StateHasChanged();
+        var unposted = await FinSvc.GetProfitUnpostedAsync(year);
+        if (turn != _turn) return;
+        _unposted = unposted;
+        _loaded = true;
+        StateHasChanged();
+    }
+
     /// <summary>화면 자료를 엑셀로 내보낸다 (사장님 지시 2026-08-12).</summary>
     /// <remarks>
     /// 종전 이 화면에는 내보내기가 아예 없었다 — 세무사에게 넘길 자료가 화면 안에 갇혀 있었다.
@@ -93,10 +144,10 @@
     /// </remarks>
     private async Task ExportExcelAsync()
     {
-        var headers = new[] { "월", "매출", "매입", "매출총이익", "경비", "순이익", "이익률" };
+        var headers = new[] { "월", "매출", "매입", "매출총이익", "경비", "급여", "순이익", "이익률" };
         var rows = _items.Select(r => (IReadOnlyList<object?>)new object?[]
         {
-            r.YearMonthLabel, r.SalesAmount, r.PurchaseAmount, r.GrossProfit, r.ExpenseAmount, r.NetProfit, r.ProfitRate
+            r.YearMonthLabel, r.SalesAmount, r.PurchaseAmount, r.GrossProfit, r.ExpenseAmount, r.PayrollAmount, r.NetProfit, r.ProfitRate
         }).ToList();
 
         await GridExport.ExportExcelAsync("손익 현황", headers, rows, $"총 {_items.Count:N0}개월");

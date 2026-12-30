@@ -128,6 +128,7 @@ public sealed partial class StaffPermissionDoorGateTests
         new("FinanceController.GetApprovalGaps", "GET", "/api/finance/approval-gaps", "TenantOnly", "", "ACCOUNTING:view", "OOXX"),
         new("FinanceController.PostExpenseJournal", "POST", "/api/finance/expenses/x1/post-journal", "TenantOnly", "", "ACCOUNTING:update", "OOXX"),
         new("FinanceController.GetProfit", "GET", "/api/finance/profit", "TenantOnly", "", "ACCOUNTING:view", "OOXX"),
+        new("FinanceController.GetProfitUnposted", "GET", "/api/finance/profit/unposted", "TenantOnly", "", "ACCOUNTING:view", "OOXX"),   // 20261230 결함 83
         new("FinanceController.GetDashboard", "GET", "/api/finance/dashboard", "TenantOnly", "", "ACCOUNTING:view", "OOXX"),
         new("FinanceController.GetTrialBalance", "GET", "/api/finance/trial-balance", "TenantOnly", "", "ACCOUNTING:view", "OOXX"),
         new("FinanceController.GetAccounts", "GET", "/api/finance/accounts", "TenantOnly", "", "ACCOUNTING:view", "OOXX"),
@@ -331,7 +332,8 @@ public sealed partial class StaffPermissionDoorGateTests
         // ⬛ [낡은 수 · 20261229 결함 17 회계 입구 +2] Assert.Equal(99, Table.Length);
         // ⬛ [낡은 수 · 20261229 결함 3 매입 21 · 현황 5] Assert.Equal(101, Table.Length);
         // ⬛ [낡은 수 · 20261230 결함 97 입구 50 · 현황 8] Assert.Equal(127, Table.Length);
-        Assert.Equal(185, Table.Length);
+        // ⬛ [낡은 수 · 20261230 결함 83 손익 건수 +1] Assert.Equal(185, Table.Length);
+        Assert.Equal(186, Table.Length);
         var missing = expected.Except(actual, StringComparer.Ordinal).ToList();
         var extra = actual.Except(expected, StringComparer.Ordinal).ToList();
         Assert.True(missing.Count == 0 && extra.Count == 0 && actual.Count == expected.Count,

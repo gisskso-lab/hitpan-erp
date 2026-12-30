@@ -309,51 +309,89 @@ public class FinanceService : IFinanceService
         //   종전에는 안 뺐다 ⇒ **매출세액 과대계상 = 국세청에 더 냈다.**
         //   매입은 아래에서 purchase_returns 를 이미 빼고 있었다(20260825작17). 매출만 빠져 있었다.
         //   ⚠️ 라인(sri) 기준 · 양성 비교(= 'confirmed') · GROUP BY 없이 전체 SUM — 위 매입반품과 같은 규칙.
-        var sales = await _db.QueryFirstOrDefaultAsync<(decimal Supply, decimal Vat, int Cnt)>(new CommandDefinition(
-            """
-            SELECT COALESCE(SUM(Supply),0) AS Supply, COALESCE(SUM(Vat),0) AS Vat, COALESCE(SUM(Cnt),0) AS Cnt
+        //   20261230 결함 84 — 면세는 줄에서 읽는다(ExemptLine). 과세 = 합계 − 면세라 둘을 더하면 언제나 합계다.
+        var sales = await _db.QueryFirstOrDefaultAsync<(decimal Supply, decimal Vat, int Cnt, decimal Exempt)>(new CommandDefinition(
+            $"""
+            SELECT COALESCE(SUM(Supply),0) AS Supply, COALESCE(SUM(Vat),0) AS Vat, COALESCE(SUM(Cnt),0) AS Cnt, COALESCE(SUM(Exempt),0) AS Exempt
             FROM (
-              SELECT COALESCE(SUM(total_amount),0) AS Supply, COALESCE(SUM(vat_amount),0) AS Vat, COUNT(*) AS Cnt
+              SELECT COALESCE(SUM(total_amount),0) AS Supply, COALESCE(SUM(vat_amount),0) AS Vat, COUNT(*) AS Cnt, 0 AS Exempt
               FROM sales_deliveries
               WHERE tenant_id = @TenantId AND status IN ('confirmed','invoiced') AND is_deleted = 0
                 AND delivery_date BETWEEN @From AND @To
               UNION ALL
-              SELECT -COALESCE(SUM(sri.supply_amount),0), -COALESCE(SUM(sri.vat_amount),0), -COUNT(DISTINCT sr.return_id)
+              SELECT -COALESCE(SUM(sri.supply_amount),0), -COALESCE(SUM(sri.vat_amount),0), -COUNT(DISTINCT sr.return_id),
+                     -COALESCE(SUM(CASE WHEN {ExemptLine("sri")} THEN sri.supply_amount ELSE 0 END),0)
               FROM sales_returns sr
               LEFT JOIN sales_return_items sri ON sri.return_id = sr.return_id AND sri.tenant_id = sr.tenant_id
+              LEFT JOIN items i ON i.item_id = sri.item_id AND i.tenant_id = sri.tenant_id
               WHERE sr.tenant_id = @TenantId AND sr.is_deleted = 0 AND sr.status = 'confirmed'
                 AND sr.return_date BETWEEN @From AND @To
+              UNION ALL
+              SELECT 0, 0, 0, COALESCE(SUM(sdi.supply_amount),0)
+              FROM sales_deliveries sd
+              JOIN sales_delivery_items sdi ON sdi.delivery_id = sd.delivery_id AND sdi.tenant_id = sd.tenant_id
+              JOIN items i ON i.item_id = sdi.item_id AND i.tenant_id = sdi.tenant_id
+              WHERE sd.tenant_id = @TenantId AND sd.status IN ('confirmed','invoiced') AND sd.is_deleted = 0
+                AND sd.delivery_date BETWEEN @From AND @To AND {ExemptLine("sdi")}
             ) t
             """,
             new { TenantId = tenantId, From = fromDate, To = toDate }, cancellationToken: ct));
 
         // 매입 집계
-        var purchase = await _db.QueryFirstOrDefaultAsync<(decimal Supply, decimal Vat, int Cnt)>(new CommandDefinition(
-            """
-            SELECT COALESCE(SUM(Supply),0) AS Supply, COALESCE(SUM(Vat),0) AS Vat, COALESCE(SUM(Cnt),0) AS Cnt
+        var purchase = await _db.QueryFirstOrDefaultAsync<(decimal Supply, decimal Vat, int Cnt, decimal Exempt)>(new CommandDefinition(
+            $"""
+            SELECT COALESCE(SUM(Supply),0) AS Supply, COALESCE(SUM(Vat),0) AS Vat, COALESCE(SUM(Cnt),0) AS Cnt, COALESCE(SUM(Exempt),0) AS Exempt
             FROM (
-              SELECT COALESCE(SUM(total_amount),0) AS Supply, COALESCE(SUM(vat_amount),0) AS Vat, COUNT(*) AS Cnt
+              SELECT COALESCE(SUM(total_amount),0) AS Supply, COALESCE(SUM(vat_amount),0) AS Vat, COUNT(*) AS Cnt, 0 AS Exempt
               FROM purchase_receipts
               WHERE tenant_id = @TenantId AND status = 'confirmed'
                 AND receipt_date BETWEEN @From AND @To
               UNION ALL
-              SELECT -COALESCE(SUM(rti.supply_amount),0), -COALESCE(SUM(rti.vat_amount),0), -COUNT(DISTINCT rt.return_id)
+              SELECT -COALESCE(SUM(rti.supply_amount),0), -COALESCE(SUM(rti.vat_amount),0), -COUNT(DISTINCT rt.return_id),
+                     -COALESCE(SUM(CASE WHEN {ExemptLine("rti")} THEN rti.supply_amount ELSE 0 END),0)
               FROM purchase_returns rt
               LEFT JOIN purchase_return_items rti ON rti.return_id = rt.return_id AND rti.tenant_id = rt.tenant_id
+              LEFT JOIN items i ON i.item_id = rti.item_id AND i.tenant_id = rti.tenant_id
               WHERE rt.tenant_id = @TenantId AND rt.is_deleted = 0 AND rt.status = 'confirmed'
                 AND rt.return_date BETWEEN @From AND @To
+              UNION ALL
+              SELECT 0, 0, 0, COALESCE(SUM(pri.supply_amount),0)
+              FROM purchase_receipts pr
+              JOIN purchase_receipt_items pri ON pri.receipt_id = pr.receipt_id AND pri.tenant_id = pr.tenant_id
+              JOIN items i ON i.item_id = pri.item_id AND i.tenant_id = pri.tenant_id
+              WHERE pr.tenant_id = @TenantId AND pr.status = 'confirmed'
+                AND pr.receipt_date BETWEEN @From AND @To AND {ExemptLine("pri")}
             ) t
             """,
             new { TenantId = tenantId, From = fromDate, To = toDate }, cancellationToken: ct));
+
+        // 20261230 결함 84 — 승인되고 살아 있는 경비의 부가세도 매입세액이다. 접대비 계정으로 가는 분류는 뺀다.
+        //   분류가 어느 계정으로 가는지는 장부에 적을 때 쓰는 짝표 하나로 가린다. 직원이 올린 경비 신청에는 부가세 칸이 없다.
+        var expenseVats = (await _db.QueryAsync<(string? Category, decimal Vat)>(new CommandDefinition(
+            """
+            SELECT category, vat_amount FROM expenses
+             WHERE tenant_id = @TenantId AND is_active = 1 AND approval_status = 'approved' AND vat_amount <> 0
+               AND expense_date BETWEEN @From AND @To
+            """,
+            new { TenantId = tenantId, From = fromDate, To = toDate }, cancellationToken: ct)))
+            .Where(x => ExpenseJournalPoster.ResolveExpenseAccount(x.Category) != AutoJournalHelper.EntertainmentExpense)
+            .ToList();
+        var expenseVat = expenseVats.Sum(x => x.Vat);
 
         return new VatSummaryDto
         {
             Period = $"{year}년 {(half == 1 ? "상반기" : "하반기")} ({fromDate:yyyy-MM-dd} ~ {toDate:yyyy-MM-dd})",
             SalesSupply = sales.Supply, SalesVat = sales.Vat, SalesCount = sales.Cnt,
-            PurchaseSupply = purchase.Supply, PurchaseVat = purchase.Vat, PurchaseCount = purchase.Cnt,
-            NetVat = sales.Vat - purchase.Vat
+            SalesTaxableSupply = sales.Supply - sales.Exempt, SalesExemptSupply = sales.Exempt,
+            PurchaseSupply = purchase.Supply, PurchaseVat = purchase.Vat + expenseVat, PurchaseCount = purchase.Cnt,
+            PurchaseTaxableSupply = purchase.Supply - purchase.Exempt, PurchaseExemptSupply = purchase.Exempt,
+            PurchaseSlipVat = purchase.Vat, ExpenseVat = expenseVat, ExpenseVatCount = expenseVats.Count,
+            NetVat = sales.Vat - purchase.Vat - expenseVat
         };
     }
+
+    /// <summary>면세 줄 — 부가세가 0이고 상품이 「면세」인 줄. 영세는 과세 쪽에 세액 0으로 남는다. 상품 표의 별칭은 <c>i</c>.</summary>
+    private static string ExemptLine(string line) => $"({line}.vat_amount = 0 AND i.tax_type = 'exempt')";
 
     // ═══════════════════════════════════════
     // 경비 처리
@@ -563,7 +601,7 @@ public class FinanceService : IFinanceService
         //       'vat_included' = 부가세 포함 총액(매출·매입·경비 모두 +vat)
         //       'supply'       = 부가세 별도(공급가 기준, 부가세 제외) — 기본·회계 정석(과세사업자)
         //       'tax_free'     = 면세사업자(부가세 개념 없음 → 금액 그대로, supply 와 식은 같으나 의미가 면세)
-        //   - 경비는 기준 무관 approval_status='approved' 만 집계(미승인·반려 제외) — 명백한 버그라 공통 적용.
+        //   - 20261230 결함 83: 경비와 급여는 회계장부에서 읽는다. 장부에는 승인 · 지급한 것만 있고 취소하면 반대 줄이 들어온다.
         var profitBasis = await _db.ExecuteScalarAsync<string>(new CommandDefinition(
             "SELECT setting_value FROM workflow_settings WHERE tenant_id=@TenantId AND setting_key='finance.profit_basis' AND is_active=1",
             new { TenantId = tenantId }, cancellationToken: ct));
@@ -572,7 +610,17 @@ public class FinanceService : IFinanceService
         var vatIncluded = string.Equals(profitBasis, "vat_included", StringComparison.OrdinalIgnoreCase);
         var salesAmt = vatIncluded ? "total_amount + vat_amount" : "total_amount";
         var purchaseAmt = vatIncluded ? "total_amount + vat_amount" : "total_amount";
-        var expenseAmt = vatIncluded ? "amount + vat_amount" : "amount";
+        var salesReturnAmt = vatIncluded ? "sri.supply_amount + sri.vat_amount" : "sri.supply_amount";
+        var purchaseReturnAmt = vatIncluded ? "rti.supply_amount + rti.vat_amount" : "rti.supply_amount";
+
+        // 급여 = 급여 + 퇴직급여. 경비 = 그 둘을 뺀 80000번대 비용 계정. 상품매입 · 재고 감모손실은 「매입」과 겹쳐 넣지 않는다.
+        //   「부가세 포함」이면 경비 분개가 부가세대급금으로 나눠 적은 세금도 경비에 넣는다(접대비는 장부가 이미 합쳐 적는다).
+        const string payrollAccounts = $"'{AutoJournalHelper.SalaryExpense}', '{AutoJournalHelper.SeveranceExpense}'";
+        const string expenseVatLine = $"jl.account_code = '{AutoJournalHelper.VatReceivable}' AND je.source_type = 'expense'";
+        var ledgerAccounts = vatIncluded
+            ? $"(jl.account_code LIKE '8____' OR jl.account_code = '{AutoJournalHelper.VatReceivable}')"
+            : "jl.account_code LIKE '8____'";
+        var expenseVatInCost = vatIncluded ? $" OR ({expenseVatLine})" : "";
 
         // 1회 쿼리로 12개월 매출·매입·경비 집계
         var sql = $$"""
@@ -582,10 +630,11 @@ public class FinanceService : IFinanceService
               COALESCE(s.amt, 0) AS SalesAmount,
               COALESCE(p.amt, 0) AS PurchaseAmount,
               COALESCE(e.amt, 0) AS ExpenseAmount,
+              COALESCE(e.payroll, 0) AS PayrollAmount,
               COALESCE(s.amt, 0) - COALESCE(p.amt, 0) AS GrossProfit,
-              COALESCE(s.amt, 0) - COALESCE(p.amt, 0) - COALESCE(e.amt, 0) AS NetProfit,
+              COALESCE(s.amt, 0) - COALESCE(p.amt, 0) - COALESCE(e.amt, 0) - COALESCE(e.payroll, 0) AS NetProfit,
               CASE WHEN COALESCE(s.amt, 0) > 0
-                THEN ROUND((COALESCE(s.amt, 0) - COALESCE(p.amt, 0) - COALESCE(e.amt, 0)) / COALESCE(s.amt, 0) * 100, 1)
+                THEN ROUND((COALESCE(s.amt, 0) - COALESCE(p.amt, 0) - COALESCE(e.amt, 0) - COALESCE(e.payroll, 0)) / COALESCE(s.amt, 0) * 100, 1)
                 ELSE 0 END AS ProfitRate
             FROM (
               SELECT @y*100+1 AS mon UNION SELECT @y*100+2 UNION SELECT @y*100+3 UNION SELECT @y*100+4
@@ -593,9 +642,17 @@ public class FinanceService : IFinanceService
               UNION SELECT @y*100+9 UNION SELECT @y*100+10 UNION SELECT @y*100+11 UNION SELECT @y*100+12
             ) m
             LEFT JOIN (
-              SELECT YEAR(delivery_date)*100+MONTH(delivery_date) AS ym, SUM({{salesAmt}}) AS amt
-              FROM sales_deliveries WHERE tenant_id=@TenantId AND status IN ('confirmed','invoiced') AND is_deleted=0
-                AND delivery_date BETWEEN @From AND @To GROUP BY ym
+              SELECT ym, SUM(amt) AS amt FROM (
+                SELECT YEAR(delivery_date)*100+MONTH(delivery_date) AS ym, SUM({{salesAmt}}) AS amt
+                FROM sales_deliveries WHERE tenant_id=@TenantId AND status IN ('confirmed','invoiced') AND is_deleted=0
+                  AND delivery_date BETWEEN @From AND @To GROUP BY ym
+                UNION ALL
+                SELECT YEAR(sr.return_date)*100+MONTH(sr.return_date) AS ym, -SUM({{salesReturnAmt}}) AS amt
+                FROM sales_returns sr
+                JOIN sales_return_items sri ON sri.return_id=sr.return_id AND sri.tenant_id=sr.tenant_id
+                WHERE sr.tenant_id=@TenantId AND sr.is_deleted=0 AND sr.status='confirmed'
+                  AND sr.return_date BETWEEN @From AND @To GROUP BY ym
+              ) sa GROUP BY ym
             ) s ON s.ym = m.mon
             LEFT JOIN (
               SELECT ym, SUM(amt) AS amt FROM (
@@ -603,7 +660,7 @@ public class FinanceService : IFinanceService
                 FROM purchase_receipts WHERE tenant_id=@TenantId AND status='confirmed'
                   AND receipt_date BETWEEN @From AND @To GROUP BY ym
                 UNION ALL
-                SELECT YEAR(rt.return_date)*100+MONTH(rt.return_date) AS ym, -SUM(rti.supply_amount + rti.vat_amount) AS amt
+                SELECT YEAR(rt.return_date)*100+MONTH(rt.return_date) AS ym, -SUM({{purchaseReturnAmt}}) AS amt
                 FROM purchase_returns rt
                 LEFT JOIN purchase_return_items rti ON rti.return_id=rt.return_id AND rti.tenant_id=rt.tenant_id
                 WHERE rt.tenant_id=@TenantId AND rt.is_deleted=0 AND rt.status='confirmed'
@@ -611,9 +668,15 @@ public class FinanceService : IFinanceService
               ) pu GROUP BY ym
             ) p ON p.ym = m.mon
             LEFT JOIN (
-              SELECT YEAR(expense_date)*100+MONTH(expense_date) AS ym, SUM({{expenseAmt}}) AS amt
-              FROM expenses WHERE tenant_id=@TenantId AND is_active=1 AND approval_status='approved'
-                AND expense_date BETWEEN @From AND @To GROUP BY ym
+              SELECT YEAR(je.entry_date)*100+MONTH(je.entry_date) AS ym,
+                     SUM(CASE WHEN jl.account_code IN ({{payrollAccounts}}) THEN jl.debit_amount - jl.credit_amount ELSE 0 END) AS payroll,
+                     SUM(CASE WHEN jl.account_code IN ({{payrollAccounts}}) THEN 0 ELSE jl.debit_amount - jl.credit_amount END) AS amt
+              FROM journal_lines jl
+              JOIN journal_entries je ON je.entry_id=jl.entry_id AND je.tenant_id=jl.tenant_id
+              LEFT JOIN accounts a ON a.tenant_id=jl.tenant_id AND a.account_code=jl.account_code
+              WHERE jl.tenant_id=@TenantId AND je.entry_date BETWEEN @From AND @To AND {{ledgerAccounts}}
+                AND (jl.account_code IN ({{payrollAccounts}}) OR (jl.account_code LIKE '8____' AND a.account_type='expense'){{expenseVatInCost}})
+              GROUP BY ym
             ) e ON e.ym = m.mon
             ORDER BY m.mon
             """;
@@ -624,6 +687,25 @@ public class FinanceService : IFinanceService
             cancellationToken: ct));
 
         return rows.ToList();
+    }
+
+    /// <summary>
+    /// 그해에 승인하거나 지급했는데 장부에 없어 손익에서 빠진 경비 · 급여 · 초과근무 · 퇴직금의 건수(20261230 결함 83).
+    /// 회계장부 화면의 안내와 같은 셈이다(<see cref="CountUnpostedAsync"/>). 손익에 안 쓰는 수금 · 지급은 뺀다.
+    /// </summary>
+    public async Task<UnpostedSummaryDto> GetProfitUnpostedAsync(string tenantId, int year, CancellationToken ct = default)
+    {
+        await EnsureOpenAsync(ct);
+        var n = await CountUnpostedAsync(tenantId, new DateTime(year, 1, 1), new DateTime(year, 12, 31), ct);
+        var (count, sources) = Describe(("경비", n.Expense), ("급여", n.Payroll), ("초과근무", n.Overtime), ("퇴직금", n.Severance));
+        // 옮겨 온 경비는 장부에 옛 네 자리 계정으로 적혀 80000번대로 읽는 손익에 안 들어간다. 건수에 더하지 않고 있다는 것만 알린다.
+        var migrated = await _db.ExecuteScalarAsync<bool>(new CommandDefinition(
+            """
+            SELECT EXISTS (SELECT 1 FROM expenses
+                            WHERE tenant_id = @T AND source_type = 'migration' AND is_active = 1 AND approval_status = 'approved'
+                              AND expense_date BETWEEN @From AND @To)
+            """, new { T = tenantId, From = new DateTime(year, 1, 1), To = new DateTime(year, 12, 31) }, cancellationToken: ct));
+        return new UnpostedSummaryDto { Count = count, Sources = sources, HasMigratedExpense = migrated };
     }
 
     // ═══════════════════════════════════════
@@ -1372,115 +1454,26 @@ public class FinanceService : IFinanceService
         //   decimal 이라 == 비교가 안전하다(헌법 #4 — float 였으면 이 비교가 못 미더웠을 자리).
         dto.IsBalanced = dto.TotalDebit == dto.TotalCredit;
 
-        // ⚠️ 아직 기표되지 않는 업무를 화면에 알려준다(20260827 설계 결재서 §4).
-        //   이게 없으면 담당자가 "수금 100건인데 장부에 0건" 을 보고 고장으로 오해한다.
-        //   🔴 "없는 것을 없다고 말해주는 것" 도 기능이다 — 히트판 정신(쉬움).
+        // 장부에 적혔어야 하는데 없는 업무를 화면에 알려준다(20260827 설계 결재서 §4 · 20261230 결함 85).
         await AppendUnpostedNoticeAsync(dto, tenantId, from, to, ct);
 
         return dto;
     }
 
-    /// <summary>
-    /// 아직 분개로 안 들어오는 업무의 건수를 세어 안내문 재료를 채운다.
-    /// </summary>
-    /// <remarks>
-    /// 🔴 이 메서드는 <b>한시적</b>이다. 수금·지급·경비·급여 기표가 붙으면(3·4차)
-    /// 건수가 0 이 되어 안내문이 저절로 사라진다. 그때 이 코드를 지운다.
-    ///
-    /// 🔴 <b>20260827작4 — 기표 배선 후 판정 방식을 바꿨다.</b>
-    /// 종전엔 <c>collections/payments/expenses</c> 행을 <b>그냥 다 셌다</b>. 그땐 기표가
-    /// 아예 0건이라 "행이 있다 = 미기표"가 참이었다. 이제 기표가 붙었으므로 그 셈법은
-    /// <b>이미 장부에 올라간 건까지 미기표로 세는 거짓 경고</b>가 된다.
-    /// ⇒ <c>journal_entries</c> 에 그 <c>source_id</c> 가 있는지로 판정한다.
-    /// 옛 데이터(배선 전에 쌓인 건)는 분개가 없으므로 그대로 잡힌다 — 그게 맞는 동작이다.
-    /// </remarks>
+    /// <summary>승인하거나 지급했는데 장부에 없는 업무의 건수를 세어 안내문 재료를 채운다.</summary>
     private async Task AppendUnpostedNoticeAsync(
         TrialBalanceDto dto, string tenantId, DateTime? from, DateTime? to, CancellationToken ct)
     {
         // ⚠️ 표가 없는 고객 DB 도 있을 수 있다(마이그 시점 차이) — 실패해도 시산표 본안은 살린다.
         try
         {
-            // ⚠️ 판정 기준 = "분개가 있느냐"이지 "행이 있느냐"가 아니다.
-            //   NOT EXISTS 서브쿼리가 journal_entries 를 source_type+source_id 로 되짚는다.
-            const string sql = """
-                SELECT
-                  (SELECT COUNT(*) FROM collections c
-                    WHERE c.tenant_id=@TenantId
-                      AND (@From IS NULL OR c.collection_date >= @From)
-                      AND (@To   IS NULL OR c.collection_date <= @To)
-                      AND NOT EXISTS (SELECT 1 FROM journal_entries j
-                                       WHERE j.tenant_id=c.tenant_id
-                                         AND j.source_type='collection'
-                                         AND j.source_id=c.collection_id))  AS c1,
-                  (SELECT COUNT(*) FROM payments p
-                    WHERE p.tenant_id=@TenantId
-                      AND (@From IS NULL OR p.payment_date >= @From)
-                      AND (@To   IS NULL OR p.payment_date <= @To)
-                      AND NOT EXISTS (SELECT 1 FROM journal_entries j
-                                       WHERE j.tenant_id=p.tenant_id
-                                         AND j.source_type='payment'
-                                         AND j.source_id=p.payment_id))     AS c2,
-                  (SELECT COUNT(*) FROM expenses e
-                    WHERE e.tenant_id=@TenantId
-                      AND (@From IS NULL OR e.expense_date >= @From)
-                      AND (@To   IS NULL OR e.expense_date <= @To)
-                      AND NOT EXISTS (SELECT 1 FROM journal_entries j
-                                       WHERE j.tenant_id=e.tenant_id
-                                         AND j.source_type='expense'
-                                         AND j.source_id=e.expense_id))     AS c3,
-                  -- 🔴 20260827작4 — 급여가 빠져 있었다(PM 누락). 수금·지급·경비만 세고 있었다.
-                  (SELECT COUNT(*) FROM payroll_slips s
-                    WHERE s.tenant_id=@TenantId
-                      AND (@From IS NULL OR s.pay_date >= @From)
-                      AND (@To   IS NULL OR s.pay_date <= @To)
-                      AND NOT EXISTS (SELECT 1 FROM journal_entries j
-                                       WHERE j.tenant_id=s.tenant_id
-                                         AND j.source_type='payroll'
-                                         AND j.source_id=s.slip_id))        AS c4,
-                  -- 20261230 결함 66 — 금액이 있는 승인 초과근무도 장부에 적는 업무다.
-                  (SELECT COUNT(*) FROM overtime o
-                    WHERE o.tenant_id=@TenantId AND o.status='approved' AND o.amount>0
-                      AND (@From IS NULL OR o.work_date >= @From)
-                      AND (@To   IS NULL OR o.work_date <= @To)
-                      AND NOT EXISTS (SELECT 1 FROM journal_entries j
-                                       WHERE j.tenant_id=o.tenant_id
-                                         AND j.source_type='overtime'
-                                         AND j.source_id=o.overtime_id))    AS c5,
-                  -- 20261230 결함 65 — 확정한 퇴직금(0원은 적을 것이 없다).
-                  (SELECT COUNT(*) FROM severance_payments v
-                    WHERE v.tenant_id=@TenantId AND v.status='confirmed' AND v.severance_amount>0
-                      AND (@From IS NULL OR v.pay_date >= @From)
-                      AND (@To   IS NULL OR v.pay_date <= @To)
-                      AND NOT EXISTS (SELECT 1 FROM journal_entries j
-                                       WHERE j.tenant_id=v.tenant_id
-                                         AND j.source_type='severance'
-                                         AND j.source_id=v.severance_id))   AS c6
-                """;
-
-            var r = await _db.QueryFirstOrDefaultAsync<dynamic>(new CommandDefinition(
-                sql, new { TenantId = tenantId, From = from?.Date, To = to?.Date },
-                cancellationToken: ct));
-            if (r is null) return;
-
-            // ⚠️ COUNT 는 드라이버에 따라 long 으로 온다 — Convert 로 전 타입을 받는다
-            //   (dynamic 에 (int) 캐스팅하면 RuntimeBinderException 으로 500 이 난다. 8/25 사고 자리).
-            var c1 = Convert.ToInt32(r.c1);
-            var c2 = Convert.ToInt32(r.c2);
-            var c3 = Convert.ToInt32(r.c3);
-            var c4 = Convert.ToInt32(r.c4);
-            var c5 = Convert.ToInt32(r.c5);
-            var c6 = Convert.ToInt32(r.c6);
-
-            if (c1 > 0) dto.UnpostedSources.Add($"수금 {c1:N0}건");
-            if (c2 > 0) dto.UnpostedSources.Add($"지급 {c2:N0}건");
-            if (c3 > 0) dto.UnpostedSources.Add($"경비 {c3:N0}건");
-            if (c4 > 0) dto.UnpostedSources.Add($"급여 {c4:N0}건");
-            if (c5 > 0) dto.UnpostedSources.Add($"초과근무 {c5:N0}건");
-            if (c6 > 0) dto.UnpostedSources.Add($"퇴직금 {c6:N0}건");
-            dto.UnpostedCount = c1 + c2 + c3 + c4 + c5 + c6;
+            var n = await CountUnpostedAsync(tenantId, from, to, ct);
+            (dto.UnpostedCount, dto.UnpostedSources) = Describe(("수금", n.Collection), ("지급", n.Payment),
+                ("경비", n.Expense), ("급여", n.Payroll), ("초과근무", n.Overtime), ("퇴직금", n.Severance));
         }
         catch (Exception ex)
         {
+            dto.UnpostedCheckFailed = true;   // 화면이 0건과 가려 보인다(20261230 결함 85)
             // 헌법 #15 — 빈 catch 금지. 이 클래스엔 ILogger 주입이 없어(생성자 실측)
             //   같은 파일의 기존 관례대로 stderr 에 남긴다. 안내문은 부가 기능이므로
             //   실패해도 본안(시산표)은 그대로 반환한다.
@@ -1488,6 +1481,58 @@ public class FinanceService : IFinanceService
                 "[작4] 미기표 안내 집계 실패 — 시산표 본안은 정상 반환한다: "
                 + ex.GetType().Name + ": " + ex.Message);
         }
+    }
+
+    /// <summary>
+    /// 장부에 적었어야 하는데 분개가 없는 업무의 건수. 회계장부 화면과 손익 현황이 이 셈 하나를 쓴다(20261230 결함 83 · 85).
+    /// </summary>
+    /// <remarks>
+    /// 판정은 「행이 있느냐」가 아니라 「분개가 있느냐」다. 대기 · 반려한 것, 지운 것, 이관해 온 것, 0원인 것은 적을 것이 없어 세지 않는다.
+    /// 경비는 <see cref="UnpostedExpenseSql"/>(회계 경비 + 직원이 올린 경비)을 그대로 쓴다. 날짜는 장부에 적히는 날이다.
+    /// </remarks>
+    private Task<UnpostedCounts> CountUnpostedAsync(string tenantId, DateTime? from, DateTime? to, CancellationToken ct)
+    {
+        static string Missing(string sourceType, string id) =>
+            $"NOT EXISTS (SELECT 1 FROM journal_entries j WHERE j.tenant_id = @T AND j.source_type = '{sourceType}' AND j.source_id = {id})";
+        static string Within(string date) => $"(@From IS NULL OR {date} >= @From) AND (@To IS NULL OR {date} <= @To)";
+
+        var sql = $"""
+            SELECT
+              (SELECT COUNT(*) FROM collections c
+                WHERE c.tenant_id = @T AND c.is_active = 1 AND COALESCE(c.source_type, '') = '' AND c.amount <> 0
+                  AND {Within("c.collection_date")} AND {Missing("collection", "c.collection_id")}) AS Collection,
+              (SELECT COUNT(*) FROM payments p
+                WHERE p.tenant_id = @T AND p.is_active = 1 AND COALESCE(p.source_type, '') = '' AND p.amount <> 0
+                  AND {Within("p.payment_date")} AND {Missing("payment", "p.payment_id")}) AS Payment,
+              (SELECT COUNT(*) FROM ({UnpostedExpenseSql}) x WHERE {Within("x.ExpenseDate")}) AS Expense,
+              -- 급여는 지급할 때 장부에 적힌다. 작성 · 확정한 명세는 아직 적을 것이 아니다.
+              (SELECT COUNT(*) FROM payroll_slips s
+                WHERE s.tenant_id = @T AND s.status = 'paid' AND s.total_payment <> 0
+                  AND {Within("s.pay_date")} AND {Missing("payroll", "s.slip_id")}) AS Payroll,
+              -- 20261230 결함 66 — 금액이 있는 승인 초과근무도 장부에 적는 업무다.
+              (SELECT COUNT(*) FROM overtime o
+                WHERE o.tenant_id = @T AND o.status = 'approved' AND o.amount > 0
+                  AND {Within("o.work_date")} AND {Missing("overtime", "o.overtime_id")}) AS Overtime,
+              -- 20261230 결함 65 — 확정한 퇴직금(0원은 적을 것이 없다).
+              (SELECT COUNT(*) FROM severance_payments v
+                WHERE v.tenant_id = @T AND v.status = 'confirmed' AND v.severance_amount > 0
+                  AND {Within("v.pay_date")} AND {Missing("severance", "v.severance_id")}) AS Severance
+            """;
+        return _db.QuerySingleAsync<UnpostedCounts>(new CommandDefinition(
+            sql, new { T = tenantId, From = from?.Date, To = to?.Date }, cancellationToken: ct));
+    }
+
+    private static (int Count, List<string> Sources) Describe(params (string Name, int Count)[] kinds)
+        => (kinds.Sum(k => k.Count), kinds.Where(k => k.Count > 0).Select(k => $"{k.Name} {k.Count:N0}건").ToList());
+
+    private sealed class UnpostedCounts
+    {
+        public int Collection { get; set; }
+        public int Payment { get; set; }
+        public int Expense { get; set; }
+        public int Payroll { get; set; }
+        public int Overtime { get; set; }
+        public int Severance { get; set; }
     }
 
     // ═══════════════════════════════════════
