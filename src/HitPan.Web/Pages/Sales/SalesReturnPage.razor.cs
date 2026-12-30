@@ -293,6 +293,7 @@ public partial class SalesReturnPage : ComponentBase
         var docLabel = isSalesReturn ? "매출반품" : "매입반품";
 
         _isSaving = true;
+        var creating = _isNew;
         try
         {
             if (_isNew)
@@ -301,7 +302,8 @@ public partial class SalesReturnPage : ComponentBase
                 var resp = await Http.PostAsJsonAsync(basePath, payload);
                 if (!resp.IsSuccessStatusCode)
                 {
-                    Snackbar.Add($"{docLabel} 저장 실패: {resp.StatusCode}", Severity.Error);
+                    var body = await resp.Content.ReadAsStringAsync();
+                    Snackbar.Add(ApiErrorText.Notice($"{docLabel}을 저장하지 못했습니다.", ApiErrorText.ExtractNewSave(body, (int)resp.StatusCode)), Severity.Error);
                     return;
                 }
                 var created = await resp.Content.ReadFromJsonAsync<ReturnCreatedResponse>();
@@ -320,7 +322,8 @@ public partial class SalesReturnPage : ComponentBase
                 var resp = await Http.PutAsJsonAsync($"{basePath}/{_draft.Id}", payload);
                 if (!resp.IsSuccessStatusCode)
                 {
-                    Snackbar.Add($"{docLabel} 수정 실패: {resp.StatusCode}", Severity.Error);
+                    var body = await resp.Content.ReadAsStringAsync();
+                    Snackbar.Add($"{docLabel}을 수정하지 못했습니다. {ApiErrorText.Extract(body, (int)resp.StatusCode)}", Severity.Error);
                     return;
                 }
                 Snackbar.Add($"{docLabel}을 수정했습니다.", Severity.Success);
@@ -341,7 +344,8 @@ public partial class SalesReturnPage : ComponentBase
         }
         catch (Exception ex)
         {
-            Snackbar.Add($"반품 저장 오류: {ex.Message}", Severity.Error);
+            LinkLog.LogWarning(ex, "반품 저장의 답을 받지 못했습니다");
+            Snackbar.Add(creating ? ApiErrorText.NewSaveUnknownText : ApiErrorText.SaveConnectionText, Severity.Error);
         }
         finally
         {
@@ -473,14 +477,15 @@ public partial class SalesReturnPage : ComponentBase
                 if (!resp.IsSuccessStatusCode)
                 {
                     var body = await resp.Content.ReadAsStringAsync();
-                    Snackbar.Add($"삭제 실패: {(string.IsNullOrWhiteSpace(body) ? $"HTTP {(int)resp.StatusCode}" : body)}", Severity.Error);
+                    Snackbar.Add(ApiErrorText.Notice("삭제하지 못했습니다.", ApiErrorText.ExtractOr(ApiErrorText.DeleteUnknownText, body, (int)resp.StatusCode)), Severity.Error);
                     return;
                 }
                 Snackbar.Add("반품 문서가 삭제되었습니다.", Severity.Success);
             }
             catch (Exception ex)
             {
-                Snackbar.Add($"삭제 중 오류: {ex.Message}", Severity.Error);
+                LinkLog.LogWarning(ex, "반품 삭제의 답을 받지 못했습니다");
+                Snackbar.Add(ApiErrorText.DeleteUnknownText, Severity.Error);
                 return;
             }
             finally
@@ -698,7 +703,8 @@ public partial class SalesReturnPage : ComponentBase
         }
         catch (Exception ex)
         {
-            Snackbar.Add($"판매 불러오기 오류: {ex.Message}", Severity.Error);
+            LinkLog.LogWarning(ex, "판매 불러오기 실패");
+            Snackbar.Add("거래명세서를 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.", Severity.Error);
         }
         finally
         {
@@ -862,7 +868,7 @@ public partial class SalesReturnPage : ComponentBase
                 //   반품 확정 실패: {"error":"서버 오류..."}
                 //   응답 본문(JSON)을 통째로 스낵바에 넣어 이스케이프된 글자가 그대로 보였다.
                 //   사람이 읽을 문장만 꺼낸다(헌법 #15 — 침묵하지 않되, 개발용어로 말하지 않는다).
-                Snackbar.Add($"반품 확정 실패: {ExtractServerMessage(err)}", Severity.Error);
+                Snackbar.Add(ApiErrorText.Notice("반품을 확정하지 못했습니다.", ExtractServerMessage(err)), Severity.Error);
             }
         }
         finally
@@ -919,7 +925,7 @@ public partial class SalesReturnPage : ComponentBase
             }
             else
             {
-                Snackbar.Add($"반품 취소 실패: {ExtractServerMessage(err)}", Severity.Error);
+                Snackbar.Add(ApiErrorText.Notice("반품을 취소하지 못했습니다.", ExtractServerMessage(err)), Severity.Error);
             }
         }
         finally

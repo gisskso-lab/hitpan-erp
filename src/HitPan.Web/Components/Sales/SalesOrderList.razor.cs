@@ -267,12 +267,9 @@ public partial class SalesOrderList : ComponentBase
             return;
         }
 
-        var ids = _selectedRows
-            .Where(x => !string.IsNullOrWhiteSpace(x.OrderId))
-            .Select(x => x.OrderId)
-            .ToList();
+        var orders = _selectedRows.Where(x => !string.IsNullOrWhiteSpace(x.OrderId)).ToList();
 
-        if (ids.Count == 0)
+        if (orders.Count == 0)
         {
             // 선택은 있는데 OrderId가 빈 문자열 — 서버 응답 매핑 오류. 과거 회귀 방지용 진단.
             Snackbar.Add("선택된 행의 수주 ID를 읽지 못했습니다. 목록을 새로고침한 후 다시 시도해주세요.", Severity.Error);
@@ -282,16 +279,16 @@ public partial class SalesOrderList : ComponentBase
         var successCount = 0;
         var failures = new List<string>();
 
-        foreach (var orderId in ids)
+        foreach (var order in orders)
         {
-            var (result, err) = await DeliveryService.ConvertOrderToDeliveryWithErrorAsync(orderId);
+            var (result, err) = await DeliveryService.ConvertOrderToDeliveryWithErrorAsync(order.OrderId);
             if (result is not null)
             {
                 successCount++;
             }
             else
             {
-                failures.Add($"{orderId}: {err ?? "알 수 없는 오류"}");
+                failures.Add($"수주 {order.OrderNo}: {err ?? "알 수 없는 오류"}");   // 20261230 — 사람이 아는 번호로
             }
         }
 
@@ -302,8 +299,7 @@ public partial class SalesOrderList : ComponentBase
 
         if (failures.Count > 0)
         {
-            // 첫 실패 사유를 포함해 즉시 원인 파악 가능하게 표시.
-            Snackbar.Add($"{failures.Count}건 판매전환 실패 — {failures[0]}", Severity.Error);
+            Snackbar.Add($"{failures.Count}건을 거래명세서로 전환하지 못했습니다. {ApiErrorText.Few(failures)}", Severity.Error);
         }
 
         // 목록 새로고침
@@ -360,7 +356,7 @@ public partial class SalesOrderList : ComponentBase
         }
         else
         {
-            Snackbar.Add($"삭제 실패: {error}", Severity.Error);
+            Snackbar.Add(ApiErrorText.Notice("삭제하지 못했습니다.", error), Severity.Error);
         }
     }
 
@@ -390,7 +386,7 @@ public partial class SalesOrderList : ComponentBase
         {
             var (ok, error) = await DeliveryService.DeleteSalesOrderAsync(row.OrderId);
             if (ok) success++;
-            else failed.Add((row.OrderNo, error ?? "unknown"));
+            else failed.Add((row.OrderNo, error ?? "알 수 없는 오류"));
         }
 
         if (failed.Count == 0)

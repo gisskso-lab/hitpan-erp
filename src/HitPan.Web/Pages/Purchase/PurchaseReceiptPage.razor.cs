@@ -552,7 +552,7 @@ public partial class PurchaseReceiptPage : ComponentBase
         var (ok, returnId, returnNo, error) = await DeliveryService.ConvertReceiptToReturnAsync(_draft.Id);
         if (!ok)
         {
-            Snackbar.Add($"반품 전환에 실패했습니다. {error}", Severity.Error);
+            Snackbar.Add(ApiErrorText.Notice("반품으로 전환하지 못했습니다.", error), Severity.Error);
             return;
         }
 
