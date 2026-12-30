@@ -56,14 +56,17 @@ public static class AutoOrderPrompt
         foreach (var part in OnlyOrdered(results).GroupBy(r => r.Reason!.Trim()))
             notices.Add(($"발주서 {part.Count()}건을 만들었습니다: {string.Join(", ", part.Select(r => r.PoNo))}\n{part.Key}", false));
 
-        foreach (var fail in results.Where(r => !r.Success).GroupBy(r => string.IsNullOrWhiteSpace(r.Reason) ? "까닭을 받지 못했습니다." : r.Reason.Trim()))
+        foreach (var fail in results.Where(r => !r.Success && string.IsNullOrWhiteSpace(r.PoNo)).GroupBy(r => string.IsNullOrWhiteSpace(r.Reason) ? "까닭을 받지 못했습니다." : r.Reason.Trim()))
             notices.Add(($"발주하지 못했습니다{(fail.Count() > 1 ? $"({fail.Count()}건)" : "")}. {fail.Key}", false));
         return notices;
     }
 
-    /// <summary>발주서는 만들어졌지만 부탁한 일(매입까지)이 다 되지는 않은 줄 — 까닭이 함께 온다.</summary>
+    /// <summary>
+    /// 발주서는 만들어졌지만 부탁한 일(매입까지)이 다 되지는 않은 줄 — 까닭이 함께 온다.
+    /// 매입에서 막힌 줄(실패인데 발주 번호가 있음)도 여기다. 「발주하지 못했습니다」라고 하면 발주서를 또 만든다.
+    /// </summary>
     public static List<AutoOrderResultModel> OnlyOrdered(IEnumerable<AutoOrderResultModel> results)
-        => results.Where(r => r.Success && !string.IsNullOrWhiteSpace(r.Reason)).ToList();
+        => results.Where(r => (r.Success || !string.IsNullOrWhiteSpace(r.PoNo)) && !string.IsNullOrWhiteSpace(r.Reason)).ToList();
 
     private static StringBuilder Shortages(IReadOnlyList<AutoOrderCandidateModel> candidates, int shortageFailedCount)
     {

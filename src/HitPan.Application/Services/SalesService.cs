@@ -2406,9 +2406,9 @@ public class SalesService : ISalesService
                     {
                         var purSvc = _services.GetService<IPurchaseService>()
                             ?? throw new InvalidOperationException("매입 서비스를 찾을 수 없습니다.");
-                        var (receiptId, receiptNo) = await purSvc.ConvertOrderToReceiptAsync(poId, tenantId, ct);
+                        var (receiptId, _) = await purSvc.ConvertOrderToReceiptAsync(poId, tenantId, ct);
                         await purSvc.ConfirmReceiptAsync(receiptId, new ConfirmReceiptRequest(), ct);
-                        resultRow.Reason = $"매입 자동확정: {receiptNo}";
+                        // 20261230 결함 97 — 다 됐으면 까닭을 비운다. 화면은 「성공 + 까닭」을 발주서까지만 된 것으로 읽는다(AutoOrderPrompt.OnlyOrdered).
                     }
                     catch (Exception ex)
                     {
@@ -2417,7 +2417,7 @@ public class SalesService : ISalesService
                         // 이전 버그: Success=true 유지 → 사용자는 성공이라 알지만 stock_ledger INSERT 안 됨 → "재고부족 안 사라짐".
                         Console.Error.WriteLine($"[WARN] 자동 사슬 매입확정 실패 — PoNo={poNo} TenantId={tenantId} ex={ex.GetType().Name} msg={ex.Message}");
                         resultRow.Success = false;
-                        resultRow.Reason = $"발주 OK / 매입 자동확정 실패: {ex.Message}";
+                        resultRow.Reason = $"매입까지 하지 못했습니다. {ex.Message}";
                     }
                 }
 
