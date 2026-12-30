@@ -1,3 +1,5 @@
+using System.Data;
+using Dapper;
 using HitPan.Application.DTOs.Email;
 using HitPan.Application.DTOs.Fax;
 using HitPan.Application.Interfaces;
@@ -68,6 +70,10 @@ public static class DocumentPermission
     /// <summary>내보내기 거절 글. 줄 이름은 「권한 설정」 화면에 보이는 그대로.</summary>
     public static string DeniedText(string menu) =>
         $"이 문서를 내보낼 권한이 없습니다. 대표님께 「권한 설정」에서 「{PermissionService.MenuNameOf(menu)}」의 조회와 출력을 켜 달라고 말씀해 주세요.";
+
+    /// <summary>발행한 계산서가 없는 거래명세서를 계산서 모양으로 내보내려 할 때의 글.</summary>
+    public static string NotIssuedText =>
+        $"발행한 계산서가 없는 문서입니다. 대표님께 「권한 설정」에서 「{PermissionService.MenuNameOf("DELIVERY")}」의 조회도 켜 달라고 말씀해 주세요.";
 }
 
 /// <summary>
@@ -138,7 +144,7 @@ public sealed class DocumentPermissionFilter : IAsyncActionFilter
         IActionResult? refused;
         try
         {
-            refused = _history ? await CheckHistoryAsync(received as string, ct).ConfigureAwait(false) : await CheckExportAsync(received, ct).ConfigureAwait(false);
+            refused = _history ? await CheckHistoryAsync(received as string, ct).ConfigureAwait(false) : await CheckExportAsync(received, context.ActionArguments, context.HttpContext.RequestServices, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -155,7 +161,8 @@ public sealed class DocumentPermissionFilter : IAsyncActionFilter
         await next().ConfigureAwait(false);
     }
 
-    private async Task<IActionResult?> CheckExportAsync(object? received, CancellationToken ct)
+    private async Task<IActionResult?> CheckExportAsync(
+        object? received, IDictionary<string, object?> arguments, IServiceProvider services, CancellationToken ct)
     {
         var (type, noDocument) = received switch
         {
@@ -172,10 +179,30 @@ public sealed class DocumentPermissionFilter : IAsyncActionFilter
         if (DocumentPermission.MenuOf(type) is not { } menu)
             return Refuse(StatusCodes.Status400BadRequest, "지원하지 않는 문서입니다.");
 
-        return await HasAsync(menu, "view", ct).ConfigureAwait(false) && await HasAsync(menu, "export", ct).ConfigureAwait(false)
-            ? null
-            : Refuse(StatusCodes.Status403Forbidden, DocumentPermission.DeniedText(menu));
+        if (!await HasAsync(menu, "view", ct).ConfigureAwait(false) || !await HasAsync(menu, "export", ct).ConfigureAwait(false))
+            return Refuse(StatusCodes.Status403Forbidden, DocumentPermission.DeniedText(menu));
+
+        // 계산서는 거래명세서의 번호와 내용으로 그린다. 발행한 것이 없으면 아직 거래명세서이므로 「거래명세서」 조회도 함께 본다.
+        if (menu == "TAX_INVOICE" && !await HasAsync("DELIVERY", "view", ct).ConfigureAwait(false)
+            && !await IsIssuedAsync(services, DocumentIdOf(received, arguments), ct).ConfigureAwait(false))
+            return Refuse(StatusCodes.Status403Forbidden, DocumentPermission.NotIssuedText);
+        return null;
     }
+
+    /// <summary>함수가 실제로 받은 문서 번호. 종류와 같은 곳에서만 읽는다.</summary>
+    private static string? DocumentIdOf(object? received, IDictionary<string, object?> arguments) => received switch
+    {
+        SendDocumentEmailRequest mail => mail.DocumentId,
+        SendFaxRequest fax => fax.DocumentId,
+        _ => (arguments.TryGetValue("id", out var id) || arguments.TryGetValue("documentId", out id) ? id : null) as string
+    };
+
+    /// <summary>이 거래명세서로 발행한 계산서가 있는가. 문서를 그릴 때 찾는 조건과 같다(취소된 것 · 반품의 마이너스 계산서는 아니다).</summary>
+    private async Task<bool> IsIssuedAsync(IServiceProvider services, string? deliveryId, CancellationToken ct)
+        => !string.IsNullOrWhiteSpace(deliveryId)
+           && await services.GetRequiredService<IDbConnection>().QueryFirstOrDefaultAsync<int?>(new CommandDefinition(
+               "SELECT 1 FROM tax_invoices WHERE tenant_id = @TenantId AND delivery_id = @DeliveryId AND status = 'issued' AND COALESCE(source_type, '') <> 'sales_return' LIMIT 1",
+               new { _currentTenant.TenantId, DeliveryId = deliveryId }, cancellationToken: ct)).ConfigureAwait(false) is not null;
 
     private async Task<IActionResult?> CheckHistoryAsync(string? type, CancellationToken ct)
     {

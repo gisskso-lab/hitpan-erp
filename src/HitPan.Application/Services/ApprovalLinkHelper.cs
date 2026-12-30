@@ -159,7 +159,6 @@ public static class ApprovalLinkHelper
         throw new InvalidOperationException(InApprovalMessage(docType));
     }
 
-    /// <summary>결재가 진행 중인 문서를 업무 화면에서 처리하려 할 때 보이는 글.</summary>
     /// <summary>결재를 올린 사람인가. 결재 문서를 잠그고 본다. 사원과 이어지지 않은 계정은 누구와도 같다고 보지 않는다.</summary>
     internal static async Task<bool> IsRequesterAsync(
         IDbConnection db, IDbTransaction tx, string tenantId, string docType, string refId, string? actorEmployeeId, CancellationToken ct)
@@ -171,6 +170,7 @@ public static class ApprovalLinkHelper
             && string.Equals(requester, actorEmployeeId, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>결재가 진행 중인 문서를 업무 화면에서 처리하려 할 때 보이는 글.</summary>
     internal static string InApprovalMessage(string docType) => docType switch
     {
         "expense" => ExpenseApproverGuard.InApprovalMessage,
@@ -267,6 +267,10 @@ public static class ApprovalLinkHelper
 
     /// <summary>업무 문서와 이어지는 종류인가. 옛 ERP 전표 결재는 이어지지 않는다.</summary>
     internal static bool HasSource(string docType) => SourceStatusSql(docType).Length > 0;
+
+    /// <summary>업무 문서를 「대기」로 적은 뒤에 결재를 올리고, 그 사이 업무 화면이 처리할 수 있는 종류인가. 사직서는 결재를 먼저 올린다.</summary>
+    internal static bool WritesPendingFirst(string docType)
+        => docType is "leave" or "absence" or "overtime" or "expense" or AttendanceClosingService.DocType;
 
     private static string[] SourceStatusSql(string docType) => docType switch
     {

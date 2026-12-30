@@ -193,9 +193,14 @@ public static class ApprovalTriggerHelper
         //   반려된 문서를 고쳐 다시 올려도 결재가 안 생겼다.
         var state = await ApprovalLinkHelper.GetStateAsync(db, null, tenantId, docType, refId, ct).ConfigureAwait(false);
         if (state is ApprovalLinkState.Pending or ApprovalLinkState.Approved) return;
+
+        // 결재 순서 — 신청을 「대기」로 적은 뒤 여기 오기까지 업무 화면이 먼저 처리했을 수 있다. 결재 문서를 먼저 적어 잠그고,
+        //   같은 거래에서 업무 문서를 다시 본다(잠그는 차례는 늘 결재 문서 → 업무 문서). 더는 대기가 아니면 결재를 만들지 않는다.
+        if (db.State != ConnectionState.Open) db.Open();   // 연결을 열어 두지 않고 부르는 곳이 있다
+        using var tx = db.BeginTransaction();
         if (state is ApprovalLinkState.Rejected or ApprovalLinkState.Cancelled)
         {
-            var reopened = await ApprovalLinkHelper.ReopenAsync(db, null,
+            var reopened = await ApprovalLinkHelper.ReopenAsync(db, tx,
                 new ApprovalReopenValues(tenantId, docType, refId, refNo, title, amount, requesterId, requesterName),
                 lineCount, ct).ConfigureAwait(false);
             if (!reopened) return;
@@ -216,7 +221,12 @@ public static class ApprovalTriggerHelper
                 TenantId = tenantId, DocType = docType, RefId = refId, RefNo = refNo,
                 Title = title, Amount = amount, TotalLines = lineCount,
                 RequesterId = requesterId, RequesterName = requesterName
-            }, cancellationToken: ct));
+            }, transaction: tx, cancellationToken: ct));
+
+        if (ApprovalLinkHelper.WritesPendingFirst(docType)
+            && await ApprovalLinkHelper.GetSourceStateAsync(db, tx, tenantId, docType, refId, ct).ConfigureAwait(false) != ApprovalLinkState.Pending)
+            return;
+        tx.Commit();
 
         // 작(2026-08-13) 단계2: 첫 결재자에게 알린다.
         // 🔴 이 배선이 이 작업의 본체다. 허브·서비스만 만들고 여기서 부르지 않으면
