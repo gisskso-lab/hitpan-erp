@@ -438,7 +438,7 @@ public class StockService : IStockService
             new CommandDefinition(checkSql, new { TenantId = tenantId, req.ItemId, WarehouseId = req.FromWarehouseId }, cancellationToken: ct)).ConfigureAwait(false);
 
         if (availableQty < req.Qty)
-            throw new InvalidOperationException($"출발 창고 가용 수량 부족 (가용: {availableQty}, 요청: {req.Qty})");
+            throw new InvalidOperationException($"보내는 창고에 재고가 모자랍니다. 지금 {availableQty:#,0.##}개, 옮기려는 수량 {req.Qty:#,0.##}개.");
 
         var now = BusinessDate.Now;
         var ym = now.ToString("yyyy-MM");
@@ -545,13 +545,15 @@ public class StockService : IStockService
 
         // 이송 IN/OUT 짝은 source_id 로 매칭(이송 1건 = 같은 source_id 의 out+in 2행).
         //   (주석 정정 2026-06-22 8차 DB-P0-01-REGRESS: stock_ledger 에 created_by/created_at 컬럼이
-        //    출하DDL에 추가됨. 이 쿼리는 이력 표시에 작성자를 안 쓰므로 '' AS CreatedBy 유지 — 동작 불변.)
+        //    출하DDL에 추가됨.)
+        //   20261230 결함 89 — 옮긴 사람 = 그 계정의 사원 이름, 사원이 없으면 사용자 이름. 안 적힌 옛 줄은 빈칸.
         const string sql = """
             SELECT l.ledger_id AS LedgerId, l.ledger_date AS TransferDate,
                    i.item_name AS ItemName, COALESCE(i.spec, '') AS Spec,
                    COALESCE(wf.wh_name, '') AS FromWarehouse,
                    COALESCE(wt.wh_name, '') AS ToWarehouse,
-                   l.qty_out AS Qty, l.memo AS Memo, '' AS CreatedBy
+                   l.qty_out AS Qty, l.memo AS Memo,
+                   COALESCE(NULLIF(e.emp_name, ''), NULLIF(u.user_name, ''), '') AS CreatedBy
             FROM stock_ledger l
             JOIN items i ON i.item_id = l.item_id AND i.tenant_id = l.tenant_id
             LEFT JOIN warehouses wf ON wf.warehouse_id = l.warehouse_id AND wf.tenant_id = l.tenant_id
@@ -559,6 +561,8 @@ public class StockService : IStockService
                 AND l2.source_type = 'transfer' AND l2.move_type = 'in'
                 AND l2.source_id = l.source_id
             LEFT JOIN warehouses wt ON wt.warehouse_id = l2.warehouse_id AND wt.tenant_id = l2.tenant_id
+            LEFT JOIN employees e ON e.user_id = l.created_by AND e.tenant_id = l.tenant_id
+            LEFT JOIN users u ON u.user_id = l.created_by AND u.tenant_id = l.tenant_id
             WHERE l.tenant_id = @TenantId
               AND l.source_type = 'transfer'
               AND l.move_type = 'out'
