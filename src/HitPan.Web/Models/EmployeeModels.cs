@@ -58,7 +58,7 @@ public sealed class EmployeeListItemModel
 
     // ── 작20260822작1 G1 결재자 후보 판정 (사장님 결재 2026-08-23) ──
     // 서버 EmployeeListDto 와 짝이다. 한쪽만 고치면 값이 안 실려 온다(헌법 #12).
-    // 결재자 후보 조회에서만 채워진다 — 일반 사원 목록에서는 둘 다 false 다.
+    // 대표 표시는 결재자 후보와 일반 사원 목록이 모두 채운다(20261230 결함 19). 결재 권한은 후보 조회만 채운다.
 
     /// <summary>부모계정(대표이사)인가. 서버가 <c>users.is_parent</c> 로 판정해 내려준다.</summary>
     public bool IsParentAccount { get; set; }

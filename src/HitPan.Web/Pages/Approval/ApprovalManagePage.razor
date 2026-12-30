@@ -104,7 +104,7 @@ else
             <HeaderContent>
                 <MudTh>결재 종류</MudTh>
                 <MudTh>제목</MudTh>
-                <MudTh Style="text-align:right">금액</MudTh>
+                <MudTh Style="text-align:right">금액(일수 · 시간)</MudTh>
                 <MudTh>신청자</MudTh>
                 <MudTh>신청일</MudTh>
                 <MudTh Style="width:90px">상태</MudTh>
@@ -119,7 +119,7 @@ else
                     <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Outlined">@context.DocTypeLabel</MudChip>
                 </MudTd>
                 <MudTd>@context.Title</MudTd>
-                <MudTd Style="text-align:right">@context.Amount.ToString("N0")원</MudTd>
+                <MudTd Style="text-align:right">@context.AmountText</MudTd>
                 <MudTd>@context.RequesterName</MudTd>
                 <MudTd>@context.RequestedAt.ToString("yyyy-MM-dd")</MudTd>
                 <MudTd>
@@ -186,7 +186,7 @@ else
             <MudGrid Spacing="2" Class="mb-3">
                 <MudItem xs="6" md="3"><MudText Typo="Typo.caption">결재 종류</MudText><MudText>@_detail.Document.DocTypeLabel</MudText></MudItem>
                 <MudItem xs="6" md="3"><MudText Typo="Typo.caption">문서번호</MudText><MudText>@(_detail.Document.RefNo ?? "-")</MudText></MudItem>
-                <MudItem xs="6" md="3"><MudText Typo="Typo.caption">금액</MudText><MudText>@_detail.Document.Amount.ToString("N0")원</MudText></MudItem>
+                <MudItem xs="6" md="3"><MudText Typo="Typo.caption">@_detail.Document.AmountName</MudText><MudText>@_detail.Document.AmountText</MudText></MudItem>
                 <MudItem xs="6" md="3"><MudText Typo="Typo.caption">신청자</MudText><MudText>@_detail.Document.RequesterName</MudText></MudItem>
             </MudGrid>
 

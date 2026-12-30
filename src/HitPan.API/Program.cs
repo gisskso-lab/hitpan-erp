@@ -220,6 +220,7 @@ builder.Services.AddScoped<IWorkReportService, WorkReportService>();
 builder.Services.AddScoped<IReportService, ReportService>();
 builder.Services.AddScoped<IStockStatusQuery, StockStatusQuery>(); // 결함 88 — 재고현황 7종
 builder.Services.AddScoped<IApprovalService, ApprovalService>();
+builder.Services.AddScoped<HitPan.API.Services.ApprovalResultNotifier>();   // 결함 22 — 결재 결과를 신청자에게 알린다
 // 작(2026-08-24) 작2 [4] — 전자 퇴직서(사직서). 사장님: "전자근로계약서 = 입사/퇴사 로 메뉴변경"
 builder.Services.AddScoped<IResignationService, ResignationService>();
 builder.Services.AddScoped<ICollectionService, CollectionService>();

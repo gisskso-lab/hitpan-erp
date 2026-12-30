@@ -54,6 +54,9 @@ public class ApprovalLineItemModel
     public string? DelegateName { get; set; }
     public DateTime? DelegateStart { get; set; }
     public DateTime? DelegateEnd { get; set; }
+
+    /// <summary>위임결재자를 비운다. 기간도 함께 비워야 다음 위임에 옛 날짜가 따라가지 않는다(20261230 결함 28).</summary>
+    public void ClearDelegate() => (DelegateId, DelegateName, DelegateStart, DelegateEnd) = (null, null, null, null);
 }
 
 // ── 결재 문서 ──
@@ -77,6 +80,18 @@ public class ApprovalDocumentModel
     public DateTime? CompletedAt { get; set; }
     public string? Memo { get; set; }
     public string? CurrentApproverName { get; set; }
+
+    // 20261230 결함 23 — 이 칸의 수는 문서마다 뜻이 다르다. 연차는 날수, 초과근무는 시간, 경비와 급여는 돈이다.
+    /// <summary>상세 창에서 그 수를 부르는 이름.</summary>
+    public string AmountName => DocType switch { "leave" => "일수", "overtime" => "시간", _ => "금액" };
+    /// <summary>단위를 붙인 글. 수를 쓰지 않는 문서는 「-」.</summary>
+    public string AmountText => DocType switch
+    {
+        "leave" => $"{Amount:0.##}일",
+        "overtime" => $"{Amount:0.##}시간",
+        "expense" or "payslip" => $"{Amount:N0}원",
+        _ => "-",
+    };
 
     // 20261229 결함 20 — 「대기」 목록에서만 온다.
     public bool IsMyTurn { get; set; }

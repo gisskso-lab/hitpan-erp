@@ -79,7 +79,12 @@
             <MudTd>@context.Description</MudTd>
             <MudTd Style="text-align:right">@context.Amount.ToString("N0")원</MudTd>
             <MudTd><HitPan.Web.Components.Common.ReceiptCell Source="hr" ExpenseId="@context.RequestId" HasReceipt="@context.HasReceipt" CanChange="@(context.Status == "pending")" OnChanged="LoadAsync" /></MudTd>
-            <MudTd><MudChip T="string" Size="Size.Small" Variant="Variant.Filled" Color="@(context.Status == "approved" ? Color.Success : context.Status == "rejected" ? Color.Error : Color.Warning)">@(context.Status switch { "approved" => "승인", "rejected" => "반려", _ => "대기" })</MudChip></MudTd>
+            <MudTd><MudChip T="string" Size="Size.Small" Variant="Variant.Filled" Color="@(context.Status == "approved" ? Color.Success : context.Status == "rejected" ? Color.Error : Color.Warning)">@(context.Status switch { "approved" => "승인", "rejected" => "반려", _ => "대기" })</MudChip>
+                @if (context.Status == "rejected" && !string.IsNullOrWhiteSpace(context.RejectReason))
+                {
+                    <MudText Typo="Typo.caption" Color="Color.Error">반려: @context.RejectReason</MudText>
+                }
+            </MudTd>
         </RowTemplate>
         <NoRecordsContent><MudText Class="pa-4" Style="color:var(--hitpan-text-faint)">신청된 경비가 없습니다.</MudText></NoRecordsContent>
     </MudTable>

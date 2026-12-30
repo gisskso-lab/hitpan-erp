@@ -27,6 +27,9 @@ public interface IApprovalService
     /// <summary>필터2 콤보에 넣을 문서종류 목록(그룹웨어 것만).</summary>
     List<ApprovalDocTypeDto> GetFilterDocTypes();
 
+    /// <summary>업무 문서 하나의 결재 결과를 누구에게 알릴지(20261230 결함 22). 신청자를 못 찾으면 null.</summary>
+    Task<ApprovalResultTarget?> GetResultTargetAsync(string tenantId, string docType, string refId, CancellationToken ct = default);
+
     Task<ApprovalDetailDto?> GetDetailAsync(string approvalId, string tenantId, CancellationToken ct = default);
 
     /// <summary>상세 창용. 볼 수 있는 사람이 아니면 null(없는 문서와 같은 답).</summary>

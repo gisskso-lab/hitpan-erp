@@ -1,3 +1,4 @@
+using HitPan.API.Services;
 using HitPan.Application.DTOs.Leave;
 using HitPan.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
@@ -148,7 +149,7 @@ public sealed class AbsenceController : ControllerBase
     /// <summary>승인 — 관리자만.</summary>
     [HttpPost("{absenceId}/approve")]
     [Authorize(Policy = "TenantAdminOnly")]
-    public async Task<IActionResult> Approve(string absenceId, CancellationToken ct)
+    public async Task<IActionResult> Approve(string absenceId, [FromServices] ApprovalResultNotifier resultNotifier, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
         if (string.IsNullOrEmpty(tenantId)) return Forbid();
@@ -157,6 +158,7 @@ public sealed class AbsenceController : ControllerBase
         {
             await _service.ApproveAsync(tenantId, CurrentEmployeeId() ?? "unknown", absenceId, ct)
                 .ConfigureAwait(false);
+            await resultNotifier.NotifyAsync(tenantId, "absence", absenceId, CurrentEmployeeId(), approved: true, ct).ConfigureAwait(false);   // 결함 22
             return Ok(new { ok = true });
         }
         catch (InvalidOperationException ex)
@@ -169,7 +171,7 @@ public sealed class AbsenceController : ControllerBase
     [HttpPost("{absenceId}/reject")]
     [Authorize(Policy = "TenantAdminOnly")]
     public async Task<IActionResult> Reject(string absenceId, [FromBody] RejectBody body,
-        CancellationToken ct)
+        [FromServices] ApprovalResultNotifier resultNotifier, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
         if (string.IsNullOrEmpty(tenantId)) return Forbid();
@@ -178,6 +180,7 @@ public sealed class AbsenceController : ControllerBase
         {
             await _service.RejectAsync(tenantId, CurrentEmployeeId() ?? "unknown", absenceId, body?.Reason, ct)
                 .ConfigureAwait(false);
+            await resultNotifier.NotifyAsync(tenantId, "absence", absenceId, CurrentEmployeeId(), approved: false, ct).ConfigureAwait(false);   // 결함 22
             return Ok(new { ok = true });
         }
         catch (InvalidOperationException ex)

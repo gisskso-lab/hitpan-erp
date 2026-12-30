@@ -796,7 +796,8 @@ public sealed class PayrollService : IPayrollService
                 _db, docType: PayslipDocType, refId: slipId, refNo: ShortRef(slipId),
                 title: $"급여명세서: {info.PayYear}년 {info.PayMonth}월 {info.EmpName}",
                 amount: info.NetPayment,
-                tenantId: tenantId, requesterId: actorId, requesterName: string.Empty,
+                tenantId: tenantId, requesterId: actorId,
+                requesterName: await ApprovalTriggerHelper.RequesterNameAsync(_db, tenantId, actorId, ct).ConfigureAwait(false),
                 ct: ct).ConfigureAwait(false);
         }
         catch (Exception ex)
