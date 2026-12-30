@@ -322,6 +322,8 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
             await SalesReturnAtAsync(d, item, line, 100m, Day);
             await SalesReturnAtAsync(d, item, line, 30m, Day, confirm: false);
             await Sales.CancelSalesReturnAsync(await SalesReturnAtAsync(d, item, line, 40m, Day), T, "u");
+            // 계산서까지 발행한 거래명세서도 확정이다 — 현황에서 빠지면 안 된다
+            await Db.ExecuteAsync("UPDATE sales_deliveries SET status = 'invoiced' WHERE delivery_id = @d", new { d });
             return item;
         }
 

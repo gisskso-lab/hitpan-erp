@@ -1421,6 +1421,100 @@ public class ReportService : IReportService
         return rows.ToList();
     }
 
+    // 결함 76 — 줄 금액으로 셈하는 순위 · 통계가 같이 쓰는 셈. 확정 판매에서 확정 반품을 뺀다.
+    //   번호와 달로 먼저 묶고 이름은 바깥에서 붙인다. 이름까지 붙여 놓고 묶으면 명세서 10만 장에서 3초를 넘는다.
+    private const string NetSalesByItem = $"""
+        SELECT sdi.item_id AS ItemKey,
+               EXTRACT(YEAR_MONTH FROM sd.delivery_date) AS Ym,
+               COUNT(DISTINCT sd.delivery_id) AS Count,
+               COALESCE(SUM(sdi.qty), 0) AS Qty,
+               COALESCE(SUM(sdi.supply_amount), 0) AS SupplyAmount,
+               COALESCE(SUM(sdi.vat_amount), 0) AS VatAmount
+        FROM sales_delivery_items sdi
+        INNER JOIN sales_deliveries sd ON sd.delivery_id = sdi.delivery_id AND sd.tenant_id = sdi.tenant_id
+        WHERE sd.tenant_id = @TenantId AND {SalesConfirmed}
+          AND (@From IS NULL OR sd.delivery_date >= @From)
+          AND (@To IS NULL OR sd.delivery_date <= @To)
+        GROUP BY ItemKey, Ym
+
+        UNION ALL
+
+        SELECT sri.item_id AS ItemKey,
+               EXTRACT(YEAR_MONTH FROM sr.return_date) AS Ym,
+               -COUNT(DISTINCT sr.return_id) AS Count,
+               -COALESCE(SUM(sri.qty), 0) AS Qty,
+               -COALESCE(SUM(sri.supply_amount), 0) AS SupplyAmount,
+               -COALESCE(SUM(sri.vat_amount), 0) AS VatAmount
+        FROM sales_return_items sri
+        INNER JOIN sales_returns sr ON sr.return_id = sri.return_id AND sr.tenant_id = sri.tenant_id
+        WHERE sr.tenant_id = @TenantId AND {SalesReturnConfirmed}
+          AND (@From IS NULL OR sr.return_date >= @From)
+          AND (@To IS NULL OR sr.return_date <= @To)
+        GROUP BY ItemKey, Ym
+        """;
+
+    private const string NetSalesByPartner = $"""
+        SELECT sd.partner_id AS PartnerKey,
+               EXTRACT(YEAR_MONTH FROM sd.delivery_date) AS Ym,
+               COUNT(DISTINCT sd.delivery_id) AS Count,
+               COALESCE(SUM(sdi.qty), 0) AS Qty,
+               COALESCE(SUM(sdi.supply_amount), 0) AS SupplyAmount,
+               COALESCE(SUM(sdi.vat_amount), 0) AS VatAmount
+        FROM sales_delivery_items sdi
+        INNER JOIN sales_deliveries sd ON sd.delivery_id = sdi.delivery_id AND sd.tenant_id = sdi.tenant_id
+        WHERE sd.tenant_id = @TenantId AND {SalesConfirmed}
+          AND (@From IS NULL OR sd.delivery_date >= @From)
+          AND (@To IS NULL OR sd.delivery_date <= @To)
+        GROUP BY PartnerKey, Ym
+
+        UNION ALL
+
+        SELECT sr.partner_id AS PartnerKey,
+               EXTRACT(YEAR_MONTH FROM sr.return_date) AS Ym,
+               -COUNT(DISTINCT sr.return_id) AS Count,
+               -COALESCE(SUM(sri.qty), 0) AS Qty,
+               -COALESCE(SUM(sri.supply_amount), 0) AS SupplyAmount,
+               -COALESCE(SUM(sri.vat_amount), 0) AS VatAmount
+        FROM sales_return_items sri
+        INNER JOIN sales_returns sr ON sr.return_id = sri.return_id AND sr.tenant_id = sri.tenant_id
+        WHERE sr.tenant_id = @TenantId AND {SalesReturnConfirmed}
+          AND (@From IS NULL OR sr.return_date >= @From)
+          AND (@To IS NULL OR sr.return_date <= @To)
+        GROUP BY PartnerKey, Ym
+        """;
+
+    private const string NetSalesByEmployee = $"""
+        SELECT sd.employee_id AS EmployeeKey,
+               sd.created_by AS WriterKey,
+               EXTRACT(YEAR_MONTH FROM sd.delivery_date) AS Ym,
+               COUNT(DISTINCT sd.delivery_id) AS Count,
+               COALESCE(SUM(sdi.qty), 0) AS Qty,
+               COALESCE(SUM(sdi.supply_amount), 0) AS SupplyAmount,
+               COALESCE(SUM(sdi.vat_amount), 0) AS VatAmount
+        FROM sales_delivery_items sdi
+        INNER JOIN sales_deliveries sd ON sd.delivery_id = sdi.delivery_id AND sd.tenant_id = sdi.tenant_id
+        WHERE sd.tenant_id = @TenantId AND {SalesConfirmed}
+          AND (@From IS NULL OR sd.delivery_date >= @From)
+          AND (@To IS NULL OR sd.delivery_date <= @To)
+        GROUP BY EmployeeKey, WriterKey, Ym
+
+        UNION ALL
+
+        SELECT NULL AS EmployeeKey,
+               sr.created_by AS WriterKey,
+               EXTRACT(YEAR_MONTH FROM sr.return_date) AS Ym,
+               -COUNT(DISTINCT sr.return_id) AS Count,
+               -COALESCE(SUM(sri.qty), 0) AS Qty,
+               -COALESCE(SUM(sri.supply_amount), 0) AS SupplyAmount,
+               -COALESCE(SUM(sri.vat_amount), 0) AS VatAmount
+        FROM sales_return_items sri
+        INNER JOIN sales_returns sr ON sr.return_id = sri.return_id AND sr.tenant_id = sri.tenant_id
+        WHERE sr.tenant_id = @TenantId AND {SalesReturnConfirmed}
+          AND (@From IS NULL OR sr.return_date >= @From)
+          AND (@To IS NULL OR sr.return_date <= @To)
+        GROUP BY EmployeeKey, WriterKey, Ym
+        """;
+
     // ─── 판매순위표 5종 SQL 상수 ───
     // 결함 76 — 순위와 통계는 확정 판매반품을 음수 줄로 더해 뺀다(DC-766 · 꼴은 아래 매입순위표와 같다). 날짜는 반품일이다.
     //   묶는 열쇠(GroupKey)를 따로 둬서 이름이 같은 두 업체 · 상품이 한 줄로 합쳐지지 않게 한다.
@@ -1471,50 +1565,18 @@ public class ReportService : IReportService
         """;
 
     private const string RANKING_BY_ITEM = $"""
-        SELECT Label,
-               SUM(Count)        AS Count,
-               SUM(Qty)          AS Qty,
-               SUM(SupplyAmount) AS SupplyAmount,
-               SUM(VatAmount)    AS VatAmount,
-               SUM(TotalAmount)  AS TotalAmount
+        SELECT i.item_name AS Label,
+               SUM(t.Count)        AS Count,
+               SUM(t.Qty)          AS Qty,
+               SUM(t.SupplyAmount) AS SupplyAmount,
+               SUM(t.VatAmount)    AS VatAmount,
+               SUM(t.SupplyAmount) + SUM(t.VatAmount) AS TotalAmount
         FROM (
-            SELECT
-                sdi.item_id AS GroupKey,
-                i.item_name AS Label,
-                COUNT(DISTINCT sd.delivery_id) AS Count,
-                COALESCE(SUM(sdi.qty), 0) AS Qty,
-                COALESCE(SUM(sdi.supply_amount), 0) AS SupplyAmount,
-                COALESCE(SUM(sdi.vat_amount), 0) AS VatAmount,
-                COALESCE(SUM(sdi.supply_amount + sdi.vat_amount), 0) AS TotalAmount
-            FROM sales_delivery_items sdi
-            INNER JOIN sales_deliveries sd ON sd.delivery_id = sdi.delivery_id AND sd.tenant_id = sdi.tenant_id
-            LEFT JOIN items i ON i.item_id = sdi.item_id AND i.tenant_id = sdi.tenant_id
-            WHERE sd.tenant_id = @TenantId AND {SalesConfirmed}
-              AND (@From IS NULL OR sd.delivery_date >= @From)
-              AND (@To IS NULL OR sd.delivery_date <= @To)
-              AND (@Partner IS NULL OR i.item_name LIKE CONCAT('%', @Partner, '%'))
-            GROUP BY GroupKey, Label
-
-            UNION ALL
-
-            SELECT
-                sri.item_id AS GroupKey,
-                i.item_name AS Label,
-                -COUNT(DISTINCT sr.return_id) AS Count,
-                -COALESCE(SUM(sri.qty), 0) AS Qty,
-                -COALESCE(SUM(sri.supply_amount), 0) AS SupplyAmount,
-                -COALESCE(SUM(sri.vat_amount), 0) AS VatAmount,
-                -COALESCE(SUM(sri.supply_amount + sri.vat_amount), 0) AS TotalAmount
-            FROM sales_return_items sri
-            INNER JOIN sales_returns sr ON sr.return_id = sri.return_id AND sr.tenant_id = sri.tenant_id
-            LEFT JOIN items i ON i.item_id = sri.item_id AND i.tenant_id = sri.tenant_id
-            WHERE sr.tenant_id = @TenantId AND {SalesReturnConfirmed}
-              AND (@From IS NULL OR sr.return_date >= @From)
-              AND (@To IS NULL OR sr.return_date <= @To)
-              AND (@Partner IS NULL OR i.item_name LIKE CONCAT('%', @Partner, '%'))
-            GROUP BY GroupKey, Label
+        {NetSalesByItem}
         ) t
-        GROUP BY GroupKey, Label
+        LEFT JOIN items i ON i.item_id = t.ItemKey AND i.tenant_id = @TenantId
+        WHERE (@Partner IS NULL OR i.item_name LIKE CONCAT('%', @Partner, '%'))
+        GROUP BY t.ItemKey, i.item_name
         ORDER BY SupplyAmount DESC
         """;
 
@@ -1850,192 +1912,66 @@ public class ReportService : IReportService
     // ─── 판매통계 8종 SQL 상수 ───
     // 4종 기본 (품목·업체·사원·지역 × 월별 매트릭스)
     private const string STATS_ITEM_MONTHLY = $"""
-        SELECT Label,
-               SUM(Count)        AS Count,
-               SUM(Qty)          AS Qty,
-               SUM(SupplyAmount) AS SupplyAmount,
-               SUM(VatAmount)    AS VatAmount,
-               SUM(TotalAmount)  AS TotalAmount
+        SELECT CONCAT(i.item_name, ' (', INSERT(t.Ym, 5, 0, '-'), ')') AS Label,
+               SUM(t.Count)        AS Count,
+               SUM(t.Qty)          AS Qty,
+               SUM(t.SupplyAmount) AS SupplyAmount,
+               SUM(t.VatAmount)    AS VatAmount,
+               SUM(t.SupplyAmount) + SUM(t.VatAmount) AS TotalAmount
         FROM (
-            SELECT
-                sdi.item_id AS GroupKey,
-                CONCAT(i.item_name, ' (', DATE_FORMAT(sd.delivery_date, '%Y-%m'), ')') AS Label,
-                COUNT(DISTINCT sd.delivery_id) AS Count,
-                COALESCE(SUM(sdi.qty), 0) AS Qty,
-                COALESCE(SUM(sdi.supply_amount), 0) AS SupplyAmount,
-                COALESCE(SUM(sdi.vat_amount), 0) AS VatAmount,
-                COALESCE(SUM(sdi.supply_amount + sdi.vat_amount), 0) AS TotalAmount
-            FROM sales_delivery_items sdi
-            INNER JOIN sales_deliveries sd ON sd.delivery_id = sdi.delivery_id AND sd.tenant_id = sdi.tenant_id
-            LEFT JOIN items i ON i.item_id = sdi.item_id AND i.tenant_id = sdi.tenant_id
-            WHERE sd.tenant_id = @TenantId AND {SalesConfirmed}
-              AND (@From IS NULL OR sd.delivery_date >= @From)
-              AND (@To IS NULL OR sd.delivery_date <= @To)
-              AND (@Partner IS NULL OR i.item_name LIKE CONCAT('%', @Partner, '%'))
-            GROUP BY GroupKey, Label
-
-            UNION ALL
-
-            SELECT
-                sri.item_id AS GroupKey,
-                CONCAT(i.item_name, ' (', DATE_FORMAT(sr.return_date, '%Y-%m'), ')') AS Label,
-                -COUNT(DISTINCT sr.return_id) AS Count,
-                -COALESCE(SUM(sri.qty), 0) AS Qty,
-                -COALESCE(SUM(sri.supply_amount), 0) AS SupplyAmount,
-                -COALESCE(SUM(sri.vat_amount), 0) AS VatAmount,
-                -COALESCE(SUM(sri.supply_amount + sri.vat_amount), 0) AS TotalAmount
-            FROM sales_return_items sri
-            INNER JOIN sales_returns sr ON sr.return_id = sri.return_id AND sr.tenant_id = sri.tenant_id
-            LEFT JOIN items i ON i.item_id = sri.item_id AND i.tenant_id = sri.tenant_id
-            WHERE sr.tenant_id = @TenantId AND {SalesReturnConfirmed}
-              AND (@From IS NULL OR sr.return_date >= @From)
-              AND (@To IS NULL OR sr.return_date <= @To)
-              AND (@Partner IS NULL OR i.item_name LIKE CONCAT('%', @Partner, '%'))
-            GROUP BY GroupKey, Label
+        {NetSalesByItem}
         ) t
-        GROUP BY GroupKey, Label
+        LEFT JOIN items i ON i.item_id = t.ItemKey AND i.tenant_id = @TenantId
+        WHERE (@Partner IS NULL OR i.item_name LIKE CONCAT('%', @Partner, '%'))
+        GROUP BY t.ItemKey, i.item_name, t.Ym
         ORDER BY Label
         """;
 
     private const string STATS_PARTNER_MONTHLY = $"""
-        SELECT Label,
-               SUM(Count)        AS Count,
-               SUM(Qty)          AS Qty,
-               SUM(SupplyAmount) AS SupplyAmount,
-               SUM(VatAmount)    AS VatAmount,
-               SUM(TotalAmount)  AS TotalAmount
+        SELECT CONCAT(p.partner_name, ' (', INSERT(t.Ym, 5, 0, '-'), ')') AS Label,
+               SUM(t.Count)        AS Count,
+               SUM(t.Qty)          AS Qty,
+               SUM(t.SupplyAmount) AS SupplyAmount,
+               SUM(t.VatAmount)    AS VatAmount,
+               SUM(t.SupplyAmount) + SUM(t.VatAmount) AS TotalAmount
         FROM (
-            SELECT
-                sd.partner_id AS GroupKey,
-                CONCAT(p.partner_name, ' (', DATE_FORMAT(sd.delivery_date, '%Y-%m'), ')') AS Label,
-                COUNT(DISTINCT sd.delivery_id) AS Count,
-                COALESCE(SUM(sdi.qty), 0) AS Qty,
-                COALESCE(SUM(sdi.supply_amount), 0) AS SupplyAmount,
-                COALESCE(SUM(sdi.vat_amount), 0) AS VatAmount,
-                COALESCE(SUM(sdi.supply_amount + sdi.vat_amount), 0) AS TotalAmount
-            FROM sales_delivery_items sdi
-            INNER JOIN sales_deliveries sd ON sd.delivery_id = sdi.delivery_id AND sd.tenant_id = sdi.tenant_id
-            LEFT JOIN partners p ON p.partner_id = sd.partner_id AND p.tenant_id = sd.tenant_id
-            WHERE sd.tenant_id = @TenantId AND {SalesConfirmed}
-              AND (@From IS NULL OR sd.delivery_date >= @From)
-              AND (@To IS NULL OR sd.delivery_date <= @To)
-              AND (@Partner IS NULL OR p.partner_name LIKE CONCAT('%', @Partner, '%'))
-            GROUP BY GroupKey, Label
-
-            UNION ALL
-
-            SELECT
-                sr.partner_id AS GroupKey,
-                CONCAT(p.partner_name, ' (', DATE_FORMAT(sr.return_date, '%Y-%m'), ')') AS Label,
-                -COUNT(DISTINCT sr.return_id) AS Count,
-                -COALESCE(SUM(sri.qty), 0) AS Qty,
-                -COALESCE(SUM(sri.supply_amount), 0) AS SupplyAmount,
-                -COALESCE(SUM(sri.vat_amount), 0) AS VatAmount,
-                -COALESCE(SUM(sri.supply_amount + sri.vat_amount), 0) AS TotalAmount
-            FROM sales_return_items sri
-            INNER JOIN sales_returns sr ON sr.return_id = sri.return_id AND sr.tenant_id = sri.tenant_id
-            LEFT JOIN partners p ON p.partner_id = sr.partner_id AND p.tenant_id = sr.tenant_id
-            WHERE sr.tenant_id = @TenantId AND {SalesReturnConfirmed}
-              AND (@From IS NULL OR sr.return_date >= @From)
-              AND (@To IS NULL OR sr.return_date <= @To)
-              AND (@Partner IS NULL OR p.partner_name LIKE CONCAT('%', @Partner, '%'))
-            GROUP BY GroupKey, Label
+        {NetSalesByPartner}
         ) t
-        GROUP BY GroupKey, Label
+        LEFT JOIN partners p ON p.partner_id = t.PartnerKey AND p.tenant_id = @TenantId
+        WHERE (@Partner IS NULL OR p.partner_name LIKE CONCAT('%', @Partner, '%'))
+        GROUP BY t.PartnerKey, p.partner_name, t.Ym
         ORDER BY Label
         """;
 
     private const string STATS_EMPLOYEE_MONTHLY = $"""
-        SELECT Label,
-               SUM(Count)        AS Count,
-               SUM(Qty)          AS Qty,
-               SUM(SupplyAmount) AS SupplyAmount,
-               SUM(VatAmount)    AS VatAmount,
-               SUM(TotalAmount)  AS TotalAmount
+        SELECT CONCAT(COALESCE(e.emp_name, e2.emp_name, '미지정'), ' (', INSERT(t.Ym, 5, 0, '-'), ')') AS Label,
+               SUM(t.Count)        AS Count,
+               SUM(t.Qty)          AS Qty,
+               SUM(t.SupplyAmount) AS SupplyAmount,
+               SUM(t.VatAmount)    AS VatAmount,
+               SUM(t.SupplyAmount) + SUM(t.VatAmount) AS TotalAmount
         FROM (
-            SELECT
-                COALESCE(e.employee_id, e2.employee_id, sd.employee_id, sd.created_by) AS GroupKey,
-                CONCAT(COALESCE(e.emp_name, e2.emp_name, '미지정'), ' (', DATE_FORMAT(sd.delivery_date, '%Y-%m'), ')') AS Label,
-                COUNT(DISTINCT sd.delivery_id) AS Count,
-                COALESCE(SUM(sdi.qty), 0) AS Qty,
-                COALESCE(SUM(sdi.supply_amount), 0) AS SupplyAmount,
-                COALESCE(SUM(sdi.vat_amount), 0) AS VatAmount,
-                COALESCE(SUM(sdi.supply_amount + sdi.vat_amount), 0) AS TotalAmount
-            FROM sales_delivery_items sdi
-            INNER JOIN sales_deliveries sd ON sd.delivery_id = sdi.delivery_id AND sd.tenant_id = sdi.tenant_id
-            LEFT JOIN employees e  ON e.employee_id = sd.employee_id AND e.tenant_id = sd.tenant_id
-            LEFT JOIN employees e2 ON e2.user_id    = sd.created_by  AND e2.tenant_id = sd.tenant_id
-            WHERE sd.tenant_id = @TenantId AND {SalesConfirmed}
-              AND (@From IS NULL OR sd.delivery_date >= @From)
-              AND (@To IS NULL OR sd.delivery_date <= @To)
-              AND (@Partner IS NULL OR COALESCE(e.emp_name, e2.emp_name) LIKE CONCAT('%', @Partner, '%'))
-            GROUP BY GroupKey, Label
-
-            UNION ALL
-
-            SELECT
-                COALESCE(e.employee_id, sr.created_by) AS GroupKey,
-                CONCAT(COALESCE(e.emp_name, '미지정'), ' (', DATE_FORMAT(sr.return_date, '%Y-%m'), ')') AS Label,
-                -COUNT(DISTINCT sr.return_id) AS Count,
-                -COALESCE(SUM(sri.qty), 0) AS Qty,
-                -COALESCE(SUM(sri.supply_amount), 0) AS SupplyAmount,
-                -COALESCE(SUM(sri.vat_amount), 0) AS VatAmount,
-                -COALESCE(SUM(sri.supply_amount + sri.vat_amount), 0) AS TotalAmount
-            FROM sales_return_items sri
-            INNER JOIN sales_returns sr ON sr.return_id = sri.return_id AND sr.tenant_id = sri.tenant_id
-            LEFT JOIN employees e ON e.user_id = sr.created_by AND e.tenant_id = sr.tenant_id
-            WHERE sr.tenant_id = @TenantId AND {SalesReturnConfirmed}
-              AND (@From IS NULL OR sr.return_date >= @From)
-              AND (@To IS NULL OR sr.return_date <= @To)
-              AND (@Partner IS NULL OR e.emp_name LIKE CONCAT('%', @Partner, '%'))
-            GROUP BY GroupKey, Label
+        {NetSalesByEmployee}
         ) t
-        GROUP BY GroupKey, Label
+        LEFT JOIN employees e  ON e.employee_id = t.EmployeeKey AND e.tenant_id = @TenantId
+        LEFT JOIN employees e2 ON e2.user_id    = t.WriterKey   AND e2.tenant_id = @TenantId
+        WHERE (@Partner IS NULL OR COALESCE(e.emp_name, e2.emp_name) LIKE CONCAT('%', @Partner, '%'))
+        GROUP BY COALESCE(e.employee_id, e2.employee_id, t.EmployeeKey, t.WriterKey), Label
         ORDER BY Label
         """;
 
     private const string STATS_REGION_MONTHLY = $"""
-        SELECT Label,
-               SUM(Count)        AS Count,
-               SUM(Qty)          AS Qty,
-               SUM(SupplyAmount) AS SupplyAmount,
-               SUM(VatAmount)    AS VatAmount,
-               SUM(TotalAmount)  AS TotalAmount
+        SELECT CONCAT(COALESCE(NULLIF(SUBSTRING_INDEX(TRIM(p.address), ' ', 1), ''), '미지정'), ' (', INSERT(t.Ym, 5, 0, '-'), ')') AS Label,
+               SUM(t.Count)        AS Count,
+               SUM(t.Qty)          AS Qty,
+               SUM(t.SupplyAmount) AS SupplyAmount,
+               SUM(t.VatAmount)    AS VatAmount,
+               SUM(t.SupplyAmount) + SUM(t.VatAmount) AS TotalAmount
         FROM (
-            SELECT
-                CONCAT(COALESCE(NULLIF(SUBSTRING_INDEX(TRIM(p.address), ' ', 1), ''), '미지정'), ' (', DATE_FORMAT(sd.delivery_date, '%Y-%m'), ')') AS Label,
-                COUNT(DISTINCT sd.delivery_id) AS Count,
-                COALESCE(SUM(sdi.qty), 0) AS Qty,
-                COALESCE(SUM(sdi.supply_amount), 0) AS SupplyAmount,
-                COALESCE(SUM(sdi.vat_amount), 0) AS VatAmount,
-                COALESCE(SUM(sdi.supply_amount + sdi.vat_amount), 0) AS TotalAmount
-            FROM sales_delivery_items sdi
-            INNER JOIN sales_deliveries sd ON sd.delivery_id = sdi.delivery_id AND sd.tenant_id = sdi.tenant_id
-            LEFT JOIN partners p ON p.partner_id = sd.partner_id AND p.tenant_id = sd.tenant_id
-            WHERE sd.tenant_id = @TenantId AND {SalesConfirmed}
-              AND (@From IS NULL OR sd.delivery_date >= @From)
-              AND (@To IS NULL OR sd.delivery_date <= @To)
-              AND (@Partner IS NULL OR p.address LIKE CONCAT('%', @Partner, '%'))
-            GROUP BY Label
-
-            UNION ALL
-
-            SELECT
-                CONCAT(COALESCE(NULLIF(SUBSTRING_INDEX(TRIM(p.address), ' ', 1), ''), '미지정'), ' (', DATE_FORMAT(sr.return_date, '%Y-%m'), ')') AS Label,
-                -COUNT(DISTINCT sr.return_id) AS Count,
-                -COALESCE(SUM(sri.qty), 0) AS Qty,
-                -COALESCE(SUM(sri.supply_amount), 0) AS SupplyAmount,
-                -COALESCE(SUM(sri.vat_amount), 0) AS VatAmount,
-                -COALESCE(SUM(sri.supply_amount + sri.vat_amount), 0) AS TotalAmount
-            FROM sales_return_items sri
-            INNER JOIN sales_returns sr ON sr.return_id = sri.return_id AND sr.tenant_id = sri.tenant_id
-            LEFT JOIN partners p ON p.partner_id = sr.partner_id AND p.tenant_id = sr.tenant_id
-            WHERE sr.tenant_id = @TenantId AND {SalesReturnConfirmed}
-              AND (@From IS NULL OR sr.return_date >= @From)
-              AND (@To IS NULL OR sr.return_date <= @To)
-              AND (@Partner IS NULL OR p.address LIKE CONCAT('%', @Partner, '%'))
-            GROUP BY Label
+        {NetSalesByPartner}
         ) t
+        LEFT JOIN partners p ON p.partner_id = t.PartnerKey AND p.tenant_id = @TenantId
+        WHERE (@Partner IS NULL OR p.address LIKE CONCAT('%', @Partner, '%'))
         GROUP BY Label
         ORDER BY Label
         """;
