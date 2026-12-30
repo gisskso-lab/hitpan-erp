@@ -1,6 +1,7 @@
 using System.Data;
 using System.Data.Common;
 using System.Globalization;
+using System.Text.Json;
 using Dapper;
 using HitPan.Application.DTOs.Employee;
 using HitPan.Application.Interfaces;
@@ -16,6 +17,7 @@ public sealed class AttendanceClosingService : IAttendanceClosingService
 {
     public const string DocType = "attendance_closing";
     private const string AfterClosingMark = "마감 뒤 고침 — ";
+    internal const string OwnRequestMessage = "본인이 올린 근태 마감은 승인할 수 없습니다. 대표님이나 다른 결재자에게 요청해 주세요.";
 
     private readonly IDbConnection _db;
     private readonly INotificationService? _notifier;
@@ -98,7 +100,7 @@ public sealed class AttendanceClosingService : IAttendanceClosingService
         if (row.Id != newId)
         {
             if (row.Status == "closed") throw new InvalidOperationException("이미 마감한 달입니다.");
-            if (row.Status != "rejected") throw new InvalidOperationException("이미 올린 달입니다. 승인을 기다리고 있습니다.");
+            if (row.Status != "rejected") throw new InvalidOperationException("이미 올린 달입니다. 승인을 기다리고 있습니다. 대표님은 이 화면에서 바로 승인하거나 반려할 수 있습니다.");
             await _db.ExecuteAsync(new CommandDefinition(
                 """
                 UPDATE attendance_closing
@@ -136,12 +138,22 @@ public sealed class AttendanceClosingService : IAttendanceClosingService
     }
 
     /// <summary>대기 중인 마감을 「마감」 또는 「반려」로 바꾼다. 결재관리와 근태 화면이 같이 쓴다. 바꾼 줄 수를 돌려준다.</summary>
-    internal static Task<int> ApplyDecisionAsync(
+    /// <remarks>올린 사람은 자기 것을 승인하지 못한다. 대표는 되고, 반려는 누구나 된다(경비와 같은 규칙).</remarks>
+    internal static async Task<int> ApplyDecisionAsync(
         IDbConnection db, IDbTransaction tx, string tenantId, string closingId, string action, string? actorEmployeeId, string? reason, CancellationToken ct)
     {
         var rejected = action == "rejected";
         var note = rejected && !string.IsNullOrWhiteSpace(reason) ? reason.Trim() : null;
-        return db.ExecuteAsync(new CommandDefinition(
+        if (!rejected && !string.IsNullOrWhiteSpace(actorEmployeeId))
+        {
+            var requester = await db.ExecuteScalarAsync<string?>(new CommandDefinition(
+                "SELECT requested_by FROM attendance_closing WHERE tenant_id = @TenantId AND closing_id = @Id FOR UPDATE",
+                new { TenantId = tenantId, Id = closingId }, tx, cancellationToken: ct));
+            if (string.Equals(requester, actorEmployeeId, StringComparison.OrdinalIgnoreCase)
+                && !await ExpenseApproverGuard.IsOwnerEmployeeAsync(db, tx, tenantId, actorEmployeeId, ct))
+                throw new InvalidOperationException(OwnRequestMessage);
+        }
+        return await db.ExecuteAsync(new CommandDefinition(
             """
             UPDATE attendance_closing
                SET status = @Status, decided_by = @Who, decided_at = NOW(6), reject_reason = LEFT(@Reason, 500)
@@ -164,6 +176,31 @@ public sealed class AttendanceClosingService : IAttendanceClosingService
         if (status != "closed") return reason;
         var noted = AfterClosingMark + reason;
         return noted.Length > HrService.EditCheckOutReasonMax ? noted[..HrService.EditCheckOutReasonMax] : noted;
+    }
+
+    /// <summary>자동 로그아웃이 마감한 달의 줄에 퇴근을 적었으면 「마감 뒤 고침」 이력을 한 줄 남긴다. 마감 전이면 아무것도 안 한다.</summary>
+    /// <remarks>퇴근을 적는 바로 그 거래에서 부른다. 사람이 고친 것이 아니므로 고친 사람은 비운다.</remarks>
+    public static async Task RecordAutoCheckOutAsync(
+        IDbConnection db, IDbTransaction tx, string tenantId, string attendanceId, DateTime workDate, string? beforeSource, DateTime checkOut, CancellationToken ct)
+    {
+        const string reason = "자동 로그아웃으로 적은 퇴근";
+        var noted = await NoteAfterClosingAsync(db, tx, tenantId, workDate, reason, ct).ConfigureAwait(false);
+        if (noted == reason) return;
+
+        // 근태 이력(HrService.GetCheckOutHistoryAsync)이 읽는 키와 같다.
+        static string Json(DateTime? at, string? source) => JsonSerializer.Serialize(new Dictionary<string, string?>
+        {
+            ["check_out"] = at?.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture),
+            ["source"] = source,
+        });
+        await db.ExecuteAsync(new CommandDefinition(
+            """
+            INSERT INTO audit_trail
+                (log_id, tenant_id, user_id, action_type, entity_type, entity_id, before_value, after_value, reason)
+            VALUES (UUID(), @TenantId, NULL, 'update', 'attendance', @Id, @Before, @After, @Reason)
+            """,
+            new { TenantId = tenantId, Id = attendanceId, Before = Json(null, beforeSource), After = Json(checkOut, "cooltime"), Reason = noted },
+            tx, cancellationToken: ct)).ConfigureAwait(false);
     }
 
     /// <summary>그 달의 지각 · 결근 건수. 결재 상세도 이것을 쓴다.</summary>

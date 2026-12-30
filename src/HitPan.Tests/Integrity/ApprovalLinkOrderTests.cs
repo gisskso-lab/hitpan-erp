@@ -345,7 +345,7 @@ public sealed partial class ApprovalLinkOrderTests
     }
 
     /// <summary>정해 준 읽기에만 답하고(나머지는 0줄), 쓰기 · 저장 · 되돌림을 적어 두는 가짜 연결.</summary>
-    private sealed class ScriptDb(Func<string, DataTable?> answer, Func<string, int>? rowsOf = null) : DbConnection
+    internal sealed class ScriptDb(Func<string, DataTable?> answer, Func<string, int>? rowsOf = null) : DbConnection
     {
         private static readonly AsyncLocal<string?> Asking = new();
         /// <summary>지금 읽기가 묻는 사원 번호(<c>@EmployeeId</c>).</summary>
@@ -354,6 +354,9 @@ public sealed partial class ApprovalLinkOrderTests
         private static readonly AsyncLocal<string?> AskingSource = new();
         /// <summary>지금 읽기가 찾는 분개의 이름표(<c>@SourceType</c>).</summary>
         public static string? Source => AskingSource.Value;
+
+        /// <summary>지금까지 읽기가 물은 거래명세서 번호(<c>@DeliveryId</c>).</summary>
+        public List<string?> AskedDeliveries { get; } = new();
 
         public int Commits { get; private set; }
         public int Rollbacks { get; private set; }
@@ -371,6 +374,7 @@ public sealed partial class ApprovalLinkOrderTests
         {
             Asking.Value = cmd.Parameters.Contains("EmployeeId") ? cmd.Parameters["EmployeeId"].Value as string : null;
             AskingSource.Value = cmd.Parameters.Contains("SourceType") ? cmd.Parameters["SourceType"].Value as string : null;
+            if (cmd.Parameters.Contains("DeliveryId")) AskedDeliveries.Add(cmd.Parameters["DeliveryId"].Value as string);
             // 분개 줄을 다시 더해 보는 읽기 — 한 줄이 꼭 돌아와야 한다. 합이 맞는지는 DB 시험이 본다.
             if (cmd.CommandText.Contains("SUM(debit_amount)", StringComparison.Ordinal)) return Row(("d", 0m), ("c", 0m));
             return answer(cmd.CommandText) ?? new DataTable { Columns = { "none" } };

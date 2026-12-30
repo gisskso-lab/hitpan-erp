@@ -370,14 +370,18 @@ public sealed class AbsenceService : IAbsenceService
         var blocker = await ApprovalTriggerHelper
             .DescribeApprovalBlockerAsync(_db, tenantId, DocType, ct).ConfigureAwait(false);
 
-        await _db.ExecuteAsync(new CommandDefinition(
+        // 결재 순서 — 위에서 읽은 뒤 다른 분이 승인했을 수 있다. 올릴 수 있는 상태일 때만 「대기」로 적는다.
+        var waiting = await _db.ExecuteAsync(new CommandDefinition(
             """
             UPDATE employee_leave_of_absence
             SET status = 'pending', updated_at = NOW(6)
             WHERE tenant_id = @TenantId AND absence_id = @AbsenceId
+              AND status IN ('draft', 'pending', 'rejected', 'cancelled')
             """,
             new { TenantId = tenantId, AbsenceId = absenceId },
             cancellationToken: ct)).ConfigureAwait(false);
+        if (waiting == 0)
+            throw new InvalidOperationException("그 사이 이미 처리된 휴직입니다. 목록에서 상태를 확인해 주세요.");
 
         if (blocker is not null)
         {
@@ -402,6 +406,8 @@ public sealed class AbsenceService : IAbsenceService
 
         if (created == 0)
         {
+            var now = await ApprovalLinkHelper.GetSourceStateAsync(_db, null, tenantId, DocType, absenceId, ct).ConfigureAwait(false);
+            if (now != ApprovalLinkState.Pending) return (false, ApprovalLinkHelper.DescribeSource(now));
             return (false, "결재 문서가 만들어지지 않았습니다. 설정 → 결재설정을 확인해주세요.");
         }
 
