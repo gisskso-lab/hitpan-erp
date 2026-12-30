@@ -613,7 +613,9 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
             if (!resp.IsSuccessStatusCode)
             {
                 var err = await resp.Content.ReadAsStringAsync(ct);
-                return (null, ApiErrorText.Extract(err, (int)resp.StatusCode)); // 결함 35 — 사람이 읽을 까닭만
+                return (null, ApiErrorText.MayHaveReachedServer((int)resp.StatusCode)
+                    ? ApiErrorText.ConvertUnknownText
+                    : ApiErrorText.Extract(err, (int)resp.StatusCode)); // 결함 35 — 사람이 읽을 까닭만
             }
 
             var body = await resp.Content.ReadFromJsonAsync<ConvertToReceiptResponse>(JsonOptions, ct);
@@ -621,7 +623,8 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
         }
         catch (Exception ex)
         {
-            return (null, ex.Message);
+            logger.LogWarning(ex, "매입전환의 답을 받지 못했습니다");
+            return (null, ApiErrorText.ConvertUnknownText); // 20261230 — 영어 예외 글은 기록에만
         }
     }
 
@@ -740,11 +743,12 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
                 $"api/purchase/orders/{Uri.EscapeDataString(poId)}", ct);
             if (resp.IsSuccessStatusCode) return (true, null);
             var body = await resp.Content.ReadAsStringAsync(ct);
-            return (false, string.IsNullOrWhiteSpace(body) ? $"HTTP {(int)resp.StatusCode}" : body);
+            return (false, ApiErrorText.Extract(body, (int)resp.StatusCode));
         }
         catch (Exception ex)
         {
-            return (false, ex.Message);
+            logger.LogWarning(ex, "발주서 삭제의 답을 받지 못했습니다");
+            return (false, ApiErrorText.DeleteUnknownText);
         }
     }
 

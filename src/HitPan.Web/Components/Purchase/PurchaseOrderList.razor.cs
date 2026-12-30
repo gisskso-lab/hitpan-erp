@@ -236,12 +236,8 @@ public partial class PurchaseOrderList : ComponentBase
     /// </summary>
     private async Task BulkConvertToReceiptAsync()
     {
-        var ids = _selectedRows
-            .Where(x => !string.IsNullOrWhiteSpace(x.PoId))
-            .Select(x => x.PoId)
-            .ToList();
-
-        if (ids.Count == 0)
+        var orders = _selectedRows.Where(x => !string.IsNullOrWhiteSpace(x.PoId)).ToList();
+        if (orders.Count == 0)
         {
             return;
         }
@@ -249,16 +245,16 @@ public partial class PurchaseOrderList : ComponentBase
         var successCount = 0;
         var failures = new List<string>();
 
-        foreach (var poId in ids)
+        foreach (var order in orders)
         {
-            var (result, err) = await DeliveryService.ConvertOrderToReceiptWithErrorAsync(poId);
+            var (result, err) = await DeliveryService.ConvertOrderToReceiptWithErrorAsync(order.PoId);
             if (result is not null)
             {
                 successCount++;
             }
             else
             {
-                failures.Add($"{poId}: {err ?? "알 수 없는 오류"}");
+                failures.Add($"발주 {order.PoNo}: {err ?? "알 수 없는 오류"}");   // 20261230 — 사람이 아는 번호로
             }
         }
 
@@ -269,7 +265,7 @@ public partial class PurchaseOrderList : ComponentBase
 
         if (failures.Count > 0)
         {
-            Snackbar.Add($"{failures.Count}건 매입전환 실패 — {failures[0]}", Severity.Error);
+            Snackbar.Add($"{failures.Count}건을 매입명세서로 전환하지 못했습니다. {string.Join(" / ", failures)}", Severity.Error);
         }
 
         // 목록 새로고침

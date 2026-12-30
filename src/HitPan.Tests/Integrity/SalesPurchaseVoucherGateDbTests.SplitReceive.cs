@@ -217,6 +217,56 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         Assert.Contains("남은 수량이 3개", ex.Message);
     }
 
+    [Theory(DisplayName = "전환하는 사이에 그 발주를 고치거나 지움 — 전환을 기다렸다가 매입 번호를 대며 거절(D3g 검증 권고 4)")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ChangeOrder_DuringConvert_Rejected(bool delete)
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(ChangeOrder_DuringConvert_Rejected));
+        if (w is null) return;
+        var item = await w.ItemAsync();
+        var (po, poLine) = await w.PurchaseOrderAsync(item, 10m);
+
+        var (first, second) = await w.OverlapAsync(
+            ("SELECT partner_id FROM partners WHERE partner_id = @Partner FOR UPDATE", new { w.Partner }),
+            await w.WithPurchaseAsync(p => p.ConvertOrderToReceiptAsync(po, w.T)),
+            await w.WithPurchaseAsync(p => delete ? p.DeletePurchaseOrderAsync(po, w.T) : p.UpdatePurchaseOrderAsync(po, w.OrderBody((poLine, item, 3m)), w.T)));
+
+        Assert.Null(first);
+        Assert.IsType<InvalidOperationException>(second);
+        var receiptNo = await w.Db.ExecuteScalarAsync<string>("SELECT receipt_no FROM purchase_receipts WHERE po_id = @Id", new { Id = po });
+        Assert.Contains($"매입명세서({receiptNo})", second!.Message);
+        Assert.Equal((10m, false), await w.Db.QuerySingleAsync<(decimal, bool)>(
+            "SELECT i.ordered_qty, po.is_deleted FROM purchase_orders po JOIN purchase_order_items i ON i.po_id = po.po_id WHERE po.po_id = @Id", new { Id = po }));
+    }
+
+    [Fact(DisplayName = "지운 발주는 전환되지 않음")]
+    public async Task ConvertOrder_Deleted_Rejected()
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(ConvertOrder_Deleted_Rejected));
+        if (w is null) return;
+        var (po, _) = await w.PurchaseOrderAsync(await w.ItemAsync(), 10m);
+        await w.Purchase.DeletePurchaseOrderAsync(po, w.T);
+        Assert.Contains("찾을 수 없습니다", (await Rejects(() => w.Purchase.ConvertOrderToReceiptAsync(po, w.T))).Message);
+        Assert.Equal(0, await w.ReceiptCountAsync(po));
+    }
+
+    [Fact(DisplayName = "이미 취소한 매입반품을 지우면 — 그 화면에 없는 [반품취소]를 안내하지 않음(D3g 검증 권고 2)")]
+    public async Task DeleteCanceledReturn_NoCancelHint()
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(DeleteCanceledReturn_NoCancelHint));
+        if (w is null) return;
+        var item = await w.ItemAsync(stock: 100m);
+        var back = await w.CreateReturnAsync(null, (item, 2m, w.Main));
+        await w.Purchase.ConfirmPurchaseReturnAsync(back, w.T, null);
+        await w.Purchase.CancelPurchaseReturnAsync(back, w.T, null);
+
+        var ex = await Rejects(() => w.Purchase.DeletePurchaseReturnAsync(back, w.T));
+        Assert.Contains("삭제할 수 없습니다", ex.Message);
+        Assert.DoesNotContain("[", ex.Message);
+        Assert.Equal(2m, await w.ReturnQtyAsync(back));
+    }
+
     private sealed partial class World
     {
         /// <summary>전환한 매입의 줄을 고치고, 줄 번호 없는 새 줄을 하나 더해 확정한다.</summary>
