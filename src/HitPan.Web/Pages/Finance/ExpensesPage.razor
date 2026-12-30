@@ -69,7 +69,7 @@
         </MudItem>
         <MudItem xs="12" md="2">
             <MudText Typo="Typo.body2" Class="mt-2" Style="color:var(--hitpan-text-faint)">
-                표시: @FilteredItems.Count / 전체: @_items.Count
+                표시: @(_denied ? "-" : FilteredItems.Count.ToString()) / 전체: @(_denied ? "-" : _items.Count.ToString())
             </MudText>
         </MudItem>
     </MudGrid>
@@ -125,7 +125,17 @@
                 }
             </MudTd>
         </RowTemplate>
-        <NoRecordsContent><MudText Class="pa-4" Style="color:var(--hitpan-text-faint)">등록된 경비가 없습니다.</MudText></NoRecordsContent>
+        <NoRecordsContent>
+            @* 결함 16 — 못 본 것을 「없습니다」로만 보이지 않는다. *@
+            @if (_denied)
+            {
+                <NoPermissionView Text="@(HitPan.Web.Helpers.MenuDenied.View("ACCOUNTING"))" InDialog="true" />
+            }
+            else
+            {
+                <MudText Class="pa-4" Style="color:var(--hitpan-text-faint)">등록된 경비가 없습니다.</MudText>
+            }
+        </NoRecordsContent>
         <PagerContent>
             <MudTablePager PageSizeOptions="new int[] { 25, 50, 100, 200 }" />
         </PagerContent>
@@ -147,6 +157,7 @@
 
 @code {
     private List<ExpenseModel> _items = new();
+    private bool _denied;   // 볼 권한이 없어 목록을 못 받았나
     private CreateExpenseModel _edit = new();
     private DateTime? _editDate = DateTime.Today;
     private PreparedReceipt? _receipt;   // 새 경비에 붙일 영수증
@@ -162,10 +173,10 @@
     protected override async Task OnInitializedAsync()
     {
         _actions = await new AccountLinkApi(Http, LinkLog).GetMenuActionsAsync(AuthState, "ACCOUNTING");
-        _items = await FinSvc.GetExpensesAsync();
+        (_items, _denied) = await FinSvc.GetExpensesAsync();
     }
 
-    private async Task ReloadAsync() => _items = await FinSvc.GetExpensesAsync();
+    private async Task ReloadAsync() => (_items, _denied) = await FinSvc.GetExpensesAsync();
 
     // 결함 26 — 반려 사유 창
     private bool _showReject;
@@ -188,7 +199,7 @@
             return;
         }
         var (ok, message) = await FinSvc.ProcessExpenseDetailedAsync(id, action, reason);
-        if (ok) { Snackbar.Add(action == "approved" ? "승인됨" : "반려됨", Severity.Success); _items = await FinSvc.GetExpensesAsync(); StateHasChanged(); }
+        if (ok) { Snackbar.Add(action == "approved" ? "승인됨" : "반려됨", Severity.Success); (_items, _denied) = await FinSvc.GetExpensesAsync(); StateHasChanged(); }
         else Snackbar.Add(message ?? "처리 실패", Severity.Error);
     }
 

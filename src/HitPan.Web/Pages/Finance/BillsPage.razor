@@ -20,19 +20,19 @@
 <MudGrid Spacing="2" Class="mb-3">
     <MudItem xs="12" sm="3">
         <KpiCard Color="KpiCard.KpiColor.Primary" Icon="@Icons.Material.Filled.Receipt"
-                 Label="받을어음 건수" Value="@_items.Count(b => b.BillType == "R" && b.Status == "issued").ToString("N0")" />
+                 Label="받을어음 건수" Value="@(_denied ? "-" : _items.Count(b => b.BillType == "R" && b.Status == "issued").ToString("N0"))" />
     </MudItem>
     <MudItem xs="12" sm="3">
         <KpiCard Color="KpiCard.KpiColor.Success" Icon="@Icons.Material.Filled.AttachMoney"
-                 Label="받을어음 잔액" Value="@_items.Where(b => b.BillType == "R" && b.Status == "issued").Sum(b => b.Amount).ToString("N0")" />
+                 Label="받을어음 잔액" Value="@(_denied ? "-" : _items.Where(b => b.BillType == "R" && b.Status == "issued").Sum(b => b.Amount).ToString("N0"))" />
     </MudItem>
     <MudItem xs="12" sm="3">
         <KpiCard Color="KpiCard.KpiColor.Warning" Icon="@Icons.Material.Filled.Money"
-                 Label="지급어음 건수" Value="@_items.Count(b => b.BillType == "P" && b.Status == "issued").ToString("N0")" />
+                 Label="지급어음 건수" Value="@(_denied ? "-" : _items.Count(b => b.BillType == "P" && b.Status == "issued").ToString("N0"))" />
     </MudItem>
     <MudItem xs="12" sm="3">
         <KpiCard Color="KpiCard.KpiColor.Error" Icon="@Icons.Material.Filled.MoneyOff"
-                 Label="지급어음 잔액" Value="@_items.Where(b => b.BillType == "P" && b.Status == "issued").Sum(b => b.Amount).ToString("N0")" />
+                 Label="지급어음 잔액" Value="@(_denied ? "-" : _items.Where(b => b.BillType == "P" && b.Status == "issued").Sum(b => b.Amount).ToString("N0"))" />
     </MudItem>
 </MudGrid>
 
@@ -101,9 +101,17 @@
             </MudTd>
         </RowTemplate>
         <NoRecordsContent>
-            <EmptyState Icon="@Icons.Material.Filled.Receipt"
-                        Title="어음이 없습니다"
-                        Subtitle="우상단 [새 어음] 버튼으로 등록하세요." />
+            @* 결함 16 — 못 본 것을 「없습니다」로만 보이지 않는다. *@
+            @if (_denied)
+            {
+                <NoPermissionView Text="@(HitPan.Web.Helpers.MenuDenied.View("ACCOUNTING"))" InDialog="true" />
+            }
+            else
+            {
+                <EmptyState Icon="@Icons.Material.Filled.Receipt"
+                            Title="어음이 없습니다"
+                            Subtitle="우상단 [새 어음] 버튼으로 등록하세요." />
+            }
         </NoRecordsContent>
     </MudTable>
 </SectionCard>
@@ -136,6 +144,7 @@
 
 @code {
     private List<BillModel> _items = new();
+    private bool _denied;   // 볼 권한이 없어 목록을 못 받았나
     private string? _filterType;
     private string? _filterStatus;
     private DateTime? _from = DateTime.Today.AddMonths(-3);
@@ -150,7 +159,7 @@
 
     private async Task LoadAsync()
     {
-        _items = await FinSvc.ListBillsAsync(_filterType, _filterStatus, _from, _to);
+        (_items, _denied) = await FinSvc.ListBillsAsync(_filterType, _filterStatus, _from, _to);
         StateHasChanged();
     }
 

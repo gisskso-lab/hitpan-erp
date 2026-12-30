@@ -78,6 +78,7 @@
     <!-- 20261230 결함 97 — 권한 안내 글 · 거절 알림 한 번 · 특별단가 저장 결과를 실제로 부른다. -->
     <Compile Include="..\HitPan.Web\Helpers\MenuDenied.cs" Link="Linked\MenuDenied.cs" />
     <Compile Include="..\HitPan.Web\Services\ForbiddenNotice.cs" Link="Linked\ForbiddenNotice.cs" />
+    <Compile Include="..\HitPan.Web\Services\DeniedAwareList.cs" Link="Linked\DeniedAwareList.cs" />
     <!-- 20261230 결함 98 -->
     <Compile Include="..\HitPan.Web\Services\DocumentDownloadLink.cs" Link="Linked\DocumentDownloadLink.cs" />
     <Compile Include="..\HitPan.Web\Services\EmailClientService.cs" Link="Linked\EmailClientService.cs" />

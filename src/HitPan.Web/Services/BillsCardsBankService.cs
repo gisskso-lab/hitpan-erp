@@ -23,19 +23,15 @@ public sealed class BillsCardsBankService(HttpClient http)
     }
 
     // ─── Bills ───────────────────────────────────────────
-    public async Task<List<BillModel>> ListBillsAsync(string? type, string? status, DateTime? from, DateTime? to, CancellationToken ct = default)
+    public async Task<(List<BillModel> Items, bool Denied)> ListBillsAsync(string? type, string? status, DateTime? from, DateTime? to, CancellationToken ct = default)
     {
-        try
-        {
-            var qs = new List<string>();
-            if (!string.IsNullOrEmpty(type)) qs.Add($"type={Uri.EscapeDataString(type)}");
-            if (!string.IsNullOrEmpty(status)) qs.Add($"status={Uri.EscapeDataString(status)}");
-            if (from.HasValue) qs.Add($"from={from:yyyy-MM-dd}");
-            if (to.HasValue) qs.Add($"to={to:yyyy-MM-dd}");
-            var url = "api/finance/bills" + (qs.Count > 0 ? "?" + string.Join("&", qs) : "");
-            return await http.GetFromJsonAsync<List<BillModel>>(url, ct).ConfigureAwait(false) ?? new();
-        }
-        catch (Exception ex) { Console.Error.WriteLine($"[Bills.List] {ex.Message}"); return new(); }
+        var qs = new List<string>();
+        if (!string.IsNullOrEmpty(type)) qs.Add($"type={Uri.EscapeDataString(type)}");
+        if (!string.IsNullOrEmpty(status)) qs.Add($"status={Uri.EscapeDataString(status)}");
+        if (from.HasValue) qs.Add($"from={from:yyyy-MM-dd}");
+        if (to.HasValue) qs.Add($"to={to:yyyy-MM-dd}");
+        var url = "api/finance/bills" + (qs.Count > 0 ? "?" + string.Join("&", qs) : "");
+        return await DeniedAwareList.GetAsync<BillModel>(http, url, "Bills.List", ct).ConfigureAwait(false);
     }
 
     public Task<(bool Ok, string? Message)> CreateBillAsync(CreateBillModel req, CancellationToken ct = default)
@@ -45,17 +41,13 @@ public sealed class BillsCardsBankService(HttpClient http)
         => SendAsync("Bills.UpdateStatus", () => http.PutAsJsonAsync($"api/finance/bills/{billId}/status", req, ct), ct);
 
     // ─── Card Payments ──────────────────────────────────
-    public async Task<List<CardPaymentModel>> ListCardPaymentsAsync(DateTime? from, DateTime? to, CancellationToken ct = default)
+    public async Task<(List<CardPaymentModel> Items, bool Denied)> ListCardPaymentsAsync(DateTime? from, DateTime? to, CancellationToken ct = default)
     {
-        try
-        {
-            var qs = new List<string>();
-            if (from.HasValue) qs.Add($"from={from:yyyy-MM-dd}");
-            if (to.HasValue) qs.Add($"to={to:yyyy-MM-dd}");
-            var url = "api/finance/card-payments" + (qs.Count > 0 ? "?" + string.Join("&", qs) : "");
-            return await http.GetFromJsonAsync<List<CardPaymentModel>>(url, ct).ConfigureAwait(false) ?? new();
-        }
-        catch (Exception ex) { Console.Error.WriteLine($"[Cards.List] {ex.Message}"); return new(); }
+        var qs = new List<string>();
+        if (from.HasValue) qs.Add($"from={from:yyyy-MM-dd}");
+        if (to.HasValue) qs.Add($"to={to:yyyy-MM-dd}");
+        var url = "api/finance/card-payments" + (qs.Count > 0 ? "?" + string.Join("&", qs) : "");
+        return await DeniedAwareList.GetAsync<CardPaymentModel>(http, url, "Cards.List", ct).ConfigureAwait(false);
     }
 
     public async Task<CardPaymentModel?> GetCardPaymentAsync(string id, CancellationToken ct = default)
@@ -72,23 +64,19 @@ public sealed class BillsCardsBankService(HttpClient http)
 
     // ─── Bank Tx ────────────────────────────────────────
     // 헌법 #19·#25 정합 — default from=Today-30, to=Today, limit=500 (5/27 P1-4 봉합)
-    public async Task<List<BankTxModel>> ListBankTxAsync(string? accountNo, DateTime? from, DateTime? to, int limit = 500, CancellationToken ct = default)
+    public async Task<(List<BankTxModel> Items, bool Denied)> ListBankTxAsync(string? accountNo, DateTime? from, DateTime? to, int limit = 500, CancellationToken ct = default)
     {
-        try
+        var effFrom = from ?? DateTime.Today.AddDays(-30);
+        var effTo = to ?? DateTime.Today;
+        var qs = new List<string>
         {
-            var effFrom = from ?? DateTime.Today.AddDays(-30);
-            var effTo = to ?? DateTime.Today;
-            var qs = new List<string>
-            {
-                $"from={effFrom:yyyy-MM-dd}",
-                $"to={effTo:yyyy-MM-dd}",
-                $"limit={limit}"
-            };
-            if (!string.IsNullOrEmpty(accountNo)) qs.Add($"accountNo={Uri.EscapeDataString(accountNo)}");
-            var url = "api/finance/bank-transactions?" + string.Join("&", qs);
-            return await http.GetFromJsonAsync<List<BankTxModel>>(url, ct).ConfigureAwait(false) ?? new();
-        }
-        catch (Exception ex) { Console.Error.WriteLine($"[Bank.List] {ex.Message}"); return new(); }
+            $"from={effFrom:yyyy-MM-dd}",
+            $"to={effTo:yyyy-MM-dd}",
+            $"limit={limit}"
+        };
+        if (!string.IsNullOrEmpty(accountNo)) qs.Add($"accountNo={Uri.EscapeDataString(accountNo)}");
+        var url = "api/finance/bank-transactions?" + string.Join("&", qs);
+        return await DeniedAwareList.GetAsync<BankTxModel>(http, url, "Bank.List", ct).ConfigureAwait(false);
     }
 
     public Task<(bool Ok, string? Message)> CreateBankTxAsync(CreateBankTxModel req, CancellationToken ct = default)
