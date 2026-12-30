@@ -28,7 +28,8 @@ public sealed class ItemController : ControllerBase
         [FromQuery] string? group,
         [FromQuery] string? type,
         [FromQuery] bool excludeBom,
-        CancellationToken ct)
+        CancellationToken ct,
+        [FromQuery] bool includeDeletedStocked = false)
     {
         var tid = HttpContext.Items["TenantId"]?.ToString();
         if (string.IsNullOrEmpty(tid))
@@ -37,6 +38,8 @@ public sealed class ItemController : ControllerBase
         }
 
         var result = await _svc.GetListAsync(tid, search, group, type, excludeBom, ct).ConfigureAwait(false);
+        // 결함 91 — 삭제했지만 재고가 남은 상품은 재고 실사에서만 부른다. 매입 · 판매 화면은 이 표시를 붙이지 않는다.
+        if (includeDeletedStocked) result.AddRange(await _svc.GetDeletedStockedAsync(tid, ct).ConfigureAwait(false));
         return Ok(result);
     }
 

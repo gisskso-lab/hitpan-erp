@@ -7,6 +7,8 @@ using HitPan.Application.DTOs.Purchase;
 using HitPan.Application.Events;
 using HitPan.Application.Interfaces;
 using HitPan.Contracts;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace HitPan.Application.Services;
 
@@ -28,14 +30,16 @@ public class BomService : IBomService
     /// </para>
     /// </summary>
     private readonly IServiceProvider? _services;
+    private readonly ILogger _logger;
 
     public BomService(IDbConnection db, IEventPublisher events, IAuditService audit,
-                      IServiceProvider? services = null)
+                      IServiceProvider? services = null, ILogger<BomService>? logger = null)
     {
         _db = db;
         _events = events;
         _audit = audit;
         _services = services;
+        _logger = logger ?? NullLogger<BomService>.Instance;
     }
 
     public async Task<List<BomListDto>> GetListAsync(string tenantId, CancellationToken ct = default)
@@ -1040,39 +1044,18 @@ public class BomService : IBomService
         // 20261230 결함 94 — 지금 수량은 모든 창고를 더한 한 식(StockQty)으로 본다. 창고 줄마다 견주면
         //   전체는 넉넉한데 알림이 생기고, 같은 상품이 창고 수만큼 나왔다.
         //   먼저 이제 넉넉해진 것 · 중지하거나 지운 상품 · 겹친 것을 닫는다. 'ordered' 는 매입할 때까지 남긴다.
-        await _db.ExecuteAsync(new CommandDefinition(
-            $"""
-            UPDATE stock_alerts sa
-            JOIN (SELECT item_id, MIN(alert_id) AS keep_id
-                    FROM stock_alerts
-                   WHERE tenant_id = @TenantId AND status = 'pending'
-                   GROUP BY item_id) one ON one.item_id = sa.item_id
-            LEFT JOIN items i ON i.tenant_id = sa.tenant_id AND i.item_id = sa.item_id
-            LEFT JOIN ({StockQty.NowByItem}) q ON q.tenant_id = sa.tenant_id AND q.item_id = sa.item_id
-               SET sa.status = 'dismissed', sa.updated_at = NOW(6)
-             WHERE sa.tenant_id = @TenantId
-               AND sa.status = 'pending'
-               AND (sa.alert_id <> one.keep_id
-                    OR i.item_id IS NULL OR i.is_deleted = 1 OR i.is_active = 0
-                    OR NOT {StockQty.IsShort})
-            """,
-            new { TenantId = tenantId }, cancellationToken: ct)).ConfigureAwait(false);
+        // 20261231 — 살아 있는 자동발주가 없는 'ordered'(발주를 취소 · 삭제한 것)는 다시 부족으로 알린다.
+        //   잠그지 않고 읽어 무엇을 바꿀지 정한 뒤 알림 표의 그 줄만 바꾼다. 재고 · 발주 표까지 잠그며 바꾸면
+        //   매입확정과 서로 기다리다 한쪽이 밀려난다. 바꾸지 못해도 보이는 목록은 아래에서 맞춘다.
+        var plan = await PlanAlertsAsync(tenantId, ct).ConfigureAwait(false);
+        await SetAlertStatusAsync(tenantId, plan.ClosePending, "pending", "dismissed", ct).ConfigureAwait(false);
+        await SetAlertStatusAsync(tenantId, plan.CloseOrdered, "ordered", "dismissed", ct).ConfigureAwait(false);
+        await SetAlertStatusAsync(tenantId, plan.Reopen, "ordered", "pending", ct).ConfigureAwait(false);
 
-        await _db.ExecuteAsync(new CommandDefinition(
+        // 새로 모자란 상품. 넣다가 막히면(함께 연 사람 · 매입확정) 한 번 더 해 보고, 그래도 안 되면 그대로 알린다.
+        //   빠진 채로 보이면 모자란 것이 없는 줄 안다.
+        const string newlyShort =
             $"""
-            INSERT INTO stock_alerts
-              (alert_id, tenant_id, item_id,
-               alert_type, current_qty, safety_qty, shortage_qty,
-               partner_id, order_qty, status, created_at, updated_at)
-            SELECT
-              UUID(), i.tenant_id, i.item_id,
-              'safety_stock',
-              COALESCE(q.qty, 0),
-              {StockQty.SafetyValue},
-              {StockQty.SafetyValue} - COALESCE(q.qty, 0),
-              i.auto_order_partner_id,
-              COALESCE(i.auto_order_qty, 0),
-              'pending', NOW(6), NOW(6)
             FROM items i
             LEFT JOIN ({StockQty.NowByItem}) q
               ON q.tenant_id = i.tenant_id AND q.item_id = i.item_id
@@ -1096,8 +1079,38 @@ public class BomService : IBomService
                   AND sa.item_id = i.item_id
                   AND sa.status IN ('pending', 'ordered')
               )
-            """,
-            new { TenantId = tenantId }, cancellationToken: ct)).ConfigureAwait(false);
+            """;
+        for (var attempt = 1; ; attempt++)
+        {
+            if (await _db.ExecuteScalarAsync<int>(new CommandDefinition(
+                    $"SELECT COUNT(*) {newlyShort}", new { TenantId = tenantId }, cancellationToken: ct)).ConfigureAwait(false) == 0) break;
+            try
+            {
+                await _db.ExecuteAsync(new CommandDefinition(
+                    $"""
+                    INSERT INTO stock_alerts
+                      (alert_id, tenant_id, item_id,
+                       alert_type, current_qty, safety_qty, shortage_qty,
+                       partner_id, order_qty, status, created_at, updated_at)
+                    SELECT
+                      UUID(), i.tenant_id, i.item_id,
+                      'safety_stock',
+                      COALESCE(q.qty, 0),
+                      {StockQty.SafetyValue},
+                      {StockQty.SafetyValue} - COALESCE(q.qty, 0),
+                      i.auto_order_partner_id,
+                      COALESCE(i.auto_order_qty, 0),
+                      'pending', NOW(6), NOW(6)
+                    {newlyShort}
+                    """,
+                    new { TenantId = tenantId }, commandTimeout: AlertWriteTimeoutSeconds, cancellationToken: ct)).ConfigureAwait(false);
+                break;
+            }
+            catch (DbException ex) when (attempt == 1 && !ct.IsCancellationRequested)
+            {
+                _logger.LogWarning(ex, "안전재고 알림을 새로 적지 못해 한 번 더 해 봅니다.");
+            }
+        }
 
         // 결함 94 — 수량 셋은 알림을 만들 때 적은 값이 아니라 지금 값이다.
         var rows = await _db.QueryAsync<StockAlertDto>(new CommandDefinition(
@@ -1128,7 +1141,85 @@ public class BomService : IBomService
             ORDER BY sa.created_at DESC
             """,
             new { TenantId = tenantId }, cancellationToken: ct)).ConfigureAwait(false);
-        return rows.ToList();
+        // 위에서 상태를 못 바꿨어도 화면에는 정한 대로 보인다. 부족은 상품마다 한 줄이다.
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var list = new List<StockAlertDto>();
+        foreach (var row in rows)
+        {
+            if ((row.Status == "pending" && plan.ClosePending.Contains(row.AlertId)) || (row.Status == "ordered" && plan.CloseOrdered.Contains(row.AlertId))) continue;
+            if (row.Status == "ordered" && plan.Reopen.Contains(row.AlertId)) row.Status = "pending";
+            if (row.Status == "pending" && !seen.Add(row.ItemId)) continue;
+            list.Add(row);
+        }
+        return list;
+    }
+
+    /// <summary>알림 상태를 바꾸는 문장이 기다리는 가장 긴 시간(초). 못 바꿔도 목록은 보여야 하므로 짧게 둔다.</summary>
+    private const int AlertWriteTimeoutSeconds = 5;
+
+    private sealed class AlertNow
+    {
+        public string AlertId { get; set; } = "";
+        public string ItemId { get; set; } = "";
+        public string Status { get; set; } = "";
+        public bool Short { get; set; }
+        public bool Usable { get; set; }
+        public bool OnOrder { get; set; }
+    }
+
+    private sealed record AlertPlan(HashSet<string> ClosePending, HashSet<string> CloseOrdered, HashSet<string> Reopen);
+
+    /// <summary>지금 재고와 발주를 읽어 어느 알림을 닫고 어느 알림을 다시 「부족」으로 둘지 정한다. 읽기만 한다.</summary>
+    private async Task<AlertPlan> PlanAlertsAsync(string tenantId, CancellationToken ct)
+    {
+        var now = (await _db.QueryAsync<AlertNow>(new CommandDefinition(
+            $"""
+            SELECT sa.alert_id AS AlertId, sa.item_id AS ItemId, sa.status AS Status,
+                   CASE WHEN i.is_deleted = 0 AND i.is_active = 1 THEN 1 ELSE 0 END AS Usable,
+                   CASE WHEN {StockQty.IsShort} THEN 1 ELSE 0 END AS Short,
+                   -- 살아 있는 자동발주가 있나 — 판매 쪽 자동발주 후보(SalesService.GetAutoOrderCandidatesAsync)와 같은 조건이다.
+                   EXISTS (SELECT 1
+                             FROM purchase_order_items poi
+                             JOIN purchase_orders po ON po.po_id = poi.po_id AND po.tenant_id = poi.tenant_id
+                            WHERE poi.tenant_id = sa.tenant_id
+                              AND poi.item_id   = sa.item_id
+                              AND po.is_auto    = 1
+                              AND po.is_deleted = 0
+                              AND po.status IN ('draft','ordered','partial')) AS OnOrder
+              FROM stock_alerts sa
+              LEFT JOIN items i ON i.tenant_id = sa.tenant_id AND i.item_id = sa.item_id
+              LEFT JOIN ({StockQty.NowByItem}) q ON q.tenant_id = sa.tenant_id AND q.item_id = sa.item_id
+             WHERE sa.tenant_id = @TenantId
+               AND sa.status IN ('pending', 'ordered')
+            """,
+            new { TenantId = tenantId }, cancellationToken: ct)).ConfigureAwait(false)).ToList();
+
+        var pending = now.Where(a => a.Status == "pending").ToList();
+        var ordersGone = now.Where(a => a.Status == "ordered" && a.Usable && a.Short && !a.OnOrder).ToList();
+        // 상품마다 남길 한 줄 — 이미 「부족」인 것이 먼저다.
+        var keep = pending.Where(a => a.Usable && a.Short).OrderBy(a => a.AlertId, StringComparer.Ordinal).Concat(ordersGone.OrderBy(a => a.AlertId, StringComparer.Ordinal))
+            .DistinctBy(a => a.ItemId, StringComparer.OrdinalIgnoreCase).Select(a => a.AlertId).ToHashSet();
+        return new AlertPlan(
+            pending.Select(a => a.AlertId).Where(id => !keep.Contains(id)).ToHashSet(),
+            ordersGone.Select(a => a.AlertId).Where(id => !keep.Contains(id)).ToHashSet(),
+            ordersGone.Select(a => a.AlertId).Where(keep.Contains).ToHashSet());
+    }
+
+    /// <summary>알림 몇 줄의 상태만 바꾼다. 그 사이 남이 바꾼 줄은 건드리지 않는다. 막히면 기록만 남긴다 — 다음에 열 때 다시 한다.</summary>
+    private async Task SetAlertStatusAsync(string tenantId, HashSet<string> alertIds, string from, string to, CancellationToken ct)
+    {
+        if (alertIds.Count == 0) return;
+        try
+        {
+            await _db.ExecuteAsync(new CommandDefinition(
+                "UPDATE stock_alerts SET status=@To, updated_at=NOW(6) WHERE tenant_id=@TenantId AND alert_id IN @Ids AND status=@From",
+                new { TenantId = tenantId, Ids = alertIds, From = from, To = to },
+                commandTimeout: AlertWriteTimeoutSeconds, cancellationToken: ct)).ConfigureAwait(false);
+        }
+        catch (DbException ex) when (!ct.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "안전재고 알림 {Count}줄의 상태를 {From}에서 {To}로 바꾸지 못했습니다. 목록은 그대로 보입니다.", alertIds.Count, from, to);
+        }
     }
 
     public async Task DismissAlertAsync(string alertId, string tenantId, CancellationToken ct = default)

@@ -43,6 +43,14 @@
     </MudGrid>
 </MudPaper>
 
+@if (_alertsFailed)
+{
+    @* 20261231 — 못 읽은 것을 「부족 0건」으로 보이지 않는다 *@
+    <MudAlert Severity="Severity.Warning" Class="mb-4">
+        재고 부족 알림을 불러오지 못했습니다. 모자란 상품이 없다는 뜻이 아닙니다.
+        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary" OnClick="LoadAlerts">다시 읽기</MudButton>
+    </MudAlert>
+}
 @if (_alerts.Any())
 {
   <MudPaper Elevation="0" Class="pa-3 mb-4"
@@ -302,12 +310,15 @@ private async Task LoadBoms()
 // 변경 (2026-08-25, 20260825작1 W3): 서버가 pending 외에 ordered·received(최근 30분)도 내려준다.
 //   🔴 종전처럼 통째로 _alerts 에 넣으면 이미 발주한 것·매입까지 끝난 것까지
 //      "재고 부족" 으로 뜬다. 상태별로 갈라 담는다(상품마스터와 같은 방식).
+private bool _alertsFailed; // 20261231 — 알림을 못 읽었다
 private List<StockAlertModel> _orderedAlerts = new();
 private List<StockAlertModel> _chainedAlerts = new();
 
 private async Task LoadAlerts()
 {
-    var all = await BomApi.GetAlertsAsync() ?? new();
+    var alerts = await BomApi.GetAlertsAsync();
+    _alertsFailed = alerts is null;
+    var all = alerts ?? new();
 
     _alerts = all.Where(a => string.Equals(a.Status, "pending", StringComparison.OrdinalIgnoreCase)).ToList();
     _orderedAlerts = all.Where(a => string.Equals(a.Status, "ordered", StringComparison.OrdinalIgnoreCase)).ToList();

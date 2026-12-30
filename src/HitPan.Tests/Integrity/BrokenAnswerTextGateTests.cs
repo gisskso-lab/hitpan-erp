@@ -32,6 +32,11 @@ public sealed class BrokenAnswerTextGateTests
         { "매입 삭제", ApiErrorText.DeleteUnknownText },
         { "매입반품 삭제", ApiErrorText.DeleteUnknownText },
         { "판매반품 삭제", ApiErrorText.DeleteUnknownText },
+        { "자동발주", ApiErrorText.AutoOrderUnknownText },
+        { "알림 발주", ApiErrorText.AutoOrderUnknownText },
+        { "재고 이송", ApiErrorText.TransferUnknownText },
+        { "메일 보내기", ApiErrorText.SendUnknownText },
+        { "팩스 보내기", ApiErrorText.SendUnknownText },
     };
 
     private static async Task<string?> AskAsync(string what, HttpMessageHandler answer)
@@ -54,6 +59,11 @@ public sealed class BrokenAnswerTextGateTests
             case "매입 삭제": return (await s.DeletePurchaseReceiptAsync("x")).Error;
             case "매입반품 삭제": return (await s.DeletePurchaseReturnAsync("x")).Error;
             case "판매반품 삭제": return (await s.DeleteSalesReturnAsync("x")).Error;
+            case "자동발주": return Assert.Single(await s.CreateAutoOrdersAsync(new List<AutoOrderCandidateModel>())).Reason;
+            case "알림 발주": return (await new BomService(http).OrderAlertAsync("x"))?.FailReason;
+            case "재고 이송": return await new StockTransferApi(http, NullLogger.Instance).SendAsync(new { ItemId = "x" });
+            case "메일 보내기": return (await new EmailClientService(http).SendDocumentAsync(new())).Error;
+            case "팩스 보내기": return (await new FaxClientService(http).SendDocumentAsync(new())).Error;
             default: throw new ArgumentOutOfRangeException(nameof(what), what, null);
         }
     }
@@ -69,6 +79,48 @@ public sealed class BrokenAnswerTextGateTests
         const string reason = "마감된 달(2026-11)의 전표입니다.";
         var said = await AskAsync(what, new Answer(HttpStatusCode.BadRequest, System.Text.Json.JsonSerializer.Serialize(new { message = reason })));
         Assert.Equal(what == "판매확정" ? $"거래명세서를 확정하지 못했습니다. {reason}" : reason, said);
+    }
+
+    [Fact(DisplayName = "자동발주의 답이 끊기면 알림이 「발주하지 못했습니다」라고 하지 않는다. 거절이면 앞과 같이 말한다")]
+    public void AutoOrderNotice_UnknownIsNotFailed()
+    {
+        static string One(string reason, int count = 1) => Assert.Single(AutoOrderPrompt.ResultNotices(
+            Enumerable.Repeat(new AutoOrderResultModel { Reason = reason }, count).ToList(), autoReceive: true)).Text;
+        Assert.Equal(ApiErrorText.AutoOrderUnknownText, One(ApiErrorText.AutoOrderUnknownText));
+        Assert.Equal("발주하지 못했습니다. 까닭", One("까닭"));
+        Assert.Equal("발주하지 못했습니다(2건). 까닭", One("까닭", 2));
+    }
+
+    [Fact(DisplayName = "옮겼는지 · 보냈는지 모르는 글 앞에 「못 했습니다」를 붙이지 않는다 — 메일 · 팩스 창도 같은 자리를 쓴다")]
+    public void SendNotice_UnknownIsNotFailed()
+    {
+        foreach (var text in new[] { ApiErrorText.TransferUnknownText, ApiErrorText.AutoOrderUnknownText, ApiErrorText.SendUnknownText })
+            Assert.Equal(text, ApiErrorText.Notice("발송 실패:", text));
+        Assert.Contains("ApiErrorText.Notice(\"발송 실패:\", result.Error)", Web("Components/Common/EmailSendDialog.razor"));
+        Assert.Contains("ApiErrorText.Notice(\"팩스 발송 실패:\", result.Error)", Web("Components/Common/FaxSendDialog.razor"));
+    }
+
+    [Fact(DisplayName = "이송 화면 — 끊긴 뒤 이력을 다시 읽고, 이력을 못 읽으면 「없습니다」가 아니라 못 읽었다고 한다")]
+    public void TransferScreen_HistoryNotReadIsNotEmpty()
+    {
+        var page = Web("Pages/Stock/StockTransferPage.razor");
+        var send = page[page.IndexOf("private async Task TransferAsync()", StringComparison.Ordinal)..page.IndexOf("private async Task LoadRecentTransfersAsync()", StringComparison.Ordinal)];
+        Assert.Contains("new StockTransferApi(Http, LinkLog).SendAsync(", send);
+        Assert.Matches(@"if \(error == ApiErrorText\.TransferUnknownText\)\s*\{\s*await LoadRecentTransfersAsync\(\);", send);
+        Assert.Contains("_historyFailed = true;", page);
+        Assert.Contains("_historyFailed ? \"이송 이력을 불러오지 못했습니다.", page);
+    }
+
+    [Fact(DisplayName = "알림 띠 — 못 읽으면 0건으로 두지 않고 못 읽었다고 하며 [다시 읽기]를 둔다(상품마스터 · BOM)")]
+    public void AlertScreens_NotReadIsNotZero()
+    {
+        foreach (var file in new[] { "Pages/Items.razor", "Pages/Bom.razor" })
+        {
+            var page = Web(file);
+            Assert.DoesNotContain("GetAlertsAsync() ??", page);
+            Assert.Contains("_alertsFailed = alerts is null;", page);
+            Assert.Matches(@"@if \(_alertsFailed\)[\s\S]{0,600}재고 부족 알림을 불러오지 못했습니다\.[\s\S]{0,300}다시 읽기", page);
+        }
     }
 
     [Fact(DisplayName = "알림 한 줄 — 됐는지 모르는 글 앞에는 「못 했습니다」를 붙이지 않고, 여러 건은 앞의 셋과 「외 N건」")]
@@ -88,6 +140,7 @@ public sealed class BrokenAnswerTextGateTests
     [InlineData("Pages/Sales/SalesReturnPage.razor.cs")]
     [InlineData("Pages/Purchase/ReturnPage.razor.cs")]
     [InlineData("Pages/Sales/DeliveryPage.razor")]
+    [InlineData("Pages/Stock/StockTransferPage.razor")]
     public void Screens_NoRawText(string file)
     {
         var code = Web(file);
