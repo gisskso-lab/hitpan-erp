@@ -751,13 +751,13 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
             using var resp = await http.PostAsJsonAsync(path, candidates, ct);
             // 20261230 결함 97 — 거절 · 끊김을 빈 목록으로 삼키면 화면이 아무 말도 못 한다. 까닭을 한 줄로 돌려준다.
             if (!resp.IsSuccessStatusCode)
-                return new() { new() { Reason = ApiErrorText.Extract(await resp.Content.ReadAsStringAsync(ct), (int)resp.StatusCode) } };
+                return new() { new() { Reason = ApiErrorText.ExtractOr(ApiErrorText.AutoOrderUnknownText, await resp.Content.ReadAsStringAsync(ct), (int)resp.StatusCode) } };
             return await resp.Content.ReadFromJsonAsync<List<AutoOrderResultModel>>(JsonOptions, ct) ?? new();
         }
         catch (Exception ex)
         {
             logger.LogWarning(ex, "자동 발주의 답을 받지 못했습니다.");
-            return new() { new() { Reason = "발주서가 만들어졌는지 확인하지 못했습니다. 발주서 목록을 먼저 확인해 주세요." } };
+            return new() { new() { Reason = ApiErrorText.AutoOrderUnknownText } };
         }
     }
 

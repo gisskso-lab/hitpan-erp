@@ -22,6 +22,27 @@ public sealed class ItemService : IItemService
         _services = services;
     }
 
+    /// <remarks>창고마다 본다 — 한 창고는 3개, 다른 창고는 -3개여도 남은 것이다.</remarks>
+    public async Task<List<ItemListDto>> GetDeletedStockedAsync(string tenantId, CancellationToken ct = default)
+    {
+        await EnsureOpenAsync(ct).ConfigureAwait(false);
+        var rows = await _db.QueryAsync<ItemListDto>(new CommandDefinition(
+            $"""
+            SELECT i.item_id AS ItemId, IFNULL(i.item_code, '') AS ItemCode, i.item_name AS ItemName, i.item_group AS ItemGroup,
+                   LOWER(IFNULL(i.item_type, 'product')) AS ItemType, IFNULL(i.unit, 'EA') AS Unit, i.spec AS Spec,
+                   COALESCE(q.qty, 0) AS CurrentStock, i.is_active AS IsActive, 1 AS IsDeleted, i.created_at AS CreatedAt
+              FROM items i
+              LEFT JOIN ({StockQty.NowByItem}) q ON q.tenant_id = i.tenant_id AND q.item_id = i.item_id
+             WHERE i.tenant_id = @TenantId
+               AND i.is_deleted = 1
+               AND EXISTS (SELECT 1 FROM item_stock s
+                            WHERE s.tenant_id = i.tenant_id AND s.item_id = i.item_id AND s.current_qty <> 0)
+             ORDER BY i.item_name
+            """,
+            new { TenantId = tenantId }, cancellationToken: ct)).ConfigureAwait(false);
+        return rows.ToList();
+    }
+
     public async Task<List<ItemListDto>> GetListAsync(
         string tenantId,
         string? search = null,

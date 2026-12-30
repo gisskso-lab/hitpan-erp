@@ -206,7 +206,7 @@ public sealed class BomService(HttpClient http)
                 if (res.StatusCode == System.Net.HttpStatusCode.Forbidden)
                     return new OrderAlertResultModel { Denied = true };
                 // 결함 94 — 까닭을 버리면 화면이 늘 「공급처를 확인해 주세요」라고만 한다.
-                return new OrderAlertResultModel { FailReason = ApiErrorText.Extract(body, (int)res.StatusCode) };
+                return new OrderAlertResultModel { FailReason = ApiErrorText.ExtractOr(ApiErrorText.AutoOrderUnknownText, body, (int)res.StatusCode) };
             }
 
             return await res.Content
@@ -219,7 +219,8 @@ public sealed class BomService(HttpClient http)
             //   서버가 "자동발주 공급처가 설정되지 않았습니다" 라고 알려줘도 통째로 버려져,
             //   화면엔 "1건 실패" 라는 노란 알림만 떴다 — 사장님이 이유를 알 방법이 없었다.
             Console.Error.WriteLine($"[WARN] 자동발주 호출 실패 — {ex.GetType().Name}: {ex.Message}");
-            return null;
+            // 20261231 — 답을 못 받은 것은 안 된 것이 아니다. 발주서가 이미 만들어졌을 수 있다.
+            return new OrderAlertResultModel { FailReason = ApiErrorText.AutoOrderUnknownText };
         }
     }
 

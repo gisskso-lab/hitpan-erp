@@ -60,7 +60,8 @@ public static class StockTransferPick
 
     /// <summary>품목 칸의 글 — 같은 이름이 또 있을 때만 코드를 붙여 가른다.</summary>
     public static string ItemLabel(ItemListModel item, IReadOnlySet<string> sameNames)
-        => sameNames.Contains(item.ItemName) ? $"{item.ItemName} [{item.ItemCode}]" : item.ItemName;
+        => (sameNames.Contains(item.ItemName) ? $"{item.ItemName} [{item.ItemCode}]" : item.ItemName)
+            + (item.IsDeleted ? " (삭제된 상품)" : "");   // 실사에만 온다(결함 91)
 
     /// <summary>둘 이상이 함께 쓰는 이름들. 상품이 많아도 한 번만 센다.</summary>
     public static HashSet<string> SameNames(IEnumerable<ItemListModel> items)

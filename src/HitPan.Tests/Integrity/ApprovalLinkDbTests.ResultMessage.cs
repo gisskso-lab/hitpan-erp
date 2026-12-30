@@ -49,7 +49,7 @@ public sealed partial class ApprovalLinkDbTests
         async Task PressAsync(string actor, string act)
         {
             var sut = new ApprovalController(Approval(db), Chat(db), NullLogger<ApprovalController>.Instance) { ControllerContext = As(w, actor) };
-            var request = new ProcessApprovalRequest { Action = act };
+            var request = new ProcessApprovalRequest { Action = act, Comment = "까닭" };
             Assert.IsType<OkObjectResult>(kind == "override" ? await sut.ProcessOverride(approvalId, request, ResultNotifier(db), default)
                 : await sut.Process(approvalId, request, ResultNotifier(db), default));
         }
