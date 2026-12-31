@@ -1414,6 +1414,7 @@ public class PurchaseService : IPurchaseService
             _db, tenantId, request.Items.Select(x => x.ItemId), null, ct);
 
         await WarehouseTenantGuard.EnsureBelongsAsync(_db, null, tenantId, request.Items.Select(x => x.WarehouseId), ct);   // 20261231 — 지운 창고는 된다
+        await PartnerTenantGuard.EnsurePartnerBelongsToTenantAsync(_db, tenantId, request.PartnerId, null, ct);   // 20270101 — 지운 업체는 된다
 
         // 🔴🔴 20260827작7 W2-1 (사장님 지시 "당장 봉합") — **중복 발행 차단 + 상태 가드.**
         //
@@ -1477,7 +1478,7 @@ public class PurchaseService : IPurchaseService
         try
         {
             // 20261230 D9 2번 — 원 매입을 먼저 잠그고, 다른 반품이 가져간 금액을 보며 셈한다. 번호도 잠근 뒤에 딴다.
-            await LockReturnReceiptAsync(_db, tx, tenantId, request.ReceiptId, ct);
+            EnsureSamePartner(await LockReturnReceiptAsync(_db, tx, tenantId, request.ReceiptId, ct), request.PartnerId);
             await NormalizeReturnAmountsAsync(tx, tenantId, request.ReceiptId, request.Items, selfReturnId: null, ct);   // 결함 49
             decimal totalAmount = 0, totalVat = 0;
             foreach (var it in request.Items)
@@ -1575,6 +1576,7 @@ public class PurchaseService : IPurchaseService
         await ItemTenantGuard.EnsureItemsBelongToTenantAsync(
             _db, tenantId, request.Items.Select(x => x.ItemId), null, ct);
         await WarehouseTenantGuard.EnsureBelongsAsync(_db, null, tenantId, request.Items.Select(x => x.WarehouseId), ct);   // 20261231
+        await PartnerTenantGuard.EnsurePartnerBelongsToTenantAsync(_db, tenantId, request.PartnerId, null, ct);   // 20270101 — 지운 업체는 된다
 
         var returnDate = request.ReturnDate == default ? BusinessDate.Today : request.ReturnDate.Date;   // 20260825작18 W4
         await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tenantId, (DateTime)current.return_date, ct);   // 결함 60 — 옛 날짜
@@ -1592,7 +1594,7 @@ public class PurchaseService : IPurchaseService
                 "SELECT return_id FROM purchase_returns WHERE return_id=@Id AND tenant_id=@Tid AND status='draft' FOR UPDATE",
                 new { Id = returnId, Tid = tenantId }, transaction: tx, cancellationToken: ct));
             if (locked is null) throw new InvalidOperationException(DraftTakenMessage);
-            await LockReturnReceiptAsync(_db, tx, tenantId, receiptId, ct);
+            EnsureSamePartner(await LockReturnReceiptAsync(_db, tx, tenantId, receiptId, ct), request.PartnerId);
             await NormalizeReturnAmountsAsync(tx, tenantId, receiptId, request.Items, returnId, ct);   // 결함 49
             decimal totalAmount = 0, totalVat = 0;
             foreach (var it in request.Items)
@@ -1693,18 +1695,25 @@ public class PurchaseService : IPurchaseService
         }
     }
 
-    /// <summary>반품의 원 매입을 잠근다 — 두 사람이 같은 매입을 동시에 반품해도 한 사람씩 센다. 원 매입이 없는 반품은 지나간다.</summary>
+    /// <summary>반품의 원 매입을 잠그고 그 업체를 돌려준다 — 두 사람이 같은 매입을 동시에 반품해도 한 사람씩 센다. 원 매입이 없는 반품은 지나간다(null).</summary>
     /// <remarks>
     /// 거래에서 다른 읽기보다 먼저 부른다. 보통 읽기가 앞서면 그때 모습이 굳어, 잠금을 얻은 뒤에도 옛 값을 본다(20261230 D9 2번).
     /// 반품 머리도 함께 잠그는 자리(고쳐 저장 · 확정)는 늘 「반품 머리 → 원 매입」 차례다.
     /// </remarks>
-    private static async Task LockReturnReceiptAsync(
+    private static async Task<string?> LockReturnReceiptAsync(
         IDbConnection conn, IDbTransaction tx, string tenantId, string? receiptId, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(receiptId)) return;
-        await conn.ExecuteScalarAsync<string?>(new CommandDefinition(
-            "SELECT receipt_id FROM purchase_receipts WHERE receipt_id=@Rid AND tenant_id=@Tid FOR UPDATE",
+        if (string.IsNullOrWhiteSpace(receiptId)) return null;
+        return await conn.ExecuteScalarAsync<string?>(new CommandDefinition(
+            "SELECT partner_id FROM purchase_receipts WHERE receipt_id=@Rid AND tenant_id=@Tid FOR UPDATE",
             new { Rid = receiptId, Tid = tenantId }, transaction: tx, cancellationToken: ct));
+    }
+
+    /// <summary>20270101 — 반품의 업체가 원 매입과 같은지 본다. 다르면 반품이 엉뚱한 업체의 줄 돈을 줄인다. 원 매입이 없으면(null) 지나간다.</summary>
+    private static void EnsureSamePartner(string? receiptPartnerId, string? returnPartnerId)
+    {
+        if (receiptPartnerId is not null && !string.Equals(receiptPartnerId, returnPartnerId, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("원 매입명세서의 거래처와 다릅니다. 거래처를 확인하세요.");
     }
 
     /// <summary>
@@ -1786,13 +1795,16 @@ public class PurchaseService : IPurchaseService
             if (claimed == 0) throw new InvalidOperationException("확정 전인 반품만 확정할 수 있습니다.");
 
             //    20261230 D9 2번 — 원 매입도 다른 읽기보다 먼저 잠근다. 반품의 원 매입은 저장한 뒤 바뀌지 않으므로 앞에서 읽은 것을 쓴다.
-            await LockReturnReceiptAsync(conn, dbTx, tenantId, (string?)header.receipt_id, ct);
+            var receiptPartnerId = await LockReturnReceiptAsync(conn, dbTx, tenantId, (string?)header.receipt_id, ct);
 
             header = await conn.QueryFirstAsync<dynamic>(new CommandDefinition(
                 headerSql, new { Id = returnId, Tid = tenantId }, transaction: dbTx, cancellationToken: ct));
             var items = (await conn.QueryAsync<dynamic>(new CommandDefinition(
                 "SELECT item_id, qty, unit_price, supply_amount, warehouse_id FROM purchase_return_items WHERE return_id=@Id AND tenant_id=@Tid",
                 new { Id = returnId, Tid = tenantId }, transaction: dbTx, cancellationToken: ct))).ToList();
+            // 20270101 — 업체는 차지한 뒤 다시 읽은 머리로 견준다. 앞에서 읽은 것은 그 사이 고쳐졌을 수 있다.
+            await PartnerTenantGuard.EnsurePartnerBelongsToTenantAsync(conn, tenantId, (string?)header.partner_id, dbTx, ct);
+            EnsureSamePartner(receiptPartnerId, (string?)header.partner_id);
             // 20261231 — 재고를 쓰기 앞에서 줄의 창고를 본다. 음수 재고를 허용한 회사는 아래 재고 확인이 없다.
             await WarehouseTenantGuard.EnsureBelongsAsync(conn, dbTx, tenantId, items.Select(x => (string?)x.warehouse_id), ct);
             var rd = (DateTime)header.return_date;

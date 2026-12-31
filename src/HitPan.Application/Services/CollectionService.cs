@@ -135,6 +135,7 @@ public class CollectionService : ICollectionService
         {
             // 🔴 20260915작1 3판 R1 (설계 §22 · P2 · P3) — 맞출 대상 검사. 같은 트랜잭션 · INSERT 앞 · 실패 = 400 고객 문구.
             await EnsureCollectionTargetAllowedAsync(request, tenantId, tx, ct);
+            await PartnerTenantGuard.EnsurePartnerBelongsToTenantAsync(_db, tenantId, request.PartnerId, tx, ct);   // 20270101 — 전표를 안 고른 것은 위 검사가 업체를 안 본다. 지운 업체는 된다
 
             await _db.ExecuteAsync(new CommandDefinition(
                 """
@@ -320,6 +321,7 @@ public class CollectionService : ICollectionService
         {
             // 🔴 20260915작1 3판 R1 (설계 §21·§22 · P2 · P3) — 맞출 대상 검사. 수금과 대칭.
             await EnsurePaymentTargetAllowedAsync(request, tenantId, tx, ct);
+            await PartnerTenantGuard.EnsurePartnerBelongsToTenantAsync(_db, tenantId, request.PartnerId, tx, ct);   // 20270101 — 전표를 안 고른 것은 위 검사가 업체를 안 본다. 지운 업체는 된다
 
             await _db.ExecuteAsync(new CommandDefinition(
                 """
