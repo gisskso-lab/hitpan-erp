@@ -421,7 +421,7 @@ public sealed class ErpMigrationApplyGateTests : IDisposable
     [Fact(DisplayName = "G-W13-6 🔴 러너 폴더를 쓰는 두 시험 클래스가 같은 Collection 에 있다 — 서로 폴더를 지워 0건 no-op 초록이 되는 길을 닫는다")]
     public void G_W13_6_러너폴더_클래스들이_직렬화된다()
     {
-        var users = new[] { typeof(ErpMigrationApplyGateTests), typeof(Db3960BackofficeNoOpGateTests) };
+        var users = new[] { typeof(ErpMigrationApplyGateTests), typeof(Db3960BackofficeNoOpGateTests), typeof(MigrationUpgradeProofGateTests) };
 
         var missing = new List<string>();
         var wrong = new List<string>();
@@ -711,7 +711,7 @@ internal sealed class MigrationGateDb : IDisposable
         _dbName = given.Trim();
     }
 
-    public async Task<bool> ReadyAsync(string gate)
+    public async Task<bool> ReadyAsync(string gate, string? ddlPath = null)
     {
         try
         {
@@ -734,7 +734,7 @@ internal sealed class MigrationGateDb : IDisposable
             return !DbGateEnvironment.SkipOrFailStrict(gate);
         }
 
-        ImportShippingDdl();
+        ImportShippingDdl(ddlPath);
         return true;
     }
 
@@ -876,9 +876,9 @@ internal sealed class MigrationGateDb : IDisposable
     // 출하 DDL 적재 — ErpCsGateDb 와 같은 방식
     // ══════════════════════════════════════════════════════════════
 
-    private void ImportShippingDdl()
+    private void ImportShippingDdl(string? ddlPath)
     {
-        var ddl = Path.Combine(ErpCsGateDb.RepoRoot(), "installer", "hitpan_db_clean.sql");
+        var ddl = ddlPath ?? Path.Combine(ErpCsGateDb.RepoRoot(), "installer", "hitpan_db_clean.sql");
         Assert.True(File.Exists(ddl), $"출하 DDL 이 없다: {ddl}");
 
         var psi = new System.Diagnostics.ProcessStartInfo(MysqlExe())
