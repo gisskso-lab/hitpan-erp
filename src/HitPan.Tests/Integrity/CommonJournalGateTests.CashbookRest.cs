@@ -250,4 +250,82 @@ public sealed partial class CommonJournalGateTests
         // 물음은 줄이지 않는다
         Assert.Equal(2, (await svc.CreateCashbookAsync(Repay(70_000m, Travel, DateTime.Today.AddDays(-10)), t, "u")).UnpaidExpenses.Count);
     }
+
+    /// <summary>직원 경비와 같은 날 · 같은 금액으로 비용을 골라 적는 신용카드 출금.</summary>
+    private static CreateCashbookRequest CardCost(decimal amount) => Repay(amount, Travel, Spent, "card");
+
+    [Theory(DisplayName = "직원 경비 13 — 먼저 갚은 경비와 같은 날 같은 금액의 신용카드 줄은 묻고, [같은 돈]이면 비용 한 번 · 갚은 만큼만 통장에서 준다")]
+    [InlineData(ExpenseSource.EmployeeRequest, 50_000)]
+    [InlineData(ExpenseSource.EmployeeRequest, 30_000)]
+    [InlineData(ExpenseSource.Finance, 50_000)]
+    [InlineData(ExpenseSource.Finance, 30_000)]
+    public async Task Repaid_13_CardAfterRepaid(ExpenseSource source, int paid)
+    {
+        await using var db = await OpenAsync(nameof(Repaid_13_CardAfterRepaid));
+        if (db is null) return;
+        var t = await MoneyTenantAsync(db);
+        var svc = Finance(db);
+        var expense = await SpendAsync(db, t, 50_000m, source: source);
+        await svc.CreateCashbookAsync(Repay(paid, Travel, picked: expense), t, "u");
+
+        var card = CardCost(50_000m);
+        var asked = await svc.CreateCashbookAsync(card, t, "u");
+        Assert.True(asked.Id is null, $"묻지 않고 적음 {await BooksAsync(db, t)}");
+        Assert.Equal(expense, Assert.Single(asked.Candidates).DocId);
+        (card.SameDocType, card.SameDocId) = ("expense", expense);
+        Assert.NotNull((await svc.CreateCashbookAsync(card, t, "u")).Id);
+        Assert.Equal((50_000m, paid - 50_000m, -paid, 0m), await BooksAsync(db, t));
+        Assert.Equal(new[] { -(decimal)paid, 0m }, (await svc.GetCashbookAsync(t, null, null)).Select(r => r.Balance));
+        Assert.Equal(("OK", "OK"), (await CheckAsync(svc, t, LinkedCheck), await TwiceAsync(svc, t)));
+        Assert.NotNull((await svc.CreateCashbookAsync(CardCost(50_000m), t, "u")).Id);   // 카드 줄에 이은 뒤에는 안 묻는다
+    }
+
+    [Theory(DisplayName = "직원 경비 13 — 승인 전에 먼저 갚은 경비도 같은 날 신용카드 줄에서 묻고, 승인한 뒤 비용 한 번 · 미지급금 0")]
+    [InlineData(ExpenseSource.EmployeeRequest)]
+    [InlineData(ExpenseSource.Finance)]
+    public async Task Repaid_13_CardAfterRepaidBeforeApproval(ExpenseSource source)
+    {
+        await using var db = await OpenAsync(nameof(Repaid_13_CardAfterRepaidBeforeApproval));
+        if (db is null) return;
+        var t = await MoneyTenantAsync(db);
+        var svc = Finance(db);
+        var expense = await SpendAsync(db, t, 50_000m, approve: false, source: source);
+        await svc.CreateCashbookAsync(Repay(50_000m, Travel, picked: expense), t, "u");
+
+        var card = CardCost(50_000m);
+        var asked = await svc.CreateCashbookAsync(card, t, "u");
+        Assert.True(asked.Id is null, $"묻지 않고 적음 {await BooksAsync(db, t)}");
+        var one = Assert.Single(asked.Candidates);
+        Assert.Equal((expense, true), (one.DocId, one.Pending));
+        (card.SameDocType, card.SameDocId) = ("expense", expense);
+        Assert.NotNull((await svc.CreateCashbookAsync(card, t, "u")).Id);
+        await ApproveSpentAsync(db, t, expense, source);
+        Assert.Equal((50_000m, 0m, -50_000m, 0m), await BooksAsync(db, t));
+        Assert.Equal(new[] { -50_000m, 0m }, (await svc.GetCashbookAsync(t, null, null)).Select(r => r.Balance));
+        Assert.Equal(("OK", "OK"), (await CheckAsync(svc, t, LinkedCheck), await TwiceAsync(svc, t)));
+    }
+
+    [Theory(DisplayName = "직원 경비 13 — 신용카드 줄을 먼저 적은 뒤 경비를 승인하고 갚아도 두 번 적힌 돈 경고가 남고, 카드 줄을 지우면 정상이다. [다른 돈]은 안 알린다")]
+    [InlineData(ExpenseSource.EmployeeRequest)]
+    [InlineData(ExpenseSource.Finance)]
+    public async Task Repaid_13_CardFirstStillWarned(ExpenseSource source)
+    {
+        await using var db = await OpenAsync(nameof(Repaid_13_CardFirstStillWarned));
+        if (db is null) return;
+        var t = await MoneyTenantAsync(db);
+        var svc = Finance(db);
+        var card = (await svc.CreateCashbookAsync(CardCost(50_000m), t, "u")).Id!;
+        var expense = await SpendAsync(db, t, 50_000m, source: source);
+        Assert.Equal("WARN", await TwiceAsync(svc, t));
+        await svc.CreateCashbookAsync(Repay(50_000m, Travel, picked: expense), t, "u");
+        Assert.True(await TwiceAsync(svc, t) == "WARN", $"갚은 뒤 경고가 사라짐 {await BooksAsync(db, t)}");
+
+        await svc.DeleteCashbookAsync(card, t);
+        Assert.Equal("OK", await TwiceAsync(svc, t));
+        Assert.Equal((50_000m, 0m, -50_000m, 0m), await BooksAsync(db, t));
+        var different = CardCost(50_000m);
+        different.DifferentMoney = true;
+        Assert.NotNull((await svc.CreateCashbookAsync(different, t, "u")).Id);
+        Assert.Equal("OK", await TwiceAsync(svc, t));
+    }
 }
