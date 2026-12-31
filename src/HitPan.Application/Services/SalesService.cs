@@ -273,6 +273,39 @@ public class SalesService : ISalesService
         var deliveryNo = await DocumentNumberHelper.NextNumberAsync(
             _db, _currentTenant.TenantId, "sales_deliveries", "delivery_no", prefix, ct);
 
+        // 🔴 20260827작9 W4 — 자동생성 멱등 가드. 사장님: "사슬동작중 중복생성 절대금지".
+        //   종전에는 OrderId 가 비었는지"만" 보고 곧바로 수주서를 만들었다.
+        //   같은 거래명세서 저장이 두 번 타면(재시도·더블클릭·네트워크 반복) 수주서가 두 장 생겼다.
+        //
+        //   🔴 이건 자동발주에서 이미 한 번 난 사고와 같은 모양이다 —
+        //      "is_auto=1 은 쓰기만 하고 읽지 않았다"(20260825작1 W2-0-B).
+        //      표식을 남기기만 하고 되읽지 않으면 멱등이 성립하지 않는다.
+        //      그래서 여기서는 is_auto=1 을 **읽어서** 재사용한다.
+        //
+        //   ⚠️ 재사용 조건을 좁게 잡는다 — 같은 테넌트·거래처·일자의 "자동생성분이면서
+        //      아직 거래명세서가 붙지 않은" 수주서만. 이미 다른 명세서가 물린 수주서를
+        //      재사용하면 서로 다른 거래가 한 수주서에 얽힌다(그게 더 큰 사고다).
+        var reusableOrderId = !string.IsNullOrWhiteSpace(request.OrderId) ? null : await _db.QueryFirstOrDefaultAsync<string?>(new CommandDefinition(
+            """
+            SELECT o.order_id
+              FROM sales_orders o
+             WHERE o.tenant_id  = @Tid
+               AND o.partner_id = @Pid
+               AND o.order_date = @Date
+               AND o.is_auto    = 1
+               AND o.is_deleted = 0
+               AND NOT EXISTS (SELECT 1 FROM sales_deliveries d
+                                WHERE d.order_id  = o.order_id
+                                  AND d.tenant_id = o.tenant_id)
+             LIMIT 1
+            """,
+            new { Tid = _currentTenant.TenantId, Pid = request.PartnerId, Date = date },
+            cancellationToken: ct));
+
+        // DC-786 — 다시 쓸 때는 수주 머리를 잠근 뒤 아직 비어 있는지 한 번 더 본다. 그 사이 명세서가 붙었으면 새로 만든다.
+        using var reuseTx = reusableOrderId is null ? null : await _unitOfWork.BeginTransactionAsync(ct);
+        var reused = reuseTx is null ? null : await LockEmptyAutoOrderAsync(reuseTx, reusableOrderId!, ct);
+
         // 다이렉트 판매(수주 없이 바로 거래명세서) → 정합성을 위해 수주 자동생성(closed 상태)
         // 20260825작5: 자동 생성했을 때만 수주번호를 담아 호출자에게 돌려준다.
         // 종전에는 (deliveryId, deliveryNo) 만 반환해 화면이 진짜 수주번호를 알 길이 없었고,
@@ -281,43 +314,11 @@ public class SalesService : ISalesService
         var linkedOrderId = request.OrderId;
         if (string.IsNullOrWhiteSpace(linkedOrderId))
         {
-            // 🔴 20260827작9 W4 — 자동생성 멱등 가드. 사장님: "사슬동작중 중복생성 절대금지".
-            //   종전에는 OrderId 가 비었는지"만" 보고 곧바로 수주서를 만들었다.
-            //   같은 거래명세서 저장이 두 번 타면(재시도·더블클릭·네트워크 반복) 수주서가 두 장 생겼다.
-            //
-            //   🔴 이건 자동발주에서 이미 한 번 난 사고와 같은 모양이다 —
-            //      "is_auto=1 은 쓰기만 하고 읽지 않았다"(20260825작1 W2-0-B).
-            //      표식을 남기기만 하고 되읽지 않으면 멱등이 성립하지 않는다.
-            //      그래서 여기서는 is_auto=1 을 **읽어서** 재사용한다.
-            //
-            //   ⚠️ 재사용 조건을 좁게 잡는다 — 같은 테넌트·거래처·일자의 "자동생성분이면서
-            //      아직 거래명세서가 붙지 않은" 수주서만. 이미 다른 명세서가 물린 수주서를
-            //      재사용하면 서로 다른 거래가 한 수주서에 얽힌다(그게 더 큰 사고다).
-            var reusableOrderId = await _db.QueryFirstOrDefaultAsync<string?>(new CommandDefinition(
-                """
-                SELECT o.order_id
-                  FROM sales_orders o
-                 WHERE o.tenant_id  = @Tid
-                   AND o.partner_id = @Pid
-                   AND o.order_date = @Date
-                   AND o.is_auto    = 1
-                   AND o.is_deleted = 0
-                   AND NOT EXISTS (SELECT 1 FROM sales_deliveries d
-                                    WHERE d.order_id  = o.order_id
-                                      AND d.tenant_id = o.tenant_id)
-                 LIMIT 1
-                """,
-                new { Tid = _currentTenant.TenantId, Pid = request.PartnerId, Date = date },
-                cancellationToken: ct));
-
-            if (reusableOrderId is not null)
+            if (reused is not null)
             {
-                // 이미 만들어 둔 고아 자동수주서가 있다 — 새로 만들지 않고 그것에 붙인다.
+                // 이미 만들어 둔 고아 자동수주서가 있다 — 새로 만들지 않고 그것에 붙인다. 내용은 저장한 뒤 이 전표에 맞춘다.
                 linkedOrderId = reusableOrderId;
-                autoCreatedOrderNo = await _db.QueryFirstOrDefaultAsync<string?>(new CommandDefinition(
-                    "SELECT order_no FROM sales_orders WHERE order_id=@Oid AND tenant_id=@Tid",
-                    new { Oid = reusableOrderId, Tid = _currentTenant.TenantId },
-                    cancellationToken: ct));
+                autoCreatedOrderNo = reused.No;
             }
             else
             {
@@ -425,6 +426,12 @@ public class SalesService : ISalesService
         }
 
         await _unitOfWork.SaveChangesAsync(ct);
+        if (reuseTx is not null)
+        {
+            if (reused is not null)
+                await AutoSourceDoc.SyncAsync(_unitOfWork.GetDbConnection(), reuseTx.DbTransaction, _currentTenant.TenantId!, purchase: false, deliveryId, reusableOrderId!, confirmed: false, ct);
+            await reuseTx.CommitAsync(ct);
+        }
 
         // 감사로그 — 거래명세서 생성 (초안)
         var delAfterJson = $"{{\"delivery_no\":\"{deliveryNo}\",\"partner_id\":\"{request.PartnerId}\",\"item_count\":{request.Items.Count}}}";
@@ -1028,6 +1035,7 @@ public class SalesService : ISalesService
             // DC-786 — 수주에서 넘어온 전표는 업체를 못 바꾼다. 수주 머리를 먼저 잠근다(확정과 같은 차례).
             var order = await SourceLineGuard.Sales.LockHeadAsync(_db, tx, tenantId, orderId, ct);
             if (order is { IsAuto: false }) SourceLineGuard.Sales.EnsurePartnerKept(order, dto.PartnerId);
+            var follows = order is { IsAuto: true } && await AutoOrderFollowsAsync(tx, tenantId, deliveryId, orderId!, order, dto.PartnerId, ct);
 
             // 종전: 머리 UPDATE 결과 행 수를 버려, 검사 뒤 다른 곳에서 확정되면 0행인데도 줄을 지우고 다시 넣었다 (W-G1-51 후1 §15-9 · K13).
             var headerUpdated = await _db.ExecuteAsync(new CommandDefinition(updateSql,
@@ -1076,6 +1084,8 @@ public class SalesService : ISalesService
                 .ToList();
             var lineLinks = DocumentLineLink.Resolve(
                 oldLines, dto.Items.Select(x => new DocumentLineLink.NewLine(x.DeliveryItemId, x.ItemId)).ToList());
+            // DC-786 — 따라오는 수주의 줄은 아래에서 새로 적히므로 잇지 않는다. 처음부터 다 나간 수주라 남은 수량도 볼 것이 없다.
+            if (follows) lineLinks = lineLinks.Select(x => x with { SourceLineId = null }).ToArray();
 
             await EnsureWithinOrderRemainingAsync(_db, tx, tenantId,
                 lineLinks.Zip(dto.Items, (link, item) => (link.SourceLineId, item.Qty)), ct);
@@ -1130,6 +1140,8 @@ public class SalesService : ISalesService
                     },
                     transaction: tx, cancellationToken: ct));
             }
+
+            if (follows) await AutoSourceDoc.SyncAsync(_db, tx, tenantId, purchase: false, deliveryId, orderId!, confirmed: false, ct);
 
             tx.Commit();
         }
@@ -2244,6 +2256,37 @@ public class SalesService : ISalesService
         // 감사로그 — 수주서 수정
         var soAfterJson = $"{{\"partner_id\":\"{request.PartnerId}\",\"item_count\":{request.Items.Count}}}";
         await _audit.LogAsync("update", "sales_order", orderId, afterJson: soAfterJson, ct: ct);
+    }
+
+    /// <summary>다시 쓸 자동 수주의 머리를 잠그고, 아직 살아 있고 붙은 명세서가 없으면 돌려준다. 아니면 null. 거래의 첫 문장이어야 한다.</summary>
+    private async Task<SourceLineGuard.Head?> LockEmptyAutoOrderAsync(ISharedTransaction tx, string orderId, CancellationToken ct)
+    {
+        var conn = _unitOfWork.GetDbConnection();
+        var head = await SourceLineGuard.Sales.LockHeadAsync(conn, tx.DbTransaction, _currentTenant.TenantId!, orderId, ct);
+        if (head is not { IsAuto: true, IsDeleted: false }) return null;
+        return await conn.ExecuteScalarAsync<int>(new CommandDefinition(
+            "SELECT COUNT(*) FROM sales_deliveries WHERE order_id=@Oid AND tenant_id=@Tid",
+            new { Oid = orderId, Tid = _currentTenant.TenantId }, transaction: tx.DbTransaction, cancellationToken: ct)) == 0 ? head : null;
+    }
+
+    /// <summary>
+    /// 바로 판매에 저절로 생긴 수주를 이 명세서에 맞춰도 되는지(DC-786). 이 명세서가 바로 낸 것이고 취소하지 않은 다른 명세서가 없을 때만 맞춘다.
+    /// 맞출 수 없으면 수주는 그대로 두고 저장하되, 수주와 어긋나게 업체를 바꾸는 것은 거절한다. 수주 머리를 잠근 뒤에 부른다.
+    /// </summary>
+    private async Task<bool> AutoOrderFollowsAsync(
+        IDbTransaction tx, string tenantId, string deliveryId, string orderId, SourceLineGuard.Head order, string? partnerId, CancellationToken ct)
+    {
+        var (savedPartner, sourceType) = await _db.QueryFirstOrDefaultAsync<(string? PartnerId, string? SourceType)>(new CommandDefinition(
+            "SELECT partner_id, source_type FROM sales_deliveries WHERE delivery_id = @Id AND tenant_id = @Tid FOR UPDATE",
+            new { Id = deliveryId, Tid = tenantId }, transaction: tx, cancellationToken: ct));
+        // 다른 명세서는 잠그지 않고 읽는다. 수주 번호에 색인이 없어 잠그면 회사의 명세서가 모두 잠긴다. 붙이는 길이 모두 수주 머리를 먼저 잠그므로 이것으로 된다.
+        if (sourceType == AutoSourceDoc.Direct && await _db.ExecuteScalarAsync<int>(new CommandDefinition(
+                "SELECT COUNT(*) FROM sales_deliveries WHERE order_id = @OrderId AND tenant_id = @Tid AND delivery_id <> @Id AND status <> 'cancelled'",
+                new { OrderId = orderId, Id = deliveryId, Tid = tenantId }, transaction: tx, cancellationToken: ct)) == 0)
+            return true;
+        if (!SourceLineGuard.SameId(savedPartner, partnerId) && !SourceLineGuard.SameId(order.PartnerId, partnerId))
+            throw new InvalidOperationException($"업체를 바꾸면 이 전표의 수주서({order.No})와 달라지므로 바꿀 수 없습니다. 다른 업체로 내려면 [복사]한 뒤 업체를 바꿔 저장해 주세요.");
+        return false;
     }
 
     /// <summary>수주 머리를 잠그고 업체가 바뀌는지 돌려준다. 견적에서 온 수주면 지금 업체나 견적의 업체가 아닌 것은 거절한다(DC-786). 거래의 첫 문장이어야 한다.</summary>

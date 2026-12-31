@@ -108,6 +108,8 @@ public class PurchaseService : IPurchaseService
 
     public async Task<string> CreateReceiptAsync(CreateReceiptRequest request, CancellationToken ct = default)
     {
+        if (string.IsNullOrWhiteSpace(request.PartnerId)) throw new InvalidOperationException("공급처는 필수입니다.");   // DC-786 — 발주서를 함께 만들므로 비면 안 된다
+
         // 🔴 W-G1-51 후1 E9 — 번호 따기 · 첫 쓰기 전에 본다(회사 값 = JWT). 발주 → 매입 전환도 이 입구를 지난다.
         await ItemTenantGuard.EnsureItemsNotDeletedAsync(
             _db, _currentTenant.TenantId, request.Items.Select(x => x.ItemId), null, ct);
@@ -182,7 +184,21 @@ public class PurchaseService : IPurchaseService
             await receiptItemRepo.AddAsync(receiptItem);
         }
 
-        await _unitOfWork.SaveChangesAsync(ct);
+        if (!string.IsNullOrWhiteSpace(request.PoId))
+        {
+            await _unitOfWork.SaveChangesAsync(ct);
+        }
+        else
+        {
+            // DC-786 — 발주 없이 저장한 매입이면 발주서를 함께 만들어 잇는다. 한 거래라 어느 쪽이 안 되면 둘 다 안 남는다.
+            using var tx = await _unitOfWork.BeginTransactionAsync(ct);
+            var conn = _unitOfWork.GetDbConnection();
+            receipt.PoId = await AutoSourceDoc.CreateOrderAsync(
+                conn, tx.DbTransaction, _currentTenant.TenantId!, request.PartnerId, date, _currentTenant.UserId, ct);
+            await _unitOfWork.SaveChangesAsync(ct);
+            await AutoSourceDoc.SyncAsync(conn, tx.DbTransaction, _currentTenant.TenantId!, purchase: true, receiptId, receipt.PoId, confirmed: false, ct);
+            await tx.CommitAsync(ct);
+        }
 
         // 감사로그 — 매입명세서 생성 (초안)
         var recAfterJson = $"{{\"receipt_no\":\"{receiptNo}\",\"partner_id\":\"{request.PartnerId}\",\"item_count\":{request.Items.Count}}}";
@@ -335,8 +351,9 @@ public class PurchaseService : IPurchaseService
             var dbTx = tx.DbTransaction;
 
             // DC-786 — 발주에서 넘어온 전표는 공급처를 못 바꾼다. 발주 머리를 먼저 잠근다(확정과 같은 차례).
+            var direct = sourceType == AutoSourceDoc.Direct;
             var source = await SourceLineGuard.Purchase.LockHeadAsync(conn, dbTx, tenantId, poId, ct);
-            if (source is not null && sourceType != "direct") SourceLineGuard.Purchase.EnsurePartnerKept(source, request.PartnerId);
+            if (source is not null && !direct) SourceLineGuard.Purchase.EnsurePartnerKept(source, request.PartnerId);
 
             // purchase_receipts 에는 updated_at · updated_by 칸이 없다(출하 DDL).
             var headers = await conn.ExecuteAsync(new CommandDefinition(
@@ -351,6 +368,16 @@ public class PurchaseService : IPurchaseService
                     Total = request.Items.Sum(x => x.SupplyAmount), Vat = vats.Sum()
                 }, transaction: dbTx, cancellationToken: ct));
             if (headers != 1) throw new InvalidOperationException(DraftTakenMessage);
+            await EnsureSameOrderAsync(conn, dbTx, tenantId, receiptId, poId, ct);
+
+            // DC-786 — 발주서 없이 저장된 옛 초안이면 여기서 만들어 잇는다.
+            if (direct && source is null)
+            {
+                poId = await AutoSourceDoc.CreateOrderAsync(conn, dbTx, tenantId, request.PartnerId, newDate, _currentTenant.UserId, ct);
+                await conn.ExecuteAsync(new CommandDefinition(
+                    "UPDATE purchase_receipts SET po_id=@PoId WHERE receipt_id=@Id AND tenant_id=@Tid",
+                    new { PoId = poId, Id = receiptId, Tid = tenantId }, transaction: dbTx, cancellationToken: ct));
+            }
 
             // 20270101 — 이 전표의 발주 것이 아니거나 상품이 다른 이음은 비어 있는 것으로 읽는다. 그런 초안은 열어서 저장하면 풀린다.
             var oldLines = (await conn.QueryAsync<(string LineId, string ItemId, string? PoItemId)>(new CommandDefinition(
@@ -387,6 +414,8 @@ public class PurchaseService : IPurchaseService
                     }, transaction: dbTx, cancellationToken: ct));
             }
 
+            if (direct) await AutoSourceDoc.SyncAsync(conn, dbTx, tenantId, purchase: true, receiptId, poId!, confirmed: false, ct);
+
             await tx.CommitAsync(ct);
         }
         catch (Exception)
@@ -410,6 +439,16 @@ public class PurchaseService : IPurchaseService
 
     /// <summary>확정한 매입반품을 지우려 할 때 뒤에 붙는 안내. 단추 이름은 반품 처리 화면의 것과 같아야 한다.</summary>
     private const string ReturnBookedHint = "지우지 말고 [반품취소]로 되돌리세요.";
+
+    /// <summary>매입 머리를 잠근 뒤, 거래 앞에서 읽은 발주 번호와 같은지 본다. 그 사이 발주가 이어졌으면 멈춘다 — 늘 「발주 → 매입」 차례로만 잠가 서로 기다리지 않게 한다(DC-786).</summary>
+    private static async Task EnsureSameOrderAsync(
+        IDbConnection conn, IDbTransaction tx, string tenantId, string receiptId, string? poId, CancellationToken ct)
+    {
+        var now = await conn.ExecuteScalarAsync<string?>(new CommandDefinition(
+            "SELECT po_id FROM purchase_receipts WHERE receipt_id=@Id AND tenant_id=@Tid FOR UPDATE",
+            new { Id = receiptId, Tid = tenantId }, transaction: tx, cancellationToken: ct));
+        if (!SourceLineGuard.SameId(now, poId)) throw new InvalidOperationException(DraftTakenMessage);
+    }
 
     /// <summary>발주에서 넘어온 줄이 발주에 남은 수량을 넘으면 거절한다. 확정이 「넘게 받기」를 허용하면 여기서도 허용한다.</summary>
     private static async Task EnsureWithinOrderRemainingAsync(
@@ -523,6 +562,7 @@ public class PurchaseService : IPurchaseService
             "UPDATE purchase_receipts SET status='confirmed' WHERE receipt_id=@Id AND tenant_id=@Tid AND status='draft'",
             new { Id = receiptId, Tid = _currentTenant.TenantId }, transaction: dbTx, cancellationToken: ct));
         if (claimed == 0) throw new InvalidOperationException(DraftTakenMessage);
+        await EnsureSameOrderAsync(conn, dbTx, _currentTenant.TenantId!, receiptId, draft.PoId, ct);
 
         //    머리와 줄은 차지한 뒤에 다시 읽는다. 그 사이 고쳐 저장됐으면 새 값이 온다.
         var receipt = (await receiptRepo.FindAsync(x => x.Id == receiptId)).First();
@@ -553,7 +593,13 @@ public class PurchaseService : IPurchaseService
         // 20261231 — 그 사이 지워진 창고면 멈춘다. 지우는 중이면 끝나기를 기다렸다가 본다. 잠그는 차례는 「전표 머리 → 창고 → 재고」다.
         await WarehouseTenantGuard.EnsureOpenForConfirmAsync(conn, dbTx, receipt.TenantId, receiptItems.Select(x => x.WarehouseId), ct);
 
-        if (!string.IsNullOrWhiteSpace(receipt.PoId))
+        // DC-786 — 발주서 없이 저장된 옛 초안은 발주 번호가 비어 있다. 전과 같이 확정한다.
+        var direct = string.IsNullOrWhiteSpace(receipt.PoId) || receipt.SourceType == AutoSourceDoc.Direct;
+        if (direct && !string.IsNullOrWhiteSpace(receipt.PoId))
+        {
+            await AutoSourceDoc.SyncAsync(conn, dbTx, receipt.TenantId, purchase: true, receiptId, receipt.PoId, confirmed: true, ct);
+        }
+        else if (!direct)
         {
             var overReceiptSetting = await workflowRepo.FindAsync(x =>
                 x.SettingKey == "purchase.over_receipt_allow" && x.IsActive);
@@ -565,7 +611,7 @@ public class PurchaseService : IPurchaseService
         // stock_ledger UNIQUE 키 (tenant, source_type, source_id, item_id, move_type, warehouse_id — 창고는 DB-117 에서 더해짐).
         //   같은 품목이 여러 줄이면 라인별로 적을 수 없으므로 「상품 + 창고」로 합산해 창고마다 한 줄 적는다(판매와 같다).
         //   20261231 — 종전엔 상품별 한 줄을 첫 줄의 창고로 몰아 적어, 창고마다 늘리는 item_stock 과 창고별 숫자가 어긋났다.
-        var receiptSourceType = string.IsNullOrWhiteSpace(receipt.PoId) ? "direct_purchase" : "purchase_receipt";
+        var receiptSourceType = direct ? "direct_purchase" : "purchase_receipt";
         var ledgers = new List<StockLedger>();
         foreach (var grp in receiptItems.GroupBy(x => (x.ItemId, x.WarehouseId)))
         {
@@ -2523,8 +2569,8 @@ public class PurchaseService : IPurchaseService
 
     public async Task DeletePurchaseReceiptAsync(string receiptId, string tenantId, CancellationToken ct = default)
     {
-        var (status, receiptDate) = await _db.QueryFirstOrDefaultAsync<(string? Status, DateTime ReceiptDate)>(new CommandDefinition(
-            "SELECT status AS Status, receipt_date AS ReceiptDate FROM purchase_receipts WHERE receipt_id=@Id AND tenant_id=@Tid",
+        var (status, receiptDate, poId, sourceType) = await _db.QueryFirstOrDefaultAsync<(string? Status, DateTime ReceiptDate, string? PoId, string? SourceType)>(new CommandDefinition(
+            "SELECT status AS Status, receipt_date AS ReceiptDate, po_id AS PoId, source_type AS SourceType FROM purchase_receipts WHERE receipt_id=@Id AND tenant_id=@Tid",
             new { Id = receiptId, Tid = tenantId }, cancellationToken: ct));
         if (status is null) throw new InvalidOperationException("매입명세서를 찾을 수 없습니다.");
 
@@ -2606,11 +2652,23 @@ public class PurchaseService : IPurchaseService
             var conn = _unitOfWork.GetDbConnection();
             var dbTx = tx.DbTransaction;
 
+            // 발주 → 매입 차례로 잠근다(확정 · 고쳐 저장과 같다).
+            var source = await SourceLineGuard.Purchase.LockHeadAsync(conn, dbTx, tenantId, poId, ct);
+
             // 20261229 검증 권고 — 줄보다 머리를 먼저 잠근다(확정 · 고쳐 저장과 같은 차례). 그 사이 확정됐으면 지우지 않는다.
             var stillDraft = await conn.ExecuteScalarAsync<string?>(new CommandDefinition(
                 "SELECT receipt_id FROM purchase_receipts WHERE receipt_id=@Id AND tenant_id=@Tid AND status='draft' FOR UPDATE",
                 new { Id = receiptId, Tid = tenantId }, transaction: dbTx, cancellationToken: ct));
             if (stillDraft is null) throw new InvalidOperationException(DraftTakenMessage);
+            await EnsureSameOrderAsync(conn, dbTx, tenantId, receiptId, poId, ct);
+
+            // DC-786 — 바로 매입에 저절로 생긴 발주서는 그 매입과 함께 지운다. 남으면 받을 것이 있는 발주로 보인다.
+            if (source is not null && sourceType == AutoSourceDoc.Direct)
+            {
+                await conn.ExecuteAsync(new CommandDefinition(
+                    "UPDATE purchase_orders SET is_deleted=1, updated_at=NOW(6) WHERE po_id=@PoId AND tenant_id=@Tid",
+                    new { PoId = poId, Tid = tenantId }, transaction: dbTx, cancellationToken: ct));
+            }
 
             await conn.ExecuteAsync(new CommandDefinition(
                 "DELETE FROM purchase_receipt_items WHERE receipt_id=@Id AND tenant_id=@Tid",
