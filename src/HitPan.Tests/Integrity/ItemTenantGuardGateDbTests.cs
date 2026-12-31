@@ -96,9 +96,29 @@ public sealed class ItemTenantGuardGateDbTests
         using var db = FreshDb();
 
         var ex = await Record.ExceptionAsync(() => ItemTenantGuard.EnsureItemsBelongToTenantAsync(
-            db, TenantA, new[] { ItemA1, ItemA1.ToLowerInvariant(), " " + ItemA1 + " ", ItemA2 }, null, CancellationToken.None));
+            db, TenantA, new[] { ItemA1, ItemA1.ToLowerInvariant(), ItemA1 + "  ", ItemA2 }, null, CancellationToken.None));
 
         Assert.Null(ex);
+    }
+
+    /// <remarks>
+    /// 20270101 — F-5 는 앞 공백이 붙은 것도 통과로 적어 두었다. DB 는 뒤 공백만 같게 보므로 앞 공백이 붙은 번호는 없는 상품이고,
+    /// 받은 값을 그대로 적는 저장에서는 없는 상품 번호로 재고가 적힌다. 그래서 F-5 에는 뒤 공백만 남기고 앞 공백은 거절로 바꿨다.
+    /// </remarks>
+    [Theory(DisplayName = "후1 F-5 앞 공백이 붙은 품목 id = 거절(없는 상품 번호다)")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task F5_LeadingSpace_Refused(bool notDeletedCheck)
+    {
+        if (!ServerAvailable()) { DbGateEnvironment.SkipOrFail("ItemTenantGuardGate F-5 앞 공백"); return; }
+        using var db = FreshDb();
+        var ids = new[] { ItemA2, " " + ItemA1 };
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => notDeletedCheck
+            ? ItemTenantGuard.EnsureItemsNotDeletedAsync(db, TenantA, ids, null, CancellationToken.None)
+            : ItemTenantGuard.EnsureItemsBelongToTenantAsync(db, TenantA, ids, null, CancellationToken.None));
+
+        Assert.Equal(Msg, ex.Message);
     }
 
     [Fact(DisplayName = "후1 F-6 🔴 회사 값 빈 = 거절 · DB 안 감(조용히 통과 금지 · 헌법 #2)")]
@@ -149,6 +169,7 @@ public sealed class ItemTenantGuardGateDbTests
               item_code varchar(30) NOT NULL,
               item_name varchar(100) NOT NULL,
               is_active tinyint(1) NOT NULL DEFAULT 1,
+              is_deleted tinyint(1) NOT NULL DEFAULT 0,
               PRIMARY KEY (item_id)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
             """);

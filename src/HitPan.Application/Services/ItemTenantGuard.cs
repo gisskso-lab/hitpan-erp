@@ -45,10 +45,11 @@ public static class ItemTenantGuard
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(itemIds);
 
-        // ① 빈 · 공백 id 뺌 ② 앞뒤 공백 자름 · 대소문자 무시 중복 제거(콜레이션과 맞춤)
+        // ① 빈 · 공백 id 뺌 ② 뒤 공백 자름 · 대소문자 무시 중복 제거(콜레이션과 맞춤)
+        //   20270101 — 앞 공백은 자르지 않는다. DB 에서 앞 공백이 붙은 번호는 다른 번호라, 잘라서 통과시키면 받은 값을 그대로 적는 저장에서 없는 상품 번호가 적힌다.
         var ids = itemIds
             .Where(id => !string.IsNullOrWhiteSpace(id))
-            .Select(id => id!.Trim())
+            .Select(id => id!.TrimEnd(' '))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
@@ -90,7 +91,7 @@ public static class ItemTenantGuard
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(itemIds);
-        var ids = itemIds.Where(id => !string.IsNullOrWhiteSpace(id)).Select(id => id!.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var ids = itemIds.Where(id => !string.IsNullOrWhiteSpace(id)).Select(id => id!.TrimEnd(' ')).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (ids.Count == 0) return;
         if (string.IsNullOrWhiteSpace(tenantId)) throw new InvalidOperationException(NotThisTenantItemMessage);
 

@@ -27,8 +27,9 @@ public static class StockQty
     /// <summary>안전재고가 모자란가 — 같아도 모자란 것으로 본다.</summary>
     public const string IsShort = $"({SafetyValue} > 0 AND COALESCE(q.qty, 0) <= {SafetyValue})";
 
-    /// <summary>보이는 상품 — 지우지 않은 상품(중지 포함) 또는 지웠지만 재고가 남은 상품.</summary>
-    public const string Visible = "(COALESCE(i.is_deleted, 0) = 0 OR COALESCE(q.qty, 0) <> 0)";
+    /// <summary>보이는 상품 — 지우지 않은 상품(중지 포함) 또는 지웠지만 어느 창고에든 재고가 남은 상품(창고마다 +3 · -3이면 합은 0이어도 남은 것이다).</summary>
+    public const string Visible =
+        "(COALESCE(i.is_deleted, 0) = 0 OR EXISTS (SELECT 1 FROM item_stock s WHERE s.tenant_id = i.tenant_id AND s.item_id = i.item_id AND s.current_qty <> 0))";
 
     /// <summary>창고 이름 — 지운 창고는 뒤에 표시를 붙인다.</summary>
     public const string WarehouseLabel =

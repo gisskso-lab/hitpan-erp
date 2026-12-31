@@ -255,45 +255,16 @@ public class BomService : IBomService
         // 사장님 지시 흐름: 완제품은 "새 이름"으로 입력 → 서비스가 items INSERT → 그 ID를 FK로 사용.
         // 기존 상품에 BOM을 덧붙이려면 dto.ProductItemId 를 세팅해 호출한다(레거시/수정 호환).
         var productItemId = dto.ProductItemId;
+        string? newName = null, itemCode = null;
         if (string.IsNullOrWhiteSpace(productItemId))
         {
-            var newName = (dto.ProductItemName ?? dto.BomName)?.Trim();
+            newName = (dto.ProductItemName ?? dto.BomName)?.Trim();
             if (string.IsNullOrWhiteSpace(newName))
                 throw new InvalidOperationException("완제품명을 입력하거나 기존 상품을 지정해주세요.");
 
             // 자동 상품코드: PROD-yyyyMMdd-HHmmss-<6자리>
-            var itemCode = $"PROD-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString()[..6].ToUpperInvariant()}";
-            productItemId = Guid.NewGuid().ToString();
-
-            await _db.ExecuteAsync(new CommandDefinition(
-                """
-                INSERT INTO items (
-                  item_id, tenant_id, item_code, item_name,
-                  item_group, item_type, category_id, unit, spec,
-                  purchase_price, sale_price, standard_price,
-                  tax_type, safety_stock, barcode, memo,
-                  auto_order_enabled, auto_order_partner_id, auto_order_qty,
-                  std_price, cost_price, safe_stock,
-                  is_active, is_deleted, row_version,
-                  created_at, updated_at)
-                VALUES (
-                  @ItemId, @TenantId, @ItemCode, @ItemName,
-                  NULL, 'product', NULL, 'EA', NULL,
-                  0, 0, 0,
-                  'taxable', 0, NULL, @Memo,
-                  0, NULL, 0,
-                  0, 0, 0,
-                  1, 0, 0,
-                  NOW(6), NOW(6))
-                """,
-                new
-                {
-                    ItemId = productItemId,
-                    TenantId = tenantId,
-                    ItemCode = itemCode,
-                    ItemName = newName,
-                    Memo = $"BOM 완제품 자동등록: {dto.BomName}"
-                }, cancellationToken: ct)).ConfigureAwait(false);
+            itemCode = $"PROD-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString()[..6].ToUpperInvariant()}";
+            productItemId = Guid.NewGuid().ToString();   // 상품 줄은 아래 거래 안에서 넣는다
         }
 
         // 순환 참조 체크 — 완제품과 자재 목록 간 루프 탐지.
@@ -301,57 +272,102 @@ public class BomService : IBomService
             throw new InvalidOperationException("순환 참조가 감지됐습니다. 자재 구성을 확인해주세요.");
 
         var bomId = Guid.NewGuid().ToString();
-        if (dto.IsDefault)
+        // 20270101 — 새 상품 · 다른 기본 끄기 · 머리 · 줄 · 원가를 한 거래로 적는다. 도중에 끊겨도 자재가 빠진 BOM이나 새 상품만 남지 않는다.
+        using var tx = _db.BeginTransaction();
+        try
         {
-            await _db.ExecuteAsync(new CommandDefinition(
-                "UPDATE bom_headers SET is_default = 0 WHERE tenant_id=@TenantId AND product_item_id=@ItemId",
-                new { TenantId = tenantId, ItemId = productItemId }, cancellationToken: ct)).ConfigureAwait(false);
-        }
-        var maxVer = await _db.QueryFirstOrDefaultAsync<int>(new CommandDefinition(
-            "SELECT COALESCE(MAX(bom_version),0) FROM bom_headers WHERE tenant_id=@TenantId AND product_item_id=@ItemId",
-            new { TenantId = tenantId, ItemId = productItemId }, cancellationToken: ct)).ConfigureAwait(false);
-
-        await _db.ExecuteAsync(new CommandDefinition(
-            """
-            INSERT INTO bom_headers
-              (bom_id, tenant_id, product_item_id, bom_name, bom_version, is_default, is_active, memo, created_at, updated_at)
-            VALUES
-              (@BomId, @TenantId, @ProductItemId, @BomName, @Version, @IsDefault, 1, @Memo, NOW(6), NOW(6))
-            """,
-            new
+            if (newName is not null)
             {
-                BomId = bomId,
-                TenantId = tenantId,
-                ProductItemId = productItemId,
-                BomName = dto.BomName,
-                Version = maxVer + 1,
-                IsDefault = dto.IsDefault ? 1 : 0,
-                Memo = dto.Memo
-            }, cancellationToken: ct)).ConfigureAwait(false);
+                await _db.ExecuteAsync(new CommandDefinition(
+                    """
+                    INSERT INTO items (
+                      item_id, tenant_id, item_code, item_name,
+                      item_group, item_type, category_id, unit, spec,
+                      purchase_price, sale_price, standard_price,
+                      tax_type, safety_stock, barcode, memo,
+                      auto_order_enabled, auto_order_partner_id, auto_order_qty,
+                      std_price, cost_price, safe_stock,
+                      is_active, is_deleted, row_version,
+                      created_at, updated_at)
+                    VALUES (
+                      @ItemId, @TenantId, @ItemCode, @ItemName,
+                      NULL, 'product', NULL, 'EA', NULL,
+                      0, 0, 0,
+                      'taxable', 0, NULL, @Memo,
+                      0, NULL, 0,
+                      0, 0, 0,
+                      1, 0, 0,
+                      NOW(6), NOW(6))
+                    """,
+                    new
+                    {
+                        ItemId = productItemId,
+                        TenantId = tenantId,
+                        ItemCode = itemCode,
+                        ItemName = newName,
+                        Memo = $"BOM 완제품 자동등록: {dto.BomName}"
+                    }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+            }
 
-        foreach (var item in dto.Items)
-        {
+            if (dto.IsDefault)
+            {
+                await _db.ExecuteAsync(new CommandDefinition(
+                    "UPDATE bom_headers SET is_default = 0 WHERE tenant_id=@TenantId AND product_item_id=@ItemId",
+                    new { TenantId = tenantId, ItemId = productItemId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+            }
+            var maxVer = await _db.QueryFirstOrDefaultAsync<int>(new CommandDefinition(
+                "SELECT COALESCE(MAX(bom_version),0) FROM bom_headers WHERE tenant_id=@TenantId AND product_item_id=@ItemId",
+                new { TenantId = tenantId, ItemId = productItemId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+
             await _db.ExecuteAsync(new CommandDefinition(
                 """
-                INSERT INTO bom_items
-                  (bom_item_id, bom_id, tenant_id, seq_no, material_item_id, qty, unit, loss_rate, memo)
+                INSERT INTO bom_headers
+                  (bom_id, tenant_id, product_item_id, bom_name, bom_version, is_default, is_active, memo, created_at, updated_at)
                 VALUES
-                  (UUID(), @BomId, @TenantId, @SeqNo, @MaterialItemId, @Qty, @Unit, @LossRate, @Memo)
+                  (@BomId, @TenantId, @ProductItemId, @BomName, @Version, @IsDefault, 1, @Memo, NOW(6), NOW(6))
                 """,
                 new
                 {
                     BomId = bomId,
                     TenantId = tenantId,
-                    SeqNo = item.SeqNo,
-                    MaterialItemId = item.MaterialItemId,
-                    Qty = item.Qty,
-                    Unit = item.Unit,
-                    LossRate = item.LossRate,
-                    Memo = item.Memo
-                }, cancellationToken: ct)).ConfigureAwait(false);
-        }
+                    ProductItemId = productItemId,
+                    BomName = dto.BomName,
+                    Version = maxVer + 1,
+                    IsDefault = dto.IsDefault ? 1 : 0,
+                    Memo = dto.Memo
+                }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
 
-        await UpdateCostCacheAsync(bomId, tenantId, ct).ConfigureAwait(false);
+            foreach (var item in dto.Items)
+            {
+                await _db.ExecuteAsync(new CommandDefinition(
+                    """
+                    INSERT INTO bom_items
+                      (bom_item_id, bom_id, tenant_id, seq_no, material_item_id, qty, unit, loss_rate, memo)
+                    VALUES
+                      (UUID(), @BomId, @TenantId, @SeqNo, @MaterialItemId, @Qty, @Unit, @LossRate, @Memo)
+                    """,
+                    new
+                    {
+                        BomId = bomId,
+                        TenantId = tenantId,
+                        SeqNo = item.SeqNo,
+                        MaterialItemId = item.MaterialItemId,
+                        Qty = item.Qty,
+                        Unit = item.Unit,
+                        LossRate = item.LossRate,
+                        Memo = item.Memo
+                    }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+            }
+
+            await UpdateCostCacheAsync(bomId, tenantId, ct, tx).ConfigureAwait(false);
+            tx.Commit();
+        }
+        catch (Exception)
+        {
+            try { tx.Rollback(); }
+            catch (Exception rbex) { _logger.LogWarning(rbex, "BOM 저장 되돌리기 실패"); }
+            throw;
+        }
 
         // 감사로그 — BOM 신규 생성 (완제품 자동등록 여부 포함)
         var autoCreated = string.IsNullOrWhiteSpace(dto.ProductItemId);
@@ -370,32 +386,57 @@ public class BomService : IBomService
         if (await HasCircularRefAsync(dto.ProductItemId, dto.Items.Select(x => x.MaterialItemId).ToList(), tenantId, ct).ConfigureAwait(false))
             throw new InvalidOperationException("순환 참조가 감지됐습니다.");
 
-        await _db.ExecuteAsync(new CommandDefinition(
-            """
-            UPDATE bom_headers SET
-              bom_name=@BomName, is_default=@IsDefault, memo=@Memo, updated_at=NOW(6)
-            WHERE bom_id=@BomId AND tenant_id=@TenantId
-            """,
-            new { BomId = bomId, TenantId = tenantId, BomName = dto.BomName, IsDefault = dto.IsDefault ? 1 : 0, Memo = dto.Memo },
-            cancellationToken: ct)).ConfigureAwait(false);
-
-        await _db.ExecuteAsync(new CommandDefinition(
-            "DELETE FROM bom_items WHERE bom_id=@BomId AND tenant_id=@TenantId",
-            new { BomId = bomId, TenantId = tenantId }, cancellationToken: ct)).ConfigureAwait(false);
-
-        foreach (var item in dto.Items)
+        // 20270101 — 머리 · 줄 · 원가를 한 거래로 적는다. 도중에 끊기거나 그 사이에 조립이 읽어도 자재가 빠진 BOM이 보이지 않는다.
+        using var tx = _db.BeginTransaction();
+        try
         {
-            await _db.ExecuteAsync(new CommandDefinition(
+            var saved = await _db.ExecuteAsync(new CommandDefinition(
                 """
-                INSERT INTO bom_items
-                  (bom_item_id, bom_id, tenant_id, seq_no, material_item_id, qty, unit, loss_rate, memo)
-                VALUES
-                  (UUID(), @BomId, @TenantId, @SeqNo, @MaterialItemId, @Qty, @Unit, @LossRate, @Memo)
+                UPDATE bom_headers SET
+                  bom_name=@BomName, is_default=@IsDefault, memo=@Memo, updated_at=NOW(6)
+                WHERE bom_id=@BomId AND tenant_id=@TenantId
                 """,
-                new { BomId = bomId, TenantId = tenantId, SeqNo = item.SeqNo, MaterialItemId = item.MaterialItemId, Qty = item.Qty, Unit = item.Unit, LossRate = item.LossRate, Memo = item.Memo },
-                cancellationToken: ct)).ConfigureAwait(false);
+                new { BomId = bomId, TenantId = tenantId, BomName = dto.BomName, IsDefault = dto.IsDefault ? 1 : 0, Memo = dto.Memo },
+                transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+
+            if (saved == 0) throw new InvalidOperationException("BOM을 찾을 수 없습니다.");
+
+            // 기본은 완제품마다 하나다. 둘이면 조립상품을 팔 때 자재가 두 배로 나간다. 완제품은 요청이 아니라 저장된 머리의 것으로 본다.
+            if (dto.IsDefault)
+            {
+                var productItemId = await _db.ExecuteScalarAsync<string>(new CommandDefinition(
+                    "SELECT product_item_id FROM bom_headers WHERE bom_id=@BomId AND tenant_id=@TenantId",
+                    new { BomId = bomId, TenantId = tenantId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+                await _db.ExecuteAsync(new CommandDefinition(
+                    "UPDATE bom_headers SET is_default = 0 WHERE tenant_id=@TenantId AND product_item_id=@ItemId AND bom_id<>@BomId AND is_default = 1",
+                    new { TenantId = tenantId, ItemId = productItemId, BomId = bomId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+            }
+
+            await _db.ExecuteAsync(new CommandDefinition(
+                "DELETE FROM bom_items WHERE bom_id=@BomId AND tenant_id=@TenantId",
+                new { BomId = bomId, TenantId = tenantId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+
+            foreach (var item in dto.Items)
+            {
+                await _db.ExecuteAsync(new CommandDefinition(
+                    """
+                    INSERT INTO bom_items
+                      (bom_item_id, bom_id, tenant_id, seq_no, material_item_id, qty, unit, loss_rate, memo)
+                    VALUES
+                      (UUID(), @BomId, @TenantId, @SeqNo, @MaterialItemId, @Qty, @Unit, @LossRate, @Memo)
+                    """,
+                    new { BomId = bomId, TenantId = tenantId, SeqNo = item.SeqNo, MaterialItemId = item.MaterialItemId, Qty = item.Qty, Unit = item.Unit, LossRate = item.LossRate, Memo = item.Memo },
+                    transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+            }
+            await UpdateCostCacheAsync(bomId, tenantId, ct, tx).ConfigureAwait(false);
+            tx.Commit();
         }
-        await UpdateCostCacheAsync(bomId, tenantId, ct).ConfigureAwait(false);
+        catch (Exception)
+        {
+            try { tx.Rollback(); }
+            catch (Exception rbex) { _logger.LogWarning(rbex, "BOM 저장 되돌리기 실패"); }
+            throw;
+        }
 
         // 감사로그 — BOM 수정 (구성 자재 변경 포함)
         var afterJson = $"{{\"bom_name\":\"{dto.BomName}\",\"material_count\":{dto.Items?.Count ?? 0}}}";
@@ -490,8 +531,8 @@ public class BomService : IBomService
             if (!string.IsNullOrWhiteSpace(item.AutoOrderPartnerId))
             {
                 partnerName = await _db.QueryFirstOrDefaultAsync<string>(new CommandDefinition(
-                    "SELECT partner_name FROM partners WHERE partner_id=@Id",
-                    new { Id = item.AutoOrderPartnerId }, cancellationToken: ct)).ConfigureAwait(false);
+                    "SELECT partner_name FROM partners WHERE partner_id=@Id AND tenant_id=@TenantId",
+                    new { Id = item.AutoOrderPartnerId, TenantId = tenantId }, cancellationToken: ct)).ConfigureAwait(false);
             }
 
             materials.Add(new BomMaterialCheckDto
@@ -535,6 +576,9 @@ public class BomService : IBomService
 
         var check = await CheckAssembleAsync(dto.BomId, dto.ProduceQty, tenantId, ct).ConfigureAwait(false);
         var bom = await GetAsync(dto.BomId, tenantId, ct).ConfigureAwait(false) ?? throw new InvalidOperationException("BOM을 찾을 수 없습니다.");
+        // 20270101 — 자재가 0줄이면 「모두 넉넉함」으로 보여 완제품만 는다.
+        if (check.Materials.Count == 0)
+            throw new InvalidOperationException("자재가 없는 BOM은 생산할 수 없습니다. BOM에 자재를 넣어 주세요.");
 
         // §절대원칙 #20 (워크플로우 무결성) — 자재/반제품 재고가 부족하면 완제품 +반영 절대 금지.
         // 사장님 헌법 (2026-04-26): "자재가 들어오기 전에 완제품이 +되는 일은 절대 없어야 함."
@@ -1646,12 +1690,12 @@ public class BomService : IBomService
     /// 체인 전파: 이 완제품이 다른 BOM 의 자재이기도 하면(반제품 케이스)
     /// 그 상위 BOM 도 재귀 재계산. 순환은 CreateAsync 시 HasCircularRefAsync 가 차단.
     /// </summary>
-    private async Task UpdateCostCacheAsync(string bomId, string tenantId, CancellationToken ct)
+    private async Task UpdateCostCacheAsync(string bomId, string tenantId, CancellationToken ct, IDbTransaction? tx = null)
     {
-        await UpdateCostCacheRecursiveAsync(bomId, tenantId, new HashSet<string>(StringComparer.OrdinalIgnoreCase), ct);
+        await UpdateCostCacheRecursiveAsync(bomId, tenantId, new HashSet<string>(StringComparer.OrdinalIgnoreCase), ct, tx);
     }
 
-    private async Task UpdateCostCacheRecursiveAsync(string bomId, string tenantId, HashSet<string> visited, CancellationToken ct)
+    private async Task UpdateCostCacheRecursiveAsync(string bomId, string tenantId, HashSet<string> visited, CancellationToken ct, IDbTransaction? tx = null)
     {
         if (!visited.Add(bomId)) return; // 순환 안전망
 
@@ -1664,11 +1708,11 @@ public class BomService : IBomService
             LEFT JOIN items i ON i.item_id = bi.material_item_id AND i.tenant_id = bi.tenant_id
             WHERE bi.bom_id=@BomId AND bi.tenant_id=@TenantId
             """,
-            new { BomId = bomId, TenantId = tenantId }, cancellationToken: ct)).ConfigureAwait(false);
+            new { BomId = bomId, TenantId = tenantId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
 
         var productItemId = await _db.QueryFirstOrDefaultAsync<string>(new CommandDefinition(
             "SELECT product_item_id FROM bom_headers WHERE bom_id=@BomId AND tenant_id=@TenantId",
-            new { BomId = bomId, TenantId = tenantId }, cancellationToken: ct)).ConfigureAwait(false);
+            new { BomId = bomId, TenantId = tenantId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(productItemId)) return;
 
         await _db.ExecuteAsync(new CommandDefinition(
@@ -1680,7 +1724,7 @@ public class BomService : IBomService
             ON DUPLICATE KEY UPDATE
               calculated_cost=@Cost, is_dirty=0, last_calculated_at=NOW(6)
             """,
-            new { TenantId = tenantId, ProductItemId = productItemId, Cost = cost }, cancellationToken: ct)).ConfigureAwait(false);
+            new { TenantId = tenantId, ProductItemId = productItemId, Cost = cost }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
 
         // items 테이블 매입단가/원가/표준가 동기화 — 사장님 지시 핵심.
         await _db.ExecuteAsync(new CommandDefinition(
@@ -1694,7 +1738,7 @@ public class BomService : IBomService
              WHERE item_id   = @ProductItemId
                AND tenant_id = @TenantId
             """,
-            new { TenantId = tenantId, ProductItemId = productItemId, Cost = cost }, cancellationToken: ct)).ConfigureAwait(false);
+            new { TenantId = tenantId, ProductItemId = productItemId, Cost = cost }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
 
         // 체인 전파: 이 완제품을 자재로 쓰는 상위 BOM 모두 재계산.
         var parents = await _db.QueryAsync<string>(new CommandDefinition(
@@ -1703,12 +1747,13 @@ public class BomService : IBomService
               FROM bom_items bi
              WHERE bi.material_item_id = @ProductItemId
                AND bi.tenant_id        = @TenantId
+             ORDER BY bi.bom_id
             """,
-            new { ProductItemId = productItemId, TenantId = tenantId }, cancellationToken: ct)).ConfigureAwait(false);
+            new { ProductItemId = productItemId, TenantId = tenantId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
 
         foreach (var parentBomId in parents)
         {
-            await UpdateCostCacheRecursiveAsync(parentBomId, tenantId, visited, ct);
+            await UpdateCostCacheRecursiveAsync(parentBomId, tenantId, visited, ct, tx);
         }
     }
 
@@ -1787,10 +1832,8 @@ public class BomService : IBomService
              WHERE bi.bom_id     = @BomId
                AND bi.tenant_id  = @Tid
                AND IFNULL(i.auto_order_enabled, 0) = 1
-               AND (
-                     COALESCE(s.qty, 0) < CEIL(bi.qty * (1 + bi.loss_rate/100) * @ProduceQty)
-                  OR COALESCE(s.qty, 0) <= COALESCE(i.safety_stock, i.safe_stock, 0)
-                   )
+               -- 20270101 — 이번 생산에 모자란 자재만. 생산 창이 보여 준 것과 같아야, 사람이 못 본 자재까지 매입되지 않는다. 안전재고 이하는 부족 알림이 따로 알린다.
+               AND COALESCE(s.qty, 0) < CEIL(bi.qty * (1 + bi.loss_rate/100) * @ProduceQty)
             """;
 
         var rows = await _db.QueryAsync<DTOs.Sales.AutoOrderCandidateDto>(new CommandDefinition(

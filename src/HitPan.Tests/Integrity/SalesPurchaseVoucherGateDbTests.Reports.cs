@@ -210,6 +210,45 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         for (var i = 0; i < 9; i++) Assert.Equal(first, await ReadAsync());
     }
 
+    // ── 업체 이름은 우리 회사 업체에서만 ────────────────────────────
+
+    [Fact(DisplayName = "이미 저장돼 있던 잘못된 업체의 전표 — 매입매출장 · 대시보드 · 조립 자재의 공급처에 이름이 안 나오고 줄 수와 금액은 그대로")]
+    public async Task Books_UnlistedPartner_NoName()
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(Books_UnlistedPartner_NoName));
+        if (w is null) return;
+        var bad = await w.UnlistedPartnerAsync(OtherWh);
+        var item = await w.ItemAsync(stock: 100m);
+        foreach (var (partner, qty) in new[] { (w.Partner, 5m), (bad, 3m) })
+        {
+            var (d, _) = await w.SaleAtAsync(item, qty, DateTime.Today, confirm: true);
+            var (r, _) = await w.ReceiptAsync(item, qty, w.Main);
+            await w.Db.ExecuteAsync("""
+                UPDATE sales_deliveries SET partner_id = @partner WHERE delivery_id = @d;
+                UPDATE purchase_receipts SET partner_id = @partner, status = 'confirmed', receipt_date = @Today WHERE receipt_id = @r;
+                """, new { partner, d, r, DateTime.Today });
+        }
+        var bom = await w.Bom.CreateAsync(World.BomBody(await w.ItemAsync(), (item, 1m)), w.T);
+        await w.Db.ExecuteAsync("UPDATE items SET auto_order_partner_id = @bad WHERE item_id = @item", new { bad, item });
+
+        (string, decimal, string?)[] Expected(string sale, string buy) =>
+            [(sale, 330m, null), (sale, 550m, "시험 거래처"), (buy, 330m, null), (buy, 550m, "시험 거래처")];
+        static string? Name(string? name) => string.IsNullOrEmpty(name) ? null : name;
+        var wrong = new List<string>();
+        void Same<TValue>(string what, IEnumerable<TValue> want, IEnumerable<TValue> got)
+        {
+            var (a, b) = (string.Join(", ", want.OrderBy(x => $"{x}")), string.Join(", ", got.OrderBy(x => $"{x}")));
+            if (a != b) wrong.Add($"{what}: {b}");
+        }
+
+        Same("매입매출장", Expected("매출", "매입"), (await w.Finance.GetPurchaseSalesLedgerAsync(w.T, null, null)).Select(r => (r.DocType, decimal.Round(r.TotalAmount), Name(r.PartnerName))));
+        var board = await w.DashboardAsync();
+        Same("최근 거래", Expected("판매", "매입"), board.RecentTransactions.Select(r => (r.DocType, decimal.Round(r.Amount), Name(r.PartnerName))));
+        Same("상위 업체", new[] { (550m, "시험 거래처") }, board.TopPartners.Select(r => (decimal.Round(r.TotalAmount), r.PartnerName)));
+        Same("공급처", new[] { "없음" }, (await w.Bom.CheckAssembleAsync(bom, 1m, w.T)).Materials.Select(m => Name(m.AutoOrderPartnerName) ?? "없음"));
+        Assert.True(wrong.Count == 0, string.Join(" / ", wrong));
+    }
+
     // ── 결함 80 발주 ────────────────────────────────────────────────
 
     [Fact(DisplayName = "결함 80 발주예상량_저장한발주_뺌 — 모자란 7에서 저장한 발주 5를 빼 2, 다 시킨 상품은 안 나옴, 더 받은 발주는 0으로")]

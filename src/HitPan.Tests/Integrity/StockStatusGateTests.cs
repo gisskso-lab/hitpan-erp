@@ -229,6 +229,26 @@ public sealed class StockStatusGateTests(LegacyBalanceMatchDbFixture fx) : IClas
             Assert.DoesNotContain(await Get(s, view), r => r.ItemName == "남의상품");
         Assert.Equal("볼트", Assert.Single(await new StockStatusQuery(s.Db).GetAsync("current", s.T, "볼")).ItemName);
     }
+
+    [Fact(DisplayName = "88-14 지운 상품이 창고마다 +3 · -3이면 합이 0이어도 창고별 재고현황과 창고 분리에 보이고, 모두 0이면 안 보인다")]
+    public async Task DeletedItem_OffsettingWarehouses()
+    {
+        if (Skip("88-14")) return;
+        await using var s = await StockStatusSeed.OpenAsync(fx);
+        var (a, b) = (await s.WarehouseAsync("A창고"), await s.WarehouseAsync("B창고"));
+        var item = await s.ItemAsync("지운것", price: 100, active: false, deleted: true);
+        await s.MoveAsync(item, a, 3, "purchase_receipt", Today);
+        await s.MoveAsync(item, b, -3, "sales_delivery", Today);
+        var empty = await s.ItemAsync("다비운것", active: false, deleted: true);
+        await s.MoveAsync(empty, a, 2, "purchase_receipt", Today);
+        await s.MoveAsync(empty, a, -2, "sales_delivery", Today);
+
+        Assert.Equal([("A창고", "지운것", 3m), ("B창고", "지운것", -3m)], (await Get(s, "warehouse")).Select(r => (r.WarehouseName, r.ItemName, r.NowQty)));
+        Assert.Equal(("지운것", 0m), Assert.Single(await Get(s, "current"), r => r.IsDeleted) is var row ? (row.ItemName, row.NowQty) : default);
+        var split = await new StockService(null!, null!, s.Db, Moq.Mock.Of<HitPan.Application.Interfaces.IAuditService>()).GetWarehouseSplitAsync(s.T);
+        Assert.Equal([("A창고", 1, 3m), ("B창고", 1, -3m)], split.OrderBy(r => r.WhName).Select(r => (r.WhName, (int)r.ItemCount, r.TotalQty)));
+        Assert.Equal(0m, split.Sum(r => r.TotalQty));
+    }
 }
 
 /// <summary>결함 88 — 화면이 유형마다 제 칸을 보이는지. 화면이 쓰는 그 규칙을 불러서 본다(DB 없음).</summary>
