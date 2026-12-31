@@ -15,7 +15,7 @@ public interface IAbsenceService
 {
     /// <summary>휴직 목록. 관리자는 전원, 일반 직원은 본인 것만.</summary>
     Task<List<AbsenceDto>> GetListAsync(string tenantId, string? employeeId, string? status,
-        DateTime? from, DateTime? to, CancellationToken ct = default, string? viewerEmployeeId = null);
+        DateTime? from, DateTime? to, CancellationToken ct = default, string? viewerEmployeeId = null, string? viewerUserId = null);
 
     /// <summary>휴직 한 건.</summary>
     Task<AbsenceDto?> GetAsync(string tenantId, string absenceId, CancellationToken ct = default);
@@ -30,14 +30,16 @@ public interface IAbsenceService
         string absenceId, CancellationToken ct = default);
 
     /// <summary>승인. 사원 상태도 함께 '휴직' 으로 바꾼다.</summary>
-    Task ApproveAsync(string tenantId, string actorId, string absenceId, CancellationToken ct = default);
+    /// <param name="actorId">처리한 사원 번호. 사원과 이어지지 않은 계정이면 비운다.</param>
+    /// <param name="actorUserId">누른 계정 번호.</param>
+    Task ApproveAsync(string tenantId, string? actorId, string absenceId, CancellationToken ct = default, string? actorUserId = null);
 
     /// <summary>반려.</summary>
-    Task RejectAsync(string tenantId, string actorId, string absenceId, string? reason,
-        CancellationToken ct = default);
+    Task RejectAsync(string tenantId, string? actorId, string absenceId, string? reason,
+        CancellationToken ct = default, string? actorUserId = null);
 
     /// <summary>취소(신청 철회).</summary>
-    Task CancelAsync(string tenantId, string actorId, string absenceId, CancellationToken ct = default);
+    Task CancelAsync(string tenantId, string? actorId, string absenceId, CancellationToken ct = default, string? actorUserId = null);
 
     /// <summary>복직 처리. 실제 복직일을 사람이 넣는다. 사원 상태도 '재직' 으로 되돌린다.</summary>
     Task ReturnAsync(string tenantId, string actorId, ReturnFromAbsenceRequest request,

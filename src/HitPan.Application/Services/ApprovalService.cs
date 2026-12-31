@@ -357,111 +357,113 @@ public class ApprovalService : IApprovalService
                 throw new InvalidOperationException($"{no}번째 줄에 대신 결재할 사람은 있는데 기간이 없습니다. 위임시작일과 위임종료일을 넣어 주세요.");
         }
 
-        // P1-7 봉합(2026-06-20): 결재자 유효성 검증. 종전엔 존재하지 않거나 퇴직한 사원도
-        // 결재자/위임자로 설정 가능해, 결재 진행 시 "현재 결재자 없음"으로 막혔다. 저장 전에
-        // 모든 결재자·위임자 ID 가 활성 사원인지 확인한다.
-        var ids = request.Lines
-            .SelectMany(l => new[] { l.ApproverId, l.DelegateId })
-            .Where(id => !string.IsNullOrWhiteSpace(id))
-            .Select(id => id!)
-            .Distinct()
-            .ToList();
-
-        if (ids.Count > 0)
-        {
-            var validIds = (await _db.QueryAsync<string>(new CommandDefinition(
-                "SELECT employee_id FROM employees WHERE tenant_id = @TenantId AND is_active = 1 AND employee_id IN @Ids",
-                new { TenantId = tenantId, Ids = ids }, cancellationToken: ct))).ToHashSet();
-
-            var invalid = ids.Where(id => !validIds.Contains(id)).ToList();
-            if (invalid.Count > 0)
-            {
-                // 20261230 결함 19 — 이 글이 화면에 그대로 보인다. 사원 번호가 아니라 이름으로 알린다.
-                var gone = (await _db.QueryAsync<string>(new CommandDefinition(
-                    "SELECT emp_name FROM employees WHERE tenant_id = @TenantId AND employee_id IN @Ids ORDER BY emp_name",
-                    new { TenantId = tenantId, Ids = invalid }, cancellationToken: ct))).ToList();
-                if (gone.Count < invalid.Count) gone.Add($"사원 목록에 없는 사람 {invalid.Count - gone.Count}명");
-                throw new InvalidOperationException(
-                    $"퇴사했거나 사원 목록에 없는 사람은 결재자·위임자로 지정할 수 없습니다: {string.Join(", ", gone)}. 다른 분으로 바꾼 뒤 저장해 주세요.");
-            }
-
-            // ── 작20260822작1 G1-[B] 서버측 검사 ([3-V] 동시검증 적발) ──
-            //
-            // 🔴 화면만 거르면 그것은 규칙이 아니라 권유다.
-            //    화면은 결재자 후보를 "부모계정 + APPROVAL 권한자" 로 걸러 보여주지만,
-            //    이 엔드포인트는 종전에 **활성 사원인지만** 보고 권한은 안 봤다.
-            //    ⇒ 화면을 거치지 않는 저장(직접 호출·옛 화면·자동화)이면 권한 없는 사람이
-            //       그대로 결재선에 앉는다. 그러면 그 사람은 결재함에 못 들어가고
-            //       (RequirePermission("APPROVAL","view")) **그 문서가 영영 안 간다.**
-            //
-            // ⚠️ 이 자리는 tenant_admin(대표)만 부를 수 있다 — 권한 상승 구멍이 아니라
-            //    **대표가 자기 발등을 찍는 자리**다. 그래서 막는다.
-            //
-            // 🔴🔴 COALESCE 가 없으면 계정 없는 사원이 검사를 통째로 빠져나간다 (터널 실측 적발).
-            //    계정이 없으면 LEFT JOIN 이 실패해 u.is_parent 가 NULL 이 된다. 그러면
-            //      NOT (NULL = 1 OR NULL IS NOT NULL)  →  NOT (NULL)  →  NULL
-            //    이고, WHERE 는 NULL 을 TRUE 로 보지 않으므로 그 사람은 결과에 안 담긴다.
-            //    ⇒ "못 막는 사람" 목록에조차 안 잡혀서 저장이 그냥 통과했다.
-            //    ⇒ 제일 확실히 막아야 할 사람(로그인 자체가 안 되는 사람)이 제일 잘 빠져나갔다.
-            //    실측: 2026-08-23 터널 test1234 에서 계정 없는 사원을 결재선에 저장 → HTTP 200.
-            //    ⚠️ 시험DB 는 이 케이스를 안 만들어 놓쳤다 — 조회는 봤는데 저장을 안 봤다.
-            //
-            // 🔴 §7 "막지 말고 알린다" 와 어긋나지 않는다.
-            //    §7 이 지키는 것은 **이미 저장된 결재선**이다(갑자기 막으면 도는 결재가 선다).
-            //    여기는 **지금 새로 저장하는 순간**이라, 막아야 잘못된 결재선이 안 생긴다.
-            //    바로 위 퇴직자 검사도 똑같이 저장 시점에 막고 있다 — 같은 판단이다.
-            var cannotApprove = (await _db.QueryAsync<string>(new CommandDefinition(
-                """
-                SELECT e.employee_id
-                FROM employees e
-                LEFT JOIN users u
-                  ON u.user_id = e.user_id
-                 AND u.tenant_id = e.tenant_id
-                 AND u.is_deleted = 0
-                 AND u.is_active = 1
-                LEFT JOIN user_permissions p
-                  ON p.user_id = u.user_id
-                 AND p.tenant_id = u.tenant_id
-                 AND p.menu_code = 'APPROVAL'
-                 AND p.can_view = 1
-                WHERE e.tenant_id = @TenantId
-                  AND e.employee_id IN @Ids
-                  AND NOT (COALESCE(u.is_parent, 0) = 1 OR p.user_id IS NOT NULL)
-                """,
-                new { TenantId = tenantId, Ids = ids }, cancellationToken: ct))).ToList();
-
-            if (cannotApprove.Count > 0)
-            {
-                // 이름으로 알린다 — ID 를 보여주면 담당자가 누군지 모른다.
-                var names = (await _db.QueryAsync<string>(new CommandDefinition(
-                    "SELECT emp_name FROM employees WHERE tenant_id = @TenantId AND employee_id IN @Ids",
-                    new { TenantId = tenantId, Ids = cannotApprove }, cancellationToken: ct))).ToList();
-
-                throw new InvalidOperationException(
-                    $"결재 권한이 없는 사람은 결재자·위임자로 지정할 수 없습니다: {string.Join(", ", names)}. "
-                    + "권한설정에서 결재 권한을 먼저 주세요.");
-            }
-        }
-
-        // 봉합 (2026-06-23, 5차 전수조사 APPR-F2 P1, 사장님 결재 B안):
-        //   결재라인(approval_doc_lines)은 doc_type 단위 전역 설정인데, ProcessAsync 는 결재 권한을
-        //   이 전역 테이블에서 doc_type+seq_no 로 실시간 조회한다. 따라서 진행 중(pending) 결재가 있는
-        //   상태에서 라인을 다시 저장하면 ① 진행 중 문서의 결재자가 소급 변경(원 결재자 결재 불가)되거나
-        //   ② 라인 개수를 줄이면 current_seq 가 새 라인 범위를 벗어나 영구 결재 불가(헌법 #20 워크플로우 끊김)가 된다.
-        //   B안(즉시 안전 가드): 해당 doc_type 에 진행 중 결재가 1건이라도 있으면 라인 변경을 차단한다.
-        //   DDL 무변경. 근본 해결(문서 생성 시 결재라인 스냅샷 동결 = A안)은 출하 DDL 변경·ALTER 마이그 동반이라
-        //   헌법 #34에 따라 정식 로드맵으로 분리. (설계팀장 승인·검증팀장 PASS)
-        var pendingCount = await _db.ExecuteScalarAsync<int>(new CommandDefinition(
-            "SELECT COUNT(*) FROM approval_documents WHERE tenant_id = @TenantId AND doc_type = @DocType AND status = 'pending'",
-            new { TenantId = tenantId, DocType = request.DocType }, cancellationToken: ct));
-        if (pendingCount > 0)
-            throw new InvalidOperationException(
-                $"진행 중인 결재가 {pendingCount}건 있어 결재선을 변경할 수 없습니다. 모든 결재가 완료·반려된 뒤 변경하세요.");
-
         // 라인 비활성화 + 신규 추가를 한 트랜잭션으로 묶어, 중간 실패 시 기존 라인이 사라지지 않게 한다.
+        // 20261231 — 확인도 같은 거래에서 한다. 확인하고 저장하는 사이에 결재가 올라가거나 결재자가 퇴사하면 결재선과 어긋난다.
+        //   잠그는 차례는 퇴사와 같은 「사원 → 결재 문서 → 결재선」이다. 둘 다 나눠 잠금으로 읽어, 먼저 시작한 쪽이 끝날 때까지 기다린 뒤 그 결과를 본다.
         using var tx = _db.BeginTransaction();
         try
         {
+            // P1-7 봉합(2026-06-20): 결재자 유효성 검증. 종전엔 존재하지 않거나 퇴직한 사원도
+            // 결재자/위임자로 설정 가능해, 결재 진행 시 "현재 결재자 없음"으로 막혔다. 저장 전에
+            // 모든 결재자·위임자 ID 가 활성 사원인지 확인한다.
+            var ids = request.Lines
+                .SelectMany(l => new[] { l.ApproverId, l.DelegateId })
+                .Where(id => !string.IsNullOrWhiteSpace(id))
+                .Select(id => id!)
+                .Distinct()
+                .ToList();
+
+            if (ids.Count > 0)
+            {
+                var validIds = (await _db.QueryAsync<string>(new CommandDefinition(
+                    "SELECT employee_id FROM employees WHERE tenant_id = @TenantId AND is_active = 1 AND employee_id IN @Ids ORDER BY employee_id LOCK IN SHARE MODE",
+                    new { TenantId = tenantId, Ids = ids }, transaction: tx, cancellationToken: ct))).ToHashSet();
+
+                var invalid = ids.Where(id => !validIds.Contains(id)).ToList();
+                if (invalid.Count > 0)
+                {
+                    // 20261230 결함 19 — 이 글이 화면에 그대로 보인다. 사원 번호가 아니라 이름으로 알린다.
+                    var gone = (await _db.QueryAsync<string>(new CommandDefinition(
+                        "SELECT emp_name FROM employees WHERE tenant_id = @TenantId AND employee_id IN @Ids ORDER BY emp_name",
+                        new { TenantId = tenantId, Ids = invalid }, transaction: tx, cancellationToken: ct))).ToList();
+                    if (gone.Count < invalid.Count) gone.Add($"사원 목록에 없는 사람 {invalid.Count - gone.Count}명");
+                    throw new InvalidOperationException(
+                        $"퇴사했거나 사원 목록에 없는 사람은 결재자·위임자로 지정할 수 없습니다: {string.Join(", ", gone)}. 다른 분으로 바꾼 뒤 저장해 주세요.");
+                }
+
+                // ── 작20260822작1 G1-[B] 서버측 검사 ([3-V] 동시검증 적발) ──
+                //
+                // 🔴 화면만 거르면 그것은 규칙이 아니라 권유다.
+                //    화면은 결재자 후보를 "부모계정 + APPROVAL 권한자" 로 걸러 보여주지만,
+                //    이 엔드포인트는 종전에 **활성 사원인지만** 보고 권한은 안 봤다.
+                //    ⇒ 화면을 거치지 않는 저장(직접 호출·옛 화면·자동화)이면 권한 없는 사람이
+                //       그대로 결재선에 앉는다. 그러면 그 사람은 결재함에 못 들어가고
+                //       (RequirePermission("APPROVAL","view")) **그 문서가 영영 안 간다.**
+                //
+                // ⚠️ 이 자리는 tenant_admin(대표)만 부를 수 있다 — 권한 상승 구멍이 아니라
+                //    **대표가 자기 발등을 찍는 자리**다. 그래서 막는다.
+                //
+                // 🔴🔴 COALESCE 가 없으면 계정 없는 사원이 검사를 통째로 빠져나간다 (터널 실측 적발).
+                //    계정이 없으면 LEFT JOIN 이 실패해 u.is_parent 가 NULL 이 된다. 그러면
+                //      NOT (NULL = 1 OR NULL IS NOT NULL)  →  NOT (NULL)  →  NULL
+                //    이고, WHERE 는 NULL 을 TRUE 로 보지 않으므로 그 사람은 결과에 안 담긴다.
+                //    ⇒ "못 막는 사람" 목록에조차 안 잡혀서 저장이 그냥 통과했다.
+                //    ⇒ 제일 확실히 막아야 할 사람(로그인 자체가 안 되는 사람)이 제일 잘 빠져나갔다.
+                //    실측: 2026-08-23 터널 test1234 에서 계정 없는 사원을 결재선에 저장 → HTTP 200.
+                //    ⚠️ 시험DB 는 이 케이스를 안 만들어 놓쳤다 — 조회는 봤는데 저장을 안 봤다.
+                //
+                // 🔴 §7 "막지 말고 알린다" 와 어긋나지 않는다.
+                //    §7 이 지키는 것은 **이미 저장된 결재선**이다(갑자기 막으면 도는 결재가 선다).
+                //    여기는 **지금 새로 저장하는 순간**이라, 막아야 잘못된 결재선이 안 생긴다.
+                //    바로 위 퇴직자 검사도 똑같이 저장 시점에 막고 있다 — 같은 판단이다.
+                var cannotApprove = (await _db.QueryAsync<string>(new CommandDefinition(
+                    """
+                    SELECT e.employee_id
+                    FROM employees e
+                    LEFT JOIN users u
+                      ON u.user_id = e.user_id
+                     AND u.tenant_id = e.tenant_id
+                     AND u.is_deleted = 0
+                     AND u.is_active = 1
+                    LEFT JOIN user_permissions p
+                      ON p.user_id = u.user_id
+                     AND p.tenant_id = u.tenant_id
+                     AND p.menu_code = 'APPROVAL'
+                     AND p.can_view = 1
+                    WHERE e.tenant_id = @TenantId
+                      AND e.employee_id IN @Ids
+                      AND NOT (COALESCE(u.is_parent, 0) = 1 OR p.user_id IS NOT NULL)
+                    """,
+                    new { TenantId = tenantId, Ids = ids }, transaction: tx, cancellationToken: ct))).ToList();
+
+                if (cannotApprove.Count > 0)
+                {
+                    // 이름으로 알린다 — ID 를 보여주면 담당자가 누군지 모른다.
+                    var names = (await _db.QueryAsync<string>(new CommandDefinition(
+                        "SELECT emp_name FROM employees WHERE tenant_id = @TenantId AND employee_id IN @Ids",
+                        new { TenantId = tenantId, Ids = cannotApprove }, transaction: tx, cancellationToken: ct))).ToList();
+
+                    throw new InvalidOperationException(
+                        $"결재 권한이 없는 사람은 결재자·위임자로 지정할 수 없습니다: {string.Join(", ", names)}. "
+                        + "권한설정에서 결재 권한을 먼저 주세요.");
+                }
+            }
+
+            // 봉합 (2026-06-23, 5차 전수조사 APPR-F2 P1, 사장님 결재 B안):
+            //   결재라인(approval_doc_lines)은 doc_type 단위 전역 설정인데, ProcessAsync 는 결재 권한을
+            //   이 전역 테이블에서 doc_type+seq_no 로 실시간 조회한다. 따라서 진행 중(pending) 결재가 있는
+            //   상태에서 라인을 다시 저장하면 ① 진행 중 문서의 결재자가 소급 변경(원 결재자 결재 불가)되거나
+            //   ② 라인 개수를 줄이면 current_seq 가 새 라인 범위를 벗어나 영구 결재 불가(헌법 #20 워크플로우 끊김)가 된다.
+            //   B안(즉시 안전 가드): 해당 doc_type 에 진행 중 결재가 1건이라도 있으면 라인 변경을 차단한다.
+            //   DDL 무변경. 근본 해결(문서 생성 시 결재라인 스냅샷 동결 = A안)은 출하 DDL 변경·ALTER 마이그 동반이라
+            //   헌법 #34에 따라 정식 로드맵으로 분리. (설계팀장 승인·검증팀장 PASS)
+            var pendingCount = await _db.ExecuteScalarAsync<int>(new CommandDefinition(
+                "SELECT COUNT(*) FROM approval_documents WHERE tenant_id = @TenantId AND doc_type = @DocType AND status = 'pending' LOCK IN SHARE MODE",
+                new { TenantId = tenantId, DocType = request.DocType }, transaction: tx, cancellationToken: ct));
+            if (pendingCount > 0)
+                throw new InvalidOperationException(
+                    $"진행 중인 결재가 {pendingCount}건 있어 결재선을 변경할 수 없습니다. 모든 결재가 완료·반려된 뒤 변경하세요.");
+
             await _db.ExecuteAsync(new CommandDefinition(
                 "UPDATE approval_doc_lines SET is_active = 0 WHERE tenant_id = @TenantId AND doc_type = @DocType",
                 new { TenantId = tenantId, DocType = request.DocType }, transaction: tx, cancellationToken: ct));
@@ -589,6 +591,11 @@ public class ApprovalService : IApprovalService
             //
             // ⚠️ 트랜잭션(tx)은 **그대로 둔다.** 문서 INSERT 하나만 커밋되는 형태라 동작은 같고,
             //    2026-06-23 APPR-F1 봉합이 만든 원자성 구조를 되돌리지 않는다(헌법 #1).
+
+            // 20261231 — 결재 단계 수는 문서를 적은 뒤에 다시 센다. 업무 화면에서 올릴 때와 같은 함수다. 앞에서 센 뒤 결재선이 바뀌었을 수 있다.
+            if (await ApprovalLinkHelper.CountStepsAsync(_db, tx, tenantId, request.DocType, request.RefId, ct) == 0)
+                throw new InvalidOperationException("결재 라인이 설정되지 않았습니다. 결재 설정에서 라인을 먼저 구성해주세요.");
+
             tx.Commit();
         }
         catch

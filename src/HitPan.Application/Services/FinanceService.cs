@@ -649,7 +649,7 @@ public class FinanceService : IFinanceService
 
     // 헌법 #19·#25 정합 — limit 기본 500으로 제한 (5/26 진범 #4·#7: 27,640건 폭탄 봉합)
     public async Task<List<ExpenseDto>> GetExpensesAsync(string tenantId, DateTime? from, DateTime? to, int limit, CancellationToken ct = default,
-        string? viewerEmployeeId = null)
+        string? viewerEmployeeId = null, string? viewerUserId = null)
     {
         await EnsureOpenAsync(ct);
 
@@ -701,7 +701,7 @@ public class FinanceService : IFinanceService
 
         var rows = (await _db.QueryAsync<ExpenseDto>(new CommandDefinition(
             sql, new { TenantId = tenantId, From = from, To = to, Limit = limit, Viewer = viewerEmployeeId ?? string.Empty }, cancellationToken: ct))).ToList();
-        await ApprovalLinkHelper.MarkCanProcessAsync(_db, tenantId, viewerEmployeeId, rows, ct);
+        await ApprovalLinkHelper.MarkCanProcessAsync(_db, tenantId, viewerEmployeeId, rows, ct, viewerUserId);
         return rows;
     }
 
@@ -763,7 +763,7 @@ public class FinanceService : IFinanceService
     /// <param name="actorName">처리한 사람 이름</param>
     /// <param name="reason">반려 사유</param>
     public async Task ApproveExpenseAsync(string expenseId, string tenantId, string action, CancellationToken ct = default,
-        string? actorEmployeeId = null, string? actorName = null, string? reason = null)
+        string? actorEmployeeId = null, string? actorName = null, string? reason = null, string? actorUserId = null)
     {
         if (action is not ("approved" or "rejected"))
             throw new InvalidOperationException("승인 또는 반려만 할 수 있습니다.");
@@ -778,10 +778,10 @@ public class FinanceService : IFinanceService
         {
             // 경비 결재 순서 — 결재가 진행 중이면 대표만 여기서 처리한다. 다른 분은 결재관리에서 결재선대로 한다.
             //   결재 문서를 잠그고 본 뒤에 닫는다. 승인 · 반려 모두 같다. 결재 문서가 없으면 앞과 같다.
-            await ApprovalLinkHelper.EnsureLineOrderAsync(_db, tx, tenantId, "expense", expenseId, actorEmployeeId, ct);
+            await ApprovalLinkHelper.EnsureLineOrderAsync(_db, tx, tenantId, "expense", expenseId, actorEmployeeId, ct, actorUserId);
 
             await ApprovalLinkHelper.CloseLinkedAsync(_db, tx, tenantId, "expense", expenseId, action,
-                actorEmployeeId, actorName, reason, includeApproved: false, ct);
+                actorEmployeeId, actorName, reason, includeApproved: false, ct, actorUserId);
 
             // 20261229 결함 60 — 지출한 달이 마감됐으면 승인을 막는다. 반려는 안 막는다.
             if (approve)

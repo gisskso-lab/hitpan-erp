@@ -39,13 +39,22 @@ public static class ApprovalLinkHelper
     /// <returns>닫았으면 true. 결재 문서가 없거나 이미 닫혀 있으면 false(문제가 아니다).</returns>
     /// <remarks>
     /// 승인 · 반려는 결재 이력에 한 줄을 남긴다. 취소는 결재 행위가 아니라서 이력 대신 문서 메모에 덧붙인다.
+    /// 사원과 이어지지 않은 계정이 누르면 사원 칸은 비우고 이력에는 계정 이름을 적는다. 누른 계정은 감사 기록에 남긴다. 결재 문서가 없어도 남긴다(20261231).
     /// </remarks>
+    /// <param name="actorUserId">누른 계정 번호. 사원 번호가 비었을 때만 쓴다.</param>
     public static async Task<bool> CloseLinkedAsync(
         IDbConnection db, IDbTransaction tx, string tenantId, string docType, string refId, string toStatus,
-        string? actorEmployeeId, string? actorName, string? comment, bool includeApproved, CancellationToken ct)
+        string? actorEmployeeId, string? actorName, string? comment, bool includeApproved, CancellationToken ct, string? actorUserId = null)
     {
         if (toStatus is not ("approved" or "rejected" or "cancelled"))
             throw new ArgumentOutOfRangeException(nameof(toStatus), toStatus, "결재를 닫을 수 없는 상태입니다.");
+
+        var accountOnly = string.IsNullOrWhiteSpace(actorEmployeeId) && !string.IsNullOrWhiteSpace(actorUserId);
+        if (accountOnly)
+        {
+            actorEmployeeId = null;
+            await AccountTrail.WriteAsync(db, tx, tenantId, actorUserId, toStatus, docType, refId, "사원과 이어지지 않은 계정이 업무 화면에서 처리", ct).ConfigureAwait(false);
+        }
 
         var note = string.IsNullOrWhiteSpace(comment) ? FromScreen : $"{FromScreen} — {comment.Trim()}";
         if (note.Length > 500) note = note[..500];
@@ -75,6 +84,12 @@ public static class ApprovalLinkHelper
             actorName = await db.QueryFirstOrDefaultAsync<string?>(new CommandDefinition(
                 "SELECT emp_name FROM employees WHERE tenant_id = @TenantId AND employee_id = @Actor",
                 new { TenantId = tenantId, Actor = actorEmployeeId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+        }
+        if (string.IsNullOrWhiteSpace(actorName) && accountOnly)
+        {
+            actorName = await db.QueryFirstOrDefaultAsync<string?>(new CommandDefinition(
+                "SELECT user_name FROM users WHERE tenant_id = @TenantId AND user_id = @UserId",
+                new { TenantId = tenantId, UserId = actorUserId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
         }
         if (string.IsNullOrWhiteSpace(actorName)) actorName = "업무 화면";
         if (actorName.Length > 50) actorName = actorName[..50];
@@ -170,11 +185,13 @@ public static class ApprovalLinkHelper
     /// 결재 문서를 잠그고 본다. 결재 문서와 업무 문서를 바꾸는 바로 그 거래 안에서, 맨 먼저 부른다. 승인 · 반려 모두 같다.
     /// 결재 문서가 없거나 이미 닫혔으면 지나간다.
     /// </remarks>
+    /// <param name="actorUserId">누른 계정 번호. 사원과 이어지지 않은 대표를 알아보는 데 쓴다.</param>
     public static async Task EnsureLineOrderAsync(
-        IDbConnection db, IDbTransaction tx, string tenantId, string docType, string refId, string? actorEmployeeId, CancellationToken ct)
+        IDbConnection db, IDbTransaction tx, string tenantId, string docType, string refId, string? actorEmployeeId, CancellationToken ct,
+        string? actorUserId = null)
     {
         if (await GetStateAsync(db, tx, tenantId, docType, refId, ct).ConfigureAwait(false) != ApprovalLinkState.Pending) return;
-        if (await CanProcessInApprovalAsync(db, tx, tenantId, actorEmployeeId, ct).ConfigureAwait(false)) return;
+        if (await ExpenseApproverGuard.IsOwnerAsync(db, tx, tenantId, actorEmployeeId, actorUserId, ct).ConfigureAwait(false)) return;
         throw new InvalidOperationException(InApprovalMessage(docType));
     }
 
@@ -202,18 +219,13 @@ public static class ApprovalLinkHelper
 
     /// <summary>목록의 결재 중인 줄에, 보는 사람이 그 화면에서 처리할 수 있는지를 적는다. 막는 판정과 같은 함수를 쓴다.</summary>
     internal static async Task MarkCanProcessAsync(
-        IDbConnection db, string tenantId, string? viewerEmployeeId, IEnumerable<IApprovalRow> rows, CancellationToken ct)
+        IDbConnection db, string tenantId, string? viewerEmployeeId, IEnumerable<IApprovalRow> rows, CancellationToken ct, string? viewerUserId = null)
     {
         var waiting = rows.Where(r => r.InApproval).ToList();
         if (waiting.Count == 0) return;
-        var can = await CanProcessInApprovalAsync(db, null, tenantId, viewerEmployeeId, ct).ConfigureAwait(false);
+        var can = await ExpenseApproverGuard.IsOwnerAsync(db, null, tenantId, viewerEmployeeId, viewerUserId, ct).ConfigureAwait(false);
         foreach (var row in waiting) row.CanProcess = can;
     }
-
-    private static async Task<bool> CanProcessInApprovalAsync(
-        IDbConnection db, IDbTransaction? tx, string tenantId, string? employeeId, CancellationToken ct)
-        => !string.IsNullOrWhiteSpace(employeeId)
-           && await ExpenseApproverGuard.IsOwnerEmployeeAsync(db, tx, tenantId, employeeId, ct).ConfigureAwait(false);
 
     /// <summary>
     /// 결재관리에서 처리했는데 업무 문서가 이미 처리돼 있을 때 부른다. 결과가 같으면 통과하고, 다르면 예외로 전체를 되돌린다.

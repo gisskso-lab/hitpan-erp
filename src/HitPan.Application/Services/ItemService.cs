@@ -491,6 +491,19 @@ public sealed class ItemService : IItemService
             throw new InvalidOperationException("할인율은 0~100% 범위여야 합니다.");
         }
 
+        // 20261231 — 첫 쓰기 전에 이 회사의 상품 · 업체인지 본다.
+        if (string.IsNullOrWhiteSpace(itemId)) throw new InvalidOperationException(ItemTenantGuard.NotThisTenantItemMessage);
+        await ItemTenantGuard.EnsureItemsBelongToTenantAsync(_db, tenantId, [itemId], null, ct).ConfigureAwait(false);
+        await PartnerTenantGuard.EnsurePartnerBelongsToTenantAsync(_db, tenantId, dto.PartnerId, null, ct).ConfigureAwait(false);
+        if (!string.IsNullOrWhiteSpace(dto.PriceId))
+        {
+            // 줄 번호를 받아 고칠 때 — 이 회사의 그 상품 줄이 아니면 고치지 않는다. 새 번호면 앞과 같이 새 줄이 된다.
+            var others = await _db.ExecuteScalarAsync<int>(new CommandDefinition(
+                "SELECT COUNT(*) FROM item_special_prices WHERE price_id = @Id AND tenant_id <> @TenantId",
+                new { Id = priceId, TenantId = tenantId }, cancellationToken: ct)).ConfigureAwait(false);
+            if (others > 0) throw new InvalidOperationException("특별단가 행을 찾을 수 없습니다.");
+        }
+
         await _db.ExecuteAsync(new CommandDefinition(
             """
             INSERT INTO item_special_prices (

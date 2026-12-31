@@ -82,7 +82,7 @@ public sealed class ApprovalResultMessageTests
     public async Task ClosingSaved_LookupFails_StillOk(bool timeout)
     {
         var closing = new Mock<IAttendanceClosingService>();
-        closing.Setup(c => c.DecideAsync("T", It.IsAny<DecideAttendanceClosingRequest>(), "BOSS", It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync("마감했습니다.");
+        closing.Setup(c => c.DecideAsync("T", It.IsAny<DecideAttendanceClosingRequest>(), "BOSS", It.IsAny<string?>(), It.IsAny<CancellationToken>(), It.IsAny<string?>())).ReturnsAsync("마감했습니다.");
         closing.Setup(c => c.FindIdAsync("T", "202611", It.IsAny<CancellationToken>())).ThrowsAsync(timeout ? new TimeoutException("끊김") : new InvalidOperationException("연결이 닫혔습니다"));
         var http = new DefaultHttpContext();
         (http.Items["TenantId"], http.Items["EmployeeId"], http.Items["UserName"]) = ("T", "BOSS", "대표");
@@ -95,7 +95,7 @@ public sealed class ApprovalResultMessageTests
             It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
 
         // 저장하지 못한 것은 앞과 같이 까닭을 돌려준다.
-        closing.Setup(c => c.DecideAsync("T", It.IsAny<DecideAttendanceClosingRequest>(), "BOSS", It.IsAny<string?>(), It.IsAny<CancellationToken>())).ThrowsAsync(new InvalidOperationException("이미 처리된 근태 마감입니다."));
+        closing.Setup(c => c.DecideAsync("T", It.IsAny<DecideAttendanceClosingRequest>(), "BOSS", It.IsAny<string?>(), It.IsAny<CancellationToken>(), It.IsAny<string?>())).ThrowsAsync(new InvalidOperationException("이미 처리된 근태 마감입니다."));
         Assert.IsType<BadRequestObjectResult>(await sut.DecideAttendanceClosing(new DecideAttendanceClosingRequest { Month = "202611", Action = "approved" }, closing.Object, Silent(), default));
     }
 

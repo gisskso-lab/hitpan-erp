@@ -15,8 +15,10 @@ public interface IHrService
     // 🔴 대리 근태 — 계정 없는 직원분. 작(2026-08-21) 작10 A.
     //    권한 HR_PROXY(5축 밖 별도 항목·기본 OFF)로만 통제된다.
     //    🚨 구현체는 대상 사원의 테넌트 소속을 반드시 검증한다(헌법 #2).
-    Task<string> CheckInProxyAsync(string tenantId, string targetEmployeeId, string actorEmployeeId, CheckInOutRequest req, CancellationToken ct = default);
-    Task CheckOutProxyAsync(string tenantId, string targetEmployeeId, string actorEmployeeId, CancellationToken ct = default);
+    /// <param name="actorEmployeeId">누른 사원 번호. 비면 대표 계정이어야 한다. 아니면 <see cref="UnauthorizedAccessException"/>.</param>
+    /// <param name="actorUserId">누른 계정 번호. 감사 기록에 남는다.</param>
+    Task<string> CheckInProxyAsync(string tenantId, string targetEmployeeId, string? actorEmployeeId, CheckInOutRequest req, CancellationToken ct = default, string? actorUserId = null);
+    Task CheckOutProxyAsync(string tenantId, string targetEmployeeId, string? actorEmployeeId, CancellationToken ct = default, string? actorUserId = null);
     /// <summary>20261229 결함 13 — 대신 넣을 수 있는 재직자 명단(이름과 부서만). 구현 1 = HrService(#12).</summary>
     Task<List<AttendanceProxyCandidateDto>> GetProxyCandidatesAsync(string tenantId, CancellationToken ct = default);
 
@@ -30,10 +32,10 @@ public interface IHrService
 
     // 초과근무
     Task<List<OvertimeDto>> GetOvertimeAsync(string tenantId, DateTime? from, DateTime? to,
-        bool seesAll, string? viewerEmployeeId, CancellationToken ct = default);
+        bool seesAll, string? viewerEmployeeId, CancellationToken ct = default, string? viewerUserId = null);
     Task<string> CreateOvertimeAsync(CreateOvertimeRequest req, string tenantId, string employeeId, CancellationToken ct = default);
     Task<bool> ApproveOvertimeAsync(string overtimeId, string tenantId, string action, CancellationToken ct = default,
-        string? actorEmployeeId = null, string? actorName = null);
+        string? actorEmployeeId = null, string? actorName = null, string? actorUserId = null);
 
     // HR 경비신청
     Task<List<HrExpenseRequestDto>> GetHrExpensesAsync(string tenantId, string? employeeId, CancellationToken ct = default);

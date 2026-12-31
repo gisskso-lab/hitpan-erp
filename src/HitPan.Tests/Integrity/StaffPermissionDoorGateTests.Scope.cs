@@ -170,7 +170,7 @@ public sealed partial class StaffPermissionDoorGateTests
     public async Task 연차_목록_범위(string user, string? claim, string? passed, bool seesAll, string? viewer)
     {
         var leave = new Mock<ILeaveRequestService>(MockBehavior.Strict);
-        leave.Setup(s => s.GetListAsync(Tenant, passed, seesAll, viewer, It.IsAny<CancellationToken>())).ReturnsAsync(new List<LeaveRequestListDto>());
+        leave.Setup(s => s.GetListAsync(Tenant, passed, seesAll, viewer, It.IsAny<CancellationToken>(), It.IsAny<string?>())).ReturnsAsync(new List<LeaveRequestListDto>());
         var sut = new LeaveRequestController(leave.Object, (user == "throw" ? ThrowingPermission() : PermissionTable()).Object,
             NullLogger<LeaveRequestController>.Instance) { ControllerContext = ScopeCtx(user, claim) };
 

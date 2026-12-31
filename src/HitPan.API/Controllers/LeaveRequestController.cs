@@ -41,7 +41,7 @@ public sealed class LeaveRequestController : ControllerBase
         // 20261229 DC-773 결함 2 — 권한 확인
         var scope = await StaffScope.ResolveAsync(HttpContext, _permission, "HR", _logger, ct).ConfigureAwait(false);
         var list = await _leaveRequestService.GetListAsync(
-            tenantId, scope.SeesAll ? employeeId : null, scope.SeesAll, scope.EmployeeId, ct).ConfigureAwait(false);
+            tenantId, scope.SeesAll ? employeeId : null, scope.SeesAll, scope.EmployeeId, ct, UserId()).ConfigureAwait(false);
         return Ok(list);
     }
 
@@ -120,12 +120,12 @@ public sealed class LeaveRequestController : ControllerBase
         }
 
         // P1-3 봉합: 실제 승인자를 로그인 정보에서 얻어 기록한다.
-        //   20261229 결함 21 — 결재관리와 같은 사원 번호로 적는다. 사원에 안 이어진 계정이면 계정 번호를 적는다.
+        //   20261229 결함 21 — 결재관리와 같은 사원 번호로 적는다. 20261231 — 사원에 안 이어진 계정이면 비우고, 계정 번호는 따로 넘긴다.
         var approverId = ActorId();
         request.RequestId = id;
         request.Approved = true;
         // LV-01 봉합(2026-06-20): 처리 대상이 없으면(미존재/이미 처리) 무음 Ok 대신 409로 정직하게 알린다.
-        var done = await _leaveRequestService.ApproveAsync(tenantId, approverId, request, ct).ConfigureAwait(false);
+        var done = await _leaveRequestService.ApproveAsync(tenantId, approverId, request, ct, UserId()).ConfigureAwait(false);
         if (!done)
         {
             return Conflict(new { error = "이미 처리되었거나 존재하지 않는 연차 신청입니다." });
@@ -150,7 +150,7 @@ public sealed class LeaveRequestController : ControllerBase
         request.RequestId = id;
         request.Approved = false;
         // LV-01 봉합(2026-06-20): 처리 대상이 없으면 409로 정직하게 알린다.
-        var done = await _leaveRequestService.RejectAsync(tenantId, approverId, request, ct).ConfigureAwait(false);
+        var done = await _leaveRequestService.RejectAsync(tenantId, approverId, request, ct, UserId()).ConfigureAwait(false);
         if (!done)
         {
             return Conflict(new { error = "이미 처리되었거나 존재하지 않는 연차 신청입니다." });
@@ -159,10 +159,13 @@ public sealed class LeaveRequestController : ControllerBase
         return Ok();
     }
 
-    /// <summary>처리한 사람의 사원 번호. 사원에 안 이어진 계정이면 계정 번호.</summary>
-    private string ActorId()
+    /// <summary>처리한 사람의 사원 번호. 사원에 안 이어진 계정이면 비운다.</summary>
+    private string? ActorId()
     {
         var employeeId = HttpContext.Items["EmployeeId"]?.ToString();
-        return string.IsNullOrEmpty(employeeId) ? HttpContext.Items["UserId"]?.ToString() ?? string.Empty : employeeId;
+        return string.IsNullOrEmpty(employeeId) ? null : employeeId;
     }
+
+    /// <summary>누른 계정 번호(로그인 정보).</summary>
+    private string? UserId() => HttpContext.Items["UserId"]?.ToString();
 }
