@@ -326,4 +326,14 @@ public sealed class WarehouseManageScreenTests
             .Where(f => File.ReadAllText(f).Contains("includeDeletedStocked", StringComparison.Ordinal)).Select(Path.GetFileName);
         Assert.Equal(new[] { "StockAdjustPage.razor" }, users);
     }
+
+    [Fact(DisplayName = "91-12 재고 실사의 창고 칸 — 지웠지만 재고가 남은 창고도 「(삭제된 창고)」를 붙여 나온다")]
+    public void AdjustScreen_PicksDeletedWarehouse()
+    {
+        var page = StockTransferScreenTests.Web("Pages", "Stock", "StockAdjustPage.razor");
+        Assert.Contains("GetFromJsonAsync<List<TransferWarehouse>>(\"api/warehouses?includeStocked=true\")", page);
+        Assert.Contains("<MudSelectItem Value=\"@wh.Code\">@wh.FromLabel</MudSelectItem>", page);
+        Assert.DoesNotContain("WarehouseOption", page);
+        Assert.Equal("묶임 (삭제된 창고)", new TransferWarehouse { Name = "묶임", IsActive = false }.FromLabel);
+    }
 }

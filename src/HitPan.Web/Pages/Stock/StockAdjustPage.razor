@@ -31,9 +31,10 @@
         </MudItem>
         <MudItem xs="12" sm="2">
             <MudSelect T="string" @bind-Value="_selectedWarehouse" Label="창고" Variant="Variant.Outlined" Margin="Margin.Dense">
+                @* 지웠지만 재고가 남은 창고도 고른다. 거기 남은 지운 상품은 여기서만 0으로 맞출 수 있다. *@
                 @foreach (var wh in _warehouses)
                 {
-                    <MudSelectItem Value="@wh.Code">@wh.Name</MudSelectItem>
+                    <MudSelectItem Value="@wh.Code">@wh.FromLabel</MudSelectItem>
                 }
             </MudSelect>
         </MudItem>
@@ -121,7 +122,7 @@
     private DateTime? _to = DateTime.Today;
 
     // --- 데이터 ---
-    private List<WarehouseOption> _warehouses = new();
+    private List<TransferWarehouse> _warehouses = new();
     private List<StockAdjustRow> _history = new();
     private List<ItemListModel>? _itemCache;
     private HashSet<string> _sameNames = new();
@@ -141,7 +142,7 @@
     {
         try
         {
-            _warehouses = await Http.GetFromJsonAsync<List<WarehouseOption>>("api/warehouses") ?? new();
+            _warehouses = await Http.GetFromJsonAsync<List<TransferWarehouse>>("api/warehouses?includeStocked=true") ?? new();
         }
         catch (Exception _hp15Ex)
         {
@@ -194,7 +195,7 @@
         //   AdjustStock 이 item_id='' AND warehouse_id='' 로 현재고 0 산출 → 빈 item_id 로 stock_ledger 오염
         //   + item_stock 0행 UPDATE("조정했는데 재고 그대로", 헌법 #20). 자매 화면 StockTransferPage(커밋
         //   4c4f8fc) 정정 패턴 그대로: autocomplete 품목명을 ItemId 로 해석하고, 창고는 _selectedWarehouse 가
-        //   이미 warehouseId(WarehouseOption.Code = JSON warehouseId) 이므로 WarehouseId 로 직접 전송한다.
+        //   이미 warehouseId(TransferWarehouse.Code = JSON warehouseId) 이므로 WarehouseId 로 직접 전송한다.
         //   12-31 — 이제 상품을 바로 고르므로 이름으로 다시 찾지 않는다.
         _isProcessing = true;
         try
@@ -214,6 +215,8 @@
                 _itemCache = null; // 0으로 맞춘 삭제된 상품은 품목 칸에서 빠진다
                 _actualQty = 0;
                 _reason = "";
+                await LoadWarehousesAsync(); // 0으로 맞춰 재고가 없어진 삭제된 창고는 창고 칸에서 빠진다
+                if (_warehouses.All(w => w.Code != _selectedWarehouse)) _selectedWarehouse = "";
                 await LoadHistoryAsync();
             }
             else
@@ -257,15 +260,5 @@
             _isLoading = false;
             StateHasChanged();
         }
-    }
-
-    // --- 내부 모델 ---
-    private class WarehouseOption
-    {
-        [System.Text.Json.Serialization.JsonPropertyName("warehouseId")]
-        public string Code { get; set; } = "";
-
-        [System.Text.Json.Serialization.JsonPropertyName("whName")]
-        public string Name { get; set; } = "";
     }
 }
