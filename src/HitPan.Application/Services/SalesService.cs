@@ -2430,7 +2430,7 @@ public class SalesService : ISalesService
                     results.Add(new AutoOrderResultDto
                     {
                         Success = false, PartnerId = partnerId, PartnerName = lines[0].PartnerName, ItemIds = { itemId },
-                        Reason = $"「{item.Name}」은(는) 이미 자동발주한 발주서({item.OpenPoNo})가 있습니다. 발주 목록에서 매입처리해 주세요."
+                        Reason = $"「{item.Name}」은(는) 이미 자동발주한 발주서({item.OpenPoNo})가 있습니다. 물건이 들어오면 발주 목록에서 [매입으로 전환]한 뒤 매입을 확정해 주세요. 더 들어올 것이 없으면 「매입 처리」에서 바로 매입해 주세요."
                     });
                 }
                 var fresh = lines.Where(x => known[x.ItemId.Trim()].OpenPoNo is null).ToList();

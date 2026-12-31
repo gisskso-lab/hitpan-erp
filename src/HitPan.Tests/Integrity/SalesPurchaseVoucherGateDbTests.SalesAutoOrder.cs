@@ -215,7 +215,7 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         Assert.Equal((1, 0, 0m), await w.OrderedAsync(boltShop));
         Assert.Equal((1, 1, 11_000m), await w.OrderedAsync(plateShop));
         var refused = Assert.Single(again, r => !r.Success);
-        Assert.Equal($"「시험 품목」은(는) 이미 자동발주한 발주서({first.PoNo})가 있습니다. 발주 목록에서 매입처리해 주세요.", refused.Reason);
+        Assert.Equal($"「시험 품목」은(는) 이미 자동발주한 발주서({first.PoNo})가 있습니다. 물건이 들어오면 발주 목록에서 [매입으로 전환]한 뒤 매입을 확정해 주세요. 더 들어올 것이 없으면 「매입 처리」에서 바로 매입해 주세요.", refused.Reason);
         Assert.Equal((null, bolt), (refused.PoNo, Assert.Single(refused.ItemIds)));
         // 번호 칸이 차면 화면이 「발주서를 만들었습니다」로 읽는다. 화면이 실제로 띄울 글까지 본다.
         var web = new JsonSerializerOptions(JsonSerializerDefaults.Web);
