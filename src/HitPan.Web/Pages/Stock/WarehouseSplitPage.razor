@@ -22,25 +22,25 @@
     <MudItem xs="12" sm="3">
         <MudPaper Class="pa-3 text-center" Elevation="0" Style="border:0.5px solid var(--mud-palette-lines-default);border-radius:12px">
             <MudText Typo="Typo.caption" Style="color:#6B7280">자사창고 수</MudText>
-            <MudText Typo="Typo.h5" Style="color:#0F6E56;font-weight:700">@_kpi.OwnCount.ToString("N0")</MudText>
+            <MudText Typo="Typo.h5" Style="color:#0F6E56;font-weight:700">@(_denied || _failed ? "-" : _kpi.OwnCount.ToString("N0"))</MudText>
         </MudPaper>
     </MudItem>
     <MudItem xs="12" sm="3">
         <MudPaper Class="pa-3 text-center" Elevation="0" Style="border:0.5px solid var(--mud-palette-lines-default);border-radius:12px">
             <MudText Typo="Typo.caption" Style="color:#6B7280">위탁창고 수</MudText>
-            <MudText Typo="Typo.h5" Style="color:#2563EB;font-weight:700">@_kpi.ConsignCount.ToString("N0")</MudText>
+            <MudText Typo="Typo.h5" Style="color:#2563EB;font-weight:700">@(_denied || _failed ? "-" : _kpi.ConsignCount.ToString("N0"))</MudText>
         </MudPaper>
     </MudItem>
     <MudItem xs="12" sm="3">
         <MudPaper Class="pa-3 text-center" Elevation="0" Style="border:0.5px solid var(--mud-palette-lines-default);border-radius:12px">
             <MudText Typo="Typo.caption" Style="color:#6B7280">총 품목수</MudText>
-            <MudText Typo="Typo.h5" Style="font-weight:700">@_kpi.TotalItems.ToString("N0")</MudText>
+            <MudText Typo="Typo.h5" Style="font-weight:700">@(_denied || _failed ? "-" : _kpi.TotalItems.ToString("N0"))</MudText>
         </MudPaper>
     </MudItem>
     <MudItem xs="12" sm="3">
         <MudPaper Class="pa-3 text-center" Elevation="0" Style="border:0.5px solid var(--mud-palette-lines-default);border-radius:12px">
             <MudText Typo="Typo.caption" Style="color:#6B7280">총 재고금액(판매단가)</MudText>
-            <MudText Typo="Typo.h5" Style="font-weight:700">@_kpi.TotalAmount.ToString("N0")</MudText>
+            <MudText Typo="Typo.h5" Style="font-weight:700">@(_denied || _failed ? "-" : _kpi.TotalAmount.ToString("N0"))</MudText>
         </MudPaper>
     </MudItem>
 </MudGrid>
@@ -76,7 +76,20 @@
             <MudTd Style="text-align:right">@context.TotalQty.ToString("N1")</MudTd>
             <MudTd Style="text-align:right;font-weight:500">@context.TotalValue.ToString("N0")</MudTd>
         </RowTemplate>
-        <NoRecordsContent><MudText Class="pa-4" Style="color:#9CA3AF">등록된 창고가 없습니다.</MudText></NoRecordsContent>
+        <NoRecordsContent>
+            @if (_denied)
+            {
+                <NoPermissionView Text="@(HitPan.Web.Helpers.MenuDenied.View("STOCK"))" InDialog="true" />
+            }
+            else if (_failed)
+            {
+                <LoadFailedState Title="자료를 불러오지 못했습니다" Subtitle="없다는 뜻이 아닙니다. 잠시 뒤 다시 시도해 주세요." OnRetry="LoadDataAsync" />
+            }
+            else
+            {
+                <MudText Class="pa-4" Style="color:#9CA3AF">등록된 창고가 없습니다.</MudText>
+            }
+        </NoRecordsContent>
     </MudTable>
 </MudPaper>
 
@@ -84,6 +97,8 @@
     private bool _isLoading;
     private List<WarehouseSplitRow> _rows = new();
     private KpiData _kpi = new();
+    private bool _denied;   // 볼 권한이 없어 못 받았나
+    private bool _failed;   // 고장이나 끊김으로 못 받았나
 
     private bool _canView = true; // 결함 97 — 조회가 없으면 자료를 부르지 않는다
 
@@ -122,10 +137,13 @@
                 TotalItems = _rows.Sum(r => r.ItemCount),
                 TotalAmount = _rows.Sum(r => r.TotalValue)
             };
+            (_denied, _failed) = (false, false);
         }
         catch (Exception _hp15Ex)
         {
-            Console.Error.WriteLine($"[HP15] " + _hp15Ex.GetType().Name + ": " + _hp15Ex.Message);
+            _denied = _hp15Ex is HttpRequestException { StatusCode: System.Net.HttpStatusCode.Forbidden };
+            _failed = !_denied;
+            if (_failed) Console.Error.WriteLine($"[HP15] " + _hp15Ex.GetType().Name + ": " + _hp15Ex.Message);   // 거절은 공통 처리기가 이미 남겼다
             _rows = new();
             _kpi = new();
         }

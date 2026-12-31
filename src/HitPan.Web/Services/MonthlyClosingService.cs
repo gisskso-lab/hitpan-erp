@@ -7,11 +7,8 @@ namespace HitPan.Web.Services;
 /// <summary>월마감 API 클라이언트</summary>
 public sealed class MonthlyClosingService(HttpClient http, ILogger<MonthlyClosingService>? logger = null)
 {
-    public async Task<List<MonthlyClosingModel>> GetStatusAsync(CancellationToken ct = default)
-    {
-        try { return await http.GetFromJsonAsync<List<MonthlyClosingModel>>("api/monthly-closing", ct) ?? new(); }
-        catch { return new(); }
-    }
+    public Task<(List<MonthlyClosingModel> Items, bool Denied, bool Failed)> GetStatusAsync(CancellationToken ct = default)
+        => DeniedAwareList.GetAsync<MonthlyClosingModel>(http, "api/monthly-closing", "MonthlyClosingService.GetStatusAsync", ct, logger);
 
     // 결함 15 — 종전엔 되고 안 되고만 돌려줘 화면이 까닭을 짐작해 적었다. 이제 서버가 준 까닭을 함께 돌려준다.
     public Task<(bool Ok, string? Error)> CloseAsync(string yearMonth, string? memo = null, CancellationToken ct = default) =>

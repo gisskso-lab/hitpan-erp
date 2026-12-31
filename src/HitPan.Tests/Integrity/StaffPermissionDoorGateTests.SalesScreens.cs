@@ -92,7 +92,7 @@ public sealed partial class StaffPermissionDoorGateTests
     public void 결함97_막힌_까닭()
     {
         var page = WebText("Pages", "Settings", "PermissionPage.razor.cs");
-        foreach (var menu in Lines97)
+        foreach (var menu in Lines97.Append("ITEM"))
             Assert.Contains($"(\"{menu}\", \"{MenuDenied.NameOf(menu)}\")", page, StringComparison.Ordinal);
 
         Assert.Equal("거래명세서를 볼 권한이 없습니다. 대표님께 「권한 설정」에서 「거래명세서」 조회를 켜 달라고 말씀해 주세요.", MenuDenied.View("DELIVERY"));

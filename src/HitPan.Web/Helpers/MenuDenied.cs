@@ -17,7 +17,10 @@ public static class MenuDenied
         ["PURCHASE"] = "매입명세서",
         ["STOCK"] = "재고현황",
         ["ACCOUNTING"] = "회계",
-        ["PARTNER"] = "업체마스터"
+        ["MONTHLY_CLOSING"] = "월마감",
+        ["COLLECTION"] = "수금",
+        ["PARTNER"] = "업체마스터",
+        ["ITEM"] = "상품마스터"
     };
 
     public static string NameOf(string menuCode) => Names[menuCode];

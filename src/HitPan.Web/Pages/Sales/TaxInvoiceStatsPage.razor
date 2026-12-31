@@ -20,33 +20,43 @@
     <MudItem xs="6" md="3">
         <MudPaper Elevation="0" Class="pa-4 hitpan-card" Style="border-left:4px solid var(--hitpan-info)">
             <MudText Typo="Typo.caption" Style="color:var(--mud-palette-text-secondary)">총 발행건수</MudText>
-            <MudText Typo="Typo.h5" Style="font-weight:700;color:var(--hitpan-info)">@_totalCount 건</MudText>
+            <MudText Typo="Typo.h5" Style="font-weight:700;color:var(--hitpan-info)">@(_denied || _failed ? "-" : $"{_totalCount} 건")</MudText>
             <MudText Typo="Typo.caption">@_year 년 누적</MudText>
         </MudPaper>
     </MudItem>
     <MudItem xs="6" md="3">
         <MudPaper Elevation="0" Class="pa-4 hitpan-card" Style="border-left:4px solid var(--hitpan-primary)">
             <MudText Typo="Typo.caption" Style="color:var(--mud-palette-text-secondary)">매출 합계</MudText>
-            <MudText Typo="Typo.h5" Style="font-weight:700;color:var(--hitpan-primary)">₩@_salesTotalAmount.ToString("N0")</MudText>
-            <MudText Typo="Typo.caption">@_salesCount 건</MudText>
+            <MudText Typo="Typo.h5" Style="font-weight:700;color:var(--hitpan-primary)">@(_denied || _failed ? "-" : $"₩{_salesTotalAmount:N0}")</MudText>
+            <MudText Typo="Typo.caption">@(_denied || _failed ? "-" : $"{_salesCount} 건")</MudText>
         </MudPaper>
     </MudItem>
     <MudItem xs="6" md="3">
         <MudPaper Elevation="0" Class="pa-4 hitpan-card" Style="border-left:4px solid var(--hitpan-warning)">
             <MudText Typo="Typo.caption" Style="color:var(--mud-palette-text-secondary)">매입 합계</MudText>
-            <MudText Typo="Typo.h5" Style="font-weight:700;color:var(--hitpan-warning)">₩@_purchaseTotalAmount.ToString("N0")</MudText>
-            <MudText Typo="Typo.caption">@_purchaseCount 건</MudText>
+            <MudText Typo="Typo.h5" Style="font-weight:700;color:var(--hitpan-warning)">@(_denied || _failed ? "-" : $"₩{_purchaseTotalAmount:N0}")</MudText>
+            <MudText Typo="Typo.caption">@(_denied || _failed ? "-" : $"{_purchaseCount} 건")</MudText>
         </MudPaper>
     </MudItem>
     <MudItem xs="6" md="3">
         <MudPaper Elevation="0" Class="pa-4 hitpan-card" Style="border-left:4px solid var(--hitpan-error)">
             <MudText Typo="Typo.caption" Style="color:var(--mud-palette-text-secondary)">미발행 건수</MudText>
-            <MudText Typo="Typo.h5" Style="font-weight:700;color:var(--hitpan-error)">@_unissuedCount 건</MudText>
+            <MudText Typo="Typo.h5" Style="font-weight:700;color:var(--hitpan-error)">@(_denied || _failed ? "-" : $"{_unissuedCount} 건")</MudText>
             <MudText Typo="Typo.caption">확인 필요</MudText>
         </MudPaper>
     </MudItem>
 </MudGrid>
 
+@if (_denied)
+{
+    <NoPermissionView Text="@(HitPan.Web.Helpers.MenuDenied.View("ACCOUNTING"))" InDialog="true" />
+}
+else if (_failed)
+{
+    <LoadFailedState Title="자료를 불러오지 못했습니다" Subtitle="없다는 뜻이 아닙니다. 잠시 뒤 다시 시도해 주세요." OnRetry="LoadAsync" />
+}
+else
+{
 <!-- 차트 영역: 월별 추이 + 도넛 차트 -->
 <MudGrid Spacing="3" Class="mb-3">
     <MudItem xs="12" md="8">
@@ -94,6 +104,7 @@
                          YValue="@(e => e.TotalAmount)" />
     </ApexChart>
 </MudPaper>
+}
 
 @code {
     private int _year = DateTime.Today.Year;
@@ -103,6 +114,8 @@
     private int _salesCount;
     private int _purchaseCount;
     private int _unissuedCount;
+    private bool _denied;   // 볼 권한이 없어 못 받았나
+    private bool _failed;   // 고장이나 끊김으로 못 받았나
     private decimal _salesTotalAmount;
     private decimal _purchaseTotalAmount;
 
@@ -169,7 +182,7 @@
         // 연간 전체 데이터 조회
         var from = new DateTime(_year, 1, 1);
         var to = new DateTime(_year, 12, 31);
-        var ledger = await FinSvc.GetPurchaseSalesLedgerAsync(from, to);
+        (var ledger, _denied, _failed) = await FinSvc.GetPurchaseSalesLedgerAsync(from, to);
 
         // KPI 계산
         _totalCount = ledger.Count;

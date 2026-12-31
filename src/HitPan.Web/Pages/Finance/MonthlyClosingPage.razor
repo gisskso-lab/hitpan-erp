@@ -15,6 +15,14 @@
 {
     <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
 }
+else if (_denied)
+{
+    <NoPermissionView Text="@(HitPan.Web.Helpers.MenuDenied.View("MONTHLY_CLOSING"))" InDialog="true" />
+}
+else if (_failed)
+{
+    <LoadFailedState Title="마감 상태를 불러오지 못했습니다" Subtitle="마감한 달이 없다는 뜻이 아닙니다. 잠시 뒤 다시 시도해 주세요." OnRetry="LoadAsync" />
+}
 else
 {
     @* 결함 15 — 마감 · 재오픈은 서버가 대표만 받는다. *@
@@ -124,6 +132,8 @@ else
 
 @code {
     private List<MonthlyClosingModel> _months = new();
+    private bool _denied;   // 볼 권한이 없어 못 받았나
+    private bool _failed;   // 고장이나 끊김으로 못 받았나
     private bool _loading = true;
     private bool _isOwner;
     private bool _showReopen;
@@ -144,7 +154,7 @@ else
     private async Task LoadAsync()
     {
         _loading = true;
-        _months = await ClosingSvc.GetStatusAsync();
+        (_months, _denied, _failed) = await ClosingSvc.GetStatusAsync();
         _loading = false;
     }
 
@@ -152,7 +162,7 @@ else
     // 결함 62 — 열어 둔 사이에 바뀐 금액을 보고 마감하지 않게, 창을 열 때 다시 읽는다.
     private async Task OpenCloseDialog(MonthlyClosingModel target)
     {
-        var months = await ClosingSvc.GetStatusAsync();
+        var (months, _, _) = await ClosingSvc.GetStatusAsync();   // 못 읽었으면 아래에서 그 달을 못 찾아 멈춘다
         var latest = months.Find(m => m.YearMonth == target.YearMonth);
         if (latest is null)
         {

@@ -551,30 +551,19 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
         }
     }
 
-    /// <summary>매입명세서 목록 조회 (매입명세 전용 API 호출).</summary>
-    public async Task<List<PurchaseReceiptListItem>> GetPurchaseReceiptListAsync(
+    /// <summary>매입명세서 목록 조회 (매입명세 전용 API 호출). 못 읽은 것 · 볼 권한 없음 · 0건을 가른다(20261231).</summary>
+    public async Task<(List<PurchaseReceiptListItem> Items, bool Denied, bool Failed)> GetPurchaseReceiptListAsync(
         DateTime? from = null, DateTime? to = null, string? status = null, CancellationToken ct = default,
         bool includeReturns = false)
     {
-        try
-        {
-            var qs = new List<string>();
-            if (from.HasValue) qs.Add($"from={from:yyyy-MM-dd}");
-            if (to.HasValue) qs.Add($"to={to:yyyy-MM-dd}");
-            if (!string.IsNullOrEmpty(status)) qs.Add($"status={Uri.EscapeDataString(status)}");
-            // 🔴 20260827작1 §8-B — 켰을 때만 보낸다. 안 보내면 서버 기본값(false)이라 종전과 같다.
-            if (includeReturns) qs.Add("includeReturns=true");
-            var path = "api/purchase/receipts" + (qs.Count > 0 ? "?" + string.Join("&", qs) : "");
-
-            var list = await http.GetFromJsonAsync<List<PurchaseReceiptListItem>>(path, JsonOptions, ct)
-                       ?? new List<PurchaseReceiptListItem>();
-
-            return list;
-        }
-        catch (Exception)
-        {
-            return new List<PurchaseReceiptListItem>();
-        }
+        var qs = new List<string>();
+        if (from.HasValue) qs.Add($"from={from:yyyy-MM-dd}");
+        if (to.HasValue) qs.Add($"to={to:yyyy-MM-dd}");
+        if (!string.IsNullOrEmpty(status)) qs.Add($"status={Uri.EscapeDataString(status)}");
+        // 🔴 20260827작1 §8-B — 켰을 때만 보낸다. 안 보내면 서버 기본값(false)이라 종전과 같다.
+        if (includeReturns) qs.Add("includeReturns=true");
+        var path = "api/purchase/receipts" + (qs.Count > 0 ? "?" + string.Join("&", qs) : "");
+        return await DeniedAwareList.GetAsync<PurchaseReceiptListItem>(http, path, "DeliveryService.GetPurchaseReceiptListAsync", ct, logger).ConfigureAwait(false);
     }
 
     /// <summary>매입명세서 단건 상세 조회 (목록 → 편집 화면 로드용).</summary>
