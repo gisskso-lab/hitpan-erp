@@ -91,7 +91,8 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         /// <summary>자재 하나로 만드는 제품 1개 생산. 자재가 <paramref name="qty"/>개 든다.</summary>
         public async Task<Func<Task>> ProduceLaterAsync(string material, decimal qty)
         {
-            var (product, bom) = (await ItemAsync(), Guid.NewGuid().ToString());
+            // 제품의 재고 줄을 먼저 둔다. 첫 생산이면 새 줄을 넣는 자리가 자재 줄 바로 앞일 때가 있어(번호가 무작위), 이송과 서로를 기다려 결과가 그때그때 달라진다.
+            var (product, bom) = (await ItemAsync(stock: 1m), Guid.NewGuid().ToString());
             await Db.ExecuteAsync("""
                 INSERT INTO bom_headers (bom_id, tenant_id, product_item_id, bom_name) VALUES (@B, @T, @P, '시험 BOM');
                 INSERT INTO bom_items (bom_item_id, bom_id, tenant_id, seq_no, material_item_id, qty) VALUES (UUID(), @B, @T, 1, @M, @Qty);
