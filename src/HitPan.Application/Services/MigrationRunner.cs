@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using Dapper;
 using HitPan.Application.Interfaces;
 using Microsoft.Extensions.Logging;
+using MySqlConnector;
 
 namespace HitPan.Application.Services;
 
@@ -16,6 +17,8 @@ namespace HitPan.Application.Services;
 ///
 /// ★ ① 범위 한정 — 절대 넘지 않음:
 ///  - 자동 롤백 호출 0건(실패 시 기록+중단까지만, ③단계 상태머신 범위).
+///    여기서 말하는 자동 롤백은 프로그램과 DB를 앞 판으로 되돌리는 것이다. SQL이 연 거래를 닫는 ROLLBACK은 해당하지 않는다.
+///    표 구조를 바꾸는 문장은 이미 저장돼 ROLLBACK해도 그대로다.
 ///  - 앱 시작 자동 실행 배선 0건(②단계 Velopack 결선 범위). 본 클래스는 "호출되면 동작".
 ///
 /// 헌법 정합:
@@ -145,11 +148,13 @@ public sealed class MigrationRunner : IMigrationRunner
                     // 헌법 #15: 실패는 어느 파일·어디서인지 명확히 로그 + success=0 기록 + 즉시 중단.
                     //   ★ ① 범위: 자동 롤백 호출 절대 금지(②③ 범위). MariaDB DDL 암묵 커밋이라
                     //     트랜잭션 롤백도 불가(설계서 R1) — 여기서는 '기록 + 중단'까지만.
+                    //     여기서 말하는 자동 롤백은 프로그램과 DB를 앞 판으로 되돌리는 것이다. SQL이 연 거래를 닫는 ROLLBACK은
+                    //     해당하지 않는다. 표 구조를 바꾸는 문장은 이미 저장돼 ROLLBACK해도 그대로다.
                     _logger.LogError(ex,
                         "[MigrationRunner] 마이그 실패 — 중단. 실패 마이그: {Id} ({File}). 다음 마이그 진행 안 함.",
                         mig.MigrationId, mig.FileName);
 
-                    await RecordAsync(conn, mig.MigrationId, appVersion, checksum, success: false, ct).ConfigureAwait(false);
+                    await EndFailedAsync(conn, mig.MigrationId, appVersion, checksum).ConfigureAwait(false);
 
                     return new MigrationRunResult
                     {
@@ -220,6 +225,25 @@ ON DUPLICATE KEY UPDATE
             new { MigrationId = migrationId, AppVersion = appVersion, Checksum = checksum, Success = success ? 1 : 0 },
             commandTimeout: MigrationCommandTimeoutSeconds,
             cancellationToken: ct)).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 실패한 마이그를 매듭짓는다 — SQL이 연 채 둔 거래를 먼저 되돌리고, 그다음 실패를 적는다.
+    /// 거래가 열린 채 연결 모음에 돌아가면 잠금이 남아 업무가 막히고, 실패 기록도 그 거래와 함께 사라진다.
+    /// 둘 가운데 하나라도 안 되면(연결이 끊긴 경우 등) 그 연결을 버린다. 오류를 밖으로 던지지 않는다.
+    /// </summary>
+    private async Task EndFailedAsync(DbConnection conn, string id, string? appVersion, string checksum)
+    {
+        try
+        {
+            await conn.ExecuteAsync(new CommandDefinition("ROLLBACK;", commandTimeout: MigrationCommandTimeoutSeconds)).ConfigureAwait(false);
+            await RecordAsync(conn, id, appVersion, checksum, success: false, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "[MigrationRunner] {Id} 되돌리기나 실패 기록을 못 했다. 이 연결을 버린다.", id);
+            if (conn is MySqlConnection my) await MySqlConnection.ClearPoolAsync(my, CancellationToken.None).ConfigureAwait(false);
+        }
     }
 
     /// <summary>

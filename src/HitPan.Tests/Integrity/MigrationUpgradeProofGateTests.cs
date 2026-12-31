@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Dapper;
+using HitPan.Application.Interfaces;
 using MySqlConnector;
 using Xunit;
 using Xunit.Abstractions;
@@ -163,7 +164,7 @@ public sealed class MigrationUpgradeProofGateTests : IDisposable
         }
     }
 
-    [Theory(DisplayName = "이관 증거 ② 도중에 실패하면 값 · 활동 기록이 하나도 안 바뀌고 적용 기록에 성공이 없으며, 까닭을 없애고 다시 돌리면 끝까지 간다")]
+    [Theory(DisplayName = "이관 증거 ② 도중에 실패하면 바로 되돌아가(열린 거래 0 · 다른 사람의 등록이 됨) 값 · 활동 기록이 하나도 안 바뀌고 적용 기록에 실패로 남으며, 까닭을 없애고 다시 돌리면 끝까지 간다")]
     [InlineData("DB-158", "monthly_closing", "`year_month`", "202606", 1)]   // 회사 A 의 마감을 고친 뒤 회사 B 에서
     [InlineData("DB-159", "partner_balance", "partner_id", "b2", 4)]         // 회사 A 의 업체 넷을 고친 뒤 회사 B 에서
     public async Task FailsHalfway_NothingChanges_ThenRecovers(string id, string table, string keyColumn, string failKey, int rowsBefore)
@@ -198,9 +199,13 @@ public sealed class MigrationUpgradeProofGateTests : IDisposable
             Assert.Contains("w13m planned failure", failed.FailureMessage);
             Assert.Equal(pending.Take(at), failed.AppliedMigrationIds);
 
-            // 적용기가 쓰던 연결은 열린 거래를 든 채 연결 모음에 남는다. 「다음 시작」과 같게 그 연결을 끊고 나서 잰다.
-            var open = await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM information_schema.INNODB_TRX");
-            await MySqlConnection.ClearPoolAsync(db);
+            // 적용기의 연결을 끊지 않고 실패한 바로 그때를 잰다. 프로그램은 실패해도 켜진 채라 남은 거래가 업무를 막는다.
+            var open = await OpenTransactionsAsync(db);
+            var failedRows = await RecordRowsAsync(db, id, success: 0);
+            var blocked = await TryRegisterAsync(db, delivery: is159);
+            _out.WriteLine($"[{gate}] 실패 직후 열린 거래 {open} · 적용 기록의 실패 줄 {failedRows} · 다른 연결의 {(is159 ? "명세서" : "수금")} 등록 {blocked ?? "들어감"}");
+            Assert.True(open == 0 && failedRows == 1 && blocked is null,
+                $"[{gate}] 실패 직후 열린 거래 {open}(0이어야 함) · 실패 줄 {failedRows}(1이어야 함) · 다른 연결의 등록 {blocked ?? "들어감"}(들어가야 함)");
 
             var seen = (await db.QueryAsync<string>("SELECT k FROM w13m_seen")).ToList();
             Assert.Equal($"{B}|{failKey}", seen[^1]);
@@ -212,23 +217,80 @@ public sealed class MigrationUpgradeProofGateTests : IDisposable
             Assert.Equal(vouchers, await VoucherChecksumAsync(db));
             Assert.Equal(0, await db.ExecuteScalarAsync<int>(
                 "SELECT COUNT(*) FROM schema_migrations WHERE migration_id IN @Ids AND success = 1", new { Ids = pending.Skip(at) }));
-            _out.WriteLine($"[{gate}] 멈춘 자리 = {seen[^1]} · 앞서 고친 줄 {seen.Count - 1} · 끝난 뒤 열려 있던 거래 {open} · 적용 기록에 남은 실패 줄 = "
-                + await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM schema_migrations WHERE migration_id = @id AND success = 0", new { id }));
+            _out.WriteLine($"[{gate}] 멈춘 자리 = {seen[^1]} · 앞서 고친 줄 {seen.Count - 1}");
 
             await db.ExecuteAsync("SET SESSION lock_wait_timeout = 20; DROP TRIGGER w13m_fail; DROP TABLE w13m_seen;");
             var retry = await _old.RunRealRunnerAsync();
             Assert.True(retry.Success, $"[{gate}] 다시 돌렸는데 실패: {retry.FailedMigrationId}: {retry.FailureMessage}");
             Assert.Equal(pending.Skip(at), retry.AppliedMigrationIds);
+            Assert.Equal((0, 1), (await RecordRowsAsync(db, id, success: 0), await RecordRowsAsync(db, id, success: 1)));   // 실패 줄이 성공으로 바뀐다
 
-            await AssertValuesAsync(db, after158: true, after159: true);
-            await AssertUntouchedRowsAsync(db);
-            Assert.Equal(18, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM audit_trail"));
-            Assert.Equal(LedgerExpected, await LedgerAsync(db));
-            Assert.Equal(vouchers, await VoucherChecksumAsync(db));
+            await AssertFinishedAsync(db, vouchers);
         }
         finally
         {
             MigrationGateDb.CleanRunnerSqlDir();
+            await MySqlConnection.ClearPoolAsync(db);   // 다 잰 뒤다. 빨강일 때 남은 거래가 시험 DB 지우기를 막지 않게 한다.
+        }
+    }
+
+    [Fact(DisplayName = "이관 증거 ②-2 158 도중에 연결이 끊겨도 적용기는 오류를 밖으로 던지지 않고 DB-158 실패로 알리며, 값은 그대로 · 열린 거래 0 · 다시 돌리면 끝까지 간다")]
+    public async Task ConnectionKilledHalfway_ReportsFailure_ThenRecovers()
+    {
+        const string gate = "이관 증거 ②-2";
+        if (!await _old.ReadyAsync(gate, OldDdlPath())) return;
+        await using var db = await _old.OpenAsync();
+        await SeedAsync(db);
+        var vouchers = await VoucherChecksumAsync(db);
+
+        MigrationGateDb.MaterializeRepoSql();
+        try
+        {
+            var pending = await PendingAsync(db);
+            var at = pending.IndexOf("DB-158");
+            MigrationRunResult? failed = null;
+            Exception? thrown;
+            await using (var holder = await _old.OpenAsync())
+            {
+                // 회사 B 의 마감 줄을 잡아 158 을 마감 단계에서 기다리게 한다. 집계는 이미 고친 뒤다.
+                await using var hold = await holder.BeginTransactionAsync();
+                Assert.Equal(1, await holder.ExecuteAsync(
+                    "UPDATE monthly_closing SET sales_amount = sales_amount + 1 WHERE tenant_id = @B AND `year_month` = '202606'", new { B }, hold));
+
+                var running = Task.Run(() => _old.RunRealRunnerAsync());
+                var waiting = await WaitingConnectionAsync(db, running);
+                await db.ExecuteAsync("SET SESSION TRANSACTION ISOLATION LEVEL READ UNCOMMITTED");
+                var half = await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM audit_trail");
+                await db.ExecuteAsync("SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+                Assert.True(half >= 1 + 9, $"[{gate}] 158 이 집계를 고치기 전에 멈춰 있다(활동 기록 {half}줄) — 도중에 끊은 것이 아니다.");
+
+                await db.ExecuteAsync($"KILL CONNECTION {waiting}");
+                thrown = await Record.ExceptionAsync(async () => failed = await running.WaitAsync(TimeSpan.FromSeconds(60)));
+                await hold.RollbackAsync();
+            }
+
+            Assert.True(thrown is null, $"[{gate}] 적용기가 오류를 밖으로 던졌다 — 몇 번이 실패했는지 알 수 없다: {thrown?.GetType().Name}: {thrown?.Message}");
+            Assert.False(failed!.Success, $"[{gate}] 연결이 끊겼는데 적용기가 성공이라 했다.");
+            Assert.Equal("DB-158", failed.FailedMigrationId);
+            Assert.Equal(pending.Take(at), failed.AppliedMigrationIds);
+            _out.WriteLine($"[{gate}] 적용기가 알린 까닭 = {failed.FailureMessage} · 적용 기록의 실패 줄 {await RecordRowsAsync(db, "DB-158", success: 0)}");
+
+            Assert.Equal(0, await OpenTransactionsAsync(db));
+            await AssertValuesAsync(db, after158: false, after159: false);
+            Assert.Equal(1, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM audit_trail"));
+            Assert.Equal(LedgerExpected, await LedgerAsync(db));
+            Assert.Equal(vouchers, await VoucherChecksumAsync(db));
+            Assert.Equal(0, await RecordRowsAsync(db, "DB-158", success: 1));
+
+            var retry = await _old.RunRealRunnerAsync();
+            Assert.True(retry.Success, $"[{gate}] 다시 돌렸는데 실패: {retry.FailedMigrationId}: {retry.FailureMessage}");
+            Assert.Equal(pending.Skip(at), retry.AppliedMigrationIds);
+            await AssertFinishedAsync(db, vouchers);
+        }
+        finally
+        {
+            MigrationGateDb.CleanRunnerSqlDir();
+            await MySqlConnection.ClearPoolAsync(db);
         }
     }
 
@@ -452,6 +514,77 @@ public sealed class MigrationUpgradeProofGateTests : IDisposable
 
     private static async Task<Dictionary<string, string>> MapAsync(MySqlConnection db, string sql) =>
         (await db.QueryAsync<(string K, string V)>(sql)).ToDictionary(x => x.K, x => x.V.Replace(".00", ""));
+
+    /// <summary>이 시험 DB 에 열려 있는 거래 수. 거래 목록은 서버 전체의 것이라 DB 이름과 잇고, 0.1초쯤 늦으므로 0이 될 때까지 몇 번 다시 읽는다.</summary>
+    private static async Task<int> OpenTransactionsAsync(MySqlConnection db)
+    {
+        var open = 0;
+        for (var i = 0; i < 15; i++)
+        {
+            await Task.Delay(200);
+            open = await db.ExecuteScalarAsync<int>(@"
+                SELECT COUNT(*) FROM information_schema.INNODB_TRX t
+                  JOIN information_schema.PROCESSLIST p ON p.ID = t.trx_mysql_thread_id WHERE p.DB = DATABASE()");
+            if (open == 0) break;
+        }
+        return open;
+    }
+
+    /// <summary>줄 잠금을 기다리고 있는 적용기의 연결 번호.</summary>
+    private static async Task<long> WaitingConnectionAsync(MySqlConnection db, Task running)
+    {
+        for (var i = 0; i < 200 && !running.IsCompleted; i++)
+        {
+            await Task.Delay(200);
+            var id = await db.ExecuteScalarAsync<long?>(@"
+                SELECT p.ID FROM information_schema.INNODB_TRX t
+                  JOIN information_schema.PROCESSLIST p ON p.ID = t.trx_mysql_thread_id WHERE p.DB = DATABASE() AND t.trx_state = 'LOCK WAIT'");
+            if (id is not null) return id.Value;
+        }
+        throw new InvalidOperationException("적용기가 잡아 둔 마감 줄에서 기다리지 않았다 — 끊을 자리를 못 만들었다.");
+    }
+
+    /// <summary>
+    /// 다른 사람이 그때 수금(또는 명세서)을 등록해 본다. 2초 안에 들어가면 null, 막히면 그 말. 넣은 것은 되돌린다.
+    /// 연결 모음을 쓰지 않는다. 모음에서 꺼내면 적용기가 두고 간 연결이 초기화돼 남은 거래가 가려진다.
+    /// </summary>
+    private static async Task<string?> TryRegisterAsync(MySqlConnection db, bool delivery)
+    {
+        await using var other = db.CloneWith(new MySqlConnectionStringBuilder(db.ConnectionString) { Pooling = false }.ConnectionString);
+        await other.OpenAsync();
+        await other.ExecuteAsync("SET SESSION innodb_lock_wait_timeout = 2, lock_wait_timeout = 2");
+        await using var tx = await other.BeginTransactionAsync();
+        try
+        {
+            Assert.Equal(1, await other.ExecuteAsync(delivery
+                ? @"INSERT INTO sales_deliveries (delivery_id, tenant_id, delivery_no, partner_id, delivery_date, status, total_amount, vat_amount, source_type, created_at, updated_at)
+                    VALUES ('w13m-try', @A, 'W13-TRY', 'a2', '2026-06-01', 'confirmed', 1000, 100, 'direct', NOW(6), NOW(6))"
+                : "INSERT INTO collections (collection_id, tenant_id, partner_id, collection_date, amount, is_active) VALUES ('w13m-try', @A, 'a2', '2026-06-01', 1000, 1)",
+                new { A }, tx));
+            return null;
+        }
+        catch (MySqlException ex) when (ex.ErrorCode == MySqlErrorCode.LockWaitTimeout)
+        {
+            return $"막힘({ex.Message})";
+        }
+        finally
+        {
+            await tx.RollbackAsync();
+        }
+    }
+
+    private static Task<int> RecordRowsAsync(MySqlConnection db, string id, int success) =>
+        db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM schema_migrations WHERE migration_id = @id AND success = @success", new { id, success });
+
+    /// <summary>끝까지 간 뒤의 모습 — 158 · 159 의 뒤값 · 안 건드린 줄 · 활동 기록 · 원장.</summary>
+    private static async Task AssertFinishedAsync(MySqlConnection db, string vouchers)
+    {
+        await AssertValuesAsync(db, after158: true, after159: true);
+        await AssertUntouchedRowsAsync(db);
+        Assert.Equal(18, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM audit_trail"));
+        Assert.Equal(LedgerExpected, await LedgerAsync(db));
+        Assert.Equal(vouchers, await VoucherChecksumAsync(db));
+    }
 
     private static async Task AssertValuesAsync(MySqlConnection db, bool after158, bool after159)
     {

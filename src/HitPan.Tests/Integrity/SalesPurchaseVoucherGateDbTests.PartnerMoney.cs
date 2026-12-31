@@ -366,6 +366,43 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         Assert.Equal(("OK", null), await w.BalanceCheckAsync());
     }
 
+    [Theory(DisplayName = "결함 56 이관분 반품 — 화면 = 이월 + 저장값. 이월 10,000인 업체의 이관 전표를 1,100 반품하면 화면 8,900 · 저장값 −1,100, DB-159 를 돌려도 그대로, 취소하면 10,000 · 0(판매 · 매입)")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MigratedReturn_ScreenIsOpeningPlusStored(bool sales)
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(MigratedReturn_ScreenIsOpeningPlusStored));
+        if (w is null) return;
+        await w.LegacyAsync(w.Partner, sales ? 10_000m : -10_000m);
+        var item = await w.ItemAsync(stock: 100m);
+        string ret;
+        if (sales)
+        {
+            var (old, line) = await w.MigratedDeliveryAsync(item, 50m);
+            ret = await w.CreateSalesReturnAsync(old, (item, line, 10m, false));
+            await w.Sales.ConfirmSalesReturnAsync(ret, w.T, "u");
+        }
+        else
+        {
+            ret = await w.CreateReturnAsync(await w.MigratedReceiptAsync(item, 50m), (item, 10m, w.Main));
+            await w.Purchase.ConfirmPurchaseReturnAsync(ret, w.T, "u");
+        }
+        var stored = sales ? (-1_100m, 0m, 0m, 0m) : (0m, 0m, -1_100m, 0m);
+        await AssertScreenAsync(-1_100m, "이관 전표 반품");   // 화면 8,900 · 정합성 검사의 틀린 업체 0
+        Assert.Equal(stored, await w.StoredAsync());
+
+        await w.Db.ExecuteAsync("UPDATE partner_balance SET last_updated_at = '2026-01-02 03:04:05' WHERE tenant_id = @T", new { w.T });
+        await w.RunMigration159Async();
+        Assert.Equal((stored, new DateTime(2026, 1, 2, 3, 4, 5), 0L), (await w.StoredAsync(), await w.StoredAtAsync(), await w.TrailCountAsync()));
+
+        if (sales) await w.Sales.CancelSalesReturnAsync(ret, w.T, "u");
+        else await w.Purchase.CancelPurchaseReturnAsync(ret, w.T, "u");
+        await AssertScreenAsync(0m, "그 반품 취소");
+        Assert.Equal((0m, 0m, 0m, 0m), await w.StoredAsync());
+
+        Task AssertScreenAsync(decimal moved, string step) => sales ? w.AssertReceivableAsync(10_000m, moved, step) : w.AssertPayableAsync(10_000m, moved, step);
+    }
+
     // ── 받침 ────────────────────────────────────────────────────────
 
     private sealed partial class World
@@ -404,6 +441,14 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
             var doc = await DeliveryAsync(null, null, item, qty, Main);
             await Db.ExecuteAsync("UPDATE sales_deliveries SET source_type = 'migration', status = 'confirmed', source_id = delivery_id WHERE delivery_id = @D", new { D = doc.DeliveryId });
             return doc;
+        }
+
+        /// <summary>이전 프로그램에서 옮겨 온 확정 매입 — <see cref="MigratedDeliveryAsync"/> 와 같다.</summary>
+        public async Task<string> MigratedReceiptAsync(string item, decimal qty)
+        {
+            var (receipt, _) = await ReceiptAsync(item, qty, Main);
+            await Db.ExecuteAsync("UPDATE purchase_receipts SET source_type = 'migration', status = 'confirmed', source_id = receipt_id WHERE receipt_id = @R", new { R = receipt });
+            return receipt;
         }
 
         /// <summary>

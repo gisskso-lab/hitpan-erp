@@ -13,7 +13,7 @@ namespace HitPan.Infrastructure.Persistence;
 ///   - AllowLoadLocalInfile=true : MySqlBulkCopy(LOAD DATA LOCAL INFILE) 활성화
 ///   - DefaultCommandTimeout=600 : 대용량 bulk insert 10분 안전마진
 ///   - Pooling=true + ConnectionLifeTime=0 + ConnectionReset=true(기본) :
-///     pool 반환 시 SET SESSION 변수 자동 reset → 다른 마이그 잡으로의 오염 0
+///     pool 에서 다시 꺼낼 때 SET SESSION 변수 자동 reset → 다른 마이그 잡으로의 오염 0
 ///   - ApplicationName=hitpan-migration : DBA가 process list에서 마이그 잡만 분리 식별
 ///
 /// 일반 컨트롤러 풀(AddInfrastructure의 IDbConnection)과 connection string이 다르므로
