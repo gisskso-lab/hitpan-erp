@@ -173,4 +173,51 @@ public sealed partial class CommonJournalGateTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => svc.CreateCashbookAsync(Repay(9_000m, "25300", picked: older), t, "u"));
         Assert.NotNull((await svc.CreateCashbookAsync(Repay(7_000m, Travel), t, "u")).Id);
     }
+
+    /// <summary>같은 날 같은 금액의 것에 [같은 돈]으로 이은 새 신용카드 줄.</summary>
+    private static async Task NewCardLinkedAsync(FinanceService svc, string t, string docType, string docId)
+    {
+        var same = Cash("expense", 30_000m, "card");
+        (same.SameDocType, same.SameDocId) = (docType, docId);
+        Assert.NotNull((await svc.CreateCashbookAsync(same, t, "u")).Id);
+    }
+
+    private static async Task<(decimal Balance, bool CardLater)> OnlyRowAsync(FinanceService svc, string t)
+    {
+        var row = Assert.Single(await svc.GetCashbookAsync(t, null, null));
+        return (row.Balance, row.CardLater);
+    }
+
+    [Fact(DisplayName = "카드 지급 7 — 앞서 통장에서 빠진 것으로 적힌 카드 지급에 이은 줄은 적은 날 화면 잔액이 한 번 준다. 그 지급을 지우면 장부처럼 되돌아온다")]
+    public async Task CardPayment_LinkedToOld()
+    {
+        await using var db = await OpenAsync(nameof(CardPayment_LinkedToOld));
+        if (db is null) return;
+        var svc = Finance(db);
+        var t = await NewTenantAsync(db);
+        var pay = await OldCardPaymentAsync(db, t, await SeedPartnerAsync(db, t, 0m), 30_000m);
+        await NewCardLinkedAsync(svc, t, "payment", pay);
+        Assert.Equal((-30_000m, false), await OnlyRowAsync(svc, t));
+        Assert.Equal(-30_000m, await NetAsync(db, t, "10300"));
+
+        await new CollectionService(db, Mock.Of<IAuditService>()).DeletePaymentAsync(pay, t);
+        Assert.Equal((0m, true), await OnlyRowAsync(svc, t));
+        Assert.Equal(0m, await NetAsync(db, t, "10300"));
+    }
+
+    [Theory(DisplayName = "카드 지급 7 — 카드 줄에 이은 승인 대기 경비가 현금 · 통장에서 바로 빠진 것으로 적히면 화면 잔액도 한 번 준다. 카드 경비면 결제일에 준다")]
+    [InlineData("bank_transfer", -30_000, false)]
+    [InlineData("cash", -30_000, false)]
+    [InlineData("card", 0, true)]
+    public async Task CardPayment_LinkedToExpense(string method, int balance, bool later)
+    {
+        await using var db = await OpenAsync(nameof(CardPayment_LinkedToExpense));
+        if (db is null) return;
+        var t = await MoneyTenantAsync(db);
+        var svc = Finance(db);
+        var expense = await SpendAsync(db, t, 30_000m, Day, approve: false, source: ExpenseSource.Finance, method: method);
+        await NewCardLinkedAsync(svc, t, "expense", expense);
+        await ApproveSpentAsync(db, t, expense, ExpenseSource.Finance);
+        Assert.Equal((balance, later), await OnlyRowAsync(svc, t));
+    }
 }

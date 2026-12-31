@@ -68,10 +68,17 @@ public class FinanceService : IFinanceService
     /// <summary>
     /// 신용카드로 나간 줄 — 화면 잔액은 카드 대금이 빠지는 날 한 번만 준다(20261231 대표 결재). 출납장 표의 별칭은 <c>k</c>.
     /// 분개가 있거나 [같은 돈]으로 이은 줄만이다. 둘 다 이 판부터 생긴다. 앞서 적은 줄은 둘 다 없어 잔액이 1원도 안 바뀐다.
+    /// 이은 것의 분개가 이미 현금 · 보통예금을 줄였으면(앞서 카드로 낸 지급) 카드 대금에서 그 금액을 빼고 적으므로 그 줄에서 준다. 취소한 것은 준 것이 아니다.
     /// </summary>
-    private const string CardLaterSql = """
+    private const string CardLaterSql = $"""
         (k.tx_type = 'expense' AND k.payment_method = 'card'
-          AND (k.ref_doc_id IS NOT NULL
+          AND ((k.ref_doc_id IS NOT NULL
+                AND NOT EXISTS (SELECT 1 FROM journal_entries ke
+                                  JOIN journal_lines kl ON kl.tenant_id = ke.tenant_id AND kl.entry_id = ke.entry_id AND kl.credit_amount > 0
+                                                       AND kl.account_code IN ('{AutoJournalHelper.Cash}', '{AutoJournalHelper.BankDeposit}')
+                                 WHERE ke.tenant_id = k.tenant_id AND ke.source_type = k.ref_doc_type AND ke.source_id = k.ref_doc_id
+                                   AND NOT EXISTS (SELECT 1 FROM journal_entries kx
+                                                    WHERE kx.tenant_id = ke.tenant_id AND kx.source_id = ke.source_id AND kx.source_type = CONCAT(ke.source_type, '_cancel'))))
                OR EXISTS (SELECT 1 FROM journal_entries ke WHERE ke.tenant_id = k.tenant_id AND ke.source_type = 'cashbook' AND ke.source_id = k.cashbook_id)))
         """;
 
