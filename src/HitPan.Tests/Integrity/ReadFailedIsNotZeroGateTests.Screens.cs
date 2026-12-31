@@ -257,6 +257,7 @@ public sealed partial class ReadFailedIsNotZeroGateTests
             var (html, says) = (page.Html(), page.Says.Count);
             hold.SetResult();
             await slow;
+            page.Redraw();   // 속으로만 바뀐 것도 다음에 그릴 때 드러난다
 
             Assert.Equal(says, page.Says.Count);
             Assert.Equal(html.Contains(NotEmptyText), page.Html().Contains(NotEmptyText));
@@ -415,7 +416,7 @@ public sealed partial class ReadFailedIsNotZeroGateTests
             Redraw();
         }
 
-        private void Redraw() => typeof(ComponentBase).GetMethod("StateHasChanged", Inside)!.Invoke(Me, null);
+        public void Redraw() => typeof(ComponentBase).GetMethod("StateHasChanged", Inside)!.Invoke(Me, null);
     }
 
     /// <summary>한 주소만 정한 답을 주고 나머지는 빈 목록을 준다. 엑셀을 만들어 달라는 부름을 적어 둔다.</summary>
