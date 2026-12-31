@@ -531,8 +531,8 @@ public class BomService : IBomService
             if (!string.IsNullOrWhiteSpace(item.AutoOrderPartnerId))
             {
                 partnerName = await _db.QueryFirstOrDefaultAsync<string>(new CommandDefinition(
-                    "SELECT partner_name FROM partners WHERE partner_id=@Id",
-                    new { Id = item.AutoOrderPartnerId }, cancellationToken: ct)).ConfigureAwait(false);
+                    "SELECT partner_name FROM partners WHERE partner_id=@Id AND tenant_id=@TenantId",
+                    new { Id = item.AutoOrderPartnerId, TenantId = tenantId }, cancellationToken: ct)).ConfigureAwait(false);
             }
 
             materials.Add(new BomMaterialCheckDto

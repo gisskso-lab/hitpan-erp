@@ -492,7 +492,7 @@ public class FinanceService : IFinanceService
                    p.partner_name AS PartnerName, d.total_amount AS SupplyAmount,
                    d.vat_amount AS VatAmount, (d.total_amount + d.vat_amount) AS TotalAmount, d.memo AS Memo
             FROM sales_deliveries d
-            LEFT JOIN partners p ON p.partner_id = d.partner_id
+            LEFT JOIN partners p ON p.partner_id = d.partner_id AND p.tenant_id = d.tenant_id
             WHERE d.tenant_id = @TenantId AND d.status IN ('confirmed','invoiced') AND d.is_deleted = 0
             """;
         if (from.HasValue) salesSql += " AND d.delivery_date >= @From";
@@ -504,7 +504,7 @@ public class FinanceService : IFinanceService
                    p.partner_name AS PartnerName, r.total_amount AS SupplyAmount,
                    r.vat_amount AS VatAmount, (r.total_amount + r.vat_amount) AS TotalAmount, r.memo AS Memo
             FROM purchase_receipts r
-            LEFT JOIN partners p ON p.partner_id = r.partner_id
+            LEFT JOIN partners p ON p.partner_id = r.partner_id AND p.tenant_id = r.tenant_id
             WHERE r.tenant_id = @TenantId AND r.status = 'confirmed'
             """;
         if (from.HasValue) purchaseSql += " AND r.receipt_date >= @From";
@@ -1675,7 +1675,7 @@ public class FinanceService : IFinanceService
                 AND sr.return_date >= @YearStart
               GROUP BY sr.partner_id
             ) t
-            INNER JOIN partners p ON p.partner_id = t.partner_id
+            INNER JOIN partners p ON p.partner_id = t.partner_id AND p.tenant_id = @TenantId
             GROUP BY t.partner_id, p.partner_name
             ORDER BY TotalAmount DESC
             LIMIT 5
@@ -1687,7 +1687,7 @@ public class FinanceService : IFinanceService
             """
             (
               SELECT delivery_date AS TxDate, '판매' AS DocType, delivery_no AS DocNo,
-                     (SELECT partner_name FROM partners WHERE partner_id = d.partner_id) AS PartnerName,
+                     (SELECT partner_name FROM partners WHERE partner_id = d.partner_id AND tenant_id = d.tenant_id) AS PartnerName,
                      (total_amount + vat_amount) AS Amount, status AS Status
               FROM sales_deliveries d
               WHERE d.tenant_id = @TenantId AND d.is_deleted = 0
@@ -1696,7 +1696,7 @@ public class FinanceService : IFinanceService
             UNION ALL
             (
               SELECT receipt_date AS TxDate, '매입' AS DocType, receipt_no AS DocNo,
-                     (SELECT partner_name FROM partners WHERE partner_id = r.partner_id) AS PartnerName,
+                     (SELECT partner_name FROM partners WHERE partner_id = r.partner_id AND tenant_id = r.tenant_id) AS PartnerName,
                      (total_amount + vat_amount) AS Amount, status AS Status
               FROM purchase_receipts r
               WHERE r.tenant_id = @TenantId
