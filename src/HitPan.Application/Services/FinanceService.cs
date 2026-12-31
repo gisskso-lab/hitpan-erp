@@ -53,7 +53,7 @@ public class FinanceService : IFinanceService
                        (c.ref_doc_id IS NOT NULL AND COALESCE(c.ref_doc_type, '') <> '{ExpenseRepaid}') AS Linked,
                        c.ref_doc_type AS RefType, c.created_at AS CreatedAt, c.CardLater
                 FROM (SELECT k.*, {CardLaterSql} AS CardLater FROM cashbook k WHERE k.tenant_id = @TenantId AND k.is_active = 1) c
-                LEFT JOIN partners p ON p.partner_id = c.partner_id
+                LEFT JOIN partners p ON p.partner_id = c.partner_id AND p.tenant_id = c.tenant_id
             ) t WHERE 1 = 1
             """;
         // 20261229 결함 54 — 기간은 잔액을 다 쌓은 뒤 바깥에서 거른다. 안에서 거르면 기간 앞의 돈이 잔액에서 빠진다.
@@ -271,6 +271,9 @@ public class FinanceService : IFinanceService
         var repaidIds = req.RepaidExpenseIds?.Distinct().ToArray() ?? Array.Empty<string>();
         if (repaidIds.Length > 0 && !cashOut)
             throw new InvalidOperationException("직원에게 갚은 경비는 출금이고 결제수단이 현금이나 계좌이체일 때만 적을 수 있습니다.");
+        // 20270101 — 업체는 골라도 되고 비워도 된다. 골랐으면 우리 회사 업체인지 본다(지운 업체는 된다).
+        if (!string.IsNullOrWhiteSpace(req.PartnerId))
+            await PartnerTenantGuard.EnsurePartnerBelongsToTenantAsync(_db, tenantId, req.PartnerId, null, ct);
         await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tenantId, req.TxDate, ct);
         using var tx = _db.BeginTransaction();
         try

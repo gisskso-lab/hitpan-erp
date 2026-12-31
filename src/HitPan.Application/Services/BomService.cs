@@ -70,9 +70,9 @@ public class BomService : IBomService
               )), 0) AS ProducibleQty,
               bh.created_at AS CreatedAt
             FROM bom_headers bh
-            LEFT JOIN items i ON i.item_id = bh.product_item_id
+            LEFT JOIN items i ON i.item_id = bh.product_item_id AND i.tenant_id = bh.tenant_id
             LEFT JOIN bom_items bi ON bi.bom_id = bh.bom_id
-            LEFT JOIN items i2 ON i2.item_id = bi.material_item_id
+            LEFT JOIN items i2 ON i2.item_id = bi.material_item_id AND i2.tenant_id = bi.tenant_id
             -- 🔴 창고합산 서브쿼리 — item_stock 은 (item_id, warehouse_id) 단위라
             --    단순 JOIN 하면 창고가 여럿일 때 같은 자재가 여러 줄로 붙어 원가·개수가 부풀려진다.
             --    GetAssembleAutoOrderCandidatesAsync(:1163-1166) 가 쓰는 방식을 그대로 따른다.
@@ -187,7 +187,7 @@ public class BomService : IBomService
               bh.is_active AS IsActive,
               bh.memo AS Memo
             FROM bom_headers bh
-            LEFT JOIN items i ON i.item_id = bh.product_item_id
+            LEFT JOIN items i ON i.item_id = bh.product_item_id AND i.tenant_id = bh.tenant_id
             WHERE bh.bom_id = @BomId
               AND bh.tenant_id = @TenantId
             """,
@@ -223,7 +223,7 @@ public class BomService : IBomService
                   AND x.is_active = 1
               ) THEN 1 ELSE 0 END AS HasChildBom
             FROM bom_items bi
-            LEFT JOIN items i ON i.item_id = bi.material_item_id
+            LEFT JOIN items i ON i.item_id = bi.material_item_id AND i.tenant_id = bi.tenant_id
             -- 🔴 창고합산 서브쿼리 (20260904작20 G-B4) — item_stock 은 (item_id, warehouse_id) 단위라
             --    단순 JOIN 하면 창고가 여럿일 때 같은 자재가 여러 줄로 붙는다.
             --    AssembleAsync 가 이 목록을 그대로 돌며 차감하므로(:565) 자재가 창고 수만큼
@@ -247,6 +247,10 @@ public class BomService : IBomService
     public async Task<string> CreateAsync(CreateBomDto dto, string tenantId, CancellationToken ct = default)
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
+
+        // 20270101 — 새 완제품을 만들기 앞에서 완제품과 자재를 본다. 거절되면 새 상품도 생기지 않는다. 지운 상품은 된다(옛 BOM을 계속 쓴다).
+        await ItemTenantGuard.EnsureItemsBelongToTenantAsync(
+            _db, tenantId, dto.Items.Select(x => (string?)x.MaterialItemId).Append(dto.ProductItemId), null, ct).ConfigureAwait(false);
 
         // 사장님 지시 흐름: 완제품은 "새 이름"으로 입력 → 서비스가 items INSERT → 그 ID를 FK로 사용.
         // 기존 상품에 BOM을 덧붙이려면 dto.ProductItemId 를 세팅해 호출한다(레거시/수정 호환).
@@ -360,6 +364,9 @@ public class BomService : IBomService
     public async Task UpdateAsync(string bomId, CreateBomDto dto, string tenantId, CancellationToken ct = default)
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
+        // 20270101 — 머리와 줄을 고치기 앞에서 본다. 지운 상품은 된다.
+        await ItemTenantGuard.EnsureItemsBelongToTenantAsync(
+            _db, tenantId, dto.Items.Select(x => (string?)x.MaterialItemId).Append(dto.ProductItemId), null, ct).ConfigureAwait(false);
         if (await HasCircularRefAsync(dto.ProductItemId, dto.Items.Select(x => x.MaterialItemId).ToList(), tenantId, ct).ConfigureAwait(false))
             throw new InvalidOperationException("순환 참조가 감지됐습니다.");
 
@@ -617,8 +624,8 @@ public class BomService : IBomService
             foreach (var mat in check.Materials)
             {
                 var unitCost = await _db.QueryFirstOrDefaultAsync<decimal>(new CommandDefinition(
-                    "SELECT COALESCE(purchase_price, cost_price, 0) FROM items WHERE item_id=@ItemId",
-                    new { ItemId = mat.ItemId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+                    "SELECT COALESCE(purchase_price, cost_price, 0) FROM items WHERE item_id=@ItemId AND tenant_id=@TenantId",
+                    new { ItemId = mat.ItemId, TenantId = tenantId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
                 productionCost += unitCost * mat.RequiredQty;
                 materials.Add(new BomMaterialUsedEvent(mat.ItemId, mat.RequiredQty, unitCost));
 
@@ -1654,7 +1661,7 @@ public class BomService : IBomService
               bi.qty * (1 + bi.loss_rate/100) * COALESCE(i.purchase_price, i.cost_price, 0)
             ),0)
             FROM bom_items bi
-            LEFT JOIN items i ON i.item_id = bi.material_item_id
+            LEFT JOIN items i ON i.item_id = bi.material_item_id AND i.tenant_id = bi.tenant_id
             WHERE bi.bom_id=@BomId AND bi.tenant_id=@TenantId
             """,
             new { BomId = bomId, TenantId = tenantId }, cancellationToken: ct)).ConfigureAwait(false);

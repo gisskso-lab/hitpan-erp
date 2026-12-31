@@ -34,7 +34,7 @@ public class CollectionService : ICollectionService
                    c.ref_doc_type AS RefDocType, c.ref_doc_id AS RefDocId, c.memo AS Memo,
                    c.source_type AS SourceType
             FROM collections c
-            LEFT JOIN partners p ON p.partner_id = c.partner_id
+            LEFT JOIN partners p ON p.partner_id = c.partner_id AND p.tenant_id = c.tenant_id
             WHERE c.tenant_id = @TenantId AND c.is_active = 1
             """;
         if (from.HasValue) sql += " AND c.collection_date >= @From";
@@ -70,7 +70,7 @@ public class CollectionService : ICollectionService
                          """;
         var listWhere = """
                         FROM collections c
-                        LEFT JOIN partners p ON p.partner_id = c.partner_id
+                        LEFT JOIN partners p ON p.partner_id = c.partner_id AND p.tenant_id = c.tenant_id
                         WHERE c.tenant_id = @TenantId AND c.is_active = 1
                         """;
         if (from.HasValue) { countWhere += " AND c.collection_date >= @From"; listWhere += " AND c.collection_date >= @From"; }
@@ -289,7 +289,7 @@ public class CollectionService : ICollectionService
                    py.payment_type AS PaymentType, py.ref_order_id AS RefOrderId, py.memo AS Memo,
                    py.source_type AS SourceType
             FROM payments py
-            LEFT JOIN partners p ON p.partner_id = py.partner_id
+            LEFT JOIN partners p ON p.partner_id = py.partner_id AND p.tenant_id = py.tenant_id
             WHERE py.tenant_id = @TenantId AND py.is_active = 1
             """;
         if (from.HasValue) sql += " AND py.payment_date >= @From";
