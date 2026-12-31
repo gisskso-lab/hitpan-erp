@@ -191,6 +191,19 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         foreach (var scattered in new[] { "_draft.Id =", "_draft.DocumentNumber =", "DeliveryItemId =" }) Assert.DoesNotContain(scattered, copy);
     }
 
+    [Theory(DisplayName = "복사 — 다섯 화면의 전표 날짜가 오늘이 됨. 매입은 화면에 보이고 저장되는 입고일이 바뀜")]
+    [InlineData("Sales/QuotationPage.razor.cs", "_draft.QuoteDate", null)]
+    [InlineData("Sales/SalesOrderPage.razor.cs", "_draft.SalesDate", null)]
+    [InlineData("Sales/DeliveryPage.razor", "_draft.SalesDate", null)]
+    [InlineData("Purchase/PurchaseOrderPage.razor.cs", "_draft.SalesDate", "PoDate = _draft.SalesDate")]
+    [InlineData("Purchase/PurchaseReceiptPage.razor.cs", "_receiptDate", "ReceiptDate = _receiptDate")]
+    public void CopyAsync_DateIsToday(string page, string date, string? sent)
+    {
+        var text = PageText(page);
+        Assert.Contains($"{date} = DateTime.Today;", Regex.Match(text, @"private async Task CopyAsync\(\)[\s\S]*?\n    \}").Value);
+        if (sent is not null) Assert.Contains(sent, text);   // 위에서 바꾼 그 값이 저장에 실린다
+    }
+
     [Theory(DisplayName = "업체 칸 — 넘긴 견적과 견적에서 온 수주는 잠기고 [복사]하라고 안내함")]
     [InlineData("Sales/QuotationPage.razor", "_isConverted", QuoteLocked)]
     [InlineData("Sales/SalesOrderPage.razor", "_draft.PartnerLocked", "견적서에서 넘어온 수주서라 업체를 바꿀 수 없습니다. 다른 업체에 주려면 견적서를 [복사]하세요.")]
