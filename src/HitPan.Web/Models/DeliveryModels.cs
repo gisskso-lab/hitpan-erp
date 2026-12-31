@@ -680,6 +680,8 @@ public sealed class AutoOrderCandidateModel
     public decimal UnitPrice { get; set; }
     /// <summary>"out_of_stock" | "below_safety"</summary>
     public string Reason { get; set; } = string.Empty;
+    /// <summary>이번 생산에 쓸 수량(BOM 만). 받은 그대로 돌려보낸다 — 없으면 서버가 안전재고와 견준다.</summary>
+    public decimal? NeedQty { get; set; }
 }
 
 public sealed class AutoOrderResultModel

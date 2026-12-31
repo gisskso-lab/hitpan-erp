@@ -86,7 +86,9 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
     {
         await using var w = await World.OpenAsync(_fx, nameof(AutoOrder_FollowsItemTax_HeadIsLineSum));
         if (w is null) return;
-        var (free, taxed) = (await w.ItemAsync(taxType: "exempt"), await w.ItemAsync());
+        var (free, taxed) = (await w.ItemAsync(taxType: "exempt"), await w.ItemAsync(stock: 2m));
+        // 20270101 — 살 수량은 화면이 보낸 값이 아니라 상품의 기본 발주수량과 지금 재고로 정한다.
+        await w.Db.ExecuteAsync("UPDATE items SET auto_order_qty = 10 WHERE item_id = @free; UPDATE items SET safety_stock = 7 WHERE item_id = @taxed", new { free, taxed });
 
         var made = Assert.Single(await w.Sales.CreateAutoOrdersAsync(new[]
         {

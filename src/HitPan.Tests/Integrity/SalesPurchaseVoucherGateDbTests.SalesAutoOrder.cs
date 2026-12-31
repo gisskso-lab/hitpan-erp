@@ -32,7 +32,7 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         if (w is null) return;
         var foreign = Guid.NewGuid().ToString();
         var (bought, ignored, noSupplier, other) = (await w.ItemAsync(), await w.ItemAsync(), await w.ItemAsync(), await w.ItemAsync());
-        await w.Db.ExecuteAsync("UPDATE items SET safety_stock = 50, auto_order_enabled = 1 WHERE item_id = @bought", new { bought });
+        await w.Db.ExecuteAsync("UPDATE items SET safety_stock = 50, auto_order_enabled = 1, auto_order_qty = 60 WHERE item_id = @bought", new { bought });
         foreach (var (tenant, item, status) in new[] { (w.T, bought, "pending"), (w.T, ignored, "dismissed"), (w.T, noSupplier, "pending"), (w.T, other, "pending"), (foreign, bought, "pending") })
             await AlertAsync(w, tenant, item, status);
         try
@@ -286,6 +286,169 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         var made = Assert.Single(one);
         Assert.True(made.Success, made.Reason);
         Assert.Contains($"이미 자동발주한 발주서({made.PoNo})가 있습니다", Assert.Single(two).Reason);
+    }
+
+    // ── 20270101 — 묻는 창을 띄워 둔 사이 앞사람이 이미 채웠다. 뒷사람의 창이 들고 있는 숫자는 옛것이다.
+
+    [Theory(DisplayName = "20270101 두 사람이 같은 판매 후보를 띄워 두고 앞사람이 매입까지 끝냄 — 뒷사람은 [매입까지]도 [발주서만]도 거절되고 발주 · 매입 한 장, 재고와 줄 돈 한 번")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AutoOrder_AlreadyFilled_FromSale(bool receive)
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(AutoOrder_AlreadyFilled_FromSale));
+        if (w is null) return;
+        var (item, _, supplier) = await w.ShortFromAsync("자재상");
+        await w.StockAsync(item, w.Main, 3m);
+        var shown = ThroughScreen(await (await w.CandidatesOfAsync(fromSale: true, item))());
+        Assert.Equal("", NotFinished(await w.SalesWithPurchase.CreateAutoOrdersAsync(shown, w.T, autoReceive: true)));
+
+        var late = Assert.Single(await w.SalesWithPurchase.CreateAutoOrdersAsync(shown, w.T, autoReceive: receive));
+
+        Assert.Equal((1, 1, 11_000m), await w.OrderedAsync(supplier));
+        await w.AssertBoughtAsync(supplier, item, 5m);
+        Assert.Equal(8m, await w.StockOfAsync(item, w.Main));
+        Assert.Equal((false, null, "「시험 품목」은(는) 이제 재고가 충분합니다. 지금 8개, 안전재고 5개."), (late.Success, late.PoNo, late.Reason));
+    }
+
+    [Theory(DisplayName = "20270101 두 사람이 같은 생산의 후보를 띄워 두고 앞사람이 매입까지 끝냄 — 뒷사람은 거절되고, 글대로 생산을 다시 누르면 됨")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AutoOrder_AlreadyFilled_FromBom(bool receive)
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(AutoOrder_AlreadyFilled_FromBom));
+        if (w is null) return;
+        var (item, _, supplier) = await w.ShortFromAsync("자재상");
+        await w.StockAsync(item, w.Main, 1m);
+        var (bom, product) = await w.RecipeAsync(item);
+        var shown = ThroughScreen(await w.Bom.GetAssembleAutoOrderCandidatesAsync(bom, w.T, 4m));
+        Assert.Equal("", NotFinished(await w.SalesWithPurchase.CreateAutoOrdersAsync(shown, w.T, autoReceive: true)));
+
+        var late = Assert.Single(await w.SalesWithPurchase.CreateAutoOrdersAsync(shown, w.T, autoReceive: receive));
+
+        Assert.Equal((1, 1, 15_400m), await w.OrderedAsync(supplier));
+        Assert.Equal(8m, await w.StockOfAsync(item, w.Main));
+        Assert.Equal((false, null, "「시험 품목」은(는) 이제 재고가 충분합니다. 지금 8개, 이번 생산에 쓸 8개. 생산을 다시 눌러 주세요."), (late.Success, late.PoNo, late.Reason));
+        await w.Bom.AssembleAsync(new BomAssembleDto { BomId = bom, ProduceQty = 4m }, w.T, "u");
+        Assert.Equal((0m, 4m), (await w.StockOfAsync(item, w.Main), await w.StockOfAsync(product, w.Main)));
+    }
+
+    [Fact(DisplayName = "20270101 자재 둘 중 하나만 이미 채워짐 — 나머지는 삼. 하나라도 샀으면 「생산을 다시 눌러 주세요」가 없고, 둘 다 채워졌을 때만 있음")]
+    public async Task AutoOrder_PartlyFilled_NoProduceAgain()
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(AutoOrder_PartlyFilled_NoProduceAgain));
+        if (w is null) return;
+        var (bolt, _, boltShop) = await w.ShortFromAsync("볼트상");
+        var (plate, _, plateShop) = await w.ShortFromAsync("철판상");
+        var (bom, _) = await w.RecipeAsync(bolt, plate);
+        var shown = ThroughScreen(await w.Bom.GetAssembleAutoOrderCandidatesAsync(bom, w.T, 1m));
+        Assert.Equal("", NotFinished(await w.SalesWithPurchase.CreateAutoOrdersAsync(shown.Where(x => x.ItemId == bolt).ToList(), w.T, autoReceive: true)));
+
+        const string filled = "「시험 품목」은(는) 이제 재고가 충분합니다. 지금 5개, 이번 생산에 쓸 2개.";
+        Assert.Equal(filled, NotFinished(await w.SalesWithPurchase.CreateAutoOrdersAsync(shown, w.T, autoReceive: true)));
+        foreach (var shop in new[] { boltShop, plateShop }) Assert.Equal((1, 1, 11_000m), await w.OrderedAsync(shop));
+
+        var all = await w.SalesWithPurchase.CreateAutoOrdersAsync(shown, w.T, autoReceive: true);
+        Assert.Equal(2, all.Count);
+        Assert.All(all, r => Assert.Equal((false, filled + " 생산을 다시 눌러 주세요."), (r.Success, r.Reason)));
+    }
+
+    [Fact(DisplayName = "20270101 앞사람이 채운 뒤 다시 팔려 안전재고 이하 — 뒷사람도 삼")]
+    public async Task AutoOrder_ShortAgain_Bought()
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(AutoOrder_ShortAgain_Bought));
+        if (w is null) return;
+        var (item, _, supplier) = await w.ShortFromAsync("자재상");
+        await w.StockAsync(item, w.Main, 3m);
+        var shown = ThroughScreen(await (await w.CandidatesOfAsync(fromSale: true, item))());
+        Assert.Equal("", NotFinished(await w.SalesWithPurchase.CreateAutoOrdersAsync(shown, w.T, autoReceive: true)));
+        var (sold, _) = await w.DeliveryAsync(null, null, item, 3m, w.Main);
+        await w.ConfirmDeliveryAsync(sold);   // 8개에서 3개를 팔아 안전재고와 같은 5개
+
+        Assert.Equal("", NotFinished(await w.SalesWithPurchase.CreateAutoOrdersAsync(shown, w.T, autoReceive: true)));
+
+        Assert.Equal((2, 2, 22_000m), await w.OrderedAsync(supplier));
+        Assert.Equal(10m, await w.StockOfAsync(item, w.Main));
+    }
+
+    [Fact(DisplayName = "20270101 생산에 20개가 드는데 앞사람이 판매 쪽에서 10개를 삼 — 뒷사람은 모자란 10개만 사고 생산이 됨")]
+    public async Task AutoOrder_HalfFilled_BuysRest()
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(AutoOrder_HalfFilled_BuysRest));
+        if (w is null) return;
+        var (item, _, supplier) = await w.ShortFromAsync("자재상");
+        await w.Db.ExecuteAsync("UPDATE items SET auto_order_qty = 10 WHERE item_id = @item", new { item });
+        var (bom, _) = await w.RecipeAsync(item);
+        var shown = ThroughScreen(await w.Bom.GetAssembleAutoOrderCandidatesAsync(bom, w.T, 10m));
+        Assert.Equal("", NotFinished(await w.SalesWithPurchase.CreateAutoOrdersAsync(
+            ThroughScreen(await (await w.CandidatesOfAsync(fromSale: true, item))()), w.T, autoReceive: true)));
+        Assert.Equal(10m, await w.StockOfAsync(item, w.Main));
+
+        Assert.Equal("", NotFinished(await w.SalesWithPurchase.CreateAutoOrdersAsync(shown, w.T, autoReceive: true)));
+
+        Assert.Equal((2, 2, 44_000m), await w.OrderedAsync(supplier));
+        Assert.Equal(20m, await w.StockOfAsync(item, w.Main));
+        await w.Bom.AssembleAsync(new BomAssembleDto { BomId = bom, ProduceQty = 10m }, w.T, "u");
+        Assert.Equal(0m, await w.StockOfAsync(item, w.Main));
+    }
+
+    [Theory(DisplayName = "20270101 안전재고보다 많지만 이번 생산에는 모자람 — 삼. 후보를 받은 뒤 재고가 줄었으면 줄어든 만큼 더 사서 생산이 됨")]
+    [InlineData(0, 10)]
+    [InlineData(6, 16)]
+    public async Task AutoOrder_AboveSafety_StillShortForBom(int usedMeanwhile, int bought)
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(AutoOrder_AboveSafety_StillShortForBom));
+        if (w is null) return;
+        var (item, _, supplier) = await w.ShortFromAsync("자재상");
+        await w.StockAsync(item, w.Main, 10m);
+        var (bom, _) = await w.RecipeAsync(item);
+        var shown = ThroughScreen(await w.Bom.GetAssembleAutoOrderCandidatesAsync(bom, w.T, 10m));
+        if (usedMeanwhile > 0) await w.StockAsync(item, w.Main, -usedMeanwhile);
+
+        Assert.Equal("", NotFinished(await w.SalesWithPurchase.CreateAutoOrdersAsync(shown, w.T, autoReceive: true)));
+
+        await w.AssertBoughtAsync(supplier, item, bought);
+        Assert.Equal(20m, await w.StockOfAsync(item, w.Main));
+        await w.Bom.AssembleAsync(new BomAssembleDto { BomId = bom, ProduceQty = 10m }, w.T, "u");
+        Assert.Equal(0m, await w.StockOfAsync(item, w.Main));
+    }
+
+    [Theory(DisplayName = "20270101 안전재고를 정하지 않은 상품이 0개 — 판매 자동발주로 삼. 기본 발주수량이 없으면 1개")]
+    [InlineData(5, 5)]
+    [InlineData(0, 1)]
+    public async Task AutoOrder_NoSafety_ZeroStock_Bought(int orderQty, int bought)
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(AutoOrder_NoSafety_ZeroStock_Bought));
+        if (w is null) return;
+        var (item, _, supplier) = await w.ShortFromAsync("자재상");
+        await w.Db.ExecuteAsync("UPDATE items SET safety_stock = 0, auto_order_qty = @orderQty WHERE item_id = @item", new { item, orderQty });
+
+        Assert.Equal("", NotFinished(await w.SalesWithPurchase.CreateAutoOrdersAsync(
+            ThroughScreen(await (await w.CandidatesOfAsync(fromSale: true, item))()), w.T, autoReceive: true)));
+
+        await w.AssertBoughtAsync(supplier, item, bought);
+    }
+
+    [Fact(DisplayName = "20270101 뒷사람이 상품 잠금을 기다리는 사이 재고가 참 — 잠금이 풀린 뒤의 재고를 보고 사지 않음")]
+    public async Task AutoOrder_FilledWhileWaiting_Refused()
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(AutoOrder_FilledWhileWaiting_Refused));
+        if (w is null) return;
+        var (item, _, supplier) = await w.ShortFromAsync("자재상");
+        var shown = ThroughScreen(await (await w.CandidatesOfAsync(fromSale: true, item))());
+        List<AutoOrderResultDto> late = new();
+        var press = await w.WithSalesAsync(async s => late = await s.CreateAutoOrdersAsync(shown, w.T));
+
+        await using (var held = await w.HoldAsync(("SELECT item_id FROM items WHERE item_id = @item FOR UPDATE", new { item })))
+        {
+            var pressed = Record.ExceptionAsync(press);
+            await w.WaitBlockedAsync(1, pressed);
+            await w.StockAsync(item, w.Main, 6m);
+            await held.CommitAsync();
+            Assert.Null(await pressed);
+        }
+
+        Assert.Equal((0, 0, 0m), await w.OrderedAsync(supplier));
+        Assert.Equal("「시험 품목」은(는) 이제 재고가 충분합니다. 지금 6개, 안전재고 5개.", Assert.Single(late).Reason);
     }
 
     private sealed partial class World

@@ -541,6 +541,7 @@ public sealed class VoucherSaveItemTenantGateDbTests
         if (Skip("§16 자동발주 A")) return;
         using var db = FreshDb();
         AssertAutoOrderTablesMasked(db);
+        foreach (var (id, qty, _) in SameTenantLines) Exec(db, $"UPDATE items SET auto_order_qty = {qty} WHERE item_id = '{id}'");   // 20270101 — 살 수량은 상품의 기본 발주수량에서 온다
 
         var results = await Sales(db).CreateAutoOrdersAsync(AutoCandidates(SameTenantLines, PartnerA), TenantA);
 

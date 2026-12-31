@@ -2384,6 +2384,8 @@ public class SalesService : ISalesService
         await PartnerTenantGuard.EnsurePartnersNotDeletedAsync(
             _db, tenantId, candidates.Select(c => c.PartnerId), null, ct, PartnerTenantGuard.DeletedAutoOrderSupplierMessage);
 
+        var filled = new List<AutoOrderResultDto>();   // 20270101 — 그 사이 재고가 차서 사지 않은 줄
+
         // 공급처별 그룹핑. 미지정 품목은 별도 실패 결과.
         var noPartner = candidates.Where(c => string.IsNullOrWhiteSpace(c.PartnerId)).ToList();
         if (noPartner.Count > 0)
@@ -2431,12 +2433,27 @@ public class SalesService : ISalesService
                         Reason = $"「{item.Name}」은(는) 이미 자동발주한 발주서({item.OpenPoNo})가 있습니다. 발주 목록에서 매입처리해 주세요."
                     });
                 }
-                var fresh = lines.Where(x => known.GetValueOrDefault(x.ItemId.Trim()).OpenPoNo is null).ToList();
+                var fresh = lines.Where(x => known[x.ItemId.Trim()].OpenPoNo is null).ToList();
+                // 20270101 — 묻는 창을 띄워 둔 사이 앞사람이 이미 채웠으면 사지 않는다. 재고는 화면이 보낸 값이 아니라 방금 읽은 값으로 본다.
+                //   BOM 은 이번 생산에 쓸 수량과 견준다. 안전재고와 견주면 안전재고보다 많지만 생산에는 모자란 자재를 못 산다.
+                foreach (var line in fresh.Where(x => !StillShort(x, known[x.ItemId.Trim()])).ToList())
+                {
+                    var item = known[line.ItemId.Trim()];
+                    var enough = new AutoOrderResultDto
+                    {
+                        Success = false, PartnerId = partnerId, PartnerName = line.PartnerName, ItemIds = { line.ItemId },
+                        Reason = $"「{item.Name}」은(는) 이제 재고가 충분합니다. 지금 {item.NowQty:#,0.##}개, "
+                               + (line.NeedQty is { } need ? $"이번 생산에 쓸 {need:#,0.##}개." : $"안전재고 {item.SafetyQty:#,0.##}개.")
+                    };
+                    results.Add(enough);
+                    filled.Add(enough);
+                    fresh.Remove(line);
+                }
                 if (fresh.Count == 0) { tx.Rollback(); continue; }
                 lines = fresh;
 
                 // 20261229 결함 49 — 줄을 먼저 셈하고 머리는 줄의 합으로 한다. 전에는 머리와 줄의 수량 셈이 달랐다.
-                var qtys = lines.Select(x => x.SuggestedOrderQty > 0 ? x.SuggestedOrderQty : Math.Max(x.SafetyQty - x.CurrentQty, 1m)).ToArray();
+                var qtys = lines.Select(x => QtyToBuy(x, known[x.ItemId.Trim()])).ToArray();
                 var supplies = lines.Select((x, i) => LineTax.SupplyOf(qtys[i], x.UnitPrice)).ToArray();
                 var vats = await LineTaxNormalizer.NormalizeVatAsync(_db, tx, tenantId,
                     lines.Select((x, i) => new LineTaxInput(x.ItemId, supplies[i], LineTax.VatOf(supplies[i], null, LineTax.Round))).ToList(), ct);
@@ -2560,13 +2577,38 @@ public class SalesService : ISalesService
             }
         }
 
+        // 부탁한 자재가 모두 이미 찼을 때만 생산을 다시 누르라고 한다. 하나라도 샀으면 화면이 생산까지 이어 가므로, 이 글대로 누르면 두 번 생산된다.
+        if (filled.Count == candidates.Count && candidates.All(x => x.NeedQty is not null))
+            foreach (var row in filled) row.Reason += " 생산을 다시 눌러 주세요.";
+
         return results;
     }
 
+    /// <summary>지금도 모자란가 — BOM 생산은 이번에 쓸 수량, 판매는 후보를 고를 때와 같은 기준(20270101).</summary>
+    private static bool StillShort(AutoOrderCandidateDto line, AutoOrderItem item)
+        => line.NeedQty is { } need ? item.NowQty < need : item.Short;
+
+    /// <summary>살 수량 — 생산은 모자란 만큼(적어도 기본 발주수량), 판매는 기본 발주수량(없으면 안전재고까지 · 적어도 1개).</summary>
+    private static decimal QtyToBuy(AutoOrderCandidateDto line, AutoOrderItem item)
+        => line.NeedQty is { } need ? Math.Max(need - item.NowQty, item.OrderQty)
+            : item.OrderQty > 0 ? item.OrderQty : Math.Max(item.SafetyQty - item.NowQty, 1m);
+
+    /// <summary>자동발주할 상품의 지금 값.</summary>
+    private sealed class AutoOrderItem
+    {
+        public string ItemId { get; init; } = string.Empty;
+        public string Name { get; init; } = string.Empty;
+        public string? OpenPoNo { get; init; }
+        public decimal NowQty { get; init; }
+        public decimal SafetyQty { get; init; }
+        public decimal OrderQty { get; init; }
+        public bool Short { get; init; }
+    }
+
     /// <summary>
-    /// 자동발주할 상품을 하나씩 같은 차례로 잠근 뒤, 이름과 아직 다 안 받은 자동발주의 번호를 읽는다(20270101).
+    /// 자동발주할 상품을 하나씩 같은 차례로 잠근 뒤, 이름 · 아직 다 안 받은 자동발주의 번호 · 지금 재고를 읽는다(20270101).
     /// </summary>
-    private static async Task<Dictionary<string, (string Name, string? OpenPoNo)>> LockForAutoOrderAsync(
+    private static async Task<Dictionary<string, AutoOrderItem>> LockForAutoOrderAsync(
         IDbConnection conn, IDbTransaction tx, string tenantId, IEnumerable<string> itemIds, CancellationToken ct)
     {
         var ids = itemIds.Select(x => x.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal).ToList();
@@ -2574,16 +2616,20 @@ public class SalesService : ISalesService
             await conn.ExecuteScalarAsync<string?>(new CommandDefinition(
                 "SELECT item_id FROM items WHERE item_id = @Id AND tenant_id = @Tid FOR UPDATE", new { Id = id, Tid = tenantId }, transaction: tx, cancellationToken: ct));
 
-        return (await conn.QueryAsync<(string ItemId, string Name, string? OpenPoNo)>(new CommandDefinition(
-            """
-            SELECT i.item_id, i.item_name,
+        // 🔴 이 거래의 첫 보통 SELECT 여야 한다. 앞에 하나라도 넣으면 잠그기 전의 옛 값을 읽어 막이가 깨진다.
+        //   발주와 재고를 한 문장으로 읽는다. 매입 확정이 둘을 한 거래에서 바꾸므로, 나눠 읽지 않으면 둘 가운데 하나는 반드시 보인다.
+        return (await conn.QueryAsync<AutoOrderItem>(new CommandDefinition(
+            $"""
+            SELECT i.item_id AS ItemId, i.item_name AS Name, COALESCE(q.qty, 0) AS NowQty, {StockQty.SafetyValue} AS SafetyQty, COALESCE(i.auto_order_qty, 0) AS OrderQty,
+                   CASE WHEN {StockQty.IsShort} OR COALESCE(q.qty, 0) <= 0 THEN 1 ELSE 0 END AS Short,
                    (SELECT MIN(po.po_no) FROM purchase_order_items poi JOIN purchase_orders po ON po.po_id = poi.po_id AND po.tenant_id = poi.tenant_id
                      WHERE poi.tenant_id = i.tenant_id AND poi.item_id = i.item_id
-                       AND po.is_auto = 1 AND po.is_deleted = 0 AND po.status IN ('draft','ordered','partial'))
-              FROM items i WHERE i.tenant_id = @Tid AND i.item_id IN @Ids
+                       AND po.is_auto = 1 AND po.is_deleted = 0 AND po.status IN ('draft','ordered','partial')) AS OpenPoNo
+              FROM items i LEFT JOIN ({StockQty.NowByItem}) q ON q.tenant_id = i.tenant_id AND q.item_id = i.item_id
+             WHERE i.tenant_id = @Tid AND i.item_id IN @Ids
             """,
-            new { Tid = tenantId, Ids = ids }, transaction: tx, cancellationToken: ct)))
-            .ToDictionary(x => x.ItemId, x => (x.Name, x.OpenPoNo), StringComparer.OrdinalIgnoreCase);
+            new { Tid = tenantId, TenantId = tenantId, Ids = ids }, transaction: tx, cancellationToken: ct)))
+            .ToDictionary(x => x.ItemId, StringComparer.OrdinalIgnoreCase);
     }
 
     // ═════════════════════════════════════════════════════════════════════

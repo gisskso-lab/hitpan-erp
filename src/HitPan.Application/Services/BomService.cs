@@ -1819,6 +1819,7 @@ public class BomService : IBomService
                     bi.need_qty - COALESCE(s.qty, 0),
                     COALESCE(i.auto_order_qty, 0)
                 ) AS SuggestedOrderQty,
+                bi.need_qty      AS NeedQty,
                 -- 20261231 — 지운 업체는 「공급처 없음」으로 보인다(아래 업체 이음에서 빠진다). 판매 쪽 후보와 같다.
                 p.partner_id     AS PartnerId,
                 p.partner_name   AS PartnerName,
