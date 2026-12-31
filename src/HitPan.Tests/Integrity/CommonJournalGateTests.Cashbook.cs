@@ -277,4 +277,142 @@ public sealed partial class CommonJournalGateTests
         Assert.Equal(75_000m, Assert.Single(await svc.GetCashbookAsync(t, Day, Day)).Balance);
         Assert.Equal(new[] { 75_007m, 75_000m, 100_000m }, (await svc.GetCashbookAsync(t, null, null)).Select(r => r.Balance));
     }
+
+    // ── 신용카드로 낸 지급은 미지급금 (7단계 5번 · CTO 판정 13 · 20261231 대표 결재) ─────────────
+
+    /// <summary>앞선 판이 적은 카드 지급. 보통예금 줄이다.</summary>
+    private static async Task<string> OldCardPaymentAsync(MySqlConnection db, string t, string partner, decimal amount, DateTime? day = null)
+    {
+        var id = await PayAsync(db, t, partner, amount, "bank_transfer");
+        await db.ExecuteAsync("UPDATE payments SET payment_method='card', payment_date=@day WHERE payment_id=@id", new { id, day = day ?? Day });
+        await db.ExecuteAsync("UPDATE journal_entries SET entry_date=@day WHERE tenant_id=@t AND source_id=@id", new { t, id, day = day ?? Day });   // 시험 DB 준비
+        return id;
+    }
+
+    private static CreateCashbookRequest CardBill(decimal amount, DateTime? day = null)
+    {
+        var req = Cash("expense", amount, "bank_transfer", day ?? Day.AddDays(20));
+        (req.AccountCode, req.MoneyKind) = ("25300", CashbookMoneyKind.CardBill);
+        return req;
+    }
+
+    [Fact(DisplayName = "카드 지급 1 · 2 — 신용카드로 매입대금을 내고 결제일에 카드 대금을 적으면 통장은 한 번만 준다. 카드 경비와 함께 갚아도 미지급금 0")]
+    public async Task CardPayment_BankOnce()
+    {
+        await using var db = await OpenAsync(nameof(CardPayment_BankOnce));
+        if (db is null) return;
+        var t = await NewTenantAsync(db);
+        var partner = await SeedPartnerAsync(db, t, 0m);
+        await SeedEntryAsync(db, t, "purchase", Guid.NewGuid().ToString(), new Line("14600", 1_100_000m, 0m, partner, "매입"), new Line("23200", 0m, 1_100_000m, partner, "매입"));
+        await PayAsync(db, t, partner, 1_100_000m);
+        await Finance(db).CreateCashbookAsync(CardBill(1_100_000m), t, "u");
+        Assert.Equal("보통예금 -1100000 · 미지급금 0 · 외상매입금 0", await ShowAsync());
+
+        var expense = await InsertExpenseAsync(db, t, "식대", 50_000, 5_000, "card");
+        await InTxAsync(db, async tx =>
+        {
+            await db.ExecuteAsync("UPDATE expenses SET approval_status='approved' WHERE expense_id=@expense", new { expense }, tx);
+            await ExpenseJournalPoster.PostExpenseAsync(db, tx, t, ExpenseSource.Finance, expense, "u", default);
+        });
+        await PayAsync(db, t, partner, 1_100_000m);
+        await Finance(db).CreateCashbookAsync(CardBill(1_155_000m), t, "u");
+        Assert.Equal("보통예금 -2255000 · 미지급금 0 · 외상매입금 1100000", await ShowAsync());
+        Assert.Equal(50_000m, await NetAsync(db, t, "81100"));
+
+        async Task<string> ShowAsync() => $"보통예금 {await NetAsync(db, t, "10300"):0} · 미지급금 {await NetAsync(db, t, "25300"):0} · 외상매입금 {await NetAsync(db, t, "23200"):0}";
+    }
+
+    [Theory(DisplayName = "카드 지급 3 — 신용카드만 미지급금이고 계좌이체 · 현금 · 어음 · 수표는 그대로다. 지급을 취소하면 옛것도 새것도 모든 계정이 0")]
+    [InlineData("card", "25300")]
+    [InlineData("bank_transfer", "10300")]
+    [InlineData("cash", "10100")]
+    [InlineData("note", "10300")]
+    [InlineData("check", "10300")]
+    [InlineData("old", "10300")]
+    public async Task CardPayment_AccountsAndCancel(string method, string account)
+    {
+        await using var db = await OpenAsync(nameof(CardPayment_AccountsAndCancel));
+        if (db is null) return;
+        var t = await NewTenantAsync(db);
+        var partner = await SeedPartnerAsync(db, t, 0m);
+        var id = method == "old" ? await OldCardPaymentAsync(db, t, partner, 70_000m) : await PayAsync(db, t, partner, 70_000m, method);
+        Assert.Equal((-70_000m, 70_000m), (await NetAsync(db, t, account), await NetAsync(db, t, "23200")));
+        await new CollectionService(db, Mock.Of<IAuditService>()).DeletePaymentAsync(id, t);
+        Assert.Empty(await db.QueryAsync<string>("SELECT account_code FROM journal_lines WHERE tenant_id=@t GROUP BY account_code HAVING SUM(debit_amount - credit_amount) <> 0", new { t }));
+        Assert.Equal(2, await EntryCountAsync(db, t));
+    }
+
+    [Theory(DisplayName = "카드 지급 4 — 「같은 돈」 물음과 정합성 검사는 옛 지급도 새 지급도 정확히 한 번 찾는다")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CardPayment_FoundOnce(bool old)
+    {
+        await using var db = await OpenAsync(nameof(CardPayment_FoundOnce));
+        if (db is null) return;
+        var t = await NewTenantAsync(db);
+        var partner = await SeedPartnerAsync(db, t, 0m);
+        var svc = Finance(db);
+        Task<string> Pay(decimal amount) => old ? OldCardPaymentAsync(db, t, partner, amount) : PayAsync(db, t, partner, amount);
+
+        var id = await Pay(50_000m);
+        Assert.Equal(id, Assert.Single((await svc.CreateCashbookAsync(Cash("expense", 50_000m, "card"), t, "u")).Candidates).DocId);
+        await svc.CreateCashbookAsync(Cash("expense", 60_000m, "card"), t, "u");
+        await Pay(60_000m);
+        var item = (await svc.CheckIntegrityAsync(t)).Items.Single(i => i.CheckName == "현금출납장에 두 번 적힌 돈");
+        Assert.StartsWith("1건", item.Detail);
+    }
+
+    [Fact(DisplayName = "카드 지급 5 — 신용카드 출금은 화면 잔액에서 카드 대금이 빠지는 날 한 번만 준다. 앞서 적은 카드 줄의 잔액은 그대로다")]
+    public async Task CardPayment_ScreenBalance()
+    {
+        await using var db = await OpenAsync(nameof(CardPayment_ScreenBalance));
+        if (db is null) return;
+        var svc = Finance(db);
+
+        // 옛 줄 — 분개도 이음도 없다. 카드 출금 50,000 + 카드 대금 50,000 = 앞과 같은 -100,000
+        var old = await NewTenantAsync(db);
+        await db.ExecuteAsync("""
+            INSERT INTO cashbook (cashbook_id, tenant_id, tx_date, tx_type, description, expense_amount, payment_method) VALUES
+              (UUID(), @old, @Day, 'expense', '옛 카드 줄', 50000, 'card'), (UUID(), @old, @Bill, 'expense', '옛 카드 대금', 50000, 'bank_transfer')
+            """, new { old, Day, Bill = Day.AddDays(20) });
+        var oldRows = await svc.GetCashbookAsync(old, null, null);
+        Assert.Equal(new[] { -100_000m, -50_000m }, oldRows.Select(r => r.Balance));
+        Assert.DoesNotContain(oldRows, r => r.CardLater);
+
+        // 새 줄
+        var t = await NewTenantAsync(db);
+        await svc.CreateCashbookAsync(Cash("expense", 50_000m, "card"), t, "u");
+        await svc.CreateCashbookAsync(CardBill(50_000m), t, "u");
+        var rows = await svc.GetCashbookAsync(t, null, null);
+        Assert.Equal(new[] { -50_000m, 0m }, rows.Select(r => r.Balance));
+        Assert.Equal(new[] { false, true }, rows.Select(r => r.CardLater));
+
+        // 카드 지급에 이은 줄도 결제일에만 준다. 카드 입금은 전처럼 바로 는다
+        var linked = await NewTenantAsync(db);
+        var same = Cash("expense", 30_000m, "card");
+        (same.SameDocType, same.SameDocId) = ("payment", await PayAsync(db, linked, await SeedPartnerAsync(db, linked, 0m), 30_000m));
+        await svc.CreateCashbookAsync(same, linked, "u");
+        Assert.Equal((0m, true), (Assert.Single(await svc.GetCashbookAsync(linked, null, null)).Balance, (await svc.GetCashbookAsync(linked, null, null))[0].CardLater));
+        await svc.CreateCashbookAsync(Cash("income", 9_000m, "card", Day.AddDays(1)), linked, "u");
+        Assert.Equal(9_000m, (await svc.GetCashbookAsync(linked, null, null))[0].Balance);
+    }
+
+    [Fact(DisplayName = "카드 지급 안내 — 앞서 카드로 낸 지급이 석 달 안에 있을 때만 카드 대금에서 빼라고 알린다")]
+    public async Task CardPayment_OldGuide()
+    {
+        await using var db = await OpenAsync(nameof(CardPayment_OldGuide));
+        if (db is null) return;
+        var t = await NewTenantAsync(db);
+        var partner = await SeedPartnerAsync(db, t, 0m);
+        var svc = Finance(db);
+        async Task<string?> GuideAsync() => (await svc.GetCashbookAccountsAsync(t, "expense", "bank_transfer")).Single(a => a.Kind == CashbookMoneyKind.CardBill).Guide;
+
+        await PayAsync(db, t, partner, 10_000m);
+        await OldCardPaymentAsync(db, t, partner, 20_000m, DateTime.Today.AddMonths(-3).AddDays(-1));
+        Assert.Null(await GuideAsync());
+        var recent = await OldCardPaymentAsync(db, t, partner, 30_000m, DateTime.Today.AddDays(-30));
+        Assert.Contains("그 금액은 빼고 적어 주세요", await GuideAsync());
+        await new CollectionService(db, Mock.Of<IAuditService>()).DeletePaymentAsync(recent, t);
+        Assert.Null(await GuideAsync());
+    }
 }

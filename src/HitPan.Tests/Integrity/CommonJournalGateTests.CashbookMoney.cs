@@ -148,6 +148,7 @@ public sealed partial class CommonJournalGateTests
         var expected = new List<string> { "13400", "19900", "25300", "25400", "25500", "25700", "29300", "33100", "81100", "81200", "81300", "81400", "81700", "82500", "83100", "84100" };
         if (opposite is not null) expected.Add(opposite);
         if (type == "expense" && method == "card") expected.Remove("25300");
+        else if (type == "expense") expected.Add("25300");   // 카드 대금 · 직원에게 갚은 경비 두 줄로 보인다(20261231)
         var list = await svc.GetCashbookAccountsAsync(t, type, method);
         Assert.Equal(expected.Order(StringComparer.Ordinal), list.Select(a => a.AccountCode).Order(StringComparer.Ordinal));
 
@@ -232,18 +233,61 @@ public sealed partial class CommonJournalGateTests
         Assert.Equal("OK", await CheckAsync(Finance(db), t, LinkedCheck));
     }
 
-    [Theory(DisplayName = "결함 48-나 ⑤ 승인 대기 경비와 같은 돈이면 먼저 묻고, [같은 돈]이면 승인한 뒤에도 비용은 한 번이다")]
-    [InlineData(ExpenseSource.Finance)]
-    [InlineData(ExpenseSource.EmployeeRequest)]
-    public async Task Money_5_PendingExpense(ExpenseSource source)
+    /// <summary>
+    /// 두 연결의 차례를 붙들고 본다(7단계 11번 · CTO 판정 12). 첫 줄 뒤에 다른 날 줄이 있어 첫 줄은 마지막 줄이 아니다.
+    /// 앞선 쪽은 잠근 채 멈추고, 뒤의 쪽이 정말 기다리는지 DB 에서 본 다음에 앞선 쪽을 끝낸다.
+    /// </summary>
+    [Theory(DisplayName = "출납장 겹침 — 첫 줄 지우기와 두 번째 줄 잇기는 어느 쪽이 먼저여도 뒤의 것이 기다렸다가 거절되고, 지운 줄에 이어진 살아 있는 줄은 0이다")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Money_4_DeleteAndLink_SecondWaits(bool deleteFirst)
+    {
+        await using var db = await OpenAsync(nameof(Money_4_DeleteAndLink_SecondWaits));
+        if (db is null) return;
+        var t = await MoneyTenantAsync(db);
+        await using var ahead = new MySqlConnection(_fx.DbConnString());
+        await using var watch = new MySqlConnection(_fx.DbConnString());
+        await ahead.OpenAsync();
+        await watch.OpenAsync();
+        var first = (await Finance(db).CreateCashbookAsync(Money("expense", 1_000m, "bank_transfer", "10100"), t, "u")).Id!;
+        await Finance(db).CreateCashbookAsync(Cash("income", 7m, day: Day.AddDays(3)), t, "u");
+
+        var tx = await ahead.BeginTransactionAsync();
+        await ahead.ExecuteAsync(deleteFirst
+            ? "UPDATE cashbook SET is_active = 0 WHERE cashbook_id = @first"
+            : """
+              SELECT 1 FROM cashbook WHERE cashbook_id = @first FOR UPDATE;
+              INSERT INTO cashbook (cashbook_id, tenant_id, tx_date, tx_type, description, income_amount, ref_doc_type, ref_doc_id)
+              VALUES (UUID(), @t, @Day, 'income', '두 번째 줄', 1000, 'cashbook', @first)
+              """, new { t, first, Day }, tx);
+
+        var link = Cash("income", 1_000m);
+        (link.SameDocType, link.SameDocId) = ("cashbook", first);
+        var behind = Task.Run(() => Record.ExceptionAsync(() => deleteFirst
+            ? Finance(db).CreateCashbookAsync(link, t, "u") : Finance(db).DeleteCashbookAsync(first, t)));
+        await ApprovalLinkDbTests.WaitForLockAsync(watch, db, behind);
+        var waited = !behind.IsCompleted;
+        await tx.CommitAsync();
+
+        var refused = await behind;
+        Assert.Equal(0, await db.ExecuteScalarAsync<int>("""
+            SELECT COUNT(*) FROM cashbook k JOIN cashbook c ON c.tenant_id = k.tenant_id AND c.cashbook_id = k.ref_doc_id
+             WHERE k.tenant_id = @t AND k.is_active = 1 AND k.ref_doc_type = 'cashbook' AND c.is_active = 0
+            """, new { t }));
+        Assert.Contains(deleteFirst ? "그 사이 지워졌거나" : "이어진 줄", Assert.IsType<InvalidOperationException>(refused).Message);
+        Assert.True(waited, "기다리지 않고 끝났다");
+    }
+
+    // 직원이 올린 신청은 여기서 뺐다(20261231). [같은 돈]으로 이으면 나간 현금이 장부에 안 적히는데, 앞의 시험이 비용만 견줘 못 봤다.
+    // 이제 갚은 경비로 적고 Repaid_4_BeforeApproval 이 비용 · 미지급금 · 현금을 모두 본다.
+    [Fact(DisplayName = "결함 48-나 ⑤ 승인 대기인 현금 경비와 같은 돈이면 먼저 묻고, [같은 돈]이면 승인한 뒤에도 비용은 한 번이다")]
+    public async Task Money_5_PendingExpense()
     {
         await using var db = await OpenAsync(nameof(Money_5_PendingExpense));
         if (db is null) return;
         var t = await MoneyTenantAsync(db);
         var svc = Finance(db);
-        var expense = source == ExpenseSource.Finance ? await InsertExpenseAsync(db, t, "식대", 50_000, 5_000, "cash") : Guid.NewGuid().ToString();
-        if (source == ExpenseSource.EmployeeRequest)
-            await db.ExecuteAsync("INSERT INTO hr_expense_requests (request_id, tenant_id, employee_id, request_date, category, description, amount) VALUES (@expense, @t, 'E1', @Day, '식대', '시험', 55000)", new { expense, t, Day });
+        var expense = await InsertExpenseAsync(db, t, "식대", 50_000, 5_000, "cash");
 
         // 입금 · 다른 날 · 1원 차이 · 다른 회사는 안 묻는다
         foreach (var no in new[] { Cash("income", 55_000m), Cash("expense", 55_001m), Cash("expense", 55_000m, day: Day.AddDays(1)) })
@@ -264,11 +308,10 @@ public sealed partial class CommonJournalGateTests
 
         await InTxAsync(db, async tx =>
         {
-            await db.ExecuteAsync(source == ExpenseSource.Finance
-                ? "UPDATE expenses SET approval_status='approved' WHERE expense_id=@expense" : "UPDATE hr_expense_requests SET status='approved' WHERE request_id=@expense", new { expense }, tx);
-            await ExpenseJournalPoster.PostExpenseAsync(db, tx, t, source, expense, "u", default);
+            await db.ExecuteAsync("UPDATE expenses SET approval_status='approved' WHERE expense_id=@expense", new { expense }, tx);
+            await ExpenseJournalPoster.PostExpenseAsync(db, tx, t, ExpenseSource.Finance, expense, "u", default);
         });
-        Assert.Equal(source == ExpenseSource.Finance ? 50_000m : 55_000m, await NetAsync(db, t, "81100"));
+        Assert.Equal(50_000m, await NetAsync(db, t, "81100"));
         Assert.Equal("OK", await CheckAsync(svc, t, LinkedCheck));
     }
 

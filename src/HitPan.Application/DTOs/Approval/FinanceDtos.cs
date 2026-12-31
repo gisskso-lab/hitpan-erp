@@ -24,6 +24,9 @@ public class CashbookDto
 
     /// <summary>다른 곳에 이미 적힌 돈에 이은 줄이다. 제 분개가 없다.</summary>
     public bool Linked { get; set; }
+
+    /// <summary>신용카드로 나간 줄이라 잔액은 카드 대금이 빠지는 날 준다(20261231). 앞서 적은 카드 줄은 아니다.</summary>
+    public bool CardLater { get; set; }
 }
 
 /// <summary>현금출납장 「무슨 돈」의 고를 것 하나(20261231 결함 48-나).</summary>
@@ -32,6 +35,16 @@ public class CashbookAccountDto
     public string AccountCode { get; set; } = string.Empty;
     public string Label { get; set; } = string.Empty;
     public string? Guide { get; set; }
+
+    /// <summary>계정이 같은 두 줄을 가르는 표시(<see cref="CashbookMoneyKind"/>). 장부에는 적지 않는다.</summary>
+    public string? Kind { get; set; }
+}
+
+/// <summary>미지급금으로 나가는 돈 둘. 장부의 계정은 같고 묻는 것만 다르다(20261231).</summary>
+public static class CashbookMoneyKind
+{
+    public const string CardBill = "card_bill";
+    public const string ExpenseRepaid = "expense_repaid";
 }
 
 public class CreateCashbookRequest
@@ -60,6 +73,22 @@ public class CreateCashbookRequest
 
     /// <summary>[같은 돈] — 장부에 이미 적힌 것의 번호.</summary>
     public string? SameDocId { get; set; }
+
+    // 20261231 — 「갚은 직원 경비입니까」 · 「카드 대금입니까」 물음의 답
+    /// <summary>「무슨 돈」에서 고른 줄의 표시(<see cref="CashbookMoneyKind"/>).</summary>
+    public string? MoneyKind { get; set; }
+
+    /// <summary>[고른 경비를 갚은 돈] — 갚은 경비의 번호. 합이 금액과 같아야 하고, 경비마다 한 줄씩 미지급금으로 적는다.</summary>
+    public List<string>? RepaidExpenseIds { get; set; }
+
+    /// <summary>[새로 쓴 돈] — 안 갚은 직원 경비가 있어도 고른 대로 적는다.</summary>
+    public bool NewMoney { get; set; }
+
+    /// <summary>[고르지 않고 적기] — 「직원에게 갚은 경비」를 골랐는데 경비의 일부만 갚은 돈이다.</summary>
+    public bool WithoutPicking { get; set; }
+
+    /// <summary>[카드 대금 아님] — 적요에 「카드」가 있어도 고른 비용으로 적는다.</summary>
+    public bool NotCardBill { get; set; }
 }
 
 /// <summary>현금출납장 등록의 결과(20261229 결함 48). 저장했으면 번호가, 먼저 물어야 하면 후보가 들어 있다.</summary>
@@ -69,6 +98,27 @@ public class CashbookCreateResult
 
     /// <summary>같은 날 · 같은 방향 · 같은 금액으로 이미 장부에 적힌 돈. 하나라도 있으면 저장하지 않은 것이다.</summary>
     public List<CashbookSameMoneyDto> Candidates { get; set; } = new();
+
+    /// <summary>아직 안 갚은 직원 경비(20261231). 하나라도 있으면 저장하지 않은 것이다. 화면이 갚은 돈인지 묻는다.</summary>
+    public List<CashbookUnpaidExpenseDto> UnpaidExpenses { get; set; } = new();
+
+    /// <summary>카드 대금인지 먼저 물어야 해서 저장하지 않았다(20261231).</summary>
+    public bool AskCardBill { get; set; }
+}
+
+/// <summary>직원이 제 돈으로 쓰고 아직 돌려받지 못한 경비 하나.</summary>
+public class CashbookUnpaidExpenseDto
+{
+    public string ExpenseId { get; set; } = string.Empty;
+    public DateTime ExpenseDate { get; set; }
+
+    /// <summary>직원 이름. 「회계」 조회 권한이 없으면 비운다(권한 확인).</summary>
+    public string? EmployeeName { get; set; }
+    public string Description { get; set; } = string.Empty;
+    public decimal Amount { get; set; }
+
+    /// <summary>아직 승인하지 않은 경비다.</summary>
+    public bool Pending { get; set; }
 }
 
 /// <summary>이미 장부에 적힌 돈 하나.</summary>

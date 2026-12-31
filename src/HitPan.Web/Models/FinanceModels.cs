@@ -18,7 +18,10 @@ public class CashbookModel
     public bool Linked { get; set; }
 
     /// <summary>「무슨 돈」 칸(20261231 결함 48-나). 이은 줄은 다른 곳에 적힌 돈이고, 장부에 없는 옛 줄은 비운다.</summary>
-    public string MoneyText => Linked ? "이미 적힌 돈" : MoneyName ?? "";
+    public string MoneyText => (Linked ? "이미 적힌 돈" : MoneyName ?? "") + (CardLater ? " (카드 · 결제일에 빠짐)" : "");
+
+    /// <summary>신용카드로 나간 줄이라 잔액은 카드 대금이 빠지는 날 준다(20261231).</summary>
+    public bool CardLater { get; set; }
 }
 
 /// <summary>현금출납장 「무슨 돈」의 고를 것 하나(20261231 결함 48-나).</summary>
@@ -27,6 +30,19 @@ public class CashbookAccountModel
     public string AccountCode { get; set; } = string.Empty;
     public string Label { get; set; } = string.Empty;
     public string? Guide { get; set; }
+
+    /// <summary>계정이 같은 두 줄(카드 대금 · 직원에게 갚은 경비)을 가르는 표시(20261231).</summary>
+    public string? Kind { get; set; }
+
+    /// <summary>고르는 칸의 값. 계정만으로는 두 줄이 갈리지 않는다.</summary>
+    public string Key => Kind is null ? AccountCode : $"{AccountCode}:{Kind}";
+}
+
+/// <summary>미지급금으로 나가는 돈 둘의 표시. 서버와 같은 글자다.</summary>
+public static class CashbookMoneyKinds
+{
+    public const string CardBill = "card_bill";
+    public const string ExpenseRepaid = "expense_repaid";
 }
 
 public class CreateCashbookModel
@@ -47,6 +63,43 @@ public class CreateCashbookModel
     public bool DifferentMoney { get; set; }
     public string? SameDocType { get; set; }
     public string? SameDocId { get; set; }
+
+    // 20261231 — 「갚은 직원 경비입니까」 · 「카드 대금입니까」 물음의 답
+    public string? MoneyKind { get; set; }
+    public List<string>? RepaidExpenseIds { get; set; }
+    public bool NewMoney { get; set; }
+    public bool WithoutPicking { get; set; }
+    public bool NotCardBill { get; set; }
+
+    /// <summary>앞서 답한 것을 모두 지운다. 새로 [등록]을 누를 때마다 처음부터 묻는다.</summary>
+    public void ClearAnswers()
+    {
+        DifferentMoney = NewMoney = WithoutPicking = NotCardBill = false;
+        SameDocType = SameDocId = null;
+        RepaidExpenseIds = null;
+    }
+}
+
+/// <summary>아직 안 갚은 직원 경비 하나(20261231).</summary>
+public class CashbookUnpaidExpenseModel
+{
+    public string ExpenseId { get; set; } = string.Empty;
+    public DateTime ExpenseDate { get; set; }
+    public string? EmployeeName { get; set; }
+    public string Description { get; set; } = string.Empty;
+    public decimal Amount { get; set; }
+    public bool Pending { get; set; }
+
+    /// <summary>화면에 보일 한 줄. 예: 11/5 홍길동 · 택시 50,000원</summary>
+    public string Label => $"{ExpenseDate.Month}/{ExpenseDate.Day} {(string.IsNullOrEmpty(EmployeeName) ? "" : EmployeeName + " · ")}{Description} {Amount:N0}원{(Pending ? " (승인 대기)" : "")}";
+}
+
+/// <summary>등록하기 전에 서버가 묻는 것(20261231). 둘 다 비어 있으면 묻는 것이 없다.</summary>
+public class CashbookQuestionModel
+{
+    public List<CashbookUnpaidExpenseModel> UnpaidExpenses { get; set; } = new();
+    public bool AskCardBill { get; set; }
+    public bool Any => AskCardBill || UnpaidExpenses.Count > 0;
 }
 
 /// <summary>같은 날 같은 금액으로 이미 회계장부에 적힌 돈(20261229 결함 48).</summary>
@@ -130,7 +183,8 @@ public class ExpenseModel
     /// <summary>결제수단 글. 등록 칸에서 고르는 글과 같다.</summary>
     public string PaymentMethodText => PaymentMethod switch
     {
-        "card" => "법인카드",
+        "card" => "법인 신용카드",
+        "bank_transfer" => "계좌이체 · 체크카드",
         "cash" => "현금",
         "personal" => "개인카드",
         _ => PaymentMethod

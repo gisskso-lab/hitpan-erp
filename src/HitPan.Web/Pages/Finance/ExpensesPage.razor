@@ -42,7 +42,8 @@
         </MudItem>
         <MudItem xs="12" md="2">
             <MudSelect T="string" Label="결제수단" @bind-Value="_edit.PaymentMethod" Variant="Variant.Outlined" Margin="Margin.Dense">
-                <MudSelectItem Value="@("card")">법인카드</MudSelectItem>
+                <MudSelectItem Value="@("card")">법인 신용카드</MudSelectItem>
+                <MudSelectItem Value="@("bank_transfer")">계좌이체 · 체크카드</MudSelectItem>
                 <MudSelectItem Value="@("cash")">현금</MudSelectItem>
                 <MudSelectItem Value="@("personal")">개인카드</MudSelectItem>
             </MudSelect>
