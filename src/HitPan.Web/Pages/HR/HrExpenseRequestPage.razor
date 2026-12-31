@@ -29,19 +29,19 @@
     <MudItem xs="6" md="3">
         <MudPaper Elevation="0" Class="pa-3 hitpan-card text-center">
             <MudText Typo="Typo.caption" Color="Color.Secondary">대기</MudText>
-            <MudText Typo="Typo.h6" Color="Color.Warning">@_pendingCount 건</MudText>
+            <MudText Typo="Typo.h6" Color="Color.Warning">@(_failed ? "-" : _pendingCount.ToString()) 건</MudText>
         </MudPaper>
     </MudItem>
     <MudItem xs="6" md="3">
         <MudPaper Elevation="0" Class="pa-3 hitpan-card text-center">
             <MudText Typo="Typo.caption" Color="Color.Secondary">승인</MudText>
-            <MudText Typo="Typo.h6" Color="Color.Success">@_approvedCount 건</MudText>
+            <MudText Typo="Typo.h6" Color="Color.Success">@(_failed ? "-" : _approvedCount.ToString()) 건</MudText>
         </MudPaper>
     </MudItem>
     <MudItem xs="6" md="3">
         <MudPaper Elevation="0" Class="pa-3 hitpan-card text-center">
             <MudText Typo="Typo.caption" Color="Color.Secondary">총 금액</MudText>
-            <MudText Typo="Typo.h6">@_totalAmount.ToString("N0")원</MudText>
+            <MudText Typo="Typo.h6">@(_failed ? "-" : _totalAmount.ToString("N0"))원</MudText>
         </MudPaper>
     </MudItem>
 </MudGrid>
@@ -62,7 +62,7 @@
         <MudItem xs="12" md="3"><MudTextField T="string" Label="내용" @bind-Value="_edit.Description" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
         <MudItem xs="12" md="2"><MudNumericField T="decimal" Label="금액" @bind-Value="_edit.Amount" Variant="Variant.Outlined" Margin="Margin.Dense" Format="N0" /></MudItem>
         <MudItem xs="12" md="2"><HitPan.Web.Components.Common.ReceiptPicker @bind-Value="_receipt" /></MudItem>
-        <MudItem xs="12" md="1"><MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Class="mt-1" FullWidth="true">신청</MudButton></MudItem>
+        <MudItem xs="12" md="1"><MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Disabled="@_saving" Class="mt-1" FullWidth="true">신청</MudButton></MudItem>
     </MudGrid>
 </MudPaper>
 
@@ -86,7 +86,16 @@
                 }
             </MudTd>
         </RowTemplate>
-        <NoRecordsContent><MudText Class="pa-4" Style="color:var(--hitpan-text-faint)">신청된 경비가 없습니다.</MudText></NoRecordsContent>
+        <NoRecordsContent>
+            @if (_failed)
+            {
+                <LoadFailedState Title="목록을 불러오지 못했습니다" Subtitle="없다는 뜻이 아닙니다. 잠시 뒤 다시 시도해 주세요." OnRetry="LoadAsync" />
+            }
+            else
+            {
+                <MudText Class="pa-4" Style="color:var(--hitpan-text-faint)">신청된 경비가 없습니다.</MudText>
+            }
+        </NoRecordsContent>
     </MudTable>
 </MudPaper>
 
@@ -97,6 +106,7 @@
     private PreparedReceipt? _receipt;   // 새 경비에 붙일 영수증
 
     // 옛 [경비 현황] 요약카드 수치
+    private bool _failed;   // 고장이나 끊김으로 목록을 못 받았나
     private int _pendingCount;
     private int _approvedCount;
     private decimal _totalAmount;
@@ -115,11 +125,14 @@
     {
         try
         {
-            _items = await HrSvc.GetHrExpensesAsync();
+            var rows = await HrSvc.GetHrExpensesAsync();
+            _failed = rows is null;
+            _items = rows ?? new();
         }
         catch (Exception ex)
         {
             Console.Error.WriteLine($"[HrExpenseRequestPage] {ex.GetType().Name}: {ex.Message}");
+            _failed = true;
             _items = new();
         }
         finally
@@ -140,6 +153,17 @@
     /// </remarks>
     private async Task SaveAsync()
     {
+        // 답을 기다리는 동안 다시 누르면 두 건이 된다.
+        if (_saving) return;
+        _saving = true;
+        try { await SaveOnceAsync(); }
+        finally { _saving = false; }
+    }
+
+    private bool _saving;
+
+    private async Task SaveOnceAsync()
+    {
         if (string.IsNullOrWhiteSpace(_edit.Description)) { Snackbar.Add("내용을 입력해주세요.", Severity.Warning); return; }
         if (_edit.Amount <= 0) { Snackbar.Add("금액을 입력해주세요.", Severity.Warning); return; }
         _edit.RequestDate = _editDate ?? DateTime.Today;
@@ -149,7 +173,9 @@
         if (!ok)
         {
             // 서버가 준 이유를 그대로 보여준다. 예: "2026년 07월은 마감된 기간입니다."
-            Snackbar.Add(result?.Message ?? "신청하지 못했습니다.", Severity.Error);
+            Snackbar.Add(ApiErrorText.Notice("신청하지 못했습니다.", result?.Message), Severity.Error);
+            // 신청됐는지 모를 때는 영수증 · 결재 알림으로 이어 가지 않는다. 목록을 다시 읽어 있는지 보게 하고, 적던 것은 남긴다.
+            if (result?.Message == ApiErrorText.NewSaveUnknownText) await LoadAsync();
             return;
         }
 

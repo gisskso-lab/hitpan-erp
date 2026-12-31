@@ -10,10 +10,11 @@ namespace HitPan.Web.Services;
 /// </summary>
 public static class DeniedAwareList
 {
-    public static async Task<(List<T> Items, bool Denied)> GetAsync<T>(HttpClient http, string url, string what, CancellationToken ct)
+    /// <summary>목록 읽기. 못 읽었으면(<c>Failed</c>) 빈 목록이어도 「없다」는 뜻이 아니다(20261231).</summary>
+    public static async Task<(List<T> Items, bool Denied, bool Failed)> GetAsync<T>(HttpClient http, string url, string what, CancellationToken ct)
     {
         var (items, denied) = await GetOneAsync<List<T>>(http, url, what, ct).ConfigureAwait(false);
-        return (items ?? new(), denied);
+        return (items ?? new(), denied, items is null && !denied);
     }
 
     /// <summary>한 덩어리 읽기. 못 읽으면 <c>Data</c> 가 null 이다 — 빈 것과 다르다.</summary>

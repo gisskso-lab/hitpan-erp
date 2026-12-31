@@ -34,7 +34,7 @@ public sealed partial class StaffPermissionDoorGateTests
             Console.SetError(before);
         }
 
-        static (int, bool) Count<T>((List<T> Items, bool Denied) r) => (r.Items.Count, r.Denied);
+        static (int, bool) Count<T>((List<T> Items, bool Denied, bool Failed) r) => (r.Items.Count, r.Denied);
     }
 
     [Theory(DisplayName = "결함 16 🔴 목록 읽기 — 거절(403)은 오류 기록 없이 「못 봄」 · 서버 고장과 끊김은 지금처럼 오류 기록 · 진짜 0건은 「못 봄」이 아님")]
@@ -83,16 +83,16 @@ public sealed partial class StaffPermissionDoorGateTests
         // 읽을 때마다 거절인지도 함께 받는다
         var reads = Regex.Matches(page, @"\(?_items\b[^=;\n]*= await FinSvc\.").Select(m => m.Value).ToList();
         Assert.NotEmpty(reads);
-        Assert.All(reads, r => Assert.Equal("(_items, _denied) = await FinSvc.", r));
+        Assert.All(reads, r => Assert.Equal("(_items, _denied, _failed) = await FinSvc.", r));
         // 빈 표 자리 — 거절이면 안내, 아니면 원래 글
         var empty = Regex.Match(page, @"<NoRecordsContent>(.*?)</NoRecordsContent>", RegexOptions.Singleline).Groups[1].Value;
-        Assert.Matches(new Regex(@"@if \(_denied\)\s*\{\s*<NoPermissionView Text=""@\(HitPan\.Web\.Helpers\.MenuDenied\.View\(""ACCOUNTING""\)\)"" InDialog=""true"" />\s*\}\s*else\s*\{[^}]*"
+        Assert.Matches(new Regex(@"@if \(_denied\)\s*\{\s*<NoPermissionView Text=""@\(HitPan\.Web\.Helpers\.MenuDenied\.View\(""ACCOUNTING""\)\)"" InDialog=""true"" />\s*\}\s*else if \(_failed\)\s*\{\s*<LoadFailedState [^>]*/>\s*\}\s*else\s*\{[^}]*"
             + Regex.Escape(emptyText)), empty);
         // 숫자 칸 — 거절이면 「-」
         var values = Regex.Matches(page, @"Label=""[^""]*"" Value=""@(.*)"" />").Select(m => m.Groups[1].Value).ToList();
         Assert.Equal(cards, values.Count);
-        Assert.All(values, v => Assert.StartsWith("(_denied ? \"-\" : ", v, StringComparison.Ordinal));
-        if (cards == 0) Assert.Contains("표시: @(_denied ? \"-\" : ", page, StringComparison.Ordinal);
+        Assert.All(values, v => Assert.StartsWith("(_denied || _failed ? \"-\" : ", v, StringComparison.Ordinal));
+        if (cards == 0) Assert.Contains("표시: @(_denied || _failed ? \"-\" : ", page, StringComparison.Ordinal);
     }
 
     [Fact(DisplayName = "결함 16 🔴 회계장부 — 거절은 오류 기록 없이 「못 봄」이고 까닭을 보인다 · 다른 고장은 지금처럼 오류 기록 · 진짜 0건은 「못 봄」이 아님")]

@@ -113,7 +113,7 @@ public sealed class FinanceClientService(HttpClient http)
 
     // 경비 — 헌법 #19·#25 정합 (5/26 진범 #4·#7 봉합)
     // default: 최근 30일 + limit 500. 호출자가 명시적으로 from/to 지정 시 그대로 전달.
-    public async Task<(List<ExpenseModel> Items, bool Denied)> GetExpensesAsync(DateTime? from = null, DateTime? to = null, int limit = 500, CancellationToken ct = default)
+    public async Task<(List<ExpenseModel> Items, bool Denied, bool Failed)> GetExpensesAsync(DateTime? from = null, DateTime? to = null, int limit = 500, CancellationToken ct = default)
     {
         var effFrom = from ?? DateTime.Today.AddDays(-30);
         var effTo = to ?? DateTime.Today;
@@ -135,12 +135,12 @@ public sealed class FinanceClientService(HttpClient http)
             using var r = await http.PostAsJsonAsync("api/finance/expenses", m, ct);
             return r.IsSuccessStatusCode
                 ? (true, null)
-                : (false, ApiErrorText.Extract(await r.Content.ReadAsStringAsync(ct), (int)r.StatusCode));
+                : (false, ApiErrorText.ExtractNewMoney(await r.Content.ReadAsStringAsync(ct), (int)r.StatusCode));
         }
         catch (Exception ex)
         {
             Console.Error.WriteLine($"[FinanceService.CreateExpenseDetailedAsync] {ex.GetType().Name}: {ex.Message}");
-            return (false, ApiErrorText.ServerUnreachableText);
+            return (false, ApiErrorText.NewSaveUnknownText);   // 이미 적혔을 수 있다
         }
     }
 
@@ -150,13 +150,13 @@ public sealed class FinanceClientService(HttpClient http)
         try
         {
             using var r = await http.PostAsJsonAsync("api/finance/expenses", m, ct);
-            if (!r.IsSuccessStatusCode) return (null, ApiErrorText.Extract(await r.Content.ReadAsStringAsync(ct), (int)r.StatusCode));
+            if (!r.IsSuccessStatusCode) return (null, ApiErrorText.ExtractNewMoney(await r.Content.ReadAsStringAsync(ct), (int)r.StatusCode));
             return ((await r.Content.ReadFromJsonAsync<CreatedExpense>(cancellationToken: ct))?.Id ?? string.Empty, null);
         }
         catch (Exception ex)
         {
             Console.Error.WriteLine($"[FinanceService.CreateExpenseReturningIdAsync] {ex.GetType().Name}: {ex.Message}");
-            return (null, ApiErrorText.ServerUnreachableText);
+            return (null, ApiErrorText.NewSaveUnknownText);   // 이미 적혔을 수 있다
         }
     }
 
