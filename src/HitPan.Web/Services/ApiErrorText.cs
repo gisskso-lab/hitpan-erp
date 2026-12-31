@@ -196,6 +196,13 @@ public static class ApiErrorText
     public static string Few(IReadOnlyCollection<string> reasons, int shown = 3) =>
         string.Join(" / ", reasons.Take(shown)) + (reasons.Count > shown ? $" 외 {reasons.Count - shown}건" : "");
 
+    /// <summary>같은 저장이 이미 끝나 있을 때 서버가 주는 글(AutoSourceDoc). 답이 끊긴 뒤 다시 누르면 온다.</summary>
+    public const string AlreadySavedText = "이미 저장한 전표입니다. 목록에서 확인해 주세요.";
+
+    /// <summary>저장이 안 된 알림 한 줄. 이미 저장된 것이면 「저장되지 않았습니다」를 붙이지 않는다 — 또 쓰면 두 장이 된다.</summary>
+    public static string NotSavedNotice(string failedTitle, string reason) =>
+        reason == AlreadySavedText ? reason : $"{failedTitle} — {reason} 저장되지 않았습니다.";
+
     /// <summary>새로 저장이 안 된 알림 한 줄. 됐는지 모를 때는 앞에 「저장 실패」를 붙이지 않는다.</summary>
     public static string NewSaveNotice(string failedTitle, string? error) =>
         error == NewSaveUnknownText ? error : $"{failedTitle}: {error ?? "알 수 없는 오류"}";

@@ -81,6 +81,8 @@
                 <MudItem xs="12" md="4">
                     <MudAutocomplete T="string" Label="거래처" Value="_draft.SalesCompany"
                         ValueChanged="OnPartnerNameChanged" SearchFunc="SearchPartnerAsync"
+                        ReadOnly="@_draft.PartnerLocked"
+                        HelperText="@(_draft.PartnerLocked ? "수주서에서 넘어온 전표라 업체를 바꿀 수 없습니다. 다른 업체로 내려면 [복사]하세요. 수주서는 새로 만들어집니다." : null)"
                         Margin="Margin.Dense" Placeholder="거래처 검색" />
                 </MudItem>
                 <MudItem xs="12" md="5">
@@ -960,11 +962,11 @@
     private bool _isConfirming;
     private async Task ConfirmAsync()
     {
-        if (_isConfirming) return;
+        if (_isConfirming || _isSaving) return;
         if (_draft is null) return;
         if (string.IsNullOrWhiteSpace(_draft.DocumentNumber))
         {
-            await SaveAsync();
+            await Save();
         }
 
         // 20261230 결함 36 — 확정은 서버에 저장된 줄로 하고, 끝나면 전표를 다시 읽는다. 고친 것이 남아 있으면 먼저 저장하게 한다.
@@ -1388,9 +1390,14 @@
         return Task.CompletedTask;
     }
 
+    // 20270101 — 저장이 끝나기 전에 또 누르면 전표가 두 장이 될 수 있다. 안 되고 끝나도 풀린다.
+    private bool _isSaving;
     private async Task Save()
     {
-        await SaveAsync();
+        if (_isSaving) return;
+        _isSaving = true;
+        try { await SaveAsync(); }
+        finally { _isSaving = false; }
     }
 
     private async Task Cancel()
@@ -1742,8 +1749,12 @@
             // 20260825작5: 서버가 내려준 실제 수주번호. 종전에는 "수-yyyyMMdd-001" 을 지어내
             // 항상 -001 로 보였다 — 자동 생성분이 -004 여도 화면은 -001 이었다.
             LinkedSalesOrderDocumentNo = detail.LinkedOrderNo,
+            PartnerLocked = detail.PartnerLocked,
+            SourceDocNo = detail.SourceDocNo,
+            SourcePartnerId = detail.SourcePartnerId,
             Status = detail.Status  // 확정/취소 버튼 분기용
         };
+        var aligned = _draft.AlignPartnerToSource(detail.SourcePartnerName);
         // 🔴 W-G1-51 갈래 E⑶ (G7 · 열기 · 취소 · 매출취소 다시 읽기 길) — 거래명세서로 바꿔 넣었다. 「반품 전표」 표시 끔.
         ClearReturnState();
 
@@ -1761,14 +1772,15 @@
         _summary.ClaimAmount = _summary.TotalAmount;
 
         _isNew = false;
-        _hasUnsavedChanges = false;
+        _hasUnsavedChanges = aligned;
+        if (aligned) Snackbar.Add("수주서의 업체와 달라 맞췄습니다. 단가를 확인하고 저장해 주세요.", Severity.Warning);
         _selectedLine = null;
         UpdateSelectionCount();
         RefreshWorkflow();
 
         if (TabService.ActiveTabId is { } currentTabId)
         {
-            await TabService.UpdateSubTitleAsync(currentTabId, detail.PartnerName);
+            await TabService.UpdateSubTitleAsync(currentTabId, _draft.SalesCompany);
         }
 
         await InvokeAsync(StateHasChanged);

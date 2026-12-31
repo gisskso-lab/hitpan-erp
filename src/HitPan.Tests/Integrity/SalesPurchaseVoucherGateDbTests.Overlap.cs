@@ -31,6 +31,8 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         if (w is null) return;
         var item = await w.ItemAsync(stock: 100m);
         var (doc, line) = await w.DraftAsync(purchase, item, 10m);
+        // DC-786 — 발주서 없는 옛 매입 초안은 고쳐 저장하면서 발주서가 이어져, 겹친 확정이 「그 사이」로 멈춘다(OldDirectDraft_LinkedMeanwhile_Refused 가 잰다). 여기서는 발주서가 이어진 초안으로 잰다.
+        if (purchase) await w.Purchase.UpdatePurchaseReceiptAsync(doc, w.ReceiptBody((line, item, 10m, w.Main)), w.T);
         Func<Task> update = purchase
             ? await w.WithPurchaseAsync(p => p.UpdatePurchaseReceiptAsync(doc, w.ReceiptBody((line, item, 7m, w.Main)), w.T))
             : await w.WithSalesAsync(s => s.UpdateDeliveryAsync(doc, w.UpdateBody((line, item, 7m, w.Main)), w.T, "u"));

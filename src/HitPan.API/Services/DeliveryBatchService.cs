@@ -45,7 +45,7 @@ public sealed class DeliveryBatchService : IDeliveryBatchService
             await PartnerTenantGuard.EnsurePartnersNotDeletedAsync(_db, tenantId, requests.Select(r => r.PartnerId), tx, ct);   // 20261231
             await WarehouseTenantGuard.EnsureOpenForSaveAsync(_db, tx, tenantId, requests.SelectMany(r => r.Items).Select(x => x.WarehouseId), ct);   // 20261231
             foreach (var r in requests)   // 20270101 — 줄에 적힌 수주 줄 번호가 그 전표의 수주 것인지
-                await SourceLineGuard.Sales.EnsureForSaveAsync(_db, tx, tenantId, r.OrderId, r.Items.Select(x => (x.OrderItemId, x.ItemId?.Trim())), ct);
+                await SourceLineGuard.Sales.EnsureForSaveAsync(_db, tx, tenantId, r.PartnerId, r.OrderId, r.Items.Select(x => (x.OrderItemId, x.ItemId?.Trim())), ct);
 
             var now = DateTime.Now;
             var dateToken = now.ToString("yyyyMMdd");

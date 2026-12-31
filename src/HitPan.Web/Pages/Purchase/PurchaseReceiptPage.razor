@@ -69,6 +69,8 @@
                 <MudItem xs="12" md="3">
                     <MudAutocomplete T="string" Label="공급처" Value="_draft.SalesCompany"
                         ValueChanged="OnPartnerNameChangedAsync" SearchFunc="SearchPartnerAsync"
+                        ReadOnly="@_draft.PartnerLocked"
+                        HelperText="@(_draft.PartnerLocked ? "발주서에서 넘어온 전표라 공급처를 바꿀 수 없습니다. 다른 공급처로 받으려면 [복사]하세요. 발주서는 새로 만들어집니다." : null)"
                         Margin="Margin.Dense" Placeholder="공급처 검색" />
                 </MudItem>
                 <MudItem xs="12" md="3">
