@@ -90,7 +90,20 @@
             <MudTd Style="text-align:right">@context.VatAmount.ToString("N0")</MudTd>
             <MudTd Style="text-align:right;font-weight:500">@context.TotalAmount.ToString("N0")</MudTd>
         </RowTemplate>
-        <NoRecordsContent><MudText Class="pa-4" Style="color:var(--hitpan-text-faint)">조회된 데이터가 없습니다.</MudText></NoRecordsContent>
+        <NoRecordsContent>
+            @if (_denied)
+            {
+                <NoPermissionView Text="@(HitPan.Web.Helpers.MenuDenied.View("DELIVERY"))" InDialog="true" />
+            }
+            else if (_failed)
+            {
+                <LoadFailedState Title="자료를 불러오지 못했습니다" Subtitle="없다는 뜻이 아닙니다. 잠시 뒤 다시 시도해 주세요." OnRetry="SearchAsync" />
+            }
+            else
+            {
+                <MudText Class="pa-4" Style="color:var(--hitpan-text-faint)">조회된 데이터가 없습니다.</MudText>
+            }
+        </NoRecordsContent>
     </MudTable>
 </MudPaper>
 
@@ -101,6 +114,8 @@
     private string _searchText = "";
     private string _viewType = "partner";
     private List<ReportRow> _reportData = new();
+    private bool _denied;   // 볼 권한이 없어 못 받았나
+    private bool _failed;   // 고장이나 끊김으로 못 받았나
 
     private bool _canView = true; // 결함 97 — 조회가 없으면 자료를 부르지 않는다
 
@@ -134,23 +149,15 @@
         if (_to.HasValue) qs.Add($"to={_to:yyyy-MM-dd}");
         if (!string.IsNullOrWhiteSpace(_searchText)) qs.Add($"partner={Uri.EscapeDataString(_searchText)}");
         var path = "api/reports/sales-ranking?" + string.Join("&", qs);
-        try
-        {
-            _reportData = await Http.GetFromJsonAsync<List<ReportRow>>(path) ?? new();
-            _shown.Loaded(asked);
-        }
-        catch (Exception _hp15Ex)
-        {
-            Console.Error.WriteLine($"[HP15] " + _hp15Ex.GetType().Name + ": " + _hp15Ex.Message);
-            _reportData = new();
-            _shown.Failed();
-        }
+        (_reportData, _denied, _failed) = await DeniedAwareList.GetAsync<ReportRow>(Http, path, "판매순위표", default);
+        if (_denied || _failed) _shown.Failed(); else _shown.Loaded(asked);
         StateHasChanged();
     }
 
     /// <summary>화면 데이터를 엑셀로 내보낸다.</summary>
     private async Task ExportExcelAsync()
     {
+        if (DeniedAwareList.ExportStop(_denied, _failed) is { } stop) { Snackbar.Add(stop, Severity.Warning); return; }
         // 🔴 봉합 2026-08-12 — 종전에는 "준비중입니다" 스낵바만 띄우는 가짜 버튼이었다.
         //   순위는 화면에 보이는 그 순서(정렬된 목록의 위치)를 그대로 적는다.
         //   수량 열은 품목별 조회일 때만 나온다 — 파일도 같아야 한다.
@@ -183,7 +190,11 @@
     /// 제목·기간을 같이 넘긴다 — 안 넘기면 종이에 표만 나와서
     /// 거래처·세무사가 무슨 자료인지 알 수 없다 (사장님 지시 2026-08-12).
     /// </remarks>
-    private async Task PrintAsync() => await GridExport.PrintAsync("판매 순위표", BuildSubtitle());
+    private async Task PrintAsync()
+    {
+        if (DeniedAwareList.ExportStop(_denied, _failed) is { } stop) { Snackbar.Add(stop, Severity.Warning); return; }
+        await GridExport.PrintAsync("판매 순위표", BuildSubtitle());
+    }
 
     private string GetLabelHeader() => _viewType switch
     {
