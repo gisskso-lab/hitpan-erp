@@ -211,9 +211,85 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         await w.AssertBooksAsync(purchase: false, good, plain, qty: 2m, stockBefore: 100m);
     }
 
+    [Theory(DisplayName = "20270101 재고 줄이 아직 없던 상품 — 확정이 멈춘 사이 첫 입고 10이 들어오고 다른 확정이 6을 뺌. 음수를 안 쓰는 회사는 늦은 쪽이 멈추고 재고 4, 음수를 쓰는 회사는 둘 다 됨")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ConfirmTwo_FirstReceiptBetween(bool allowNegative)
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(ConfirmTwo_FirstReceiptBetween));
+        if (w is null) return;
+        if (allowNegative) await w.AllowNegativeStockAsync();
+        // 재고 줄이 있는 상품의 번호가 앞이어야 한다. 새 줄을 넣는 문장은 바로 뒤 번호의 줄까지 함께 잡아, 뒤면 입고가 거기서 같이 멈춘다.
+        var ids = new[] { await w.ItemAsync(), await w.ItemAsync() }.Order(StringComparer.Ordinal).ToArray();
+        var (stocked, fresh) = (ids[0], ids[1]);
+        await w.StockAsync(stocked, w.Main, 10m);
+        var late = await w.LinesAsync(purchase: false, (fresh, 6m, w.Main), (stocked, 1m, w.Main));
+        var early = await w.LinesAsync(purchase: false, (fresh, 6m, w.Main));
+        await w.ManyLinesAsync();
+        var (receipt, _) = await w.ReceiptAsync(fresh, 10m, w.Main);
+        var (confirmLate, confirmEarly) = (await w.ConfirmLaterAsync(false, late), await w.ConfirmLaterAsync(false, early));
+
+        // 늦은 쪽은 새 상품의 재고 줄이 0줄인 것을 읽은 뒤 다른 상품의 줄에서 멈춘다.
+        await using var stockHold = await w.HoldAsync(w.HoldStock(stocked));
+        var one = Record.ExceptionAsync(confirmLate);
+        await w.WaitBlockedAsync(1, one);
+        await w.Purchase.ConfirmReceiptAsync(receipt, new ConfirmReceiptRequest());
+        // 앞선 쪽은 재고를 이미 뺀 뒤 월 집계에서 멈춘다. 아직 커밋 전이다.
+        await using var monthHold = await w.HoldAsync(("SELECT summary_id FROM monthly_summary WHERE tenant_id = @T AND `year_month` = '202611' FOR UPDATE", new { w.T }));
+        var two = Record.ExceptionAsync(confirmEarly);
+        await w.WaitBlockedAsync(2, two);
+        Assert.Contains("INTO monthly_summary", await w.WaitingSqlAsync());   // 다른 자리에서 섰으면 이 시험이 재려는 겹침이 아니다
+
+        await stockHold.CommitAsync();
+        await w.BlockedOrDoneAsync(2, one);   // 늦은 쪽이 검사를 마칠 때까지(끝나거나 앞선 쪽을 기다림)
+        await monthHold.CommitAsync();
+        var (lateError, earlyError) = (await one, await two);
+
+        Assert.Null(earlyError);
+        Assert.Equal(allowNegative ? -2m : 4m, await w.StockOfAsync(fresh, w.Main));
+        Assert.Equal(allowNegative ? 9m : 10m, await w.StockOfAsync(stocked, w.Main));
+        if (allowNegative)
+        {
+            Assert.Null(lateError);
+            return;
+        }
+
+        Assert.Equal("조금 전에 이 상품의 재고가 바뀌었습니다. 다시 확정해 주세요.", Assert.IsType<InvalidOperationException>(lateError).Message);
+        Assert.Equal("draft", await w.DeliveryStatusAsync(late));
+        Assert.Equal(0, await w.LedgerCountAsync(late));
+        Assert.Contains("재고가 부족합니다", (await Rejects(() => w.ConfirmDeliveryAsync(late))).Message);
+    }
+
     private sealed partial class World
     {
         private readonly List<MySqlConnection> _sides = new();
+
+        /// <summary>쓰던 회사처럼 명세서 줄을 채운다. 줄이 몇 개뿐이면 DB 가 회사 전체의 줄을 훑으며 잠가, 상관없는 명세서끼리도 서로 기다린다.</summary>
+        public async Task ManyLinesAsync()
+        {
+            var (filler, _) = await DeliveryAsync(null, null, await ItemAsync(), 1m, Main);
+            await Db.ExecuteAsync("""
+                INSERT INTO sales_delivery_items (delivery_item_id, delivery_id, tenant_id, item_id, warehouse_id, qty, unit_price, supply_amount, vat_amount)
+                SELECT UUID(), d.delivery_id, d.tenant_id, d.item_id, d.warehouse_id, 1, 100, 100, 10
+                  FROM sales_delivery_items d JOIN (SELECT 1 FROM information_schema.COLUMNS LIMIT 500) n WHERE d.delivery_id = @filler;
+                ANALYZE TABLE sales_delivery_items;
+                """, new { filler });
+        }
+
+        /// <summary>지금 잠금 등으로 오래 머무는 문장들.</summary>
+        public Task<string?> WaitingSqlAsync() => Db.ExecuteScalarAsync<string?>("""
+            SELECT GROUP_CONCAT(INFO SEPARATOR ' // ') FROM information_schema.PROCESSLIST
+             WHERE DB = DATABASE() AND ID <> CONNECTION_ID() AND COMMAND <> 'Sleep' AND TIME_MS > 300
+            """);
+
+        /// <summary>다른 연결이 그 줄을 쥔다. 돌려준 거래를 끝내면 놓는다.</summary>
+        public async Task<MySqlTransaction> HoldAsync((string Sql, object Arg) hold)
+        {
+            var side = await SideAsync();
+            var tx = await side.BeginTransactionAsync();
+            Assert.NotNull(await side.ExecuteScalarAsync<string?>(hold.Sql, hold.Arg, tx));
+            return tx;
+        }
 
         private async Task<MySqlConnection> SideAsync()
         {
@@ -264,11 +340,17 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         }
 
         /// <summary>이 DB 에서 0.3초 넘게 같은 문장에 머물고, 엔진이 「잠금 대기」라고 적은 연결이 그만큼 될 때까지 기다린다.</summary>
-        private async Task WaitBlockedAsync(int count, Task<Exception?> work)
+        public async Task WaitBlockedAsync(int count, Task<Exception?> work)
+        {
+            if (!await BlockedOrDoneAsync(count, work)) Assert.Fail($"겹치지 않고 먼저 끝났습니다: {(await work)?.ToString() ?? "성공"}");
+        }
+
+        /// <summary>위와 같이 기다리되 그 일이 먼저 끝나면 false.</summary>
+        public async Task<bool> BlockedOrDoneAsync(int count, Task<Exception?> work)
         {
             for (var i = 0; i < 150; i++)
             {
-                if (work.IsCompleted) Assert.Fail($"겹치지 않고 먼저 끝났습니다: {(await work)?.ToString() ?? "성공"}");
+                if (work.IsCompleted) return false;
                 var slow = (await Db.QueryAsync<long>("""
                     SELECT ID FROM information_schema.PROCESSLIST
                      WHERE DB = DATABASE() AND ID <> CONNECTION_ID() AND COMMAND <> 'Sleep' AND TIME_MS > 300
@@ -278,12 +360,13 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
                     // 20261231 — 오래 걸리는 것과 기다리는 것은 다르다. 엔진 상태에서 그 연결의 거래가 잠금에 멈췄는지 본다.
                     var status = (await Db.QueryFirstAsync<(string Type, string Name, string Status)>("SHOW ENGINE INNODB STATUS")).Status;
                     var waiting = status.Split("---TRANSACTION ").Skip(1).Where(b => b.Contains("\nLOCK WAIT ", StringComparison.Ordinal)).ToList();
-                    if (slow.Count(id => waiting.Any(b => b.Contains($"MariaDB thread id {id},", StringComparison.Ordinal))) >= count) return;
+                    if (slow.Count(id => waiting.Any(b => b.Contains($"MariaDB thread id {id},", StringComparison.Ordinal))) >= count) return true;
                 }
                 await Task.Delay(100);
             }
 
             Assert.Fail("15초 안에 잠금을 기다리는 상태가 되지 않았습니다.");
+            return false;
         }
 
         public Task<(string DocId, string LineId)> DraftAsync(bool purchase, string item, decimal qty, string? order = null, string? orderLine = null)

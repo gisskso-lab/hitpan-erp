@@ -487,7 +487,7 @@ public class SalesService : ISalesService
         //      자재 명세와 재고 줄 목록은 이 거래 밖(다른 연결)에서 읽는다.
         var lockedItems = lockedLines.Select(x => x.ItemId).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
         lockedItems.UnionWith((await LoadAssemblyMaterialsAsync(_db, null, _currentTenant.TenantId!, lockedItems, ct)).Select(x => x.MaterialItemId));
-        await StockRowLock.LockAsync(_db, null, conn, dbTx, _currentTenant.TenantId!, lockedItems, ct);
+        var lockedRows = await StockRowLock.LockAsync(_db, null, conn, dbTx, _currentTenant.TenantId!, lockedItems, ct);
 
         //    머리와 줄은 차지한 뒤에 다시 읽는다. 그 사이 고쳐 저장됐으면 새 값이 온다.
         var delivery = (await deliveryRepo.FindAsync(x => x.Id == deliveryId)).First();
@@ -522,6 +522,11 @@ public class SalesService : ISalesService
             //     warehouse_id 그대로 저장되어 DB 추적 유지(창고담당자·이송 데이터는 베타 이후 정리).
             //   - 다창고 고객용 Picking Strategy / 재고관리 모듈은 정식 버전 작지서로.
             // 20261231 — 줄마다 따로 보면 10개에서 6 + 6이 둘 다 지나간다. 전표 안의 같은 상품(낱개 줄 + 조립 자재)을 모두 더해 한 번 본다.
+            // 20270101 — 잠글 때 재고 줄이 하나도 없던 상품에 그 사이 첫 입고로 줄이 생겼으면 멈춘다. 그 줄은 안 잠갔으므로 다른 사람이 지금 빼고 있어도
+            //   기다리지 않았고, 아래 검사가 그 수량을 못 본다. 다시 누르면 그 줄에서 한 줄로 선다.
+            var hadRow = lockedRows.Select(x => x.ItemId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var rowsNow = await StockRowLock.ReadRowsAsync(conn, dbTx, delivery.TenantId, lockedItems, ct);
+            if (rowsNow.Any(x => !hadRow.Contains(x.ItemId))) throw new InvalidOperationException("조금 전에 이 상품의 재고가 바뀌었습니다. 다시 확정해 주세요.");
             await EnsureStockForConfirmAsync(conn, dbTx, delivery, lines, materials, ct);
         }
 
