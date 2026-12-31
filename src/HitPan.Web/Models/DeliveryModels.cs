@@ -188,16 +188,20 @@ public sealed class DeliveryDraftModel
     public string? SourceDocNo { get; set; }
     public string? SourcePartnerId { get; set; }
 
+    /// <summary>새 전표의 저장 번호(DC-786). 저장이 안 되면 같은 번호로 다시 보내 두 장이 되지 않게 한다. 새 전표와 복사본은 새 번호다. 지금은 매입만 쓴다.</summary>
+    public string SaveKey { get; private set; } = Guid.NewGuid().ToString();
+
     /// <summary>전환과 자동 발주가 메모 맨 앞에 적는 글(QuotationService · SalesService · PurchaseService · BomService). 그 꼴을 바꾸면 여기도 바꾼다.</summary>
     private static readonly Regex AutoMemoHead = new(
         @"^\s*(?:견적서 전환: (?:견-\d{8}-\d+|[^\s,;·]*\d[^\s,;·]*)|[수발]주 \S*\d\S* 에서 전환|자동발주서 — (?:BOM 자재부족|안전재고 미달\(판매확정\)|재고 부족|바로 매입))"
         + @"(?: · 지워진 창고 「.*?」 대신 「.*?」로 넣음)*\s*(?:·\s*)?",
         RegexOptions.CultureInvariant);
 
-    /// <summary>복사본을 새 전표로 만든다(DC-786). 번호 · 앞 전표 이음 · 줄 번호 · 잠금 · 메모 맨 앞의 자동 글을 비우고 내용은 남긴다. 네 화면의 [복사]가 함께 쓴다.</summary>
+    /// <summary>복사본을 새 전표로 만든다(DC-786). 번호 · 앞 전표 이음 · 줄 번호 · 잠금 · 메모 맨 앞의 자동 글을 비우고 저장 번호를 새로 지으며 내용은 남긴다. 네 화면의 [복사]가 함께 쓴다.</summary>
     public void ResetForCopy()
     {
         Id = Guid.NewGuid().ToString();
+        SaveKey = Guid.NewGuid().ToString();
         DocumentNumber = null;
         LinkedQuoteDocumentNo = null;
         LinkedSalesOrderDocumentNo = null;

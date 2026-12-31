@@ -19,12 +19,18 @@ internal static class AutoSourceDoc
     /// <summary>발주서 메모의 표식. 꼴을 바꾸면 화면의 복사(DeliveryDraftModel.ResetForCopy)도 바꾼다.</summary>
     private const string OrderMemo = "자동발주서 — 바로 매입";
 
-    /// <summary>바로 매입의 발주서 머리를 넣고 번호를 돌려준다. 업체 · 합계 · 메모 · 줄은 매입을 적은 뒤 <see cref="SyncAsync"/> 가 채운다.</summary>
+    /// <summary>화면이 보낸 저장 번호를 발주서의 기본 키 꼴로 바꾼다. 비면 새로 짓는다. 같은 번호는 어떤 꼴로 와도 한 가지가 된다.</summary>
+    internal static string KeyOf(string? saveKey)
+        => string.IsNullOrWhiteSpace(saveKey) ? Guid.NewGuid().ToString()
+         : Guid.TryParse(saveKey, out var key) ? key.ToString("D")
+         : throw new InvalidOperationException("저장 번호가 올바르지 않습니다. 화면을 새로 고친 뒤 다시 저장해 주세요.");
+
+    /// <summary>바로 매입의 발주서 머리를 넣는다. 업체 · 합계 · 메모 · 줄은 매입을 적은 뒤 <see cref="SyncAsync"/> 가 채운다.</summary>
     /// <remarks>EF 에는 <c>ordered</c> 값이 없어 바로 넣는다. 매입 머리보다 먼저 넣어야 겹친 저장이 여기서 막혀 매입까지 함께 되돌아간다.</remarks>
-    internal static async Task<string> CreateOrderAsync(
-        IDbConnection conn, IDbTransaction tx, string tenantId, string partnerId, DateTime date, string? userId, CancellationToken ct)
+    /// <param name="poId"><see cref="KeyOf"/> 가 준 번호. 이미 쓴 번호면 같은 저장이 두 번 온 것이라 거절한다.</param>
+    internal static async Task CreateOrderAsync(
+        IDbConnection conn, IDbTransaction tx, string poId, string tenantId, string partnerId, DateTime date, string? userId, CancellationToken ct)
     {
-        var poId = Guid.NewGuid().ToString();
         var poNo = await DocumentNumberHelper.NextNumberAsync(conn, tenantId, "purchase_orders", "po_no", $"발-{date:yyyyMMdd}-", ct, tx);
         try
         {
@@ -38,9 +44,8 @@ internal static class AutoSourceDoc
         catch (MySqlException ex) when (ex.Number is 1062 or 1213)
         {
             // 1062 = 번호가 겹침. 1213 = 같은 번호로 앞서 저장하던 사람이 되돌아가면서 기다리던 쪽이 교착으로 끝남. 둘 다 아무것도 안 남았다.
-            throw new InvalidOperationException("같은 순간에 다른 전표가 저장됐습니다. 다시 저장해 주세요.", ex);
+            throw new InvalidOperationException(ex.Message.Contains("'PRIMARY'") ? "이미 저장한 전표입니다. 목록에서 확인해 주세요." : "같은 순간에 다른 전표가 저장됐습니다. 다시 저장해 주세요.", ex);
         }
-        return poId;
     }
 
     /// <summary>수주 · 발주를 전표에 맞춘다. 업체 · 날짜 · 합계 · 메모를 옮기고 줄을 다시 넣는다. 전표의 머리와 줄을 다 적은 뒤, 수주 · 발주 머리를 잠근 거래에서 부른다.</summary>

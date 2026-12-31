@@ -6,6 +6,9 @@ public class CreateReceiptRequest
 {
     public string? PoId { get; set; }
 
+    /// <summary>화면이 새 전표마다 지은 저장 번호(GUID, DC-786). 같은 저장이 두 번 와도 한 장만 남기는 데 쓰고 전표에는 적지 않는다. 비면 서버가 짓는다.</summary>
+    public string? SaveKey { get; set; }
+
     [Required]
     public string PartnerId { get; set; } = string.Empty;
 

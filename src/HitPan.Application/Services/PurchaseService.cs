@@ -109,6 +109,7 @@ public class PurchaseService : IPurchaseService
     public async Task<string> CreateReceiptAsync(CreateReceiptRequest request, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(request.PartnerId)) throw new InvalidOperationException("공급처는 필수입니다.");   // DC-786 — 발주서를 함께 만들므로 비면 안 된다
+        var orderKey = AutoSourceDoc.KeyOf(request.SaveKey);
 
         // 🔴 W-G1-51 후1 E9 — 번호 따기 · 첫 쓰기 전에 본다(회사 값 = JWT). 발주 → 매입 전환도 이 입구를 지난다.
         await ItemTenantGuard.EnsureItemsNotDeletedAsync(
@@ -193,8 +194,9 @@ public class PurchaseService : IPurchaseService
             // DC-786 — 발주 없이 저장한 매입이면 발주서를 함께 만들어 잇는다. 한 거래라 어느 쪽이 안 되면 둘 다 안 남는다.
             using var tx = await _unitOfWork.BeginTransactionAsync(ct);
             var conn = _unitOfWork.GetDbConnection();
-            receipt.PoId = await AutoSourceDoc.CreateOrderAsync(
-                conn, tx.DbTransaction, _currentTenant.TenantId!, request.PartnerId, date, _currentTenant.UserId, ct);
+            receipt.PoId = orderKey;
+            await AutoSourceDoc.CreateOrderAsync(
+                conn, tx.DbTransaction, orderKey, _currentTenant.TenantId!, request.PartnerId, date, _currentTenant.UserId, ct);
             await _unitOfWork.SaveChangesAsync(ct);
             await AutoSourceDoc.SyncAsync(conn, tx.DbTransaction, _currentTenant.TenantId!, purchase: true, receiptId, receipt.PoId, confirmed: false, ct);
             await tx.CommitAsync(ct);
@@ -373,7 +375,8 @@ public class PurchaseService : IPurchaseService
             // DC-786 — 발주서 없이 저장된 옛 초안이면 여기서 만들어 잇는다.
             if (direct && source is null)
             {
-                poId = await AutoSourceDoc.CreateOrderAsync(conn, dbTx, tenantId, request.PartnerId, newDate, _currentTenant.UserId, ct);
+                poId = AutoSourceDoc.KeyOf(null);
+                await AutoSourceDoc.CreateOrderAsync(conn, dbTx, poId, tenantId, request.PartnerId, newDate, _currentTenant.UserId, ct);
                 await conn.ExecuteAsync(new CommandDefinition(
                     "UPDATE purchase_receipts SET po_id=@PoId WHERE receipt_id=@Id AND tenant_id=@Tid",
                     new { PoId = poId, Id = receiptId, Tid = tenantId }, transaction: dbTx, cancellationToken: ct));
