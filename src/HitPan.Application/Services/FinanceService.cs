@@ -182,7 +182,8 @@ public class FinanceService : IFinanceService
 
     /// <summary>
     /// 직원이 제 돈으로 쓰고 아직 돌려받지 못한 경비(20261231). 회계 화면의 개인카드와 직원이 올린 신청이다.
-    /// 승인한 것은 장부에 적힌 것만 센다. 출납장에서 이미 갚았거나 이은 것은 뺀다. 카드로 쓴 회사 경비는 넣지 않는다.
+    /// 승인한 것은 장부에 적힌 것만 센다. 출납장에서 이미 갚은 것은 뺀다. 카드로 쓴 회사 경비는 넣지 않는다.
+    /// 신용카드 줄에 [같은 돈]으로 이은 것(<c>expense</c>)은 직원에게 돈을 준 것이 아니라서 아직 안 갚은 것이다.
     /// 등록할 때의 물음과 정합성 검사가 같은 글을 쓴다. 파라미터는 <c>@TenantId</c> 하나다.
     /// </summary>
     private const string UnpaidExpenseSql = $"""
@@ -198,7 +199,7 @@ public class FinanceService : IFinanceService
            AND (x.pending = 1 OR EXISTS (SELECT 1 FROM journal_entries e
                                           WHERE e.tenant_id = @TenantId AND e.source_type = 'expense' AND e.source_id = x.id))
            AND NOT EXISTS (SELECT 1 FROM cashbook k
-                            WHERE k.tenant_id = @TenantId AND k.is_active = 1 AND k.ref_doc_type IN ('expense', '{ExpenseRepaid}') AND k.ref_doc_id = x.id)
+                            WHERE k.tenant_id = @TenantId AND k.is_active = 1 AND k.ref_doc_type = '{ExpenseRepaid}' AND k.ref_doc_id = x.id)
         """;
 
     /// <summary>출금일 석 달 전부터의 안 갚은 직원 경비. 신청이 늦어 날짜가 출금일보다 뒤일 수 있어 뒤는 막지 않는다.</summary>
