@@ -1593,9 +1593,12 @@ public class BomService : IBomService
                 }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
 
             // 4) 알림 상태 ordered + 발주 ID 연결
-            await _db.ExecuteAsync(new CommandDefinition(
-                "UPDATE stock_alerts SET status='ordered', updated_at=NOW(6) WHERE alert_id=@AlertId AND tenant_id=@TenantId",
+            //    20270101 — 위에서 상태를 읽은 뒤 다른 사람이 먼저 처리했으면 발주서까지 되돌린다. 자리는 여기여야 한다(앞으로 옮기면 CreateAutoOrdersAsync 와 잠그는 차례가 엇갈린다).
+            var marked = await _db.ExecuteAsync(new CommandDefinition(
+                "UPDATE stock_alerts SET status='ordered', updated_at=NOW(6) WHERE alert_id=@AlertId AND tenant_id=@TenantId AND status='pending'",
                 new { AlertId = alertId, TenantId = tenantId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+            if (marked == 0)
+                throw new InvalidOperationException("그 사이 이미 처리된 알림입니다. 목록을 새로 고친 뒤 확인해 주세요.");
 
             tx.Commit();
         }
@@ -1819,6 +1822,7 @@ public class BomService : IBomService
                     bi.need_qty - COALESCE(s.qty, 0),
                     COALESCE(i.auto_order_qty, 0)
                 ) AS SuggestedOrderQty,
+                bi.need_qty      AS NeedQty,
                 -- 20261231 — 지운 업체는 「공급처 없음」으로 보인다(아래 업체 이음에서 빠진다). 판매 쪽 후보와 같다.
                 p.partner_id     AS PartnerId,
                 p.partner_name   AS PartnerName,

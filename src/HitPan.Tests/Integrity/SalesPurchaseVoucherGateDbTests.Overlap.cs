@@ -262,6 +262,31 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         Assert.Contains("재고가 부족합니다", (await Rejects(() => w.ConfirmDeliveryAsync(late))).Message);
     }
 
+    [Theory(DisplayName = "20270101 부족 알림의 [발주]를 누른 순간 다른 사람이 같은 알림을 처리함 — 늦은 쪽은 거절되고 발주서 0장. 앞사람이 되돌리면 늦은 쪽이 발주함")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AlertOrder_TwoAtOnce_OnlyOne(bool otherFinishes)
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(AlertOrder_TwoAtOnce_OnlyOne));
+        if (w is null) return;
+        var (item, alert, supplier) = await w.ShortFromAsync("자재상");
+        var press = await w.WithBomAsync(b => b.OrderAlertAsync(alert, w.T));
+
+        Exception? late;
+        await using (var other = await w.HoldAsync((
+            "UPDATE stock_alerts SET status = 'ordered' WHERE alert_id = @alert; SELECT alert_id FROM stock_alerts WHERE alert_id = @alert", new { alert })))
+        {
+            var pressed = Record.ExceptionAsync(press);
+            await w.WaitBlockedAsync(1, pressed);
+            if (otherFinishes) await other.CommitAsync(); else await other.RollbackAsync();
+            late = await pressed;
+        }
+
+        Assert.Equal(otherFinishes ? (0, 0, 0m) : (1, 0, 0m), await w.OrderedAsync(supplier));
+        Assert.Equal(otherFinishes ? "그 사이 이미 처리된 알림입니다. 목록을 새로 고친 뒤 확인해 주세요." : null, late?.Message);
+        Assert.Equal("ordered", await AlertStatusAsync(w, w.T, item));
+    }
+
     private sealed partial class World
     {
         private readonly List<MySqlConnection> _sides = new();
@@ -305,6 +330,12 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         public async Task<Func<Task>> WithSalesAsync(Func<SalesService, Task> act)
         {
             var service = new SalesService(NewUnitOfWork(), Tenant(), await SideAsync(), null!, Mock.Of<IAuditService>(), Mock.Of<IServiceProvider>());
+            return () => act(service);
+        }
+
+        public async Task<Func<Task>> WithBomAsync(Func<BomService, Task> act)
+        {
+            var service = new BomService(await SideAsync(), Mock.Of<IEventPublisher>(), Mock.Of<IAuditService>());
             return () => act(service);
         }
 

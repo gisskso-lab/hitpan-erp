@@ -584,7 +584,7 @@ else
             var candidates = await BomApi.GetAssembleAutoOrderCandidatesAsync(Id, _produceQty);
             if (candidates.Count == 0)
             {
-                Snackbar.Add("자동발주 후보 자재가 없습니다 (이번 생산에 모자란 자재 가운데 자동발주를 쓰는 것이 없습니다).", Severity.Warning);
+                Snackbar.Add("자동으로 발주할 자재가 없습니다. 이미 채워졌으면 생산을 다시 눌러 주세요. 그래도 모자라면 자재의 자동발주 설정을 확인해 주세요.", Severity.Warning);
                 return;
             }
 

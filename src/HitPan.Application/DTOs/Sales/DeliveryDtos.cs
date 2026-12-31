@@ -196,6 +196,9 @@ public class AutoOrderCandidateDto
     /// 사지 않은 물건에 매입 분개와 외상매입금이 잡힌다.
     /// </summary>
     public string ItemType { get; set; } = string.Empty;
+
+    /// <summary>이번 생산에 쓸 수량(20270101 · 같은 자재 두 줄이면 합친 값). 판매에서 온 후보는 비어 있다 — 그때는 안전재고와 견준다.</summary>
+    public decimal? NeedQty { get; set; }
 }
 
 /// <summary>자동발주 생성 결과 — 공급처별 발주서 1건 또는 실패 사유.</summary>
