@@ -220,6 +220,19 @@ public sealed class CashbookScreenGateTests
         Assert.True(answered.SameDocId is null && answered.SameDocType is null && answered.RepaidExpenseIds is null);
     }
 
+    [Theory(DisplayName = "직원 경비 화면 — 하나를 골라 적게 갚으면 「일부를 갚은 돈」으로 남을 금액을 보이고, 여러 건의 일부면 나눠 적으라고 한다")]
+    [InlineData("", 50_000, false, "고른 경비를 갚은 돈", null)]
+    [InlineData("A", 50_000, true, "고른 경비를 갚은 돈", null)]
+    [InlineData("A", 30_000, true, "이 경비의 일부를 갚은 돈", "갚은 뒤 이 경비에 남는 금액 20,000원")]
+    [InlineData("A", 50_001, false, "고른 경비를 갚은 돈", "고른 경비의 합이 적은 금액보다 작습니다. 갚은 경비를 모두 골랐는지, 금액이 맞는지 확인해 주세요.")]
+    [InlineData("A,B", 57_000, true, "고른 경비를 갚은 돈", null)]
+    [InlineData("A,B", 55_000, false, "고른 경비를 갚은 돈", "여러 경비의 일부만 갚았으면 경비마다 나눠 적어 주세요.")]
+    public void Screen_RepaidChoice(string picked, int amount, bool can, string button, string? note)
+    {
+        var ask = new CashbookQuestionModel { UnpaidExpenses = { new() { ExpenseId = "A", Amount = 50_000m }, new() { ExpenseId = "B", Amount = 7_000m } } };
+        Assert.Equal((can, button, note), ask.RepaidChoice(picked.Split(',', StringSplitOptions.RemoveEmptyEntries), amount));
+    }
+
     [Theory(DisplayName = "직원 경비 — 권한 확인: 직원 이름은 「회계」 조회가 있을 때만 보내고, 판정이 실패하면 뺀다")]
     [InlineData("yes", true)]
     [InlineData("no", false)]
@@ -334,7 +347,9 @@ public sealed class CashbookScreenGateTests
         Assert.Contains("_edit.ClearAnswers();", page);
         Assert.Contains("@bind-Visible=\"_repaidOpen\"", page);
         Assert.Contains("@bind-Visible=\"_cardOpen\"", page);
-        Assert.Contains("Disabled=\"@(_busy || _picked.Count == 0 || PickedSum != _edit.Amount)\" OnClick=\"SaveRepaidAsync\"", page);
+        // 누를 수 있는지와 단추의 글은 RepaidChoice 가 정한다(나눠 갚기 · DC-781)
+        Assert.Contains("Disabled=\"@(_busy || !Choice.CanSave)\" OnClick=\"SaveRepaidAsync\">@Choice.Button</MudButton>", page);
+        Assert.Contains(">고르지 않고 적기 — 목록에 없는 경비</MudButton>", page);
         Assert.Contains(">나중에 정함</MudSelectItem>", page);
         Assert.Equal(2, page.Split("@bind-Value:after=\"LoadAccountsAsync\"").Length - 1);   // 구분과 결제수단
         Assert.DoesNotContain("차변", page);

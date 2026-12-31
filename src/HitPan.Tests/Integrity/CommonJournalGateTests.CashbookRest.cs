@@ -60,4 +60,117 @@ public sealed partial class CommonJournalGateTests
         await LinkCardAsync(svc, t, await SpendAsync(db, t, 50_000m), 50_000m);
         Assert.Equal("WARN", await CheckAsync(svc, t, DoubleCostCheck));
     }
+
+    /// <summary>이 판을 쓰기 시작한 날을 앞으로 당긴다. 출납장 분개가 처음 만들어진 날이다(시험 DB 준비).</summary>
+    private static Task StartedAsync(MySqlConnection db, string t, int daysAgo)
+        => db.ExecuteAsync("UPDATE journal_entries SET created_at = @at WHERE tenant_id = @t AND source_type = 'cashbook'", new { t, at = DateTime.Today.AddDays(-daysAgo).AddHours(9) });
+
+    private static async Task<IntegrityItem> OldUnpaidAsync(FinanceService svc, string t)
+        => (await svc.CheckIntegrityAsync(t)).Items.Single(i => i.CheckName == OldUnpaidCheck);
+
+    [Theory(DisplayName = "직원 경비 11 — 나눠 갚으면 남은 금액으로 다시 묻고, 다 갚으면 비용 한 번 · 미지급금 0 · 더 묻지 않는다. 첫 줄을 지우면 그만큼 다시 남는다")]
+    [InlineData(ExpenseSource.EmployeeRequest)]
+    [InlineData(ExpenseSource.Finance)]
+    public async Task Repaid_11_InParts(ExpenseSource source)
+    {
+        await using var db = await OpenAsync(nameof(Repaid_11_InParts));
+        if (db is null) return;
+        var t = await MoneyTenantAsync(db);
+        var svc = Finance(db);
+        var expense = await SpendAsync(db, t, 50_000m, source: source);
+
+        var first = (await svc.CreateCashbookAsync(Repay(30_000m, Travel, picked: expense), t, "u")).Id!;
+        Assert.Equal("10300:0.00:30000.00|25300:30000.00:0.00", await CashbookEntryAsync(db, t, "cashbook", first));
+        Assert.Equal((50_000m, -20_000m, -30_000m, 0m), await BooksAsync(db, t));
+        Assert.Equal(20_000m, Assert.Single((await svc.CreateCashbookAsync(Repay(20_000m, Travel), t, "u")).UnpaidExpenses).Amount);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => svc.CreateCashbookAsync(Repay(20_001m, Travel, picked: expense), t, "u"));
+        Assert.Equal("1줄 · 2분개", await CountsAsync(db, t));
+
+        await svc.CreateCashbookAsync(Repay(20_000m, Travel, picked: expense), t, "u");
+        Assert.Equal((50_000m, 0m, -50_000m, 0m), await BooksAsync(db, t));
+        Assert.Equal("OK", await CheckAsync(svc, t, LinkedCheck));
+        Assert.Equal("OK", await CheckAsync(svc, t, DoubleCostCheck));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => svc.CreateCashbookAsync(Repay(1m, Travel, picked: expense), t, "u"));
+
+        await svc.DeleteCashbookAsync(first, t);
+        Assert.Equal((50_000m, -30_000m, -20_000m, 0m), await BooksAsync(db, t));
+        Assert.Equal(30_000m, Assert.Single((await svc.CreateCashbookAsync(Repay(30_000m, Travel), t, "u")).UnpaidExpenses).Amount);
+        await svc.CreateCashbookAsync(Repay(30_000m, Travel, picked: expense), t, "u");
+        Assert.NotNull((await svc.CreateCashbookAsync(Repay(1_000m, Travel), t, "u")).Id);
+    }
+
+    [Fact(DisplayName = "직원 경비 11 — 여러 건은 남은 금액의 합과 같을 때만 된다. 여러 건의 일부는 거절하고 아무것도 안 남는다")]
+    public async Task Repaid_11_SeveralMustMatch()
+    {
+        await using var db = await OpenAsync(nameof(Repaid_11_SeveralMustMatch));
+        if (db is null) return;
+        var t = await MoneyTenantAsync(db);
+        var svc = Finance(db);
+        var a = await SpendAsync(db, t, 50_000m);
+        var b = await SpendAsync(db, t, 70_000m, source: ExpenseSource.Finance);
+        await svc.CreateCashbookAsync(Repay(30_000m, Travel, picked: a), t, "u");
+        foreach (var wrong in new[] { 80_000m, 120_000m })
+            await Assert.ThrowsAsync<InvalidOperationException>(() => svc.CreateCashbookAsync(Repay(wrong, Travel, picked: new[] { a, b }), t, "u"));
+        Assert.Equal("1줄 · 3분개", await CountsAsync(db, t));
+        await svc.CreateCashbookAsync(Repay(90_000m, Travel, picked: new[] { a, b }), t, "u");
+        Assert.Equal((120_000m, 0m, -120_000m, 0m), await BooksAsync(db, t));
+    }
+
+    [Fact(DisplayName = "직원 경비 11 — 두 사람이 같은 경비의 일부를 동시에 갚아도 남은 금액을 넘지 않는다")]
+    public async Task Repaid_11_PartsTogether()
+    {
+        await using var db = await OpenAsync(nameof(Repaid_11_PartsTogether));
+        if (db is null) return;
+        var t = await MoneyTenantAsync(db);
+        await using var other = new MySqlConnection(_fx.DbConnString());
+        await other.OpenAsync();
+        for (var i = 1; i <= 8; i++)
+        {
+            var expense = await SpendAsync(db, t, 5_000m * i);
+            var errors = await Task.WhenAll(new[] { db, other }.Select(c => Task.Run(() => Record.ExceptionAsync(
+                () => Finance(c).CreateCashbookAsync(Repay(3_000m * i, Travel, picked: expense), t, "u")))));
+            Assert.Single(errors, e => e is not null);
+        }
+        Assert.Equal((180_000m, -72_000m, -108_000m, 0m), await BooksAsync(db, t));
+    }
+
+    [Fact(DisplayName = "직원 경비 11 — 오래된 경비를 나눠 갚으면 60일 검사는 남은 금액만 알리고, 다 갚으면 정상이다")]
+    public async Task Repaid_11_OldUnpaidCountsRest()
+    {
+        await using var db = await OpenAsync(nameof(Repaid_11_OldUnpaidCountsRest));
+        if (db is null) return;
+        var t = await MoneyTenantAsync(db);
+        var svc = Finance(db);
+        var expense = await SpendAsync(db, t, 50_000m, DateTime.Today.AddDays(-61));
+        await svc.CreateCashbookAsync(Repay(30_000m, Travel, DateTime.Today, picked: expense), t, "u");
+        await StartedAsync(db, t, 90);
+        Assert.StartsWith("1건 · 20,000원", (await OldUnpaidAsync(svc, t)).Detail);
+        await svc.CreateCashbookAsync(Repay(20_000m, Travel, DateTime.Today, picked: expense), t, "u");
+        Assert.Equal("OK", (await OldUnpaidAsync(svc, t)).Status);
+    }
+
+    [Fact(DisplayName = "직원 경비 11 — 「직원에게 갚은 경비」를 고르면 1년 앞 경비까지 고를 수 있고, 비용을 골랐을 때는 석 달만 묻는다")]
+    public async Task Repaid_11_OneYearWhenChosen()
+    {
+        await using var db = await OpenAsync(nameof(Repaid_11_OneYearWhenChosen));
+        if (db is null) return;
+        var t = await MoneyTenantAsync(db);
+        var svc = Finance(db);
+        var fourMonths = await SpendAsync(db, t, 50_000m, Payday.AddMonths(-4));
+        var year = await SpendAsync(db, t, 7_000m, Payday.AddYears(-1));
+        var older = await SpendAsync(db, t, 9_000m, Payday.AddYears(-1).AddDays(-1));
+
+        var chosen = Repay(50_000m, "25300");
+        chosen.MoneyKind = CashbookMoneyKind.ExpenseRepaid;
+        var asked = await svc.CreateCashbookAsync(chosen, t, "u");
+        Assert.True(asked.Id is null, $"묻지 않고 적음 {await BooksAsync(db, t)}");
+        Assert.Equal(new[] { year, fourMonths }, asked.UnpaidExpenses.Select(u => u.ExpenseId));
+        chosen.RepaidExpenseIds = new() { fourMonths };
+        Assert.NotNull((await svc.CreateCashbookAsync(chosen, t, "u")).Id);
+        Assert.Equal((66_000m, -16_000m, -50_000m, 0m), await BooksAsync(db, t));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => svc.CreateCashbookAsync(Repay(9_000m, "25300", picked: older), t, "u"));
+        Assert.NotNull((await svc.CreateCashbookAsync(Repay(7_000m, Travel), t, "u")).Id);
+    }
 }
