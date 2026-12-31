@@ -549,7 +549,7 @@ public sealed partial class BomDisassembleGateTests
         Assert.Equal("수량은 소수 둘째 자리까지 적어 주세요.", message);
     }
 
-    // ── 32 · 33 — 지운 BOM · 지운 완제품으로는 조립하지 않는다(DF-E-050-(PM)) ──────
+    // ── 32 · 33 — 지운 BOM · 지운 완제품으로는 조립하지 않는다(DF-E-050-⑦) ──────
     [Theory(DisplayName = "조립-32 지운 BOM · 지운 완제품이면 거절하고 재고 · 원장 · 분개에 아무것도 안 적는다")]
     [InlineData(true, false, "「BOM해체 시험」은(는) 지운 BOM이라 생산할 수 없습니다.")]
     [InlineData(true, true, "「BOM해체 시험」은(는) 지운 BOM이라 생산할 수 없습니다.")]
