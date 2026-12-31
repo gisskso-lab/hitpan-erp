@@ -369,7 +369,7 @@ public sealed class StockWarehouseIntegrityGateTests
             CREATE TEMPORARY TABLE accounts (
               account_code varchar(10) NOT NULL,
               tenant_id varchar(36) NOT NULL,
-              account_name varchar(100) NOT NULL,
+              account_name varchar(100) NOT NULL, account_type varchar(20) NULL,
               PRIMARY KEY (account_code, tenant_id)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
             """);
