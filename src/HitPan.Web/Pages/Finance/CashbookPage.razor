@@ -213,7 +213,12 @@
             _same = same;
             _askOpen = same.Count > 0;
             if (ok) { Snackbar.Add("등록됨", Severity.Success); _edit = new(); _editDate = DateTime.Today; await LoadAccountsAsync(); await LoadAsync(); }
-            else if (!_askOpen) Snackbar.Add(message ?? "등록하지 못했습니다.", Severity.Error);
+            else if (!_askOpen)
+            {
+                Snackbar.Add(ApiErrorText.Notice("등록하지 못했습니다.", message), Severity.Error);
+                // 등록됐는지 모를 때는 목록을 다시 읽어 있는지 보게 한다. 적던 것은 남긴다.
+                if (message == ApiErrorText.NewSaveUnknownText) await LoadAsync();
+            }
         }
         finally { _busy = false; }
     }

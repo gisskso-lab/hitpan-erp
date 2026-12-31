@@ -23,6 +23,7 @@ public sealed class NewMoneySaveUnknownGateTests
         var bank = new BillsCardsBankService(http);
         switch (what)
         {
+            case "출납장": var c = await new FinanceClientService(http).CreateCashbookDetailedAsync(new()); return (c.Ok, c.Message);
             case "경비": return await new FinanceClientService(http).CreateExpenseDetailedAsync(new());
             case "경비(영수증)": var e = await new FinanceClientService(http).CreateExpenseReturningIdAsync(new()); return (e.Id is not null, e.Message);
             case "직원 경비": var h = await new HrClientService(http).CreateHrExpenseDetailedAsync(new()); return (h.Ok, h.Result?.Message);
@@ -35,6 +36,7 @@ public sealed class NewMoneySaveUnknownGateTests
     }
 
     [Theory(DisplayName = "새로 등록 — 끊김 · 시간 넘김 · 까닭 없는 502/503/504 는 「확인하지 못했습니다」, 서버의 거절은 그 까닭, 못 닿은 것은 앞과 같다")]
+    [InlineData("출납장")]
     [InlineData("경비")]
     [InlineData("경비(영수증)")]
     [InlineData("직원 경비")]
@@ -89,6 +91,19 @@ public sealed class NewMoneySaveUnknownGateTests
         var receipt = save.IndexOf("Receipts.UploadAsync(", StringComparison.Ordinal);
         if (receipt > 0) Assert.Matches(@"\breturn;", save[notice..receipt]);
         else Assert.Contains("if (ok) _dlg = false;", save);
+    }
+
+    [Fact(DisplayName = "출납장 화면 — 등록됐는지 모르면 목록을 다시 읽고, 적던 것은 지우지 않는다")]
+    public void Cashbook_UnknownReloadsAndKeeps()
+    {
+        var code = Page("Finance/CashbookPage.razor");
+        var from = code.IndexOf("private async Task SendAsync()", StringComparison.Ordinal);
+        var send = code[from..code.IndexOf("    private ", from + 20, StringComparison.Ordinal)];
+        Assert.Contains("ApiErrorText.Notice(\"등록하지 못했습니다.\", message)", send);
+        var unknown = System.Text.RegularExpressions.Regex.Match(send, @"if \(message == ApiErrorText\.NewSaveUnknownText\) await LoadAsync\(\);");
+        Assert.True(unknown.Success, "등록됐는지 모를 때 목록을 다시 읽지 않는다.");
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(send, @"_edit = new\(\)"));   // 비우는 것은 등록됐을 때 한 번뿐
+        Assert.True(send.IndexOf("_edit = new()", StringComparison.Ordinal) < unknown.Index);
     }
 
     [Theory(DisplayName = "목록을 못 읽은 것과 없는 것을 가른다 — 고장 · 끊김은 못 읽음, 0건은 없음")]

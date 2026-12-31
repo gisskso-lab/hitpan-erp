@@ -61,7 +61,7 @@ public sealed class FinanceClientService(HttpClient http)
             using var r = await http.PostAsJsonAsync("api/finance/cashbook", m, ct);
             if (r.IsSuccessStatusCode) return (true, null, new());
             var body = await r.Content.ReadAsStringAsync(ct);
-            return (false, ApiErrorText.Extract(body, (int)r.StatusCode), CashbookSameMoney.Read(body));
+            return (false, ApiErrorText.ExtractNewMoney(body, (int)r.StatusCode), CashbookSameMoney.Read(body));   // 이미 적혔을 수 있으면 목록부터 보게 한다
         }
         catch (Exception ex)
         {
