@@ -38,4 +38,16 @@ public sealed class DoublePressGateTests
         Assert.Matches(@"^(?:(?!\bawait\b).)*\bif \(_hasUnsavedChanges(?: && !_isConverted)?\)\s*\{\s*Snackbar\.Add\(ApiErrorText\.UnsavedBeforeConvertText, Severity\.Warning\);\s*return;\s*\}(?s:.*)\bawait\b",
             text[start..].Replace("\r", "").Replace("\n", " "));
     }
+
+    [Theory(DisplayName = "전표를 열기만 했는데 「고침」으로 보지 않는다 — 날짜가 그대로면 바로 돌아간다(글자)")]
+    [InlineData("Sales/QuotationPage.razor.cs", "OnQuoteDateChangedAsync", @"_draft is null \|\| value == _draft\.QuoteDate")]
+    [InlineData("Sales/QuotationPage.razor.cs", "OnValidUntilChangedAsync", @"_draft is null \|\| value == _draft\.ValidUntil")]
+    [InlineData("Sales/SalesOrderPage.razor.cs", "OnOrderDateChangedAsync", @"_draft is null \|\| value == _draft\.SalesDate")]
+    [InlineData("Purchase/PurchaseOrderPage.razor.cs", "OnOrderDateChangedAsync", @"_draft is null \|\| value == _draft\.SalesDate")]
+    [InlineData("Purchase/PurchaseOrderPage.razor.cs", "OnDeliveryDueDateChangedAsync", @"value == _deliveryDueDate")]
+    public void DateChanged_SameValue_IsNotAnEdit(string page, string method, string condition)
+    {
+        var text = SourceText.StripComments(TestSource.Read(new[] { "src", "HitPan.Web", "Pages" }.Concat(page.Split('/')).ToArray()));
+        Assert.Matches(@"Task " + method + @"\(DateTime\? value\)\s*\{\s*if \(" + condition + @"\)\s*\{\s*return;\s*\}", text);
+    }
 }

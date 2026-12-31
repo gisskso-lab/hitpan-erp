@@ -120,7 +120,8 @@ public partial class SalesOrderPage : ComponentBase
     /// <param name="value">사용자가 선택한 주문일</param>
     private async Task OnOrderDateChangedAsync(DateTime? value)
     {
-        if (_draft is null)
+        // 날짜 칸은 전표를 열어 값이 바뀌기만 해도 이 함수를 부른다. 같은 값이면 사람이 고친 것이 아니다.
+        if (_draft is null || value == _draft.SalesDate)
         {
             return;
         }

@@ -130,7 +130,8 @@ public partial class PurchaseOrderPage : ComponentBase
     /// <returns>UI 갱신</returns>
     private async Task OnOrderDateChangedAsync(DateTime? value)
     {
-        if (_draft is null)
+        // 날짜 칸은 전표를 열어 값이 바뀌기만 해도 이 함수를 부른다. 같은 값이면 사람이 고친 것이 아니다.
+        if (_draft is null || value == _draft.SalesDate)
         {
             return;
         }
@@ -148,6 +149,12 @@ public partial class PurchaseOrderPage : ComponentBase
     /// <returns>UI 갱신</returns>
     private async Task OnDeliveryDueDateChangedAsync(DateTime? value)
     {
+        // 날짜 칸은 전표를 열어 값이 바뀌기만 해도 이 함수를 부른다. 같은 값이면 사람이 고친 것이 아니다.
+        if (value == _deliveryDueDate)
+        {
+            return;
+        }
+
         // null 이면 당일로 두어 DatePicker 가 비지 않게 한다.
         _deliveryDueDate = value ?? DateTime.Today;
         MarkDirty();

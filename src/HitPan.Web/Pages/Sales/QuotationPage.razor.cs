@@ -115,7 +115,8 @@ public partial class QuotationPage : ComponentBase
     /// </summary>
     private async Task OnQuoteDateChangedAsync(DateTime? value)
     {
-        if (_draft is null)
+        // 날짜 칸은 전표를 열어 값이 바뀌기만 해도 이 함수를 부른다. 같은 값이면 사람이 고친 것이 아니다.
+        if (_draft is null || value == _draft.QuoteDate)
         {
             return;
         }
@@ -131,7 +132,8 @@ public partial class QuotationPage : ComponentBase
     /// </summary>
     private async Task OnValidUntilChangedAsync(DateTime? value)
     {
-        if (_draft is null)
+        // 날짜 칸은 전표를 열어 값이 바뀌기만 해도 이 함수를 부른다. 같은 값이면 사람이 고친 것이 아니다.
+        if (_draft is null || value == _draft.ValidUntil)
         {
             return;
         }
