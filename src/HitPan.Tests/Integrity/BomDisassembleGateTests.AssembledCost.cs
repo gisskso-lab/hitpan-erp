@@ -156,6 +156,53 @@ public sealed partial class BomDisassembleGateTests
         Assert.Equal(((11m, 11_000m), (0m, 0m)), (await ReturnedAsync(db, X), await BooksAsync(db)));
     }
 
+    // ── 반제품을 거치는 두 단계 ───────────────────────────────────────────
+    // 자재 X → 반제품 20개(X 21개 · 21,000원) → 완제품 10개(반제품 11개 · 11,550원). 그 뒤 반제품의 BOM 과 단가를 바꾸고 거꾸로 푼다.
+    [Fact(DisplayName = "해체-17 반제품을 거친 완제품 — 완제품을 풀면 반제품만, 반제품을 풀면 원자재가 조립 때 수량 · 금액으로 돌아와 모두 처음 값")]
+    public async Task SemiFinished_TwoSteps_BackToStart()
+    {
+        if (Skip(nameof(SemiFinished_TwoSteps_BackToStart))) return;
+        await using var db = await OpenAsync();
+        await SeedOneMaterialAsync(db);
+        var (semi, semiBom) = (Guid.NewGuid().ToString(), Guid.NewGuid().ToString());
+        await db.ExecuteAsync("""
+            INSERT INTO items (item_id, tenant_id, item_code, item_name, item_type, unit, purchase_price, is_active, created_at, updated_at)
+            VALUES (@S, @T, 'S', '해체시험 반제품', 'semi_finished', 'EA', 1050, 1, NOW(6), NOW(6));
+            INSERT INTO bom_headers (bom_id, tenant_id, product_item_id, bom_name) VALUES (@B, @T, @S, '반제품 BOM');
+            INSERT INTO bom_items (bom_item_id, bom_id, tenant_id, seq_no, material_item_id, qty, loss_rate) VALUES (UUID(), @B, @T, 1, @X, 1, 5);
+            UPDATE items SET item_type='finished' WHERE item_id=@P;
+            UPDATE bom_items SET material_item_id=@S WHERE bom_id=@Top;
+            """, new { S = semi, B = semiBom, T, X, P, Top = BomId });
+        var svc = NewService(db);
+        BomAssembleDto Semi(decimal qty) => new() { BomId = semiBom, ProduceQty = qty };
+
+        await svc.AssembleAsync(Semi(20m), T, Uid);
+        await svc.AssembleAsync(Qty(10m), T, Uid);
+        Assert.Equal((979m, 9m, 10m), (await StockAsync(db, X, WhA), await StockAsync(db, semi, WhMain), await StockAsync(db, P, WhMain)));
+        Assert.Equal((-21_000m, 21_000m), await BooksAsync(db));   // 반제품도 완제품도 제품 계정이라 둘째 조립은 그 안에서 옮겨질 뿐이다
+
+        await svc.UpdateAsync(semiBom, new CreateBomDto { ProductItemId = semi, BomName = "고친 반제품 BOM", Items = { new CreateBomItemDto { SeqNo = 1, MaterialItemId = Y, Qty = 2m } } }, T);
+        await SetPriceAsync(db, semi, 2_000m);
+        await SetPriceAsync(db, X, 1_200m);
+
+        // ① 완제품을 풀면 반제품만 돌아온다
+        await svc.DisassembleAsync(Qty(10m), T, Uid);
+        Assert.Equal((11m, 11_550m), await ReturnedAsync(db, semi));
+        Assert.Equal((0m, 0m), ((await ReturnedAsync(db, X)).Qty, (await ReturnedAsync(db, Y)).Qty));
+        Assert.Equal((979m, 20m, 0m), (await StockAsync(db, X, WhA), await StockAsync(db, semi, WhMain), await StockAsync(db, P, WhMain)));
+        Assert.Equal((-21_000m, 21_000m), await BooksAsync(db));
+
+        // ② 이어 반제품을 풀면 원자재가 조립 때 그대로 돌아온다
+        await svc.DisassembleAsync(Semi(20m), T, Uid);
+        Assert.Equal((21m, 21_000m), await ReturnedAsync(db, X));
+        Assert.Equal(0m, (await ReturnedAsync(db, Y)).Qty);
+
+        // ③ 재고와 두 계정이 모두 처음 값
+        Assert.Equal((1_000m, 0m, 0m), (await StockAsync(db, X, WhA), await StockAsync(db, semi, WhMain), await StockAsync(db, P, WhMain)));
+        Assert.Equal((0m, 0m), await BooksAsync(db));
+        Assert.Equal(0, await StockLedgerMismatchAsync(db));
+    }
+
     // ── 18 ────────────────────────────────────────────────────────────────
     [Theory(DisplayName = "해체-18 수불부에서 완제품이 들어온 금액 = 나간 금액 (완제품 단가 1,050 · 0)")]
     [InlineData(1_050)]
