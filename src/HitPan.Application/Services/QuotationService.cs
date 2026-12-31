@@ -212,6 +212,14 @@ public class QuotationService : IQuotationService
         ValidateRequest(request.Items);
         await EnsureExistsAsync(tenantId, quoteId, ct);
 
+        // DC-786 — 수주로 넘긴 견적은 업체를 못 바꾼다. 다른 업체에 주는 길은 복사다.
+        const string partnerLocked = "이미 수주로 넘긴 견적서라 업체를 바꿀 수 없습니다. 다른 업체에 주려면 [복사]하세요.";
+        var movedPartner = await _db.ExecuteScalarAsync<string?>(new CommandDefinition(
+            "SELECT partner_id FROM quotations WHERE tenant_id = @TenantId AND quote_id = @QuoteId AND is_deleted = 0 AND status = 'converted'",
+            new { TenantId = tenantId, QuoteId = quoteId }, cancellationToken: ct));
+        if (movedPartner is not null && !string.Equals(movedPartner, request.PartnerId, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException(partnerLocked);
+
         // 🔴 W-G1-51 후1 E2 — 머리 UPDATE · 줄 DELETE 전에 본다(거절되면 기존 견적 그대로).
         await ItemTenantGuard.EnsureItemsNotDeletedAsync(
             _db, tenantId, request.Items.Select(x => x.ItemId), null, ct);
@@ -230,7 +238,7 @@ public class QuotationService : IQuotationService
                                            employee_id = @EmployeeId,
                                            quote_date = @QuoteDate,
                                            valid_until = @ValidUntil,
-                                           status = @Status,
+                                           status = IF(status = 'converted', status, @Status),
                                            total_amount = @TotalAmount,
                                            vat_amount = @VatAmount,
                                            memo = @Memo,
@@ -239,9 +247,10 @@ public class QuotationService : IQuotationService
                                        WHERE tenant_id = @TenantId
                                          AND quote_id = @QuoteId
                                          AND is_deleted = 0
+                                         AND (status <> 'converted' OR partner_id = @PartnerId)
                                        """;
 
-        await _db.ExecuteAsync(new CommandDefinition(
+        var saved = await _db.ExecuteAsync(new CommandDefinition(
             updateHeaderSql,
             new
             {
@@ -259,6 +268,12 @@ public class QuotationService : IQuotationService
                 UpdatedBy = _currentTenant.UserId
             },
             cancellationToken: ct));
+        if (saved == 0)
+        {
+            // 그 사이 지워졌거나 수주로 넘어갔다. 줄을 지우기 전에 멈춘다.
+            await EnsureExistsAsync(tenantId, quoteId, ct);
+            throw new InvalidOperationException(partnerLocked);
+        }
 
         const string deleteItemsSql = """
                                       DELETE FROM quotation_items
@@ -381,7 +396,7 @@ public class QuotationService : IQuotationService
                 {
                     OrderId = orderId, TenantId = tenantId,
                     ItemId = item.ItemId, Qty = item.Qty,
-                    UnitPrice = item.UnitPrice, Amount = item.Amount, VatAmount = item.VatAmount
+                    UnitPrice = LineTax.UnitOf(item.Amount, item.Qty, item.UnitPrice), Amount = item.Amount, VatAmount = item.VatAmount
                 }, cancellationToken: ct));
         }
 

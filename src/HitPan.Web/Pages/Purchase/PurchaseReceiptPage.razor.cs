@@ -264,7 +264,8 @@ public partial class PurchaseReceiptPage : ComponentBase
     {
         if (_draft is null) return;
         _draft.ResetForCopy();
-        _draft.SalesDate = DateTime.Today;
+        _receiptDate = DateTime.Today;   // 화면에 보이고 저장되는 입고일
+        _draft.SalesDate = _receiptDate.Value;
         _isNew = true;
         _hasUnsavedChanges = true;
         _status = "Draft";
