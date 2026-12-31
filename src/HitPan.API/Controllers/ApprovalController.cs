@@ -71,8 +71,17 @@ public class ApprovalController : ControllerBase
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
         if (string.IsNullOrEmpty(tenantId)) return Forbid();
-        await _approvalService.SaveLinesAsync(request, tenantId, ct);
-        return Ok(new { message = "저장되었습니다." });
+        try
+        {
+            await _approvalService.SaveLinesAsync(request, tenantId, ct);
+            return Ok(new { message = "저장되었습니다." });
+        }
+        catch (Exception ex) when (BusyDocument.IsDeadlock(ex))
+        {
+            // 두 사람이 같은 순간에 저장하면 한쪽만 저장된다. 진 쪽은 아무것도 안 바뀌었으니 다시 저장하면 된다(20261231).
+            _logger.LogWarning(ex, "결재선 저장이 겹쳐 되돌렸습니다 — {DocType}", request.DocType);
+            return BadRequest(new { message = "다른 사람이 결재선을 바꾸는 중입니다. 잠시 뒤 다시 저장해 주세요." });
+        }
     }
 
     // ── 결재 문서 ──
