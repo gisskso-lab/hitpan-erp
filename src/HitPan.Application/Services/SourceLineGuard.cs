@@ -18,6 +18,7 @@ public sealed class SourceLineGuard
         "수주서", "sales_orders", "order_id", "order_no", "sales_order_items", "order_item_id", "sales_deliveries", "delivery_id", "sales_delivery_items",
         locked: "s.is_auto = 0", autoMade: "s.is_auto = 1",
         autoRefused: "바로 판매할 때 저절로 생긴 수주서에는 거래명세서를 더 붙일 수 없습니다. 새 거래명세서로 저장해 주세요.",
+        mismatched: "품목 줄이 수주서와 맞지 않아 저장할 수 없습니다. 수주서를 열어 [판매전환]을 다시 눌러 주세요.",
         moved: no => $"이 전표는 수주서({no})에서 넘어와 업체를 바꿀 수 없습니다. 다른 업체로 내려면 [복사]한 뒤 업체를 바꿔 저장해 주세요.");
     public static readonly SourceLineGuard Purchase = new(
         "발주서", "purchase_orders", "po_id", "po_no", "purchase_order_items", "po_item_id", "purchase_receipts", "receipt_id", "purchase_receipt_items",
@@ -25,9 +26,10 @@ public sealed class SourceLineGuard
         // 발주의 is_auto 로 가르지 않는다. 그것은 부족분 자동발주라 매입전환이 막힌다.
         autoMade: "EXISTS (SELECT 1 FROM purchase_receipts r WHERE r.po_id = s.po_id AND r.tenant_id = s.tenant_id AND r.source_type = 'direct')",
         autoRefused: "바로 매입할 때 저절로 생긴 발주서에는 매입을 더 붙일 수 없습니다. 새 매입으로 저장해 주세요.",
+        mismatched: "품목 줄이 발주서와 맞지 않아 저장할 수 없습니다. 발주서를 열어 [매입전환]을 다시 눌러 주세요.",
         moved: no => $"이 전표는 발주서({no})에서 넘어와 공급처를 바꿀 수 없습니다. 다른 공급처로 받으려면 [복사]한 뒤 공급처를 바꿔 저장해 주세요.");
 
-    private readonly string _name, _source, _sourceKey, _sourceNo, _sourceLines, _link, _doc, _docKey, _docLines, _locked, _autoMade, _autoRefused;
+    private readonly string _name, _source, _sourceKey, _sourceNo, _sourceLines, _link, _doc, _docKey, _docLines, _locked, _autoMade, _autoRefused, _mismatched;
     private readonly Func<string, string> _moved;
 
     /// <summary>전표 줄(별칭 d)의 이음을 읽는 식. 안 맞는 이음은 NULL 로 읽는다. 고쳐 저장이 옛 줄을 읽을 때 쓰면 틀린 이음이 버려진다.</summary>
@@ -36,10 +38,10 @@ public sealed class SourceLineGuard
     /// <param name="locked">전표(h)와 수주 · 발주(s)를 이어 읽을 때, 저절로 생긴 것이 아니라 거기서 넘어온 전표인지 가르는 조건.</param>
     /// <param name="autoMade">수주 · 발주(s)가 앞 전표 없이 낸 전표에 저절로 생긴 것인지 가르는 조건. 처음부터 한 전표의 것이라 전표를 더 붙이지 못한다.</param>
     private SourceLineGuard(string name, string source, string sourceKey, string sourceNo, string sourceLines, string link, string doc, string docKey, string docLines,
-        string locked, string autoMade, string autoRefused, Func<string, string> moved)
+        string locked, string autoMade, string autoRefused, string mismatched, Func<string, string> moved)
     {
         (_name, _source, _sourceKey, _sourceNo, _sourceLines, _link, _doc, _docKey, _docLines) = (name, source, sourceKey, sourceNo, sourceLines, link, doc, docKey, docLines);
-        (_locked, _autoMade, _autoRefused, _moved) = (locked, autoMade, autoRefused, moved);
+        (_locked, _autoMade, _autoRefused, _mismatched, _moved) = (locked, autoMade, autoRefused, mismatched, moved);
         KeptLink = $"""
             CASE WHEN EXISTS (SELECT 1 FROM {sourceLines} s JOIN {doc} h ON h.{sourceKey} = s.{sourceKey} AND h.tenant_id = s.tenant_id
                                WHERE h.{docKey} = d.{docKey} AND s.{link} = d.{link} AND s.tenant_id = d.tenant_id AND s.item_id = d.item_id)
@@ -71,7 +73,7 @@ public sealed class SourceLineGuard
                     $"SELECT COUNT(*) FROM {_sourceLines} WHERE {_link} = @Link AND tenant_id = @TenantId AND {_sourceKey} = @SourceId AND item_id = @ItemId",
                     new { Link = link, TenantId = tenantId, SourceId = sourceId, ItemId = itemId }, ct) == 1)
                 continue;
-            throw new InvalidOperationException($"품목 줄이 {_name}와 맞지 않아 저장할 수 없습니다. {_name}에서 다시 넘겨 주세요.");
+            throw new InvalidOperationException(_mismatched);
         }
     }
 

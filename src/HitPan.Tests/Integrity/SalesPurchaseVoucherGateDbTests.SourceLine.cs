@@ -41,7 +41,7 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         var name = purchase ? "발주서" : "수주서";
         Assert.Equal(bad is "지운 주문" or "다른 회사 주문" or "없는 주문"
             ? $"이어진 {name}를 찾을 수 없어 저장할 수 없습니다. {name}를 확인해 주세요."
-            : $"품목 줄이 {name}와 맞지 않아 저장할 수 없습니다. {name}에서 다시 넘겨 주세요.", error.Message);
+            : $"품목 줄이 {name}와 맞지 않아 저장할 수 없습니다. {name}를 열어 [{(purchase ? "매입전환" : "판매전환")}]을 다시 눌러 주세요.", error.Message);
         Assert.Equal(before, await w.PapersAsync());
     }
 
