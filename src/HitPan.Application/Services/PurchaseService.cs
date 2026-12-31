@@ -113,6 +113,8 @@ public class PurchaseService : IPurchaseService
             _db, _currentTenant.TenantId, request.Items.Select(x => x.ItemId), null, ct);
         await PartnerTenantGuard.EnsurePartnersNotDeletedAsync(_db, _currentTenant.TenantId, [request.PartnerId], null, ct);   // 20261231
         await WarehouseTenantGuard.EnsureOpenForSaveAsync(_db, _currentTenant.TenantId!, request.Items.Select(x => x.WarehouseId), ct);   // 20261231
+        await SourceLineGuard.Purchase.EnsureForSaveAsync(   // 20270101 — 줄에 적힌 발주 줄 번호가 이 전표의 발주 것인지
+            _db, null, _currentTenant.TenantId, request.PoId, request.Items.Select(x => (x.PoItemId, (string?)x.ItemId)), ct);
 
         // 20261229 결함 49 — 화면이 보낸 세금을 품목의 세금 구분에 맞춘다. 전표 합은 아래에서 이 줄들로 셈한다.
         foreach (var x in request.Items) x.SupplyAmount = LineTax.WonSupply(x.SupplyAmount);   // 20261230 D9 2번 — 공급가도 줄마다 원 단위
@@ -346,10 +348,11 @@ public class PurchaseService : IPurchaseService
                 }, transaction: dbTx, cancellationToken: ct));
             if (headers != 1) throw new InvalidOperationException(DraftTakenMessage);
 
+            // 20270101 — 이 전표의 발주 것이 아니거나 상품이 다른 이음은 비어 있는 것으로 읽는다. 그런 초안은 열어서 저장하면 풀린다.
             var oldLines = (await conn.QueryAsync<(string LineId, string ItemId, string? PoItemId)>(new CommandDefinition(
-                """
-                SELECT receipt_item_id AS LineId, COALESCE(item_id, '') AS ItemId, po_item_id AS PoItemId
-                  FROM purchase_receipt_items WHERE receipt_id=@Id AND tenant_id=@Tid
+                $"""
+                SELECT d.receipt_item_id AS LineId, COALESCE(d.item_id, '') AS ItemId, {SourceLineGuard.Purchase.KeptLink} AS PoItemId
+                  FROM purchase_receipt_items d WHERE d.receipt_id=@Id AND d.tenant_id=@Tid
                 """,
                 new { Id = receiptId, Tid = tenantId }, transaction: dbTx, cancellationToken: ct)))
                 .Select(x => new DocumentLineLink.OldLine(x.LineId, x.ItemId, x.PoItemId)).ToList();
@@ -394,6 +397,9 @@ public class PurchaseService : IPurchaseService
 
     /// <summary>초안을 처리하려는데 그 사이 다른 사람이 먼저 처리했을 때의 글. 매입 · 판매의 고쳐 저장 · 확정 · 삭제가 같이 쓴다.</summary>
     internal const string DraftTakenMessage = "그 사이 다른 사람이 처리한 전표입니다. 목록에서 다시 열어 주세요.";
+
+    /// <summary>상품 번호가 빈 줄이 든 전표를 확정하려 할 때의 글(20270101). 매입 · 판매가 같이 쓴다.</summary>
+    internal const string BlankItemMessage = "상품을 고르지 않은 줄이 있습니다. 상품을 골라 저장한 뒤 확정해 주세요.";
 
     /// <summary>확정한 매입을 지우려 할 때의 글(20261230 결함 45). 매입에는 확정을 되돌리는 단추가 없다.</summary>
     private const string ReceiptBookedMessage = "이미 확정된 매입입니다. 지우지 말고 [반품전환]으로 되돌리세요.";
@@ -516,6 +522,11 @@ public class PurchaseService : IPurchaseService
 
         //    머리와 줄은 차지한 뒤에 다시 읽는다. 그 사이 고쳐 저장됐으면 새 값이 온다.
         var receipt = (await receiptRepo.FindAsync(x => x.Id == receiptId)).First();
+        // 20270101 — 상품 번호가 빈 줄은 임자 없는 재고가 되므로 멈춘다. 줄을 읽어 오는 틀은 빈 값(NULL)을 못 읽어 여기서 먼저 센다.
+        if (await conn.ExecuteScalarAsync<int>(new CommandDefinition(
+                "SELECT COUNT(*) FROM purchase_receipt_items WHERE receipt_id=@Id AND tenant_id=@Tid AND TRIM(COALESCE(item_id, '')) = ''",
+                new { Id = receiptId, Tid = receipt.TenantId }, transaction: dbTx, cancellationToken: ct)) > 0)
+            throw new InvalidOperationException(BlankItemMessage);
 
         // 20261229 결함 49 — 고치기 전에 저장된 초안의 세금을 0원 검사와 분개 앞에서 바로잡는다.
         receipt.VatAmount = await DraftLineTax.FixAsync(conn, dbTx, receipt.TenantId, DraftLineTax.Receipt, receiptId, ct) ?? receipt.VatAmount;
@@ -531,6 +542,10 @@ public class PurchaseService : IPurchaseService
         await ApprovalTriggerHelper.EnsureNotClosedAsync(conn, dbTx, receipt.TenantId, receipt.ReceiptDate, ct);
 
         var receiptItems = await receiptItemRepo.FindAsync(x => x.ReceiptId == receiptId);
+        // 20270101 — 저장과 겹쳐 지워진 상품 · 업체면 여기서 멈춘다. 「중지」는 막지 않는다. 되돌리는 문(반품)에는 넣지 않는다.
+        await ItemTenantGuard.EnsureItemsNotDeletedAsync(conn, receipt.TenantId, receiptItems.Select(x => x.ItemId), dbTx, ct);
+        await PartnerTenantGuard.EnsurePartnersNotDeletedAsync(conn, receipt.TenantId, [receipt.PartnerId], dbTx, ct);
+        await SourceLineGuard.Purchase.EnsureForConfirmAsync(conn, dbTx, receipt.TenantId, receiptId, ct);   // 20270101 — 발주 번호가 비어 있어도 본다
         // 20261231 — 그 사이 지워진 창고면 멈춘다. 지우는 중이면 끝나기를 기다렸다가 본다. 잠그는 차례는 「전표 머리 → 창고 → 재고」다.
         await WarehouseTenantGuard.EnsureOpenForConfirmAsync(conn, dbTx, receipt.TenantId, receiptItems.Select(x => x.WarehouseId), ct);
 

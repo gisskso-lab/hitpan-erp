@@ -135,6 +135,9 @@ public class SalesService : ISalesService
             _db, _currentTenant.TenantId, request.Items.Select(x => x.ItemId?.Trim()), null, ct);
         await PartnerTenantGuard.EnsurePartnersNotDeletedAsync(_db, _currentTenant.TenantId, [request.PartnerId], null, ct);   // 20261231
         await WarehouseTenantGuard.EnsureOpenForSaveAsync(_db, _currentTenant.TenantId!, request.Items.Select(x => x.WarehouseId), ct);   // 20261231
+        // 20270101 — 줄에 적힌 수주 줄 번호가 이 전표의 수주 것인지. 자동 수주를 만들기 앞이라야 거절된 저장이 수주를 남기지 않는다.
+        await SourceLineGuard.Sales.EnsureForSaveAsync(
+            _db, null, _currentTenant.TenantId, request.OrderId, request.Items.Select(x => (x.OrderItemId, x.ItemId?.Trim())), ct);
 
         // 🔴 20260828작14 W5 — P0-1 봉합: **화면이 지나가는 경로에 잔량 검사를 둔다.**
         //
@@ -487,10 +490,11 @@ public class SalesService : ISalesService
         //      자재 명세와 재고 줄 목록은 이 거래 밖(다른 연결)에서 읽는다.
         var lockedItems = lockedLines.Select(x => x.ItemId).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
         lockedItems.UnionWith((await LoadAssemblyMaterialsAsync(_db, null, _currentTenant.TenantId!, lockedItems, ct)).Select(x => x.MaterialItemId));
-        await StockRowLock.LockAsync(_db, null, conn, dbTx, _currentTenant.TenantId!, lockedItems, ct);
+        var lockedRows = await StockRowLock.LockAsync(_db, null, conn, dbTx, _currentTenant.TenantId!, lockedItems, ct);
 
         //    머리와 줄은 차지한 뒤에 다시 읽는다. 그 사이 고쳐 저장됐으면 새 값이 온다.
         var delivery = (await deliveryRepo.FindAsync(x => x.Id == deliveryId)).First();
+        if (lockedLines.Any(x => string.IsNullOrWhiteSpace(x.ItemId))) throw new InvalidOperationException(PurchaseService.BlankItemMessage);   // 20270101
 
         // 20261229 결함 49 — 고치기 전에 저장된 초안의 세금을 0원 검사와 분개 앞에서 바로잡는다.
         delivery.VatAmount = await DraftLineTax.FixAsync(conn, dbTx, delivery.TenantId, DraftLineTax.Delivery, deliveryId, ct) ?? delivery.VatAmount;
@@ -502,6 +506,10 @@ public class SalesService : ISalesService
         }
 
         var lines = await deliveryItemRepo.FindAsync(x => x.DeliveryId == deliveryId);
+        // 20270101 — 저장과 겹쳐 지워진 상품 · 업체면 여기서 멈춘다. 「중지」는 막지 않는다. 되돌리는 문(취소 · 반품)에는 넣지 않는다.
+        await ItemTenantGuard.EnsureItemsNotDeletedAsync(conn, delivery.TenantId, lines.Select(x => x.ItemId), dbTx, ct);
+        await PartnerTenantGuard.EnsurePartnersNotDeletedAsync(conn, delivery.TenantId, [delivery.PartnerId], dbTx, ct);
+        await SourceLineGuard.Sales.EnsureForConfirmAsync(conn, dbTx, delivery.TenantId, deliveryId, ct);   // 20270101 — 수주 번호가 비어 있어도 본다
 
         // 조립상품(assembly) 자재 소비 — 「자재 + 그 조립 줄의 창고」로 모은다. 잠그는 사이 자재 명세가 바뀌었으면 안 잠근 상품이 섞이므로 멈춘다.
         var materials = await ExplodeAssemblyBomAsync(conn, dbTx, delivery.TenantId, lines, ct);
@@ -522,6 +530,11 @@ public class SalesService : ISalesService
             //     warehouse_id 그대로 저장되어 DB 추적 유지(창고담당자·이송 데이터는 베타 이후 정리).
             //   - 다창고 고객용 Picking Strategy / 재고관리 모듈은 정식 버전 작지서로.
             // 20261231 — 줄마다 따로 보면 10개에서 6 + 6이 둘 다 지나간다. 전표 안의 같은 상품(낱개 줄 + 조립 자재)을 모두 더해 한 번 본다.
+            // 20270101 — 잠글 때 재고 줄이 하나도 없던 상품에 그 사이 첫 입고로 줄이 생겼으면 멈춘다. 그 줄은 안 잠갔으므로 다른 사람이 지금 빼고 있어도
+            //   기다리지 않았고, 아래 검사가 그 수량을 못 본다. 다시 누르면 그 줄에서 한 줄로 선다.
+            var hadRow = lockedRows.Select(x => x.ItemId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var rowsNow = await StockRowLock.ReadRowsAsync(conn, dbTx, delivery.TenantId, lockedItems, ct);
+            if (rowsNow.Any(x => !hadRow.Contains(x.ItemId))) throw new InvalidOperationException("조금 전에 이 상품의 재고가 바뀌었습니다. 다시 확정해 주세요.");
             await EnsureStockForConfirmAsync(conn, dbTx, delivery, lines, materials, ct);
         }
 
@@ -1037,12 +1050,13 @@ public class SalesService : ISalesService
             //      ⇒ 그래서 **서버가 보존한다.** 화면에 의존하지 않는다.
             // 20261229 결함 33 — 이음을 되살리는 셈은 DocumentLineLink 가 한다. 수주 이음이 없는 줄도 읽어야
             //   「그 품목이 옛 전표에 한 줄뿐인가」를 바르게 센다.
+            // 20270101 — 이 전표의 수주 것이 아니거나 상품이 다른 이음은 비어 있는 것으로 읽는다. 그런 초안은 열어서 저장하면 풀린다.
             var oldLines = (await _db.QueryAsync<(string DeliveryItemId, string ItemId, string? OrderItemId)>(
                 new CommandDefinition(
-                    """
-                    SELECT delivery_item_id AS DeliveryItemId, item_id AS ItemId, order_item_id AS OrderItemId
-                      FROM sales_delivery_items
-                     WHERE delivery_id = @DeliveryId AND tenant_id = @TenantId
+                    $"""
+                    SELECT d.delivery_item_id AS DeliveryItemId, d.item_id AS ItemId, {SourceLineGuard.Sales.KeptLink} AS OrderItemId
+                      FROM sales_delivery_items d
+                     WHERE d.delivery_id = @DeliveryId AND d.tenant_id = @TenantId
                     """,
                     new { DeliveryId = deliveryId, TenantId = tenantId },
                     transaction: tx, cancellationToken: ct)))
@@ -2375,9 +2389,17 @@ public class SalesService : ISalesService
             });
         }
 
+        // 20270101 — 종류는 상품 표에서 읽는다. 화면이 돌려보낸 값으로 보면 화면에 그 칸이 없어 늘 매입까지 못 가고,
+        //   거꾸로 만들어 채우는 품목을 「자재」로 적어 보내면 사지 않은 물건에 줄 돈이 생긴다.
+        var types = (await _db.QueryAsync<(string ItemId, string ItemType)>(new CommandDefinition(
+            "SELECT item_id, item_type FROM items WHERE tenant_id = @Tid AND item_id IN @Ids",
+            new { Tid = tenantId, Ids = candidates.Select(x => x.ItemId.Trim()).Distinct().ToList() }, cancellationToken: ct)))
+            .ToDictionary(x => x.ItemId, x => x.ItemType, StringComparer.OrdinalIgnoreCase);
+
+        // 20270101 — 매입까지 부탁받았으면 매입까지 갈 품목과 발주서만 낼 품목을 나눠 묶는다. 한 장에 섞이면 만드는 품목 하나 때문에 자재의 매입까지 멈춘다.
         var groups = candidates
             .Where(c => !string.IsNullOrWhiteSpace(c.PartnerId))
-            .GroupBy(c => c.PartnerId!);
+            .GroupBy(c => (PartnerId: c.PartnerId!, Receive: autoReceive && AutoChainPolicy.CanAutoReceive(types.GetValueOrDefault(c.ItemId.Trim()))));
 
         var today = DateTime.Today;
         // WO-11: 한글 prefix 통일 (자동발주 = 발-)
@@ -2385,19 +2407,35 @@ public class SalesService : ISalesService
 
         foreach (var grp in groups)
         {
-            var partnerId = grp.Key;
+            var (partnerId, receive) = grp.Key;
             var lines = grp.ToList();
-            // 20261229 결함 49 — 줄을 먼저 셈하고 머리는 줄의 합으로 한다. 전에는 머리와 줄의 수량 셈이 달랐다.
-            var qtys = lines.Select(x => x.SuggestedOrderQty > 0 ? x.SuggestedOrderQty : Math.Max(x.SafetyQty - x.CurrentQty, 1m)).ToArray();
-            var supplies = lines.Select((x, i) => LineTax.SupplyOf(qtys[i], x.UnitPrice)).ToArray();
-            var vats = await LineTaxNormalizer.NormalizeVatAsync(_db, null, tenantId,
-                lines.Select((x, i) => new LineTaxInput(x.ItemId, supplies[i], LineTax.VatOf(supplies[i], null, LineTax.Round))).ToList(), ct);
-            var supply = supplies.Sum();
-            var vat = vats.Sum();
-
             using var tx = _db.BeginTransaction();
             try
             {
+                // 20270101 — 이미 자동발주해 아직 안 받은 상품은 뺀다(중복 생성 금지 DC-215). BOM 생산 창의 후보에는 이 막이가 없어 같은 자재의 발주서가 또 생겼다.
+                //   상품을 잠근 뒤에 보므로 두 사람이 함께 눌러도 늦은 쪽은 앞에서 만든 발주서를 본다.
+                var known = await LockForAutoOrderAsync(_db, tx, tenantId, lines.Select(x => x.ItemId), ct);
+                foreach (var (itemId, item) in known.Where(x => x.Value.OpenPoNo is not null))
+                {
+                    // 발주 번호 칸은 비워 둔다. 채우면 화면이 「발주서를 만들었습니다」로 읽는다.
+                    results.Add(new AutoOrderResultDto
+                    {
+                        Success = false, PartnerId = partnerId, PartnerName = lines[0].PartnerName, ItemIds = { itemId },
+                        Reason = $"「{item.Name}」은(는) 이미 자동발주한 발주서({item.OpenPoNo})가 있습니다. 발주 목록에서 매입처리해 주세요."
+                    });
+                }
+                var fresh = lines.Where(x => known.GetValueOrDefault(x.ItemId.Trim()).OpenPoNo is null).ToList();
+                if (fresh.Count == 0) { tx.Rollback(); continue; }
+                lines = fresh;
+
+                // 20261229 결함 49 — 줄을 먼저 셈하고 머리는 줄의 합으로 한다. 전에는 머리와 줄의 수량 셈이 달랐다.
+                var qtys = lines.Select(x => x.SuggestedOrderQty > 0 ? x.SuggestedOrderQty : Math.Max(x.SafetyQty - x.CurrentQty, 1m)).ToArray();
+                var supplies = lines.Select((x, i) => LineTax.SupplyOf(qtys[i], x.UnitPrice)).ToArray();
+                var vats = await LineTaxNormalizer.NormalizeVatAsync(_db, tx, tenantId,
+                    lines.Select((x, i) => new LineTaxInput(x.ItemId, supplies[i], LineTax.VatOf(supplies[i], null, LineTax.Round))).ToList(), ct);
+                var supply = supplies.Sum();
+                var vat = vats.Sum();
+
                 // 봉합 (2026-06-23, 5차 전수조사 SALES-02): COUNT(*)+1 채번은 소프트삭제(is_deleted) 행을
                 //   세서 갭 충돌이 나고, 코드 표준 채번 헬퍼(MAX+1)와 이탈해 있었다. DocumentNumberHelper 로
                 //   일원화한다(tx 안에서 채번해 직전 그룹 INSERT 가시성 보장). 동시 HTTP 충돌은 UNIQUE 가 차단.
@@ -2420,7 +2458,7 @@ public class SalesService : ISalesService
                         // 변경 (2026-08-25, 20260825작1 W2-0-B, 사장님 결재): 비고 앞머리에 「자동발주서」.
                         //   종전 "안전재고 자동발주 (판매확정 트리거)" — 「트리거」는 개발용어다.
                         //   목록에서 비고는 잘려 보이므로 앞부분이 살아야 한다.
-                        Memo = "자동발주서 — 안전재고 미달(판매확정)"
+                        Memo = "자동발주서 — 재고 부족"   // 20270101 — BOM 생산에서도 이 길로 만든다
                     }, transaction: tx, cancellationToken: ct));
 
                 for (var i = 0; i < lines.Count; i++)
@@ -2472,18 +2510,13 @@ public class SalesService : ISalesService
                 //   🔴 BOM 경로와 같은 규칙을 쓴다(AutoChainPolicy 한 곳) — 두 곳이 각자 판정하면
                 //      한쪽만 고쳐지는 일이 또 난다. 8/21 이 정확히 그랬다.
                 //   ⚠️ 발주서는 그대로 만든다. 막는 것은 매입확정뿐이다(#20 흐름 안 끊김).
-                var blockedByType = lines
-                    .Where(x => !AutoChainPolicy.CanAutoReceive(x.ItemType))
-                    .Select(x => x.ItemName)
-                    .ToList();
-
-                if (autoReceive && blockedByType.Count > 0)
+                if (autoReceive && !receive)   // 20270101 — 위에서 종류로 나눠 묶었으므로 이 묶음은 모두 만들어 채우는 품목이다
                 {
                     resultRow.Reason =
-                        $"발주서만 만들었습니다 — {string.Join(", ", blockedByType.Take(3))}은(는) "
+                        $"발주서만 만들었습니다 — {string.Join(", ", lines.Take(3).Select(x => x.ItemName))}은(는) "
                       + "만들어서 채우는 품목이라 매입확정까지 자동으로 하지 않습니다.";
                 }
-                else if (autoReceive)
+                else if (receive)
                 {
                     try
                     {
@@ -2521,6 +2554,29 @@ public class SalesService : ISalesService
         }
 
         return results;
+    }
+
+    /// <summary>
+    /// 자동발주할 상품을 하나씩 같은 차례로 잠근 뒤, 이름과 아직 다 안 받은 자동발주의 번호를 읽는다(20270101).
+    /// </summary>
+    private static async Task<Dictionary<string, (string Name, string? OpenPoNo)>> LockForAutoOrderAsync(
+        IDbConnection conn, IDbTransaction tx, string tenantId, IEnumerable<string> itemIds, CancellationToken ct)
+    {
+        var ids = itemIds.Select(x => x.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal).ToList();
+        foreach (var id in ids)
+            await conn.ExecuteScalarAsync<string?>(new CommandDefinition(
+                "SELECT item_id FROM items WHERE item_id = @Id AND tenant_id = @Tid FOR UPDATE", new { Id = id, Tid = tenantId }, transaction: tx, cancellationToken: ct));
+
+        return (await conn.QueryAsync<(string ItemId, string Name, string? OpenPoNo)>(new CommandDefinition(
+            """
+            SELECT i.item_id, i.item_name,
+                   (SELECT MIN(po.po_no) FROM purchase_order_items poi JOIN purchase_orders po ON po.po_id = poi.po_id AND po.tenant_id = poi.tenant_id
+                     WHERE poi.tenant_id = i.tenant_id AND poi.item_id = i.item_id
+                       AND po.is_auto = 1 AND po.is_deleted = 0 AND po.status IN ('draft','ordered','partial'))
+              FROM items i WHERE i.tenant_id = @Tid AND i.item_id IN @Ids
+            """,
+            new { Tid = tenantId, Ids = ids }, transaction: tx, cancellationToken: ct)))
+            .ToDictionary(x => x.ItemId, x => (x.Name, x.OpenPoNo), StringComparer.OrdinalIgnoreCase);
     }
 
     // ═════════════════════════════════════════════════════════════════════

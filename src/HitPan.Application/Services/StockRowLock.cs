@@ -17,9 +17,14 @@ internal static class StockRowLock
     /// <param name="tenantId">JWT 에서 온 회사 id.</param>
     /// <param name="itemIds">재고가 바뀔 상품(조립 자재 포함).</param>
     /// <param name="ct">취소 토큰.</param>
-    public static async Task LockAsync(
+    /// <returns>잠근 줄. 줄이 없던 상품은 잠글 것이 없어 두 사람이 서지 않으므로, 부르는 쪽이 이 목록으로 그런 상품을 가려낸다.</returns>
+    public static async Task<IReadOnlyList<(string ItemId, string WarehouseId)>> LockAsync(
         IDbConnection reader, IDbTransaction? readerTx, IDbConnection conn, IDbTransaction tx, string tenantId, IEnumerable<string> itemIds, CancellationToken ct)
-        => await LockRowsAsync(conn, tx, tenantId, await ReadRowsAsync(reader, readerTx, tenantId, itemIds, ct), ct);
+    {
+        var rows = await ReadRowsAsync(reader, readerTx, tenantId, itemIds, ct);
+        await LockRowsAsync(conn, tx, tenantId, rows, ct);
+        return rows;
+    }
 
     /// <summary>잠글 재고 줄의 목록만 읽는다. 보통 읽기라, 연결이 하나뿐인 곳(조립 · 해체)은 거래를 열기 전에 부른다.</summary>
     public static async Task<IReadOnlyList<(string ItemId, string WarehouseId)>> ReadRowsAsync(
