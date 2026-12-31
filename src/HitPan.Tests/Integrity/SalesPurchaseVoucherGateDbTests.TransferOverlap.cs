@@ -25,8 +25,9 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
 
         var (a, b) = await w.OverlapAsync(w.HoldStock(item), await w.TransferLaterAsync(item, w.Main, w.Second, 6m), await w.TransferLaterAsync(item, w.Main, w.Second, 6m));
 
-        Assert.Null(a);
-        Assert.Contains("보내는 창고에 재고가 모자랍니다. 지금 4개", Assert.IsType<InvalidOperationException>(b).Message);
+        // 받는 창고에 줄이 없으면 둘이 같은 빈자리를 기다리다 함께 풀려, 어느 쪽이 먼저일지는 정해지지 않는다. 하나만 되는지를 본다.
+        Assert.Single(new[] { a, b }, e => e is null);
+        Assert.Contains("보내는 창고에 재고가 모자랍니다. 지금 4개", Assert.IsType<InvalidOperationException>(a ?? b).Message);
         await w.AssertStockAsync(item, main: 4m, second: already + 6m);
         Assert.Equal(2L, await w.TransferRowsAsync(item));
     }
