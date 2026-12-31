@@ -110,6 +110,7 @@ public class PurchaseService : IPurchaseService
         // 🔴 W-G1-51 후1 E9 — 번호 따기 · 첫 쓰기 전에 본다(회사 값 = JWT). 발주 → 매입 전환도 이 입구를 지난다.
         await ItemTenantGuard.EnsureItemsBelongToTenantAsync(
             _db, _currentTenant.TenantId, request.Items.Select(x => x.ItemId), null, ct);
+        await WarehouseTenantGuard.EnsureOpenForSaveAsync(_db, _currentTenant.TenantId!, request.Items.Select(x => x.WarehouseId), ct);   // 20261231
 
         // 20261229 결함 49 — 화면이 보낸 세금을 품목의 세금 구분에 맞춘다. 전표 합은 아래에서 이 줄들로 셈한다.
         foreach (var x in request.Items) x.SupplyAmount = LineTax.WonSupply(x.SupplyAmount);   // 20261230 D9 2번 — 공급가도 줄마다 원 단위
@@ -307,6 +308,7 @@ public class PurchaseService : IPurchaseService
         }
 
         await ItemTenantGuard.EnsureItemsBelongToTenantAsync(_db, tenantId, request.Items.Select(x => x.ItemId), null, ct);
+        await WarehouseTenantGuard.EnsureOpenForSaveAsync(_db, tenantId, request.Items.Select(x => x.WarehouseId), ct);   // 20261231
 
         // 결함 60 — 마감한 달의 전표는 고칠 수 없고, 마감한 달로 옮길 수도 없다.
         var newDate = request.ReceiptDate == default ? oldDate : request.ReceiptDate.Date;
@@ -525,6 +527,8 @@ public class PurchaseService : IPurchaseService
         await ApprovalTriggerHelper.EnsureNotClosedAsync(conn, dbTx, receipt.TenantId, receipt.ReceiptDate, ct);
 
         var receiptItems = await receiptItemRepo.FindAsync(x => x.ReceiptId == receiptId);
+        // 20261231 — 그 사이 지워진 창고면 멈춘다. 지우는 중이면 끝나기를 기다렸다가 본다. 잠그는 차례는 「전표 머리 → 창고 → 재고」다.
+        await WarehouseTenantGuard.EnsureOpenForConfirmAsync(conn, dbTx, receipt.TenantId, receiptItems.Select(x => x.WarehouseId), ct);
 
         if (!string.IsNullOrWhiteSpace(receipt.PoId))
         {
@@ -535,13 +539,12 @@ public class PurchaseService : IPurchaseService
             await AddOrderReceivedQtyAsync(conn, dbTx, receipt.TenantId, receiptItems, overReceiptAllow, ct);
         }
 
-        // 봉합 (2026-06-21, 7차 전수조사 B-1 P0): stock_ledger UNIQUE 키 (tenant, source_type, source_id,
-        //   item_id, move_type, warehouse_id — 창고는 DB-117 에서 더해짐) 단위 유일. 종전엔 입고 라인별로 그대로 AddAsync 해, 한 입고에 같은 품목이
-        //   2라인(다른 창고·단가) 들어가면 같은 키가 2번 INSERT → SaveChangesAsync UNIQUE 위반 → 매입 전체
-        //   롤백("매입했는데 재고 안 늘어남", 헌법 #20). 판매와 동일하게 item_id 로 합산해 키당 1행만 기록.
+        // stock_ledger UNIQUE 키 (tenant, source_type, source_id, item_id, move_type, warehouse_id — 창고는 DB-117 에서 더해짐).
+        //   같은 품목이 여러 줄이면 라인별로 적을 수 없으므로 「상품 + 창고」로 합산해 창고마다 한 줄 적는다(판매와 같다).
+        //   20261231 — 종전엔 상품별 한 줄을 첫 줄의 창고로 몰아 적어, 창고마다 늘리는 item_stock 과 창고별 숫자가 어긋났다.
         var receiptSourceType = string.IsNullOrWhiteSpace(receipt.PoId) ? "direct_purchase" : "purchase_receipt";
         var ledgers = new List<StockLedger>();
-        foreach (var grp in receiptItems.GroupBy(x => x.ItemId))
+        foreach (var grp in receiptItems.GroupBy(x => (x.ItemId, x.WarehouseId)))
         {
             var first = grp.First();
             var qtySum = grp.Sum(x => x.Qty);
@@ -550,8 +553,8 @@ public class PurchaseService : IPurchaseService
             {
                 LedgerId = 0,
                 TenantId = receipt.TenantId,
-                ItemId = grp.Key,
-                WarehouseId = first.WarehouseId,
+                ItemId = grp.Key.ItemId,
+                WarehouseId = grp.Key.WarehouseId,
                 PartnerId = receipt.PartnerId,
                 LedgerDate = receipt.ReceiptDate,
                 Ym = receipt.ReceiptDate.ToString("yyyy-MM"),
@@ -1075,6 +1078,20 @@ public class PurchaseService : IPurchaseService
             throw new InvalidOperationException(msg);
         }
 
+        // 20261231 — 발주 때 고른 창고가 그 뒤 지워졌으면 빈 것으로 보고 아래에서 채운다. 발주서는 임시저장일 때만 고칠 수 있어 막으면 풀 방법이 없다.
+        //   바꾼 것은 전표 메모에 적는다. 초안이라 사람이 보고 다시 고를 수 있다.
+        var closedNames = (await conn.QueryAsync<(string Id, string Name)>(new CommandDefinition(
+            """
+            SELECT DISTINCT w.warehouse_id, w.wh_name
+              FROM purchase_order_items i
+              JOIN warehouses w ON w.warehouse_id = i.warehouse_id AND w.tenant_id = i.tenant_id
+             WHERE i.po_id = @PoId AND i.tenant_id = @Tid AND w.is_active = 0
+            """,
+            new { PoId = poId, Tid = tenantId }, transaction: dbTx, cancellationToken: ct)))
+            .ToDictionary(x => x.Id, x => x.Name, StringComparer.OrdinalIgnoreCase);
+        var movedLines = receiptItems.Where(x => closedNames.ContainsKey(x.WarehouseId)).Select(x => (Line: x, OldName: closedNames[x.WarehouseId])).ToList();
+        foreach (var (line, _) in movedLines) line.WarehouseId = string.Empty;
+
         // 창고 Id가 비어 있는 라인은 기본 창고로 채운다.
         var emptyWhItems = receiptItems.Where(x => string.IsNullOrWhiteSpace(x.WarehouseId)).ToList();
         if (emptyWhItems.Count > 0)
@@ -1109,12 +1126,25 @@ public class PurchaseService : IPurchaseService
             }
         }
 
+        var memo = $"발주 {po.PoNo} 에서 전환";
+        if (movedLines.Count > 0)
+        {
+            var newNames = (await conn.QueryAsync<(string Id, string Name)>(new CommandDefinition(
+                "SELECT warehouse_id, wh_name FROM warehouses WHERE tenant_id = @Tid AND warehouse_id IN @Ids",
+                new { Tid = tenantId, Ids = movedLines.Select(x => x.Line.WarehouseId).Distinct().ToList() }, transaction: dbTx, cancellationToken: ct)))
+                .ToDictionary(x => x.Id, x => x.Name, StringComparer.OrdinalIgnoreCase);
+            memo += string.Concat(movedLines
+                .Select(x => $" · 지워진 창고 「{x.OldName}」 대신 「{newNames.GetValueOrDefault(x.Line.WarehouseId, "기본 창고")}」로 넣음").Distinct());
+            const int memoMax = 500;   // purchase_receipts.memo
+            if (memo.Length > memoMax) memo = memo[..memoMax];
+        }
+
         var request = new CreateReceiptRequest
         {
             PoId = poId,
             PartnerId = po.PartnerId,
             ReceiptDate = BusinessDate.Today,   // 20260825작18 W4 — UTC 는 한국 09시 이전에 어제가 된다
-            Memo = $"발주 {po.PoNo} 에서 전환",
+            Memo = memo,
             Items = receiptItems
         };
 

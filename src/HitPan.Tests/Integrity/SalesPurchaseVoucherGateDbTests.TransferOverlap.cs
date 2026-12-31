@@ -1,0 +1,108 @@
+using System;
+using System.Threading.Tasks;
+using Dapper;
+using HitPan.Application.DTOs.Bom;
+using HitPan.Application.DTOs.Stock;
+using HitPan.Application.Interfaces;
+using HitPan.Application.Services;
+using Moq;
+using Xunit;
+
+namespace HitPan.Tests.Integrity;
+
+/// <summary>20261231 — 재고 이송이 다른 이송 · 판매 · 생산 · 창고 지우기와 겹칠 때. 창고마다 「원장 합 = 창고 재고」를 함께 본다.</summary>
+public sealed partial class SalesPurchaseVoucherGateDbTests
+{
+    [Theory(DisplayName = "이송 겹침 — 10개에서 6개씩 두 번이 동시에 오면 하나만 되고 재고 4 · 원장 한 쌍, 진 쪽은 지금 수량을 알려 줌(받는 창고에 재고 줄이 있든 없든)")]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task TwoTransfers_Overlap_OnlyOne(int already)
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(TwoTransfers_Overlap_OnlyOne));
+        if (w is null) return;
+        var item = await w.ItemAsync(stock: 10m);
+        if (already > 0) await w.StockAsync(item, w.Second, already);
+
+        var (a, b) = await w.OverlapAsync(w.HoldStock(item), await w.TransferLaterAsync(item, w.Main, w.Second, 6m), await w.TransferLaterAsync(item, w.Main, w.Second, 6m));
+
+        // 받는 창고에 줄이 없으면 둘이 같은 빈자리를 기다리다 함께 풀려, 어느 쪽이 먼저일지는 정해지지 않는다. 하나만 되는지를 본다.
+        Assert.Single(new[] { a, b }, e => e is null);
+        Assert.Contains("보내는 창고에 재고가 모자랍니다. 지금 4개", Assert.IsType<InvalidOperationException>(a ?? b).Message);
+        await w.AssertStockAsync(item, main: 4m, second: already + 6m);
+        Assert.Equal(2L, await w.TransferRowsAsync(item));
+    }
+
+    [Fact(DisplayName = "이송 겹침 — 가→나 6과 나→가 3이 동시에 와도 서로 물리지 않고 둘 다 됨, 합 그대로")]
+    public async Task OppositeTransfers_Overlap_BothDone()
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(OppositeTransfers_Overlap_BothDone));
+        if (w is null) return;
+        var item = await w.TwoWarehouseItemAsync(10m, 10m);
+
+        var (a, b) = await w.OverlapAsync(w.HoldStock(item), await w.TransferLaterAsync(item, w.Main, w.Second, 6m), await w.TransferLaterAsync(item, w.Second, w.Main, 3m));
+
+        Assert.Null(a);
+        Assert.Null(b);
+        await w.AssertStockAsync(item, main: 7m, second: 13m);
+    }
+
+    [Fact(DisplayName = "이송 겹침 — 받는 창고를 지우는 중이면 기다렸다가 거절, 지운 창고에 재고 0")]
+    public async Task Transfer_WhileDestinationDeleted_Refused()
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(Transfer_WhileDestinationDeleted_Refused));
+        if (w is null) return;
+        var item = await w.ItemAsync(stock: 10m);
+
+        var error = await w.WhileUncommittedAsync(World.CloseWarehouseSql, new { Id = w.Second }, await w.TransferLaterAsync(item, w.Main, w.Second, 6m));
+
+        Assert.Contains("받는 창고가 삭제되었거나 없습니다", Assert.IsType<InvalidOperationException>(error).Message);
+        await w.AssertStockAsync(item, main: 10m, second: 0m);
+        Assert.Equal(0L, await w.TransferRowsAsync(item));
+    }
+
+    [Theory(DisplayName = "이송 겹침 — 판매 6 · 생산 6이 먼저 나가는 중이면 그 뒤 수량(4)을 보고 거절, 이송 때문에 마이너스가 되지 않음")]
+    [InlineData("sale")]
+    [InlineData("production")]
+    public async Task Transfer_AfterOtherOut_Overlap_Refused(string other)
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(Transfer_AfterOtherOut_Overlap_Refused));
+        if (w is null) return;
+        var item = await w.ItemAsync(stock: 10m);
+        var first = other == "sale"
+            ? await w.ConfirmLaterAsync(purchase: false, await w.LinesAsync(purchase: false, (item, 6m, w.Main)))
+            : await w.ProduceLaterAsync(item, 6m);
+
+        var (a, b) = await w.OverlapAsync(w.HoldStock(item), first, await w.TransferLaterAsync(item, w.Main, w.Second, 6m));
+
+        Assert.Null(a);
+        Assert.Contains("지금 4개", Assert.IsType<InvalidOperationException>(b).Message);
+        await w.AssertStockAsync(item, main: 4m, second: 0m);
+    }
+
+    private sealed partial class World
+    {
+        public const string CloseWarehouseSql = "UPDATE warehouses SET is_active = 0 WHERE warehouse_id = @Id";
+
+        public async Task<Func<Task>> TransferLaterAsync(string item, string from, string to, decimal qty)
+        {
+            var service = new StockService(null!, null!, await SideAsync(), Mock.Of<IAuditService>());
+            return () => service.TransferStockAsync(T, "u", new StockTransferRequest { ItemId = item, FromWarehouseId = from, ToWarehouseId = to, Qty = qty });
+        }
+
+        /// <summary>자재 하나로 만드는 제품 1개 생산. 자재가 <paramref name="qty"/>개 든다.</summary>
+        public async Task<Func<Task>> ProduceLaterAsync(string material, decimal qty)
+        {
+            // 제품의 재고 줄을 먼저 둔다. 첫 생산이면 새 줄을 넣는 자리가 자재 줄 바로 앞일 때가 있어(번호가 무작위), 이송과 서로를 기다려 결과가 그때그때 달라진다.
+            var (product, bom) = (await ItemAsync(stock: 1m), Guid.NewGuid().ToString());
+            await Db.ExecuteAsync("""
+                INSERT INTO bom_headers (bom_id, tenant_id, product_item_id, bom_name) VALUES (@B, @T, @P, '시험 BOM');
+                INSERT INTO bom_items (bom_item_id, bom_id, tenant_id, seq_no, material_item_id, qty) VALUES (UUID(), @B, @T, 1, @M, @Qty);
+                """, new { B = bom, T, P = product, M = material, Qty = qty });
+            var service = new BomService(await SideAsync(), Mock.Of<IEventPublisher>(), Mock.Of<IAuditService>());
+            return () => service.AssembleAsync(new BomAssembleDto { BomId = bom, ProduceQty = 1m }, T, "u");
+        }
+
+        public Task<long> TransferRowsAsync(string item) => Db.ExecuteScalarAsync<long>(
+            "SELECT COUNT(*) FROM stock_ledger WHERE tenant_id = @T AND item_id = @Item AND source_type = 'transfer'", new { T, Item = item });
+    }
+}
