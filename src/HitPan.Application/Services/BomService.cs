@@ -464,6 +464,10 @@ public class BomService : IBomService
     /// </summary>
     public async Task<string> RegisterBomAsItemAsync(string bomId, string itemType, string tenantId, CancellationToken ct = default)
     {
+        // 20270101 — 받은 유형을 그대로 적으므로, 화면이 고르게 하는 두 유형만 받는다.
+        if (itemType is not ("semi_finished" or "finished"))
+            throw new InvalidOperationException("반제품이나 완제품 가운데 하나를 골라 주세요.");
+
         await EnsureOpenAsync(ct).ConfigureAwait(false);
         var bom = await GetAsync(bomId, tenantId, ct).ConfigureAwait(false)
                   ?? throw new InvalidOperationException("BOM을 찾을 수 없습니다.");

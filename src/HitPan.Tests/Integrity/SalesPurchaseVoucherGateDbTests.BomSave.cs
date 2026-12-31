@@ -220,6 +220,29 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
             "SELECT SUM(l.debit_amount), SUM(l.credit_amount) FROM journal_entries e JOIN journal_lines l ON l.entry_id = e.entry_id WHERE e.tenant_id = @T", new { w.T }));
     }
 
+    [Theory(DisplayName = "BOM을 상품으로 등록 — 반제품 · 완제품만 되고, 다른 유형은 거절하고 상품의 유형과 단가 그대로")]
+    [InlineData("semi_finished", true)]
+    [InlineData("finished", true)]
+    [InlineData("assembly", false)]
+    [InlineData("promo", false)]
+    [InlineData("", false)]
+    public async Task RegisterBomAsItem_OnlyTwoTypes(string type, bool allowed)
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(RegisterBomAsItem_OnlyTwoTypes));
+        if (w is null) return;
+        var (product, mine) = (await w.ItemAsync(), await w.PricedItemAsync(100m));
+        var id = await w.Bom.CreateAsync(World.BomBody(product, (mine, 2m)), w.T);
+        await w.Db.ExecuteAsync("UPDATE items SET purchase_price = 7, cost_price = 7 WHERE item_id = @product", new { product });
+        Task<(string, decimal, decimal, int)> ReadAsync() => w.Db.QuerySingleAsync<(string, decimal, decimal, int)>(
+            "SELECT item_type, purchase_price, cost_price, (SELECT COUNT(*) FROM item_stock s WHERE s.item_id = i.item_id) FROM items i WHERE item_id = @product", new { product });
+
+        var error = await Record.ExceptionAsync(() => w.Bom.RegisterBomAsItemAsync(id, type, w.T));
+
+        Assert.Equal(allowed ? (type, 200m, 200m, 1) : ("product", 7m, 7m, 0), await ReadAsync());
+        if (allowed) Assert.Null(error);
+        else Assert.Equal("반제품이나 완제품 가운데 하나를 골라 주세요.", Assert.IsType<InvalidOperationException>(error).Message);
+    }
+
     private sealed partial class World
     {
         /// <summary>단위 칸(20자)을 넘는 값 — 그 줄의 저장이 DB 에서 실패한다.</summary>
