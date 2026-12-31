@@ -336,6 +336,16 @@ public sealed class AutoChainPolicyGateTests
               item_status varchar(20) NOT NULL DEFAULT 'pending'
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
             """);
+        // 20261231 — 발주하기 전에 공급처가 우리 회사 것이고 지우지 않은 것인지 본다.
+        Exec(db, $"""
+            CREATE TEMPORARY TABLE partners (
+              partner_id varchar(36) NOT NULL PRIMARY KEY,
+              tenant_id varchar(36) NOT NULL,
+              partner_name varchar(100) NOT NULL,
+              is_deleted tinyint(1) NOT NULL DEFAULT 0
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+            INSERT INTO partners (partner_id, tenant_id, partner_name) VALUES ('PT-1', '{Tid}', 'gate supplier');
+            """);
         return db;
     }
 

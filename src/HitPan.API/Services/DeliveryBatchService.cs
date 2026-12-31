@@ -40,8 +40,9 @@ public sealed class DeliveryBatchService : IDeliveryBatchService
             // 🔴 W-G1-51 후1 E7 — 묶음의 모든 요청 품목 id 를 한 번에 본다(첫 쓰기 전 · 같은 tx).
             //   거절되면 아래 catch 가 종전대로 롤백하고 건별 실패 문구로 돌려준다.
             //   id 가 빈 줄(이름으로 찾기 · 이미 이 회사 안에서만 찾음)은 함수가 뺀다.
-            await ItemTenantGuard.EnsureItemsBelongToTenantAsync(
+            await ItemTenantGuard.EnsureItemsNotDeletedAsync(
                 _db, tenantId, requests.SelectMany(r => r.Items).Select(x => x.ItemId?.Trim()), tx, ct);
+            await PartnerTenantGuard.EnsurePartnersNotDeletedAsync(_db, tenantId, requests.Select(r => r.PartnerId), tx, ct);   // 20261231
 
             var now = DateTime.Now;
             var dateToken = now.ToString("yyyyMMdd");

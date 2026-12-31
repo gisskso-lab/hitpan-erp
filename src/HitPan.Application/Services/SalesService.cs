@@ -49,8 +49,9 @@ public class SalesService : ISalesService
     public async Task<string> CreateOrderAsync(CreateSalesOrderRequest request, CancellationToken ct = default)
     {
         // 🔴 W-G1-51 후1 E3 — 번호 따기 · 첫 쓰기 전에 품목이 이 회사 것인지 본다(회사 값 = JWT).
-        await ItemTenantGuard.EnsureItemsBelongToTenantAsync(
+        await ItemTenantGuard.EnsureItemsNotDeletedAsync(
             _db, _currentTenant.TenantId, request.Items.Select(x => x.ItemId), null, ct);
+        await PartnerTenantGuard.EnsurePartnersNotDeletedAsync(_db, _currentTenant.TenantId, [request.PartnerId], null, ct);   // 20261231
 
         // 20261229 결함 49 — 화면이 보낸 세금을 품목의 세금 구분에 맞춘다. 전표 합은 아래에서 이 줄들로 셈한다.
         foreach (var x in request.Items) x.SupplyAmount = LineTax.WonSupply(x.SupplyAmount);   // 20261230 D9 2번 — 공급가도 줄마다 원 단위
@@ -130,8 +131,9 @@ public class SalesService : ISalesService
 
         // 🔴 W-G1-51 후1 E5 — 잔량 검사 · 자동 수주 · 첫 쓰기 전. 저장할 값과 같은 꼴(Trim)로 넘기고
         //   id 가 빈 줄(이름으로 찾기 · 이미 이 회사 안에서만 찾음)은 함수가 뺀다.
-        await ItemTenantGuard.EnsureItemsBelongToTenantAsync(
+        await ItemTenantGuard.EnsureItemsNotDeletedAsync(
             _db, _currentTenant.TenantId, request.Items.Select(x => x.ItemId?.Trim()), null, ct);
+        await PartnerTenantGuard.EnsurePartnersNotDeletedAsync(_db, _currentTenant.TenantId, [request.PartnerId], null, ct);   // 20261231
         await WarehouseTenantGuard.EnsureOpenForSaveAsync(_db, _currentTenant.TenantId!, request.Items.Select(x => x.WarehouseId), ct);   // 20261231
 
         // 🔴 20260828작14 W5 — P0-1 봉합: **화면이 지나가는 경로에 잔량 검사를 둔다.**
@@ -938,8 +940,9 @@ public class SalesService : ISalesService
         }
 
         // 🔴 W-G1-51 후1 E6 — 트랜잭션 · 머리 UPDATE 전에 본다(회사 값 = JWT 에서 온 인자).
-        await ItemTenantGuard.EnsureItemsBelongToTenantAsync(
+        await ItemTenantGuard.EnsureItemsNotDeletedAsync(
             _db, tenantId, dto.Items.Select(x => x.ItemId), null, ct);
+        await PartnerTenantGuard.EnsurePartnersNotDeletedAsync(_db, tenantId, [dto.PartnerId], null, ct);   // 20261231
         await WarehouseTenantGuard.EnsureOpenForSaveAsync(_db, tenantId, dto.Items.Select(x => x.WarehouseId), ct);   // 20261231
 
         // 20261229 결함 60 — 마감한 달의 전표는 고칠 수 없고, 마감한 달로 옮길 수도 없다.
@@ -2082,8 +2085,9 @@ public class SalesService : ISalesService
         }
 
         // 🔴 W-G1-51 후1 E4 — 트랜잭션 · 머리 UPDATE 전에 본다(회사 값 = JWT 에서 온 인자).
-        await ItemTenantGuard.EnsureItemsBelongToTenantAsync(
+        await ItemTenantGuard.EnsureItemsNotDeletedAsync(
             _db, tenantId, request.Items.Select(x => x.ItemId), null, ct);
+        await PartnerTenantGuard.EnsurePartnersNotDeletedAsync(_db, tenantId, [request.PartnerId], null, ct);   // 20261231
 
         // 20261229 결함 49 — 화면이 보낸 세금을 품목의 세금 구분에 맞춘다. 전표 합은 아래에서 이 줄들로 셈한다.
         foreach (var x in request.Items) x.SupplyAmount = LineTax.WonSupply(x.SupplyAmount);   // 20261230 D9 2번 — 공급가도 줄마다 원 단위
@@ -2284,7 +2288,8 @@ public class SalesService : ISalesService
                    COALESCE(s.qty, 0) AS CurrentQty,
                    COALESCE(i.safety_stock, i.safe_stock, 0) AS SafetyQty,
                    COALESCE(i.auto_order_qty, 0) AS SuggestedOrderQty,
-                   i.auto_order_partner_id AS PartnerId,
+                   -- 20261231 — 지운 업체는 「공급처 없음」으로 보인다(아래 업체 이음에서 빠진다).
+                   p.partner_id     AS PartnerId,
                    p.partner_name   AS PartnerName,
                    COALESCE(i.purchase_price, i.cost_price, 0) AS UnitPrice,
                    CASE
@@ -2303,7 +2308,7 @@ public class SalesService : ISalesService
                      FROM item_stock GROUP BY tenant_id, item_id
               ) s ON s.tenant_id = i.tenant_id AND s.item_id = i.item_id
               LEFT JOIN partners p
-                ON p.partner_id = i.auto_order_partner_id AND p.tenant_id = i.tenant_id
+                ON p.partner_id = i.auto_order_partner_id AND p.tenant_id = i.tenant_id AND p.is_deleted = 0
              WHERE di.delivery_id = @DeliveryId
                AND di.tenant_id   = @Tid
                AND IFNULL(i.auto_order_enabled, 0) = 1
@@ -2354,6 +2359,9 @@ public class SalesService : ISalesService
         // 🔴 W-G1-51 후1 §16(외부 판정 P1) — 후보는 요청 본문 값이라 번호 따기 · 첫 쓰기 전에 저장될 줄(공급처 있는 줄)의 품목이 이 회사 것인지 본다(회사 값 = JWT · 하나라도 밖이면 전체 거절).
         await ItemTenantGuard.EnsureItemsBelongToTenantAsync(
             _db, tenantId, candidates.Where(c => !string.IsNullOrWhiteSpace(c.PartnerId)).Select(c => c.ItemId), null, ct);
+        // 20261231 — 후보를 받아 둔 사이 공급처를 지웠을 수 있다. 발주서를 하나도 만들지 않고 멈춘다.
+        await PartnerTenantGuard.EnsurePartnersNotDeletedAsync(
+            _db, tenantId, candidates.Select(c => c.PartnerId), null, ct, PartnerTenantGuard.DeletedAutoOrderSupplierMessage);
 
         // 공급처별 그룹핑. 미지정 품목은 별도 실패 결과.
         var noPartner = candidates.Where(c => string.IsNullOrWhiteSpace(c.PartnerId)).ToList();

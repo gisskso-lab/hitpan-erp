@@ -77,4 +77,28 @@ public static class ItemTenantGuard
             throw new InvalidOperationException(NotThisTenantItemMessage);
         }
     }
+
+    /// <summary>
+    /// 20261231 — 전표를 새로 만들거나 고칠 때 부른다. 우리 회사 상품이고 지우지 않은 것인지 한 번에 본다. 지운 것이면 이름을 대고 다시 고르게 한다.
+    /// </summary>
+    /// <remarks>
+    /// 「중지」는 막지 않는다(위 방침 그대로). 반품 · 취소에서는 부르지 않는다. 막으면 지운 상품의 전표를 되돌릴 방법이 없다.
+    /// 빈 번호는 건너뛴다. 이름으로 찾는 길이고 그 길은 쓰는 상품만 준다. 첫 쓰기 앞에서 부른다.
+    /// </remarks>
+    public static async Task EnsureItemsNotDeletedAsync(
+        IDbConnection db, string? tenantId, IEnumerable<string?> itemIds, IDbTransaction? tx, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(itemIds);
+        var ids = itemIds.Where(id => !string.IsNullOrWhiteSpace(id)).Select(id => id!.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (ids.Count == 0) return;
+        if (string.IsNullOrWhiteSpace(tenantId)) throw new InvalidOperationException(NotThisTenantItemMessage);
+
+        var rows = (await db.QueryAsync<(string Name, bool Deleted)>(new CommandDefinition(
+            "SELECT item_name, is_deleted FROM items WHERE tenant_id = @TenantId AND item_id IN @Ids ORDER BY item_id",
+            new { TenantId = tenantId, Ids = ids }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false)).ToList();
+        if (rows.Count != ids.Count) throw new InvalidOperationException(NotThisTenantItemMessage);
+        var deleted = rows.Where(x => x.Deleted).Select(x => x.Name).FirstOrDefault();
+        if (deleted is not null) throw new InvalidOperationException($"「{deleted}」은(는) 지운 상품입니다. 그 줄의 상품을 다시 고른 뒤 저장해 주세요.");
+    }
 }
