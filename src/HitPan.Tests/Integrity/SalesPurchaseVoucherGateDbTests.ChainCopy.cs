@@ -293,6 +293,58 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         Assert.Equal((qty, 900m, supply, supply / 10m), await w.DeliveryMoneyAsync(await w.DeliverAsync(order)));
     }
 
+    [Theory(DisplayName = "공급가가 빈 옛 수주 — 넘기면 수량 × 단가. 화면에 보이던 금액과 같고, 4개가 이미 나갔으면 나머지 6개만. 소수 단가도 전과 같은 원 단위")]
+    [InlineData(1_000, 0, null, 10, 10_000, 1_000)]
+    [InlineData(1_000, 4, "", 6, 6_000, 600)]
+    [InlineData(33.35, 3, null, 7, 233, 23)]
+    public async Task BlankSupplyOrder_Converted(decimal unit, decimal delivered, string? quotation, decimal qty, decimal supply, decimal vat)
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(BlankSupplyOrder_Converted));
+        if (w is null) return;
+        var (order, line) = await w.OrderAsync(await w.ItemAsync(stock: 100m), 10m);
+        await w.PriceAsync(line, unit, delivered);
+        await w.Db.ExecuteAsync("UPDATE sales_orders SET quotation_id = @quotation WHERE order_id = @order", new { quotation, order });
+
+        Assert.Equal((qty, unit, supply, vat), await w.DeliveryMoneyAsync(await w.DeliverAsync(order)));
+    }
+
+    [Fact(DisplayName = "공급가가 빈 옛 수주 — 수주 화면에 보이는 금액이 명세서의 공급가와 같음")]
+    public async Task BlankSupplyOrder_SameAsScreen()
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(BlankSupplyOrder_SameAsScreen));
+        if (w is null) return;
+        var (order, line) = await w.OrderAsync(await w.ItemAsync(), 10m);
+        await w.PriceAsync(line, 1_000m);
+        var shown = Assert.Single((await w.OrderScreenAsync(order)).Lines).Amount;
+        var (delivery, _) = await w.Sales.ConvertOrderToDeliveryAsync(order, w.T);
+
+        Assert.Equal(10_000m, shown);
+        Assert.Equal(shown, (await w.DeliveryMoneyAsync(delivery)).Supply);
+    }
+
+    [Theory(DisplayName = "0원 줄과 정상 줄이 섞인 수주 — 공급가가 빈 줄만 수량 × 단가. 옛 100% 할인 견적의 줄과 무상 줄은 0원 그대로")]
+    [InlineData(1_000, false, 10_000, 16_500)]
+    [InlineData(1_000, true, 0, 5_500)]
+    [InlineData(0, false, 0, 5_500)]
+    public async Task ZeroSupplyLine_WithNormalLine(decimal unit, bool fromQuote, decimal supply, decimal receivable)
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(ZeroSupplyLine_WithNormalLine));
+        if (w is null) return;
+        var (item, normal) = (await w.ItemAsync(stock: 100m), await w.ItemAsync(stock: 100m));
+        var (order, line) = await w.OrderAsync(item, 10m);
+        await w.PriceAsync(line, unit);
+        await w.Db.ExecuteAsync("""
+            INSERT INTO sales_order_items (order_item_id, order_id, tenant_id, item_id, ordered_qty, delivered_qty, unit_price, supply_amount, vat_amount, item_status)
+            VALUES (UUID(), @order, @T, @normal, 5, 0, 1000, 5000, 500, 'pending');
+            UPDATE sales_orders SET quotation_id = IF(@fromQuote, UUID(), NULL) WHERE order_id = @order;
+            """, new { order, w.T, normal, fromQuote });
+        var delivery = await w.DeliverAsync(order);
+
+        Assert.Equal((supply / 10m, supply), await w.Db.QuerySingleAsync<(decimal, decimal)>(
+            "SELECT unit_price, supply_amount FROM sales_delivery_items WHERE delivery_id = @delivery AND item_id = @item", new { delivery, item }));
+        Assert.Equal(receivable, (await PartnerOutstanding.GetAsync(w.Db, null, w.T, w.Partner)).Receivable);
+    }
+
     [Fact(DisplayName = "견적 할인 — 넘긴 수주를 화면에 담아 수량을 20으로 고치면 18,000")]
     public async Task QuoteDiscount_OrderScreenQtyChange()
     {
@@ -427,6 +479,10 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
                 Items = { new() { ItemId = item, Qty = qty, UnitPrice = price, DiscountRate = rate, Amount = line.Amount, VatAmount = line.VatAmount } },
             });
         }
+
+        /// <summary>수주 줄에 단가만 있고 공급가와 세금이 0인 자료로 바꾼다.</summary>
+        public Task PriceAsync(string line, decimal unit, decimal delivered = 0m) => Db.ExecuteAsync(
+            "UPDATE sales_order_items SET unit_price = @unit, supply_amount = 0, vat_amount = 0, delivered_qty = @delivered WHERE order_item_id = @line", new { unit, delivered, line });
 
         /// <summary>수주를 명세서로 넘겨 확정한다.</summary>
         public async Task<string> DeliverAsync(string order)

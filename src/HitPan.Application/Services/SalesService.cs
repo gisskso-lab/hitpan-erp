@@ -1839,17 +1839,22 @@ public class SalesService : ISalesService
         var remaining = await OrderRemaining.OfAsync(OrderRemaining.Sales, conn, dbTx, tenantId, orderId, ct);
         var deliveryItems = items
             .Where(x => remaining.GetValueOrDefault(x.OrderItemId) > 0)
-            .Select(x => (Line: x, Qty: remaining[x.OrderItemId], Supply: SupplyLeft(x.OrderedQty, x.UnitPrice, LineTax.WonSupply(x.SupplyAmount), remaining[x.OrderItemId])))
+            .Select(x => (Line: x, Qty: remaining[x.OrderItemId], Supply: SupplyLeft(x.OrderedQty, x.UnitPrice, SupplyOf(x), remaining[x.OrderItemId])))
             .Select(x => new CreateDeliveryItemRequest
             {
                 OrderItemId = x.Line.OrderItemId,
                 ItemId = x.Line.ItemId,
                 Qty = x.Qty,
-                UnitPrice = LineTax.UnitOf(LineTax.WonSupply(x.Line.SupplyAmount), x.Line.OrderedQty, x.Line.UnitPrice),
+                UnitPrice = LineTax.UnitOf(SupplyOf(x.Line), x.Line.OrderedQty, x.Line.UnitPrice),
                 SupplyAmount = x.Supply,
                 // 결함 49 — 과세로 셈해 넘기면 CreateDeliveryAsync 가 면세 · 영세 품목을 0으로, 1원 미만을 회사의 끝전 설정대로 바로잡는다.
                 VatAmount = LineTax.VatOf(x.Supply, null, LineTax.Round)
             }).ToList();
+
+        // 줄 공급가. 견적에서 오지 않은 수주의 0은 「안 적힘」이라 화면이 보이는 대로 수량 × 단가로 읽는다. 견적에서 온 0은 100% 할인이라 0원이다.
+        decimal SupplyOf(SalesOrderItem x) => string.IsNullOrEmpty(order.QuotationId) && x.SupplyAmount == 0m
+            ? LineTax.SupplyOf(x.OrderedQty, x.UnitPrice)
+            : LineTax.WonSupply(x.SupplyAmount);
 
         // 할인한 줄(수량 × 단가 ≠ 공급가)은 줄 공급가에서 이미 나간 몫을 뺀 나머지다. 할인이 없으면 전과 같이 수량 × 단가다.
         static decimal SupplyLeft(decimal ordered, decimal unitPrice, decimal supply, decimal left)
