@@ -114,7 +114,7 @@ public class PurchaseService : IPurchaseService
         await PartnerTenantGuard.EnsurePartnersNotDeletedAsync(_db, _currentTenant.TenantId, [request.PartnerId], null, ct);   // 20261231
         await WarehouseTenantGuard.EnsureOpenForSaveAsync(_db, _currentTenant.TenantId!, request.Items.Select(x => x.WarehouseId), ct);   // 20261231
         await SourceLineGuard.Purchase.EnsureForSaveAsync(   // 20270101 — 줄에 적힌 발주 줄 번호가 이 전표의 발주 것인지
-            _db, null, _currentTenant.TenantId, request.PoId, request.Items.Select(x => (x.PoItemId, (string?)x.ItemId)), ct);
+            _db, null, _currentTenant.TenantId, request.PartnerId, request.PoId, request.Items.Select(x => (x.PoItemId, (string?)x.ItemId)), ct);
 
         // 20261229 결함 49 — 화면이 보낸 세금을 품목의 세금 구분에 맞춘다. 전표 합은 아래에서 이 줄들로 셈한다.
         foreach (var x in request.Items) x.SupplyAmount = LineTax.WonSupply(x.SupplyAmount);   // 20261230 D9 2번 — 공급가도 줄마다 원 단위
@@ -301,8 +301,8 @@ public class PurchaseService : IPurchaseService
         if (string.IsNullOrWhiteSpace(request.PartnerId)) throw new InvalidOperationException("공급처는 필수입니다.");
         if (request.Items.Count == 0) throw new InvalidOperationException("매입 품목은 1건 이상이어야 합니다.");
 
-        var (status, oldDate) = await _db.QueryFirstOrDefaultAsync<(string? Status, DateTime ReceiptDate)>(new CommandDefinition(
-            "SELECT status AS Status, receipt_date AS ReceiptDate FROM purchase_receipts WHERE receipt_id=@Id AND tenant_id=@Tid",
+        var (status, oldDate, poId, sourceType) = await _db.QueryFirstOrDefaultAsync<(string? Status, DateTime ReceiptDate, string? PoId, string? SourceType)>(new CommandDefinition(
+            "SELECT status AS Status, receipt_date AS ReceiptDate, po_id AS PoId, source_type AS SourceType FROM purchase_receipts WHERE receipt_id=@Id AND tenant_id=@Tid",
             new { Id = receiptId, Tid = tenantId }, cancellationToken: ct));
         if (status is null) throw new InvalidOperationException("매입명세서를 찾을 수 없습니다.");
         await MigratedDocumentLock.EnsureReceiptEditableAsync(_db, receiptId, tenantId, ct);
@@ -333,6 +333,10 @@ public class PurchaseService : IPurchaseService
         {
             var conn = _unitOfWork.GetDbConnection();
             var dbTx = tx.DbTransaction;
+
+            // DC-786 — 발주에서 넘어온 전표는 공급처를 못 바꾼다. 발주 머리를 먼저 잠근다(확정과 같은 차례).
+            var source = await SourceLineGuard.Purchase.LockHeadAsync(conn, dbTx, tenantId, poId, ct);
+            if (source is not null && sourceType != "direct") SourceLineGuard.Purchase.EnsurePartnerKept(source, request.PartnerId);
 
             // purchase_receipts 에는 updated_at · updated_by 칸이 없다(출하 DDL).
             var headers = await conn.ExecuteAsync(new CommandDefinition(
@@ -2259,11 +2263,22 @@ public class PurchaseService : IPurchaseService
                    pr.total_amount AS TotalAmount,
                    pr.vat_amount   AS VatAmount,
                    pr.status       AS Status,
-                   pr.memo         AS Memo
+                   pr.memo         AS Memo,
+                   -- DC-786 — 바로 매입에 저절로 생긴 발주가 아니라 발주에서 넘어온 전표면 공급처를 잠근다.
+                   (po.po_id IS NOT NULL AND pr.source_type <> 'direct') AS PartnerLocked,
+                   po.po_no        AS SourceDocNo,
+                   po.partner_id   AS SourcePartnerId,
+                   sp.partner_name AS SourcePartnerName
               FROM purchase_receipts pr
               LEFT JOIN partners p
                 ON p.partner_id = pr.partner_id
                AND p.tenant_id  = pr.tenant_id
+              LEFT JOIN purchase_orders po
+                ON po.po_id     = pr.po_id
+               AND po.tenant_id = pr.tenant_id
+              LEFT JOIN partners sp
+                ON sp.partner_id = po.partner_id
+               AND sp.tenant_id  = po.tenant_id
              WHERE pr.receipt_id = @Id
                AND pr.tenant_id  = @Tid
             """;

@@ -137,7 +137,7 @@ public class SalesService : ISalesService
         await WarehouseTenantGuard.EnsureOpenForSaveAsync(_db, _currentTenant.TenantId!, request.Items.Select(x => x.WarehouseId), ct);   // 20261231
         // 20270101 — 줄에 적힌 수주 줄 번호가 이 전표의 수주 것인지. 자동 수주를 만들기 앞이라야 거절된 저장이 수주를 남기지 않는다.
         await SourceLineGuard.Sales.EnsureForSaveAsync(
-            _db, null, _currentTenant.TenantId, request.OrderId, request.Items.Select(x => (x.OrderItemId, x.ItemId?.Trim())), ct);
+            _db, null, _currentTenant.TenantId, request.PartnerId, request.OrderId, request.Items.Select(x => (x.OrderItemId, x.ItemId?.Trim())), ct);
 
         // 🔴 20260828작14 W5 — P0-1 봉합: **화면이 지나가는 경로에 잔량 검사를 둔다.**
         //
@@ -775,6 +775,11 @@ public class SalesService : ISalesService
                                d.employee_id AS EmployeeId,
                                e.emp_name AS EmployeeName,
                                o.order_no AS LinkedOrderNo,
+                               -- DC-786 — 저절로 생긴 수주(is_auto)가 아니라 수주에서 넘어온 전표면 업체를 잠근다.
+                               COALESCE(o.is_auto = 0, 0) AS PartnerLocked,
+                               o.order_no AS SourceDocNo,
+                               o.partner_id AS SourcePartnerId,
+                               sp.partner_name AS SourcePartnerName,
                                ec.emp_name AS CreatedByName
                            FROM sales_deliveries d
                            LEFT JOIN partners p
@@ -786,6 +791,9 @@ public class SalesService : ISalesService
                            LEFT JOIN sales_orders o
                                ON o.order_id = d.order_id
                                   AND o.tenant_id = d.tenant_id
+                           LEFT JOIN partners sp
+                               ON sp.partner_id = o.partner_id
+                                  AND sp.tenant_id = o.tenant_id
                            LEFT JOIN employees ec
                                ON ec.user_id = d.created_by
                                   AND ec.tenant_id = d.tenant_id
@@ -923,13 +931,13 @@ public class SalesService : ISalesService
         CancellationToken ct = default)
     {
         const string assertSql = """
-                                 SELECT status AS Status, delivery_date AS DeliveryDate
+                                 SELECT status AS Status, delivery_date AS DeliveryDate, order_id AS OrderId
                                  FROM sales_deliveries
                                  WHERE delivery_id = @DeliveryId
                                    AND tenant_id = @TenantId
                                  """;
 
-        var (status, oldDate) = await _db.QueryFirstOrDefaultAsync<(string? Status, DateTime DeliveryDate)>(
+        var (status, oldDate, orderId) = await _db.QueryFirstOrDefaultAsync<(string? Status, DateTime DeliveryDate, string? OrderId)>(
             new CommandDefinition(assertSql, new { DeliveryId = deliveryId, TenantId = tenantId }, cancellationToken: ct));
 
         if (status is null)
@@ -1017,6 +1025,10 @@ public class SalesService : ISalesService
         using var tx = _db.BeginTransaction();
         try
         {
+            // DC-786 — 수주에서 넘어온 전표는 업체를 못 바꾼다. 수주 머리를 먼저 잠근다(확정과 같은 차례).
+            var order = await SourceLineGuard.Sales.LockHeadAsync(_db, tx, tenantId, orderId, ct);
+            if (order is { IsAuto: false }) SourceLineGuard.Sales.EnsurePartnerKept(order, dto.PartnerId);
+
             // 종전: 머리 UPDATE 결과 행 수를 버려, 검사 뒤 다른 곳에서 확정되면 0행인데도 줄을 지우고 다시 넣었다 (W-G1-51 후1 §15-9 · K13).
             var headerUpdated = await _db.ExecuteAsync(new CommandDefinition(updateSql,
                 new
@@ -2017,11 +2029,21 @@ public class SalesService : ISalesService
                    o.total_amount AS TotalAmount,
                    o.vat_amount   AS VatAmount,
                    o.status       AS Status,
-                   o.memo         AS Memo
+                   o.memo         AS Memo,
+                   q.quote_id IS NOT NULL AS PartnerLocked,   -- DC-786 — 견적에서 넘어온 수주
+                   q.quote_no     AS SourceDocNo,
+                   q.partner_id   AS SourcePartnerId,
+                   qp.partner_name AS SourcePartnerName
               FROM sales_orders o
               LEFT JOIN partners p
                 ON p.partner_id = o.partner_id
                AND p.tenant_id  = o.tenant_id
+              LEFT JOIN quotations q
+                ON q.quote_id  = o.quotation_id
+               AND q.tenant_id = o.tenant_id
+              LEFT JOIN partners qp
+                ON qp.partner_id = q.partner_id
+               AND qp.tenant_id  = q.tenant_id
              WHERE o.order_id  = @Id
                AND o.tenant_id = @Tid
                AND o.is_deleted = 0
@@ -2137,6 +2159,8 @@ public class SalesService : ISalesService
         using var tx = _db.BeginTransaction();
         try
         {
+            var partnerChanged = await EnsureOrderPartnerFreeAsync(tx, tenantId, orderId, request.PartnerId, ct);   // DC-786
+
             // 20261229 — 머리가 안 바뀌었으면(그 사이 명세서가 확정돼 수주가 움직였으면) 줄도 건드리지 않는다.
             //   전에는 줄을 지우고 나간 수량 0으로 다시 넣었다. 이 UPDATE 는 확정과 같은 자리(수주 머리)에서 한 줄로 선다.
             var headerUpdated = await _db.ExecuteAsync(new CommandDefinition(updateSql,
@@ -2152,6 +2176,20 @@ public class SalesService : ISalesService
                 },
                 transaction: tx, cancellationToken: ct));
             if (headerUpdated != 1) throw new InvalidOperationException(PurchaseService.DraftTakenMessage);
+
+            // DC-786 — 이미 낸 명세서와 업체가 갈라지게 바꾸는 것만 막는다. 업체를 그대로 두고 고치는 것은 늘 된다.
+            if (partnerChanged)
+            {
+                var deliveryNos = (await _db.QueryAsync<string>(new CommandDefinition(
+                    """
+                    SELECT delivery_no FROM sales_deliveries
+                     WHERE order_id = @OrderId AND tenant_id = @TenantId AND status <> 'cancelled' AND partner_id <> @PartnerId
+                     ORDER BY delivery_no
+                    """,
+                    new { OrderId = orderId, TenantId = tenantId, request.PartnerId }, transaction: tx, cancellationToken: ct))).ToList();
+                if (deliveryNos.Count > 0)
+                    throw new InvalidOperationException($"거래명세서({string.Join(", ", deliveryNos)})로 이어진 수주서라 업체를 바꿀 수 없습니다. 다른 업체로 내려면 그 거래명세서를 [복사]해 주세요.");
+            }
 
             // 20261229 — 줄 번호를 물려준다. 새로 지으면 이미 만든 명세서가 가리키던 수주 줄이 사라져, 나간 수량이 오르지 않는다.
             var oldLines = (await _db.QueryAsync<(string LineId, string ItemId)>(new CommandDefinition(
@@ -2206,6 +2244,23 @@ public class SalesService : ISalesService
         // 감사로그 — 수주서 수정
         var soAfterJson = $"{{\"partner_id\":\"{request.PartnerId}\",\"item_count\":{request.Items.Count}}}";
         await _audit.LogAsync("update", "sales_order", orderId, afterJson: soAfterJson, ct: ct);
+    }
+
+    /// <summary>수주 머리를 잠그고 업체가 바뀌는지 돌려준다. 견적에서 온 수주면 지금 업체나 견적의 업체가 아닌 것은 거절한다(DC-786). 거래의 첫 문장이어야 한다.</summary>
+    private async Task<bool> EnsureOrderPartnerFreeAsync(IDbTransaction tx, string tenantId, string orderId, string partnerId, CancellationToken ct)
+    {
+        var (current, quoteId) = await _db.QueryFirstOrDefaultAsync<(string? PartnerId, string? QuotationId)>(new CommandDefinition(
+            "SELECT partner_id, quotation_id FROM sales_orders WHERE order_id = @Id AND tenant_id = @Tid FOR UPDATE",
+            new { Id = orderId, Tid = tenantId }, transaction: tx, cancellationToken: ct));
+        if (SourceLineGuard.SameId(current, partnerId)) return false;
+        if (string.IsNullOrWhiteSpace(quoteId)) return true;
+
+        var (quoteNo, quotePartner) = await _db.QueryFirstOrDefaultAsync<(string? No, string? PartnerId)>(new CommandDefinition(
+            "SELECT quote_no, partner_id FROM quotations WHERE quote_id = @Id AND tenant_id = @Tid",
+            new { Id = quoteId, Tid = tenantId }, transaction: tx, cancellationToken: ct));
+        if (quoteNo is not null && !SourceLineGuard.SameId(quotePartner, partnerId))
+            throw new InvalidOperationException($"이 수주서는 견적서({quoteNo})에서 넘어와 업체를 바꿀 수 없습니다. 다른 업체에 주려면 견적서를 [복사]한 뒤 업체를 바꿔 저장해 주세요.");
+        return true;
     }
 
     // ─────────────────────────────────────────────────────────────────────
