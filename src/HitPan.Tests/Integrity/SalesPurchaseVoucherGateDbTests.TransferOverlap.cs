@@ -113,6 +113,25 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         await w.AssertStockAsync(item, main: 10m, second: 0m);
     }
 
+    [Theory(DisplayName = "조립 겹침 — BOM · 완제품을 지우는 중이면 기다렸다가 거절, 자재도 완제품도 그대로")]
+    [InlineData("UPDATE bom_headers SET is_active = 0 WHERE bom_id = @Bom", "지운 BOM이라 생산할 수 없습니다")]
+    [InlineData("UPDATE items SET is_deleted = 1, is_active = 0 WHERE item_id = @Product", "지운 상품이라 생산할 수 없습니다")]
+    public async Task Produce_WhileBomOrProductDeleted_Refused(string deleteSql, string expected)
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(Produce_WhileBomOrProductDeleted_Refused));
+        if (w is null) return;
+        var item = await w.ItemAsync(stock: 10m);
+        var produce = await w.ProduceLaterAsync(item, 6m);
+        var (bom, product) = await w.Db.QuerySingleAsync<(string, string)>(
+            "SELECT h.bom_id, h.product_item_id FROM bom_headers h JOIN bom_items i ON i.bom_id = h.bom_id WHERE i.material_item_id = @item", new { item });
+
+        var error = await w.WhileUncommittedAsync(deleteSql, new { Bom = bom, Product = product }, produce);
+
+        Assert.Contains(expected, Assert.IsType<InvalidOperationException>(error).Message);
+        await w.AssertStockAsync(item, main: 10m, second: 0m);
+        await w.AssertStockAsync(product, main: 1m, second: 0m);
+    }
+
     private sealed partial class World
     {
         public const string CloseWarehouseSql = "UPDATE warehouses SET is_active = 0 WHERE warehouse_id = @Id";

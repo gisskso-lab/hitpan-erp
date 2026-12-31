@@ -548,4 +548,40 @@ public sealed partial class BomDisassembleGateTests
 
         Assert.Equal("수량은 소수 둘째 자리까지 적어 주세요.", message);
     }
+
+    // ── 32 · 33 — 지운 BOM · 지운 완제품으로는 조립하지 않는다(DF-E-050-(PM)) ──────
+    [Theory(DisplayName = "조립-32 지운 BOM · 지운 완제품이면 거절하고 재고 · 원장 · 분개에 아무것도 안 적는다")]
+    [InlineData(true, false, "「BOM해체 시험」은(는) 지운 BOM이라 생산할 수 없습니다.")]
+    [InlineData(true, true, "「BOM해체 시험」은(는) 지운 BOM이라 생산할 수 없습니다.")]
+    [InlineData(false, true, "「지운 완제품」은(는) 지운 상품이라 생산할 수 없습니다.")]
+    public async Task Assemble_DeletedBomOrProduct_Refused(bool bomDeleted, bool productDeleted, string expected)
+    {
+        if (Skip(nameof(Assemble_DeletedBomOrProduct_Refused))) return;
+        await using var db = await OpenAsync();
+        await SeedOneMaterialAsync(db);
+        var svc = NewService(db);
+        await db.ExecuteAsync("UPDATE bom_headers SET bom_name='BOM해체 시험' WHERE bom_id=@B", new { B = BomId });
+        if (bomDeleted) await svc.DeleteAsync(BomId, T);
+        if (productDeleted) await db.ExecuteAsync("UPDATE items SET item_name='지운 완제품', is_deleted=1, is_active=0, deleted_at=NOW(6) WHERE item_id=@P", new { P });
+
+        Assert.StartsWith(expected, await RefusedAsync(db, () => svc.AssembleAsync(Qty(10m), T, Uid)));
+    }
+
+    [Fact(DisplayName = "조립-33 완제품이 「중지」여도 조립되고, 조립한 뒤 BOM 을 지워도 그 BOM 으로 해체된다")]
+    public async Task StoppedProduct_Assembles_DeletedBom_Disassembles()
+    {
+        if (Skip(nameof(StoppedProduct_Assembles_DeletedBom_Disassembles))) return;
+        await using var db = await OpenAsync();
+        await SeedOneMaterialAsync(db);
+        var svc = NewService(db);
+        await db.ExecuteAsync("UPDATE items SET is_active=0 WHERE item_id=@P", new { P });
+
+        await svc.AssembleAsync(Qty(10m), T, Uid);
+        Assert.Equal(10m, await StockAsync(db, P, WhMain));
+        await svc.DeleteAsync(BomId, T);
+        await svc.DisassembleAsync(Qty(10m), T, Uid);
+
+        Assert.Equal((0m, 1_000m), (await StockAsync(db, P, WhMain), await StockAsync(db, X, WhA)));
+        Assert.Equal((11m, 11_000m), await ReturnedAsync(db, X));
+    }
 }
