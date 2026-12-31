@@ -38,7 +38,8 @@ public sealed partial class ReadFailedIsNotZeroGateTests
     /// <param name="Excel">엑셀 단추가 있나</param>
     /// <param name="Print">인쇄 단추가 있나</param>
     /// <param name="View">처음과 다른 조회유형으로 바꿔 볼 것</param>
-    public sealed record Screen(string File, string Type, string Url, string Empty, int Cards = 0, bool Excel = true, bool Print = true, string? View = null)
+    /// <param name="Zeros">표 밖에서 0을 말하는 글 — 정말 0건일 때만 보인다</param>
+    public sealed record Screen(string File, string Type, string Url, string Empty, int Cards = 0, bool Excel = true, bool Print = true, string? View = null, string[]? Zeros = null)
     {
         public override string ToString() => File + (View is null ? "" : $" [{View}]");
     }
@@ -74,6 +75,9 @@ public sealed partial class ReadFailedIsNotZeroGateTests
 
         new("Partners/PartnerLedgerPage.razor", "Partners.PartnerLedgerPage", "api/reports/stock-ledger", "조회된 원장 데이터가 없습니다", Excel: false),
         new("Items/ItemLedgerPage.razor", "Items.ItemLedgerPage", "api/reports/stock-ledger", "조회된 원장 데이터가 없습니다", Excel: false),
+
+        new("Stock.razor", "StockUi.Stock", "api/reports/stock-status", "조회된 재고가 없습니다", Cards: 3, Excel: false),
+        new("Items.razor", "ItemMasterUi.Items", "api/items", "등록된 상품이 없습니다", Zeros: ["총 0 개", "/ 전체 0"]),
     ];
 
     /// <summary>고치기로 정한 화면. 위 표에서 줄을 빼도 여기서 빨강이 된다. 첫 화면과 업체 화면은 아래 따로 있는 시험이 본다.</summary>
@@ -86,6 +90,7 @@ public sealed partial class ReadFailedIsNotZeroGateTests
         "Purchase/PurchaseRankingPage.razor", "Purchase/PurchaseStatisticsPage.razor", "Purchase/PurchaseOrderStatusPage.razor",
         "Stock/StockLedgerPage.razor", "Stock/StockTransferStatusPage.razor", "Stock/WarehouseSplitPage.razor",
         "Partners/PartnerLedgerPage.razor", "Items/ItemLedgerPage.razor",
+        "Stock.razor", "Items.razor",
     ];
 
     /// <summary>자료를 읽어 숫자를 보이거나 내보내지만 이 표에 없는 화면과 그 까닭.</summary>
@@ -97,8 +102,6 @@ public sealed partial class ReadFailedIsNotZeroGateTests
         ["Purchase/ReturnStatusPage.razor"] = "이미 나뉨(ErpTextBandGateTests)",
         ["Partners.razor"] = "아래 업체 화면 시험",
         ["Dashboard.razor"] = "아래 첫 화면 시험",
-        ["Items.razor"] = "상품 목록 — 남은 것으로 적음",
-        ["Stock.razor"] = "재고현황 — 남은 것으로 적음",
         ["Finance/IntegrityCheckPage.razor"] = "자료 점검 화면 — 남은 것으로 적음",
         ["Stock/StockAdjustPage.razor"] = "입력 화면",
         ["Stock/StockTransferPage.razor"] = "입력 화면",
@@ -237,6 +240,31 @@ public sealed partial class ReadFailedIsNotZeroGateTests
         });
     }
 
+    [Theory(DisplayName = "못 읽은 것과 0 — 재고현황: 조회유형을 바꾼 뒤 늦게 온 앞 답은 성공이든 실패든 지금 화면을 바꾸지 않는다")]
+    [InlineData(500, 200)]
+    [InlineData(403, 200)]
+    [InlineData(200, 500)]
+    public async Task Stock_LateAnswer(int late, int now)
+    {
+        var stock = Screens.Single(s => s.File == "Stock.razor");
+        await RunAsync(stock, 200, async page =>
+        {
+            var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            (page.Web.Status, page.Web.Hold) = (late, hold);
+            var slow = (Task)page.Call("SearchAsync")!;
+            page.Web.Status = now;
+            await page.CallAsync("OnViewTypeChangedAsync", "warehouse");
+            var (html, says) = (page.Html(), page.Says.Count);
+            hold.SetResult();
+            await slow;
+
+            Assert.Equal(says, page.Says.Count);
+            Assert.Equal(html.Contains(NotEmptyText), page.Html().Contains(NotEmptyText));
+            if (now == 200) AssertRealZero(stock, page.Html());
+            else AssertNotShown(stock, page.Html());
+        });
+    }
+
     // ── 재는 법 ─────────────────────────────────────────────────────
 
     private static List<string> Cards(string html) => Regex
@@ -248,6 +276,8 @@ public sealed partial class ReadFailedIsNotZeroGateTests
         Assert.DoesNotContain(s.Empty, html);
         if (s.Cards > 0) Assert.Equal(Enumerable.Repeat("-", s.Cards), Cards(html));
         Assert.DoesNotContain("합계 0 건", html);   // 매입현황 「전표별」의 바닥 줄
+        foreach (var zero in s.Zeros ?? []) Assert.DoesNotContain(zero, html);
+        if (s.File == "Items.razor") Assert.Contains("+ 상품 등록", html);   // 목록을 못 읽어도 등록은 할 수 있다
     }
 
     private static void AssertRealZero(Screen s, string html)
@@ -255,6 +285,7 @@ public sealed partial class ReadFailedIsNotZeroGateTests
         Assert.Contains(s.Empty, html);
         Assert.DoesNotContain(NotEmptyText, html);
         Assert.DoesNotContain(NoRightText, html);
+        foreach (var zero in s.Zeros ?? []) Assert.Contains(zero, html);
         if (s.Cards == 0) return;
         var cards = Cards(html);
         Assert.Equal(s.Cards, cards.Count);
@@ -393,6 +424,8 @@ public sealed partial class ReadFailedIsNotZeroGateTests
         public int Status { get; set; } = status;
         public int Asked { get; private set; }
         public List<string> Excels { get; } = [];
+        /// <summary>다음 한 번의 답을 이것이 풀릴 때까지 붙든다.</summary>
+        public TaskCompletionSource? Hold { get; set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
@@ -406,8 +439,10 @@ public sealed partial class ReadFailedIsNotZeroGateTests
             if (path == url)
             {
                 Asked++;
-                if (Status == 0) throw new HttpRequestException("Failed to fetch");
-                if (Status != 200) return new HttpResponseMessage((HttpStatusCode)Status);
+                var answer = Status;
+                if (Hold is { } hold) { Hold = null; await hold.Task; }
+                if (answer == 0) throw new HttpRequestException("Failed to fetch");
+                if (answer != 200) return new HttpResponseMessage((HttpStatusCode)answer);
             }
             var body = path switch
             {
