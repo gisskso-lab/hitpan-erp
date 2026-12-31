@@ -830,7 +830,6 @@ public class ApprovalService : IApprovalService
 
         var blocker = await ApprovalTriggerHelper.DescribeApprovalBlockerAsync(_db, tenantId, doc.DocType, ct);
         if (blocker is not null) throw new InvalidOperationException(blocker);
-        var lineCount = (await GetLinesAsync(tenantId, doc.DocType, ct)).Count;
 
         using (var tx = _db.BeginTransaction())
         {
@@ -843,8 +842,9 @@ public class ApprovalService : IApprovalService
                     throw new InvalidOperationException(ApprovalLinkHelper.DescribeSource(source) + " 다시 올릴 수 없습니다.");
 
                 await ApprovalLinkHelper.ReopenAsync(_db, tx,
-                    new ApprovalReopenValues(tenantId, doc.DocType, doc.RefId, doc.RefNo, doc.Title, doc.Amount, doc.RequesterId, doc.RequesterName),
-                    lineCount, ct);
+                    new ApprovalReopenValues(tenantId, doc.DocType, doc.RefId, doc.RefNo, doc.Title, doc.Amount, doc.RequesterId, doc.RequesterName), ct);
+                if (await ApprovalLinkHelper.CountStepsAsync(_db, tx, tenantId, doc.DocType, doc.RefId, ct) == 0)
+                    throw new InvalidOperationException(ApprovalTriggerHelper.NoLineMessage);
                 tx.Commit();
             }
             catch (Exception)

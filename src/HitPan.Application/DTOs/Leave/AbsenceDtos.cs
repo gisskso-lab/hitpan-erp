@@ -65,6 +65,8 @@ public sealed class AbsenceDto : IApprovalRow
     public bool InApproval { get; set; }
     /// <summary>결재 중이어도 보는 사람이 이 화면에서 처리할 수 있는가. 목록에서만 채운다.</summary>
     public bool CanProcess { get; set; }
+    /// <summary>결재를 쓰는 회사인데 「대기」인 채 살아 있는 결재가 없는가. 화면이 어떻게 끝낼지 안내한다(20261231).</summary>
+    public bool ApprovalMissing { get; set; }
     /// <summary>대기 중인 결재를 올린 사람(사원 번호).</summary>
     public string? ApprovalRequesterId { get; set; }
 

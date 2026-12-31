@@ -1,6 +1,7 @@
 using HitPan.API.Controllers;
 using HitPan.API.Services;
 using HitPan.Application.DTOs.Approval;
+using HitPan.Application.DTOs.Employee;
 using HitPan.Application.Interfaces;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -73,6 +74,29 @@ public sealed class ApprovalResultMessageTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => Controller(approval, chat).Process("A", new ProcessApprovalRequest { Action = "approved" },
             new ApprovalResultNotifier(approval.Object, chat.Object, log.Object), default));
         chat.VerifyNoOtherCalls();
+    }
+
+    [Theory(DisplayName = "근태 마감 🔴 저장한 뒤 올린 사람을 못 찾아도 처리는 성공으로 답하고 경고 기록을 남긴다")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ClosingSaved_LookupFails_StillOk(bool timeout)
+    {
+        var closing = new Mock<IAttendanceClosingService>();
+        closing.Setup(c => c.DecideAsync("T", It.IsAny<DecideAttendanceClosingRequest>(), "BOSS", It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync("마감했습니다.");
+        closing.Setup(c => c.FindIdAsync("T", "202611", It.IsAny<CancellationToken>())).ThrowsAsync(timeout ? new TimeoutException("끊김") : new InvalidOperationException("연결이 닫혔습니다"));
+        var http = new DefaultHttpContext();
+        (http.Items["TenantId"], http.Items["EmployeeId"], http.Items["UserName"]) = ("T", "BOSS", "대표");
+        var log = new Mock<ILogger<HrController>>();
+        var sut = new HrController(Mock.Of<IHrService>(), Mock.Of<IPermissionService>(), log.Object) { ControllerContext = new ControllerContext { HttpContext = http } };
+
+        var ok = Assert.IsType<OkObjectResult>(await sut.DecideAttendanceClosing(new DecideAttendanceClosingRequest { Month = "202611", Action = "approved" }, closing.Object, Silent(), default));
+        Assert.Contains("마감했습니다.", ok.Value!.ToString(), StringComparison.Ordinal);
+        log.Verify(l => l.Log(LogLevel.Warning, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), It.IsNotNull<Exception>(),
+            It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
+
+        // 저장하지 못한 것은 앞과 같이 까닭을 돌려준다.
+        closing.Setup(c => c.DecideAsync("T", It.IsAny<DecideAttendanceClosingRequest>(), "BOSS", It.IsAny<string?>(), It.IsAny<CancellationToken>())).ThrowsAsync(new InvalidOperationException("이미 처리된 근태 마감입니다."));
+        Assert.IsType<BadRequestObjectResult>(await sut.DecideAttendanceClosing(new DecideAttendanceClosingRequest { Month = "202611", Action = "approved" }, closing.Object, Silent(), default));
     }
 
     /// <summary>아무것도 안 보내는 알림. 메시지와 상관없는 시험이 쓴다.</summary>

@@ -283,7 +283,7 @@ public sealed class WorkReportService : IWorkReportService
               AND (status IN ('draft', 'rejected') OR {ApprovalMissing})
             """;
 
-        var affected = await _db.ExecuteAsync(new CommandDefinition(
+        var affected = await WriteAfterApprovalLockAsync(tenantId, reportId,
             sql,
             new
             {
@@ -299,8 +299,7 @@ public sealed class WorkReportService : IWorkReportService
                 ActionPlan = reportType == WorkReportTypes.Incident ? request.ActionPlan : null,
                 Status = submit ? WorkReportStatuses.Pending : WorkReportStatuses.Draft,
                 Submit = submit
-            },
-            cancellationToken: ct)).ConfigureAwait(false);
+            }, ct).ConfigureAwait(false);
 
         if (affected == 0)
         {
@@ -347,10 +346,8 @@ public sealed class WorkReportService : IWorkReportService
               AND (status IN ('draft', 'rejected') OR {ApprovalMissing})
             """;
 
-        var affected = await _db.ExecuteAsync(new CommandDefinition(
-            sql,
-            new { TenantId = tenantId, ReportId = reportId, EmployeeId = employeeId, Submit = submit },
-            cancellationToken: ct)).ConfigureAwait(false);
+        var affected = await WriteAfterApprovalLockAsync(tenantId, reportId, sql,
+            new { TenantId = tenantId, ReportId = reportId, EmployeeId = employeeId, Submit = submit }, ct).ConfigureAwait(false);
 
         if (affected == 0)
         {
@@ -472,12 +469,28 @@ public sealed class WorkReportService : IWorkReportService
 
     /// <summary>결재가 안 만들어졌으면 작성중으로 되돌린다(결함 27). 「결재중」에 갇히면 고치지도 다시 올리지도 못한다.</summary>
     private Task<int> BackToDraftAsync(string tenantId, string reportId, string employeeId, CancellationToken ct)
-        => _db.ExecuteAsync(new CommandDefinition(
+        => WriteAfterApprovalLockAsync(tenantId, reportId,
             $"""
             UPDATE hr_reports r SET status = 'draft', submitted_at = NULL, updated_at = NOW(6)
              WHERE tenant_id = @TenantId AND report_id = @ReportId AND employee_id = @EmployeeId AND {ApprovalMissing}
             """,
-            new { TenantId = tenantId, ReportId = reportId, EmployeeId = employeeId }, cancellationToken: ct));
+            new { TenantId = tenantId, ReportId = reportId, EmployeeId = employeeId }, ct);
+
+    /// <summary>보고서를 바꾸기 전에 그 보고서의 결재 문서부터 잠근다. 결재를 올리는 쪽 · 결재하는 쪽과 같은 차례(결재 문서 → 보고서)다(20261231).</summary>
+    /// <remarks>보고서부터 잠그면 두 창에서 「올리기」와 「임시저장」을 함께 눌렀을 때 서로 기다리다 한쪽이 밀려난다. 결재 문서가 아직 없어도 그 자리가 잠긴다.</remarks>
+    private async Task<int> WriteAfterApprovalLockAsync(string tenantId, string reportId, string sql, object values, CancellationToken ct)
+    {
+        var type = await _db.QueryFirstOrDefaultAsync<string?>(new CommandDefinition(
+            "SELECT report_type FROM hr_reports WHERE tenant_id = @TenantId AND report_id = @ReportId",
+            new { TenantId = tenantId, ReportId = reportId }, cancellationToken: ct)).ConfigureAwait(false);
+        if (type is null) return 0;
+
+        using var tx = _db.BeginTransaction();
+        await ApprovalLinkHelper.GetStateAsync(_db, tx, tenantId, WorkReportTypes.ToDocType(type), reportId, ct).ConfigureAwait(false);
+        var affected = await _db.ExecuteAsync(new CommandDefinition(sql, values, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+        tx.Commit();
+        return affected;
+    }
 
     private async Task<string> GetEmployeeNameAsync(string tenantId, string employeeId,
         CancellationToken ct)

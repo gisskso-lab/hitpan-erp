@@ -103,11 +103,11 @@ public static class ApprovalLinkHelper
     /// 지난 이력은 그대로 두고, 다시 올린 때(<c>requested_at</c>)보다 앞선 이력을 「지난 결재」로 나눠 보인다.
     /// </remarks>
     public static async Task<bool> ReopenAsync(
-        IDbConnection db, IDbTransaction? tx, ApprovalReopenValues doc, int lineCount, CancellationToken ct)
+        IDbConnection db, IDbTransaction? tx, ApprovalReopenValues doc, CancellationToken ct)
         => await db.ExecuteAsync(new CommandDefinition(
             """
             UPDATE approval_documents
-               SET status = 'pending', current_seq = 1, total_lines = @LineCount,
+               SET status = 'pending', current_seq = 1,
                    ref_no = @RefNo, title = @Title, amount = @Amount,
                    requester_id = @RequesterId, requester_name = @RequesterName,
                    requested_at = NOW(6), completed_at = NULL, updated_at = NOW(6), updated_by = @RequesterId
@@ -117,8 +117,27 @@ public static class ApprovalLinkHelper
             new
             {
                 doc.TenantId, doc.DocType, doc.RefId, doc.RefNo, doc.Title, doc.Amount,
-                doc.RequesterId, doc.RequesterName, LineCount = lineCount
+                doc.RequesterId, doc.RequesterName
             }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false) > 0;
+
+    /// <summary>지금 결재선을 세어 결재 단계 수로 적는다. 결재 문서를 만들거나 다시 연 <b>바로 그 거래에서, 그 뒤에</b> 부른다(20261231).</summary>
+    /// <remarks>
+    /// 먼저 세면 그 사이 결재자가 퇴사했을 때 단계 수가 남은 결재자보다 많아져, 마지막 차례에 결재할 사람이 없다.
+    /// 결재 문서를 「대기」로 적는 순간 퇴사 처리와 차례가 정해진다. 퇴사가 먼저면 여기서 줄어든 수를 읽고, 여기가 먼저면 퇴사가 이 문서를 회수한다.
+    /// 결재선은 나눠 잠금으로 읽는다. 결재 설정을 저장하는 중이면 끝날 때까지 기다린다. 잠그는 차례는 퇴사와 같은 「결재 문서 → 결재선」이다.
+    /// </remarks>
+    /// <returns>결재 단계 수. 0이면 결재할 사람이 없다. 부르는 쪽이 거래를 되돌린다.</returns>
+    internal static async Task<int> CountStepsAsync(
+        IDbConnection db, IDbTransaction tx, string tenantId, string docType, string refId, CancellationToken ct)
+    {
+        var steps = await db.ExecuteScalarAsync<int>(new CommandDefinition(
+            "SELECT COUNT(*) FROM approval_doc_lines WHERE tenant_id = @TenantId AND doc_type = @DocType AND is_active = 1 LOCK IN SHARE MODE",
+            new { TenantId = tenantId, DocType = docType }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+        await db.ExecuteAsync(new CommandDefinition(
+            "UPDATE approval_documents SET total_lines = @Steps WHERE tenant_id = @TenantId AND doc_type = @DocType AND ref_id = @RefId",
+            new { Steps = steps, TenantId = tenantId, DocType = docType, RefId = refId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+        return steps;
+    }
 
     /// <summary>
     /// 업무 문서에 걸린 결재의 상태. 급여 지급 · 사직서 수리 · 수정 가능 판정이 모두 이것을 쓴다.
@@ -271,7 +290,8 @@ public static class ApprovalLinkHelper
 
     /// <summary>업무 문서를 「대기」로 적은 뒤에 결재를 올리고, 그 사이 업무 화면이 처리할 수 있는 종류인가. 사직서는 결재를 먼저 올린다.</summary>
     internal static bool WritesPendingFirst(string docType)
-        => docType is "leave" or "absence" or "overtime" or "expense" or AttendanceClosingService.DocType;
+        => docType is "leave" or "absence" or "overtime" or "expense" or AttendanceClosingService.DocType
+           || docType.StartsWith("report_", StringComparison.Ordinal);
 
     private static string[] SourceStatusSql(string docType) => docType switch
     {
