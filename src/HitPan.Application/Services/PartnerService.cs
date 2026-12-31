@@ -86,8 +86,8 @@ public sealed class PartnerService : IPartnerService
                                   p.last_supply_date AS LastSupplyDate,
                                   p.is_active AS IsActive
                            FROM partner_special_prices p
-                           LEFT JOIN partners pt ON pt.partner_id = p.partner_id
-                           LEFT JOIN items i ON i.item_id = p.item_id
+                           LEFT JOIN partners pt ON pt.partner_id = p.partner_id AND pt.tenant_id = p.tenant_id
+                           LEFT JOIN items i ON i.item_id = p.item_id AND i.tenant_id = p.tenant_id
                            WHERE p.partner_id = @PartnerId
                              AND p.tenant_id = @TenantId
                              AND p.is_active = 1
@@ -119,6 +119,10 @@ public sealed class PartnerService : IPartnerService
             throw new InvalidOperationException("할인율은 0~100% 범위여야 합니다.");
         }
 
+        // 20261231 — 첫 쓰기 전에 이 회사의 업체 · 상품인지 본다. 아래 tenant_id 한 줄은 이 확인과 함께 있어야 한다.
+        await PartnerTenantGuard.EnsurePartnerBelongsToTenantAsync(_db, tenantId, partnerId, null, ct).ConfigureAwait(false);
+        await EnsureOwnItemAsync(tenantId, dto.ItemId, ct).ConfigureAwait(false);
+
         // 20261227 (DF-E-035-—) — 지운 단가(is_active = 0)를 다시 넣으면 다시 켠다. 종전에는 값만 바뀌고 꺼진 채 남아 목록에 안 보였다.
         //   켜질 때만 기간을 비운다(새로 넣을 때와 같게). 켜져 있던 줄의 기간은 그대로 둔다.
         //   is_active = 1 은 맨 뒤여야 한다. 앞에 두면 기간 두 칸이 이미 켜진 값을 본다.
@@ -136,6 +140,7 @@ public sealed class PartnerService : IPartnerService
                               @PriceType, @UnitPrice, @DiscountRate, NULL, NULL,
                               1, @UserId, @UserId, NOW(6), NOW(6))
                            ON DUPLICATE KEY UPDATE
+                             tenant_id        = @TenantId,
                              special_price    = @SpecialPrice,
                              price_type       = @PriceType,
                              unit_price       = @UnitPrice,
@@ -665,6 +670,12 @@ public sealed class PartnerService : IPartnerService
         return rows.ToList();
     }
 
+    /// <summary>특별단가를 걸 상품이 이 회사 상품인지 본다. 상품 번호가 비어 있어도 저장하지 않는다.</summary>
+    private Task EnsureOwnItemAsync(string tenantId, string? itemId, CancellationToken ct)
+        => string.IsNullOrWhiteSpace(itemId)
+            ? throw new InvalidOperationException(ItemTenantGuard.NotThisTenantItemMessage)
+            : ItemTenantGuard.EnsureItemsBelongToTenantAsync(_db, tenantId, [itemId], null, ct);
+
     public async Task UpsertPartnerSpecialPriceAsync(string partnerId, PartnerSpecialPriceDto dto, string tenantId, CancellationToken ct = default)
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
@@ -682,8 +693,11 @@ public sealed class PartnerService : IPartnerService
             throw new InvalidOperationException("할인율은 0~100% 범위여야 합니다.");
         }
 
+        // 20261231 — 첫 쓰기 전에 이 회사의 업체 · 상품인지 본다. 있는 줄 고치기는 상품을 바꾸지 않으므로 상품은 새로 넣을 때만 본다.
+        await PartnerTenantGuard.EnsurePartnerBelongsToTenantAsync(_db, tenantId, partnerId, null, ct).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(dto.PriceId))
         {
+            await EnsureOwnItemAsync(tenantId, dto.ItemId, ct).ConfigureAwait(false);
             await _db.ExecuteAsync(new CommandDefinition(
                 """
                 INSERT INTO partner_special_prices
@@ -697,6 +711,7 @@ public sealed class PartnerService : IPartnerService
                    @PriceType, @UnitPrice, @DiscountRate, @StartDate, @EndDate, @IsActive,
                    NOW(6), NOW(6))
                 ON DUPLICATE KEY UPDATE
+                   tenant_id = @TenantId,
                    price_type = @PriceType,
                    unit_price = @UnitPrice,
                    discount_rate = @DiscountRate,

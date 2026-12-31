@@ -1435,6 +1435,8 @@ jobs:
           GATES="$GATES|PagedExportGate"
           # DF-E-044-⑵ · DF-E-035-— (12-27) — 규격(한 묶음 · 기본 하나 · 끈 규격 다시 넣기 · 동시 · 되돌림)과 지운 특별단가 다시 넣기 (ItemSpecAndSpecialPriceGateTests DB 11건 · 출하 DDL 격리 DB)
           GATES="$GATES|ItemSpecAndSpecialPriceGate"
+          # 특별단가 저장 · 목록이 그 회사의 업체 · 상품만 쓰는지(출하 DDL 격리 DB)
+          GATES="$GATES|SpecialPriceTenantGate"
           # 20261229 D4 공통 — 되돌림 · 집 계정 · 경비 분개 · 마감 뿌리 검사(CommonJournalGateTests) · 자동 분개 계정과 DB-151(AutoPostAccountSeedGateTests) · 줄 세금(LineTaxGateTests). 출하 DDL 격리 DB
           GATES="$GATES|CommonJournalGateTests|AutoPostAccountSeedGateTests|LineTaxGateTests"
           # 결함 43 — 재고 이송 원장 날짜 · 달 = 한국 날짜 (TEMPORARY 표만)
