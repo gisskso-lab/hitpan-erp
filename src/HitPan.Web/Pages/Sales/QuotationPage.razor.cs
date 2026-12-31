@@ -58,6 +58,7 @@ public partial class QuotationPage : ComponentBase
 
     // 저장 · 전환의 답을 기다리는 중이다.
     private bool _isSaving;
+    private int _edits;   // 저장하는 사이에 고쳤는지 센다
     private bool _isConverting;
 
     // 전환 완료 여부 — 전환된 문서는 수정·삭제 불가 (읽기 전용)
@@ -276,6 +277,7 @@ public partial class QuotationPage : ComponentBase
 
         // 저장은 끝났는데 다시 읽다가 막힌 것을 「저장하지 못했다」고 알리지 않으려고 적어 둔다.
         var saved = false;
+        var sent = _edits;
         _isSaving = true;   // 답이 오기 전에 다시 누르면 같은 견적이 두 장 된다
         try
         {
@@ -296,6 +298,7 @@ public partial class QuotationPage : ComponentBase
                 if (reloaded is not null)
                 {
                     _draft = reloaded;
+                    sent = _edits;   // 화면이 저장된 값으로 돌아왔다
                 }
             }
             else
@@ -327,10 +330,10 @@ public partial class QuotationPage : ComponentBase
             _isSaving = false;
         }
 
-        _hasUnsavedChanges = false;
+        _hasUnsavedChanges = _edits != sent;   // 답을 기다리는 사이에 고친 것은 아직 저장 안 됐다
         if (TabService.ActiveTabId is { } tabId)
         {
-            TabService.SetTabDirty(tabId, false);
+            TabService.SetTabDirty(tabId, _hasUnsavedChanges);
             TabService.UpdateSubTitle(tabId, _draft.SalesCompany);
         }
 
@@ -579,6 +582,7 @@ public partial class QuotationPage : ComponentBase
     /// </summary>
     private void MarkDirty()
     {
+        _edits++;
         _hasUnsavedChanges = true;
         if (TabService.ActiveTabId is { } tabId)
         {

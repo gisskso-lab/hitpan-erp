@@ -59,6 +59,7 @@ public partial class SalesOrderPage : ComponentBase
 
     // 저장의 답을 기다리는 중이다.
     private bool _isSaving;
+    private int _edits;   // 저장하는 사이에 고쳤는지 센다
 
     [Inject] private SettingsService SettingsSvc { get; set; } = default!;
 
@@ -256,6 +257,7 @@ public partial class SalesOrderPage : ComponentBase
 
         _draft.DocumentType = "수주";
 
+        var sent = _edits;
         _isSaving = true;   // 답이 오기 전에 다시 누르면 같은 수주서가 두 장 된다
         try
         {
@@ -304,12 +306,12 @@ public partial class SalesOrderPage : ComponentBase
             _isSaving = false;
         }
 
-        _hasUnsavedChanges = false;
+        _hasUnsavedChanges = _edits != sent;   // 답을 기다리는 사이에 고친 것은 아직 저장 안 됐다
         _status = "Draft";
 
         if (TabService.ActiveTabId is { } tabId)
         {
-            TabService.SetTabDirty(tabId, false);
+            TabService.SetTabDirty(tabId, _hasUnsavedChanges);
             TabService.UpdateSubTitle(tabId, _draft.SalesCompany);
         }
 
@@ -625,6 +627,7 @@ public partial class SalesOrderPage : ComponentBase
     /// </summary>
     private void MarkDirty()
     {
+        _edits++;
         _hasUnsavedChanges = true;
         if (TabService.ActiveTabId is { } tabId)
         {

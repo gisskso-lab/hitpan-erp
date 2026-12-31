@@ -120,7 +120,8 @@ public partial class ReturnPage : ComponentBase
 
     private async Task OnReturnDateChangedAsync(DateTime? value)
     {
-        if (_draft is null) return;
+        // 날짜 칸은 전표를 열어 값이 바뀌기만 해도 이 함수를 부른다. 같은 값이면 사람이 고친 것이 아니다.
+        if (_draft is null || value == _draft.SalesDate) return;
         _draft.SalesDate = value ?? DateTime.Today;
         MarkDirty();
         RefreshWorkflow();

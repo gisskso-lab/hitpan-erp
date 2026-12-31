@@ -45,9 +45,30 @@ public sealed class DoublePressGateTests
     [InlineData("Sales/SalesOrderPage.razor.cs", "OnOrderDateChangedAsync", @"_draft is null \|\| value == _draft\.SalesDate")]
     [InlineData("Purchase/PurchaseOrderPage.razor.cs", "OnOrderDateChangedAsync", @"_draft is null \|\| value == _draft\.SalesDate")]
     [InlineData("Purchase/PurchaseOrderPage.razor.cs", "OnDeliveryDueDateChangedAsync", @"value == _deliveryDueDate")]
+    [InlineData("Purchase/PurchaseReceiptPage.razor.cs", "OnReceiptDateChangedAsync", @"value == _receiptDate")]
+    [InlineData("Purchase/ReturnPage.razor.cs", "OnReturnDateChangedAsync", @"_draft is null \|\| value == _draft\.SalesDate")]
+    [InlineData("Sales/SalesReturnPage.razor.cs", "OnReturnDateChangedAsync", @"_draft is null \|\| value == _draft\.SalesDate")]
+    [InlineData("Sales/DeliveryPage.razor", "OnSalesDateChanged", @"_draft is null \|\| value == _draft\.SalesDate")]
     public void DateChanged_SameValue_IsNotAnEdit(string page, string method, string condition)
     {
         var text = SourceText.StripComments(TestSource.Read(new[] { "src", "HitPan.Web", "Pages" }.Concat(page.Split('/')).ToArray()));
-        Assert.Matches(@"Task " + method + @"\(DateTime\? value\)\s*\{\s*if \(" + condition + @"\)\s*\{\s*return;\s*\}", text);
+        Assert.Matches(@"Task " + method + @"\(DateTime\? value\)\s*\{\s*if \(" + condition + @"\)\s*(?:\{\s*return;\s*\}|return;)", text);
+    }
+
+    [Theory(DisplayName = "저장하는 사이에 고친 것은 「저장됨」으로 끄지 않는다(글자)")]
+    [InlineData("Sales/QuotationPage.razor.cs")]
+    [InlineData("Sales/SalesOrderPage.razor.cs")]
+    public void EditWhileSaving_StaysUnsaved(string page)
+    {
+        var text = SourceText.StripComments(TestSource.Read(new[] { "src", "HitPan.Web", "Pages" }.Concat(page.Split('/')).ToArray()));
+        Assert.Matches(@"var sent = _edits;\s*_isSaving = true;(?s:.*)_isSaving = false;\s*\}\s*_hasUnsavedChanges = _edits != sent;(?s:.*?)SetTabDirty\(tabId, _hasUnsavedChanges\);", text);
+        Assert.Matches(@"void MarkDirty\(\)\s*\{\s*_edits\+\+;\s*_hasUnsavedChanges = true;", text);
+    }
+
+    [Fact(DisplayName = "견적 줄의 품목을 바꾸면 금액도 새 단가로 다시 센다 — 옛 품목의 금액으로 저장하지 않는다(글자)")]
+    public void QuotationItemChange_RecalculatesAmount()
+    {
+        var text = SourceText.StripComments(TestSource.Read("src", "HitPan.Web", "Components", "Sales", "QuotationGrid.razor.cs"));
+        Assert.Matches(@"line\.UnitPrice = item\.SalePrice;\s*line\.RecalculateAmount\(\);(?s:.*?)line\.UnitPrice = sp;\s*line\.RecalculateAmount\(\);\s*\}\s*await NotifyChangedAsync\(\);", text);
     }
 }

@@ -111,12 +111,16 @@ public partial class QuotationGrid : ComponentBase
         line.Spec = item.Spec ?? "";
         line.Unit = item.Unit;
         line.UnitPrice = item.SalePrice;
+        line.RecalculateAmount();   // 안 하면 옛 품목의 금액이 남아 수주까지 넘어간다
 
         var hint = await HintService.GetAsync(PartnerId, item.ItemId, isPurchase: false);
-        if (hint?.PartnerSpecialPrice is { } sp)
+        if (hint?.PartnerSpecialPrice is { } sp && line.ItemId == item.ItemId)
         {
             line.UnitPrice = sp;
+            line.RecalculateAmount();
         }
+
+        await NotifyChangedAsync();
     }
 
     /// <summary>이 문서의 업체 — 참고값·자동 채움에 쓴다 (20260820작4 · 설계2 C안).</summary>
