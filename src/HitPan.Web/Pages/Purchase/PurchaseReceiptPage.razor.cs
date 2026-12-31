@@ -428,7 +428,7 @@ public partial class PurchaseReceiptPage : ComponentBase
             //   실패는 정직하게 dirty 유지·Error·return. 가짜 채번 제거.
             // 20261229 결함 30 — 고칠 수 없는 까닭(확정됨 · 마감 · 남은 수량)은 서버 글 그대로 보인다.
             var reason = ApiErrorText.Extract(await resp.Content.ReadAsStringAsync(), (int)resp.StatusCode);
-            Snackbar.Add($"매입명세서 저장 실패 — {reason} 저장되지 않았습니다.", Severity.Error);
+            Snackbar.Add(ApiErrorText.NotSavedNotice("매입명세서 저장 실패", reason), Severity.Error);
             return;
         }
         catch (Exception ex)

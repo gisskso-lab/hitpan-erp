@@ -50,6 +50,16 @@ public sealed class VoucherPartnerLockScreenGateTests
         Assert.DoesNotContain("SaveAsync()", Body("private async Task ConfirmAsync()"));
     }
 
+    [Theory(DisplayName = "DC-786 매입 저장 실패 글 — 이미 저장된 것이면 그 글만, 다른 까닭이면 전과 같이 「저장되지 않았습니다」까지")]
+    [InlineData("이미 저장한 전표입니다. 목록에서 확인해 주세요.", "이미 저장한 전표입니다. 목록에서 확인해 주세요.")]
+    [InlineData("마감된 기간입니다.", "매입명세서 저장 실패 — 마감된 기간입니다. 저장되지 않았습니다.")]
+    public void NotSaved_AlreadySavedSaysOnlyThat(string reason, string shown)
+    {
+        var read = HitPan.Web.Services.ApiErrorText.Extract(System.Text.Json.JsonSerializer.Serialize(new { message = reason }), 400);
+        Assert.Equal(shown, HitPan.Web.Services.ApiErrorText.NotSavedNotice("매입명세서 저장 실패", read));
+        Assert.Contains("ApiErrorText.NotSavedNotice(\"매입명세서 저장 실패\", reason)", Page("Purchase/PurchaseReceiptPage.razor.cs"));
+    }
+
     [Theory(DisplayName = "DC-786 잠근 초안의 업체가 앞 전표와 다르면 앞 전표의 업체로 맞춘다. 같거나 안 잠겼거나 확정한 전표는 그대로")]
     [InlineData(true, "draft", "B", true)]
     [InlineData(true, "draft", "A", false)]

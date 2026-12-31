@@ -11,7 +11,8 @@ namespace HitPan.Tests.Integrity;
 /// <summary>DC-786 — 바로 매입은 화면이 보낸 저장 번호로 같은 저장을 알아본다. 두 번 와도 매입 한 장, 발주서 한 장이다.</summary>
 public sealed partial class SalesPurchaseVoucherGateDbTests
 {
-    private const string AlreadySaved = "이미 저장한 전표입니다. 목록에서 확인해 주세요.";
+    // 화면이 이 글을 알아보고 「저장되지 않았습니다」를 붙이지 않는다. 서버의 글과 한 글자도 다르면 안 된다.
+    private const string AlreadySaved = HitPan.Web.Services.ApiErrorText.AlreadySavedText;
 
     [Theory(DisplayName = "DC-786 저장 번호 — 같은 번호로 다시 저장하면 「이미 저장한 전표」. 대문자 · 중괄호 · 하이픈 없는 꼴도 같은 번호. 매입 한 장, 발주서 한 장")]
     [InlineData("그대로")]

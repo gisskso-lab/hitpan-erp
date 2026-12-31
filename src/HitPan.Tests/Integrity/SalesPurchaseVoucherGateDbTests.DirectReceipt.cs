@@ -188,6 +188,34 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         finally { await w.Db.ExecuteAsync("DROP TRIGGER gate_po_line_fail"); }
     }
 
+    [Fact(DisplayName = "DC-786 바로 매입의 확정이 재고를 적다 실패 — 발주서는 「발주완료」, 매입은 초안 그대로이고 재고 · 원장 · 분개 0. 막힌 것이 풀리면 확정됨")]
+    public async Task DirectReceipt_ConfirmFailsAtStock_OrderNotReceived()
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(DirectReceipt_ConfirmFailsAtStock_OrderNotReceived));
+        if (w is null) return;
+        var item = await w.ItemAsync();
+        var receipt = await w.BuyAsync(w.Partner, null, (item, 5m));
+        await w.Db.ExecuteAsync($"""
+            CREATE TRIGGER gate_stock_fail BEFORE INSERT ON item_stock FOR EACH ROW
+            BEGIN IF NEW.tenant_id = '{w.T}' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'gate'; END IF; END
+            """);
+        try
+        {
+            Assert.Contains("gate", (await Record.ExceptionAsync(() => w.Purchase.ConfirmReceiptAsync(receipt, new ConfirmReceiptRequest())))?.ToString() ?? "(확정됨)");
+        }
+        finally { await w.Db.ExecuteAsync("DROP TRIGGER gate_stock_fail"); }
+
+        await w.AssertOrderFollowsAsync(receipt, confirmed: false);
+        Assert.Equal((1, 1, 0m), await w.OrderedAsync(w.Partner));
+        Assert.Equal("draft", await w.Db.ExecuteScalarAsync<string>("SELECT status FROM purchase_receipts WHERE receipt_id = @receipt", new { receipt }));
+        Assert.Equal(0, await w.Db.ExecuteScalarAsync<int>("""
+            SELECT (SELECT COUNT(*) FROM stock_ledger WHERE tenant_id = @T) + (SELECT COUNT(*) FROM item_stock WHERE tenant_id = @T) + (SELECT COUNT(*) FROM journal_entries WHERE tenant_id = @T)
+            """, new { w.T }));
+
+        await w.Purchase.ConfirmReceiptAsync(receipt, new ConfirmReceiptRequest());
+        await w.AssertOrderFollowsAsync(receipt, confirmed: true);
+    }
+
     [Fact(DisplayName = "DC-786 발주 없는 옛 초안 — 고쳐 저장하면 발주서가 한 장 생기고, 저장 없이 확정하면 전과 같이 발주서 없이 확정됨")]
     public async Task OldDirectDraft_ResaveMakesOrder_ConfirmDoesNot()
     {
