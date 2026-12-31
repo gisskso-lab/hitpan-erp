@@ -5,6 +5,7 @@
 @using HitPan.Web.Services
 @inject FinanceClientService FinSvc
 @inject GridExportService GridExport
+@inject ISnackbar Snackbar
 
 <PageTitle>매입매출장</PageTitle>
 
@@ -34,7 +35,7 @@
         <KpiCard Color="KpiCard.KpiColor.Info"
                  Icon="@Icons.Material.Filled.Receipt"
                  Label="전표 건수"
-                 Value="@_items.Count.ToString("N0")" />
+                 Value="@(_denied || _failed ? "-" : _items.Count.ToString("N0"))" />
     </MudItem>
 </MudGrid>
 
@@ -62,22 +63,35 @@
             <MudTd Style="text-align:right;font-weight:600">@context.TotalAmount.ToString("N0")</MudTd>
         </RowTemplate>
         <NoRecordsContent>
-            <EmptyState Icon="@Icons.Material.Filled.Receipt"
-                        Title="조회된 전표가 없습니다"
-                        Subtitle="조회 기간을 확장하거나 매입·매출 전표를 확정해 주세요." />
+            @if (_denied)
+            {
+                <NoPermissionView Text="@(HitPan.Web.Helpers.MenuDenied.View("ACCOUNTING"))" InDialog="true" />
+            }
+            else if (_failed)
+            {
+                <LoadFailedState Title="자료를 불러오지 못했습니다" Subtitle="없다는 뜻이 아닙니다. 잠시 뒤 다시 시도해 주세요." OnRetry="LoadAsync" />
+            }
+            else
+            {
+                <EmptyState Icon="@Icons.Material.Filled.Receipt"
+                            Title="조회된 전표가 없습니다"
+                            Subtitle="조회 기간을 확장하거나 매입·매출 전표를 확정해 주세요." />
+            }
         </NoRecordsContent>
     </MudTable>
 </SectionCard>
 
 @code {
     private List<PurchaseSalesLedgerModel> _items = new();
+    private bool _denied;   // 볼 권한이 없어 못 받았나
+    private bool _failed;   // 고장이나 끊김으로 못 받았나
     private DateTime? _from = DateTime.Today.AddDays(-90);
     private DateTime? _to = DateTime.Today;
 
     // 결함 79 — 카드는 반품 줄까지 더한다(반품은 음수로 온다).
     // KPI 표시용 — Razor 표현식에서 문자열 리터럴 이스케이프 이슈 피하려고 계산 프로퍼티로 분리
-    private string _salesTotalText => VoucherSheets.LedgerSales(_items).ToString("N0");
-    private string _purchaseTotalText => VoucherSheets.LedgerPurchase(_items).ToString("N0");
+    private string _salesTotalText => _denied || _failed ? "-" : VoucherSheets.LedgerSales(_items).ToString("N0");
+    private string _purchaseTotalText => _denied || _failed ? "-" : VoucherSheets.LedgerPurchase(_items).ToString("N0");
 
     protected override async Task OnInitializedAsync() => await LoadAsync();
     private readonly HitPan.Web.Helpers.ShownPeriod _shown = new();   // 표가 어느 기간의 것인지
@@ -85,8 +99,8 @@
     private async Task LoadAsync()
     {
         var asked = (_from, _to);
-        _items = await FinSvc.GetPurchaseSalesLedgerAsync(asked._from, asked._to);
-        _shown.Loaded(asked);
+        (_items, _denied, _failed) = await FinSvc.GetPurchaseSalesLedgerAsync(asked._from, asked._to);
+        if (_denied || _failed) _shown.Failed(); else _shown.Loaded(asked);
         StateHasChanged();
     }
     /// <summary>화면 자료를 엑셀로 내보낸다 (사장님 지시 2026-08-12).</summary>
@@ -96,6 +110,7 @@
     /// </remarks>
     private async Task ExportExcelAsync()
     {
+        if (DeniedAwareList.ExportStop(_denied, _failed) is { } stop) { Snackbar.Add(stop, Severity.Warning); return; }
         var headers = new[] { "일자", "구분", "전표번호", "거래처", "공급가", "부가세", "합계" };
         var rows = _items.Select(r => (IReadOnlyList<object?>)new object?[]
         {
@@ -111,6 +126,8 @@
     /// (사장님 지시 2026-08-12).
     /// </remarks>
     private async Task PrintAsync()
-        => await GridExport.PrintAsync("매입매출장",
-            $"{_shown} · 총 {_items.Count:N0}건");
+    {
+        if (DeniedAwareList.ExportStop(_denied, _failed) is { } stop) { Snackbar.Add(stop, Severity.Warning); return; }
+        await GridExport.PrintAsync("매입매출장", $"{_shown} · 총 {_items.Count:N0}건");
+    }
 }

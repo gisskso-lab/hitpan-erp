@@ -94,21 +94,19 @@ public sealed class FinanceClientService(HttpClient http)
     }
 
     // 매입매출장
-    public async Task<List<PurchaseSalesLedgerModel>> GetPurchaseSalesLedgerAsync(DateTime? from = null, DateTime? to = null, CancellationToken ct = default)
+    public async Task<(List<PurchaseSalesLedgerModel> Items, bool Denied, bool Failed)> GetPurchaseSalesLedgerAsync(DateTime? from = null, DateTime? to = null, CancellationToken ct = default)
     {
         var q = "api/finance/purchase-sales-ledger?";
         if (from.HasValue) q += $"from={from:yyyy-MM-dd}&";
         if (to.HasValue) q += $"to={to:yyyy-MM-dd}&";
-        try { return await http.GetFromJsonAsync<List<PurchaseSalesLedgerModel>>(q.TrimEnd('&', '?'), ct) ?? new(); }
-        catch { return new(); }
+        return await DeniedAwareList.GetAsync<PurchaseSalesLedgerModel>(http, q.TrimEnd('&', '?'), "FinanceService.GetPurchaseSalesLedgerAsync", ct).ConfigureAwait(false);
     }
 
     // 부가세
-    public async Task<VatSummaryModel?> GetVatAsync(int? year = null, int? half = null, CancellationToken ct = default)
+    public async Task<(VatSummaryModel? Data, bool Denied)> GetVatAsync(int? year = null, int? half = null, CancellationToken ct = default)
     {
         var q = $"api/finance/vat?year={year ?? DateTime.Today.Year}&half={half ?? (DateTime.Today.Month <= 6 ? 1 : 2)}";
-        try { return await http.GetFromJsonAsync<VatSummaryModel>(q, ct); }
-        catch { return null; }
+        return await DeniedAwareList.GetOneAsync<VatSummaryModel>(http, q, "FinanceService.GetVatAsync", ct).ConfigureAwait(false);
     }
 
     // 경비 — 헌법 #19·#25 정합 (5/26 진범 #4·#7 봉합)
@@ -187,11 +185,8 @@ public sealed class FinanceClientService(HttpClient http)
     }
 
     // 손익현황
-    public async Task<List<ProfitSummaryModel>> GetProfitAsync(int? year = null, CancellationToken ct = default)
-    {
-        try { return await http.GetFromJsonAsync<List<ProfitSummaryModel>>($"api/finance/profit?year={year ?? DateTime.Today.Year}", ct) ?? new(); }
-        catch { return new(); }
-    }
+    public Task<(List<ProfitSummaryModel> Items, bool Denied, bool Failed)> GetProfitAsync(int? year = null, CancellationToken ct = default)
+        => DeniedAwareList.GetAsync<ProfitSummaryModel>(http, $"api/finance/profit?year={year ?? DateTime.Today.Year}", "FinanceService.GetProfitAsync", ct);
 
     /// <summary>장부에 없어 손익에서 빠진 것의 건수(20261230 결함 83). 못 읽었으면 null — 「없음」으로 보이면 안 된다.</summary>
     public async Task<UnpostedSummaryModel?> GetProfitUnpostedAsync(int year, CancellationToken ct = default)

@@ -182,7 +182,7 @@ public partial class PurchaseReceiptList : ComponentBase
     /// <returns>비동기 조회</returns>
     private async Task LoadAsync(CancellationToken ct = default)
     {
-        _rows = await DeliveryService.GetPurchaseReceiptListAsync(
+        (_rows, _, _) = await DeliveryService.GetPurchaseReceiptListAsync(
             from: _startDate,
             to: _endDate,
             status: _status,

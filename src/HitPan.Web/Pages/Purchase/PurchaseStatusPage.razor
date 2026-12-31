@@ -127,13 +127,26 @@
             </RowTemplate>
             <FooterContent>
                 <MudTFootRow>
-                    <MudTh colspan="6" Style="text-align:right;font-weight:600">합계 @_docRows.Count.ToString("N0") 건</MudTh>
-                    <MudTh Style="text-align:right;font-weight:600">@_docRows.Sum(r => r.SupplyAmount).ToString("N0")</MudTh>
-                    <MudTh Style="text-align:right;font-weight:600">@_docRows.Sum(r => r.VatAmount).ToString("N0")</MudTh>
-                    <MudTh Style="text-align:right;font-weight:600">@_docRows.Sum(r => r.TotalAmount).ToString("N0")</MudTh>
+                    <MudTh colspan="6" Style="text-align:right;font-weight:600">합계 @(_denied || _failed ? "-" : _docRows.Count.ToString("N0")) 건</MudTh>
+                    <MudTh Style="text-align:right;font-weight:600">@(_denied || _failed ? "-" : _docRows.Sum(r => r.SupplyAmount).ToString("N0"))</MudTh>
+                    <MudTh Style="text-align:right;font-weight:600">@(_denied || _failed ? "-" : _docRows.Sum(r => r.VatAmount).ToString("N0"))</MudTh>
+                    <MudTh Style="text-align:right;font-weight:600">@(_denied || _failed ? "-" : _docRows.Sum(r => r.TotalAmount).ToString("N0"))</MudTh>
                 </MudTFootRow>
             </FooterContent>
-            <NoRecordsContent><MudText Class="pa-4" Style="color:var(--hitpan-text-faint)">조회된 매입이 없습니다.</MudText></NoRecordsContent>
+            <NoRecordsContent>
+                @if (_denied)
+                {
+                    <NoPermissionView Text="@(HitPan.Web.Helpers.MenuDenied.View("PURCHASE"))" InDialog="true" />
+                }
+                else if (_failed)
+                {
+                    <LoadFailedState Title="자료를 불러오지 못했습니다" Subtitle="없다는 뜻이 아닙니다. 잠시 뒤 다시 시도해 주세요." OnRetry="SearchAsync" />
+                }
+                else
+                {
+                    <MudText Class="pa-4" Style="color:var(--hitpan-text-faint)">조회된 매입이 없습니다.</MudText>
+                }
+            </NoRecordsContent>
         </MudTable>
     </MudPaper>
 }
@@ -157,7 +170,20 @@ else
             <MudTd Style="text-align:right">@context.VatAmount.ToString("N0")</MudTd>
             <MudTd Style="text-align:right;font-weight:500">@context.TotalAmount.ToString("N0")</MudTd>
         </RowTemplate>
-        <NoRecordsContent><MudText Class="pa-4" Style="color:var(--hitpan-text-faint)">조회된 매입이 없습니다.</MudText></NoRecordsContent>
+        <NoRecordsContent>
+            @if (_denied)
+            {
+                <NoPermissionView Text="@(HitPan.Web.Helpers.MenuDenied.View("PURCHASE"))" InDialog="true" />
+            }
+            else if (_failed)
+            {
+                <LoadFailedState Title="자료를 불러오지 못했습니다" Subtitle="없다는 뜻이 아닙니다. 잠시 뒤 다시 시도해 주세요." OnRetry="SearchAsync" />
+            }
+            else
+            {
+                <MudText Class="pa-4" Style="color:var(--hitpan-text-faint)">조회된 매입이 없습니다.</MudText>
+            }
+        </NoRecordsContent>
     </MudTable>
 </MudPaper>
 }
@@ -170,6 +196,8 @@ else
     // 🔴 20260827작3 — 기본을 「전표별」로. 사장님이 확인하려던 것은 장부다.
     private string _viewType = "doc";
     private List<ReportRow> _reportData = new();
+    private bool _denied;   // 볼 권한이 없어 못 받았나
+    private bool _failed;   // 고장이나 끊김으로 못 받았나
 
     /// <summary>🔴 20260827작3 — 전표별 매입장부 행.</summary>
     private List<PurchaseReceiptListItem> _docRows = new();
@@ -213,9 +241,9 @@ else
         var asked = (_from, _to);
         if (_viewType == "doc")
         {
-            _docRows = await DeliverySvc.GetPurchaseReceiptListAsync(
+            (_docRows, _denied, _failed) = await DeliverySvc.GetPurchaseReceiptListAsync(
                 _from, _to, null, default, includeReturns: true);
-            _shown.Loaded(asked);
+            if (_denied || _failed) _shown.Failed(); else _shown.Loaded(asked);
             StateHasChanged();
             return;
         }
@@ -230,15 +258,19 @@ else
         {
             _reportData = await Http.GetFromJsonAsync<List<ReportRow>>(path) ?? new();
             _shown.Loaded(asked);
+            (_denied, _failed) = (false, false);
         }
         catch (Exception _hp15Ex)
         {
             // 봉합 (2026-06-22, 10차 P1-3): 로드 실패를 사용자에게 알림. 빈 결과(200 [])는 정상이라 여기 catch에서만 알림한다.
             // ⬛ [낡은 줄 · DF-E-381 · 화면 아래 오류 띠를 켠다] Console.Error.WriteLine($"[HP15] " + _hp15Ex.GetType().Name + ": " + _hp15Ex.Message);
             Logger.LogWarning(_hp15Ex, "매입현황 집계를 읽지 못했습니다.");
-            Snackbar.Add("매입현황 조회에 실패했습니다. 잠시 후 다시 시도해주세요.", Severity.Error);
+            if (_hp15Ex is not HttpRequestException { StatusCode: System.Net.HttpStatusCode.Forbidden })   // 권한 때문이면 공통 알림이 이미 알린다(결함 97)
+                Snackbar.Add("매입현황 조회에 실패했습니다. 잠시 후 다시 시도해주세요.", Severity.Error);
             _reportData = new();
             _shown.Failed();
+            _denied = _hp15Ex is HttpRequestException { StatusCode: System.Net.HttpStatusCode.Forbidden };
+            _failed = !_denied;
         }
         StateHasChanged();
     }
@@ -251,6 +283,7 @@ else
     /// </remarks>
     private async Task ExportExcelAsync()
     {
+        if (DeniedAwareList.ExportStop(_denied, _failed) is { } stop) { Snackbar.Add(stop, Severity.Warning); return; }
         // 결함 77 — 「전표별」은 화면에 보이는 전표 줄을 그대로 낸다. 앞에는 집계 자료가 나가서 화면과 달랐다.
         if (_viewType == "doc")
         {
@@ -289,7 +322,11 @@ else
     /// 제목·기간을 같이 넘긴다 — 안 넘기면 종이에 표만 나와서
     /// 거래처·세무사가 무슨 자료인지 알 수 없다 (사장님 지시 2026-08-12).
     /// </remarks>
-    private async Task PrintAsync() => await GridExport.PrintAsync("매입 현황", BuildSubtitle());
+    private async Task PrintAsync()
+    {
+        if (DeniedAwareList.ExportStop(_denied, _failed) is { } stop) { Snackbar.Add(stop, Severity.Warning); return; }
+        await GridExport.PrintAsync("매입 현황", BuildSubtitle());
+    }
 
     private string GetLabelHeader() => _viewType switch
     {
