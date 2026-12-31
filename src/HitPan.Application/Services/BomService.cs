@@ -1832,10 +1832,8 @@ public class BomService : IBomService
              WHERE bi.bom_id     = @BomId
                AND bi.tenant_id  = @Tid
                AND IFNULL(i.auto_order_enabled, 0) = 1
-               AND (
-                     COALESCE(s.qty, 0) < CEIL(bi.qty * (1 + bi.loss_rate/100) * @ProduceQty)
-                  OR COALESCE(s.qty, 0) <= COALESCE(i.safety_stock, i.safe_stock, 0)
-                   )
+               -- 20270101 — 이번 생산에 모자란 자재만. 생산 창이 보여 준 것과 같아야, 사람이 못 본 자재까지 매입되지 않는다. 안전재고 이하는 부족 알림이 따로 알린다.
+               AND COALESCE(s.qty, 0) < CEIL(bi.qty * (1 + bi.loss_rate/100) * @ProduceQty)
             """;
 
         var rows = await _db.QueryAsync<DTOs.Sales.AutoOrderCandidateDto>(new CommandDefinition(

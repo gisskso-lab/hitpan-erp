@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Dapper;
@@ -132,6 +133,29 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         Assert.Equal(before, await w.FootprintAsync());
     }
 
+    [Theory(DisplayName = "생산할 때의 자동발주 후보 — 생산 창이 모자란다고 보여 준 자재와 같다. 넉넉하면 안전재고 이하여도, 자동 매입확정을 꺼 두었어도 안 들어간다")]
+    [InlineData(1, 1)]
+    [InlineData(10, 1)]   // 넉넉한 둘은 딱 맞는다
+    [InlineData(11, 3)]   // 셋 다 모자란다
+    public async Task ProduceCandidates_OnlyShortMaterials(int produceQty, int expected)
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(ProduceCandidates_OnlyShortMaterials));
+        if (w is null) return;
+        var names = new Dictionary<string, string>
+        {
+            [await w.AutoOrderItemAsync("material", stock: 2m, safety: 0m, autoReceive: true)] = "모자란 자재",
+            [await w.AutoOrderItemAsync("semi_finished", stock: 10m, safety: 20m, autoReceive: true)] = "넉넉한 반제품",
+            [await w.AutoOrderItemAsync("material", stock: 10m, safety: 20m, autoReceive: false)] = "넉넉하고 스위치를 끈 자재",
+        };
+        var id = await w.Bom.CreateAsync(World.BomBody(await w.ItemAsync(), names.Select(n => (n.Key, n.Value == "모자란 자재" ? 5m : 1m)).ToArray()), w.T);
+
+        var got = await w.Bom.GetAssembleAutoOrderCandidatesAsync(id, w.T, produceQty);
+
+        var shown = (await w.Bom.CheckAssembleAsync(id, produceQty, w.T)).Materials.Where(m => !m.IsEnough).ToDictionary(m => names[m.ItemId], m => m.ShortageQty);
+        Assert.Equal(expected, shown.Count);
+        Assert.Equal(shown.OrderBy(x => x.Key), got.ToDictionary(c => names[c.ItemId], c => c.SuggestedOrderQty).OrderBy(x => x.Key));
+    }
+
     private sealed partial class World
     {
         /// <summary>단위 칸(20자)을 넘는 값 — 그 줄의 저장이 DB 에서 실패한다.</summary>
@@ -150,6 +174,16 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
             await tx.CommitAsync();
             Assert.Null(await save);
             return during;
+        }
+
+        public async Task<string> AutoOrderItemAsync(string type, decimal stock, decimal safety, bool autoReceive)
+        {
+            var id = await CommonJournalGateTests.InsertItemAsync(Db, T, type);
+            await StockAsync(id, Main, stock);
+            await Db.ExecuteAsync("""
+                UPDATE items SET auto_order_enabled = 1, auto_order_partner_id = @Partner, auto_order_qty = 1, auto_receive_on_order = @autoReceive, safety_stock = @safety WHERE item_id = @id
+                """, new { Partner, autoReceive, safety, id });
+            return id;
         }
 
         public async Task<string[]> DefaultBomsAsync(string product) => (await Db.QueryAsync<string>(
