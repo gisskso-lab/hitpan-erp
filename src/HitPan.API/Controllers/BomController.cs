@@ -39,7 +39,7 @@ public class BomController : ControllerBase
     }
 
     /// <summary>
-    /// BOM 조립 직후 자재 부족·안전재고 위반 자동발주 후보 조회.
+    /// BOM 생산의 자동발주 후보 조회 — 이번 생산에 모자란 자재 가운데 자동발주를 쓰는 것.
     /// 사장님 지시 (2026-04-26): 부족 다이얼로그 → OK 시 발주서 생성.
     /// </summary>
     [HttpGet("{id:guid}/auto-order-candidates")]

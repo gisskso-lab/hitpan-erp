@@ -99,6 +99,29 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         Assert.Equal(new[] { elsewhere }, await w.DefaultBomsAsync(other));
     }
 
+    [Theory(DisplayName = "지운 BOM을 열어 둔 창에서 고쳐 저장 — 거절하고, 살아 있는 BOM의 기본 표시 · 지운 BOM의 이름과 줄 · 원가 그대로")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task BomUpdate_Deleted_Refused(bool asDefault)
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(BomUpdate_Deleted_Refused));
+        if (w is null) return;
+        var (product, mine) = (await w.ItemAsync(), await w.PricedItemAsync(100m));
+        var alive = await w.Bom.CreateAsync(World.BomBody(product, (mine, 1m)), w.T);
+        var body = World.BomBody(product, (mine, 2m));
+        body.IsDefault = false;
+        var gone = await w.Bom.CreateAsync(body, w.T);
+        await w.Bom.DeleteAsync(gone, w.T);
+        var before = await w.BomBooksAsync();
+
+        (body.IsDefault, body.Items[0].Qty) = (asDefault, 9m);
+        var error = await Record.ExceptionAsync(() => w.Bom.UpdateAsync(gone, body, w.T));
+
+        Assert.Equal(new[] { alive }, await w.DefaultBomsAsync(product));
+        Assert.Equal(before, await w.BomBooksAsync());
+        Assert.Equal("BOM을 찾을 수 없습니다.", Assert.IsType<InvalidOperationException>(error).Message);
+    }
+
     [Theory(DisplayName = "우리 회사에 없는 BOM을 고쳐 저장 — 「BOM을 찾을 수 없습니다.」 하고 줄이 안 생김")]
     [InlineData(OtherWh)]
     [InlineData(MissingWh)]
@@ -156,6 +179,70 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         Assert.Equal(shown.OrderBy(x => x.Key), got.ToDictionary(c => names[c.ItemId], c => c.SuggestedOrderQty).OrderBy(x => x.Key));
     }
 
+    [Theory(DisplayName = "같은 자재가 5개씩 두 줄인 BOM — 모자란 수량을 합쳐 세고, 후보는 한 줄에 모자란 수량과 기본 발주수량 가운데 큰 것")]
+    [InlineData(2, 1, 8, 8)]
+    [InlineData(2, 10, 8, 10)]
+    [InlineData(8, 1, 2, 2)]
+    public async Task ProduceCandidates_SameMaterialTwice_Summed(int stock, int orderQty, int shortage, int suggested)
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(ProduceCandidates_SameMaterialTwice_Summed));
+        if (w is null) return;
+        var item = await w.AutoOrderItemAsync("material", stock, safety: 0m, autoReceive: true, orderQty);
+        var id = await w.Bom.CreateAsync(World.BomBody(await w.ItemAsync(), (item, 5m), (item, 5m)), w.T);
+
+        var check = await w.Bom.CheckAssembleAsync(id, 1m, w.T);
+        var got = await w.Bom.GetAssembleAutoOrderCandidatesAsync(id, w.T, 1m);
+
+        var line = Assert.Single(check.Materials);
+        Assert.Equal((10m, (decimal)shortage, false, false), (line.RequiredQty, line.ShortageQty, line.IsEnough, check.CanProduce));
+        Assert.Equal((item, (decimal)suggested), (Assert.Single(got).ItemId, got[0].SuggestedOrderQty));
+    }
+
+    [Theory(DisplayName = "같은 자재가 두 줄인 BOM 생산 — 줄마다 올림한 수량의 합을 쓰고, 재고 0 · 원장 한 줄 · 분개 금액이 맞음")]
+    [InlineData(5, 0, 10)]
+    [InlineData(1, 50, 4)]   // 1.5개씩 두 줄은 2 + 2
+    public async Task Produce_SameMaterialTwice(int qty, int lossRate, int used)
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(Produce_SameMaterialTwice));
+        if (w is null) return;
+        var (product, item) = (await w.ItemAsync(), await w.PricedItemAsync(100m));
+        await w.StockAsync(item, w.Main, used);
+        var body = World.BomBody(product, (item, qty), (item, qty));
+        body.Items.ForEach(i => i.LossRate = lossRate);
+        var id = await w.Bom.CreateAsync(body, w.T);
+
+        await w.Bom.AssembleAsync(new BomAssembleDto { BomId = id, ProduceQty = 1m }, w.T, "u");
+
+        Assert.Equal((0m, 1m), (await w.StockOfAsync(item, w.Main), await w.StockOfAsync(product, w.Main)));
+        Assert.Equal((1, (decimal)used, used * 100m), await w.Db.QuerySingleAsync<(int, decimal, decimal)>(
+            "SELECT COUNT(*), SUM(qty_out), SUM(supply_amount) FROM stock_ledger WHERE tenant_id = @T AND item_id = @item AND source_type = 'bom_production'", new { w.T, item }));
+        Assert.Equal((used * 100m, used * 100m), await w.Db.QuerySingleAsync<(decimal, decimal)>(
+            "SELECT SUM(l.debit_amount), SUM(l.credit_amount) FROM journal_entries e JOIN journal_lines l ON l.entry_id = e.entry_id WHERE e.tenant_id = @T", new { w.T }));
+    }
+
+    [Theory(DisplayName = "BOM을 상품으로 등록 — 반제품 · 완제품만 되고, 다른 유형은 거절하고 상품의 유형과 단가 그대로")]
+    [InlineData("semi_finished", true)]
+    [InlineData("finished", true)]
+    [InlineData("assembly", false)]
+    [InlineData("promo", false)]
+    [InlineData("", false)]
+    public async Task RegisterBomAsItem_OnlyTwoTypes(string type, bool allowed)
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(RegisterBomAsItem_OnlyTwoTypes));
+        if (w is null) return;
+        var (product, mine) = (await w.ItemAsync(), await w.PricedItemAsync(100m));
+        var id = await w.Bom.CreateAsync(World.BomBody(product, (mine, 2m)), w.T);
+        await w.Db.ExecuteAsync("UPDATE items SET purchase_price = 7, cost_price = 7 WHERE item_id = @product", new { product });
+        Task<(string, decimal, decimal, int)> ReadAsync() => w.Db.QuerySingleAsync<(string, decimal, decimal, int)>(
+            "SELECT item_type, purchase_price, cost_price, (SELECT COUNT(*) FROM item_stock s WHERE s.item_id = i.item_id) FROM items i WHERE item_id = @product", new { product });
+
+        var error = await Record.ExceptionAsync(() => w.Bom.RegisterBomAsItemAsync(id, type, w.T));
+
+        Assert.Equal(allowed ? (type, 200m, 200m, 1) : ("product", 7m, 7m, 0), await ReadAsync());
+        if (allowed) Assert.Null(error);
+        else Assert.Equal("반제품이나 완제품 가운데 하나를 골라 주세요.", Assert.IsType<InvalidOperationException>(error).Message);
+    }
+
     private sealed partial class World
     {
         /// <summary>단위 칸(20자)을 넘는 값 — 그 줄의 저장이 DB 에서 실패한다.</summary>
@@ -176,13 +263,13 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
             return during;
         }
 
-        public async Task<string> AutoOrderItemAsync(string type, decimal stock, decimal safety, bool autoReceive)
+        public async Task<string> AutoOrderItemAsync(string type, decimal stock, decimal safety, bool autoReceive, int orderQty = 1)
         {
             var id = await CommonJournalGateTests.InsertItemAsync(Db, T, type);
             await StockAsync(id, Main, stock);
             await Db.ExecuteAsync("""
-                UPDATE items SET auto_order_enabled = 1, auto_order_partner_id = @Partner, auto_order_qty = 1, auto_receive_on_order = @autoReceive, safety_stock = @safety WHERE item_id = @id
-                """, new { Partner, autoReceive, safety, id });
+                UPDATE items SET auto_order_enabled = 1, auto_order_partner_id = @Partner, auto_order_qty = @orderQty, auto_receive_on_order = @autoReceive, safety_stock = @safety WHERE item_id = @id
+                """, new { Partner, orderQty, autoReceive, safety, id });
             return id;
         }
 

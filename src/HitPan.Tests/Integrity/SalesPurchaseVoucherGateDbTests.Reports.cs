@@ -249,6 +249,30 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         Assert.True(wrong.Count == 0, string.Join(" / ", wrong));
     }
 
+    [Fact(DisplayName = "계산서 발행이력 — 업체 이름과 거래명세서를 같은 회사에서만 읽음. 보통 계산서와 마이너스 계산서는 그대로")]
+    public async Task InvoiceList_OwnCompanyOnly()
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(InvoiceList_OwnCompanyOnly));
+        if (w is null) return;
+        var (delivery, ret) = await w.ReturnedAsync(10m, 2m);
+        await w.IssueInvoiceAsync(delivery);
+        await w.IssueCreditNoteAsync(ret);
+        var (_, noName, _) = await w.SoldAsync(3m);
+        var (_, notOurs, _) = await w.SoldAsync(4m);
+        var (first, second) = ((await w.IssueInvoiceAsync(noName)).InvoiceId, (await w.IssueInvoiceAsync(notOurs)).InvoiceId);
+        async Task<List<(string Id, decimal Amount, decimal Vat, string Name)>> ReadAsync() => (await w.Tax.ListAsync(w.T, null, null, null))
+            .Select(r => (r.InvoiceId, r.AmountTotal, r.VatTotal, r.PartnerName)).OrderBy(r => r.InvoiceId, StringComparer.Ordinal).ToList();
+        var before = await ReadAsync();
+        Assert.Equal((4, 1, "시험 거래처"), (before.Count, before.Count(r => r.Amount < 0m), Assert.Single(before.Select(r => r.Name).Distinct())));
+
+        await w.Db.ExecuteAsync("""
+            UPDATE sales_deliveries SET partner_id = @bad WHERE delivery_id = @noName;
+            UPDATE sales_deliveries SET tenant_id = UUID() WHERE delivery_id = @notOurs;
+            """, new { bad = await w.UnlistedPartnerAsync(OtherWh), noName, notOurs });
+
+        Assert.Equal(before.Where(r => r.Id != second).Select(r => r.Id == first ? r with { Name = "" } : r), await ReadAsync());
+    }
+
     // ── 결함 80 발주 ────────────────────────────────────────────────
 
     [Fact(DisplayName = "결함 80 발주예상량_저장한발주_뺌 — 모자란 7에서 저장한 발주 5를 빼 2, 다 시킨 상품은 안 나옴, 더 받은 발주는 0으로")]
