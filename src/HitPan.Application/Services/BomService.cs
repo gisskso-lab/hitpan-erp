@@ -586,6 +586,7 @@ public class BomService : IBomService
             var openWarehouses = await LockOpenWarehousesAsync(tx, tenantId, usedWarehouses, ct).ConfigureAwait(false);
             if (!usedWarehouses.All(openWarehouses.Contains))
                 throw new InvalidOperationException("조금 전에 지운 창고가 있습니다. 다시 해 주세요.");
+            await EnsureNotDeletedForAssembleAsync(tx, tenantId, bom.BomId, ct).ConfigureAwait(false);
             await StockRowLock.LockRowsAsync(_db, tx, tenantId, stockRows, ct).ConfigureAwait(false);
 
             // 봉합 (2026-06-22, 11차 전수조사 BOM-RUN P0): stock_ledger UNIQUE 키
@@ -894,6 +895,26 @@ public class BomService : IBomService
         => (await _db.QueryAsync<string>(new CommandDefinition(
             "SELECT warehouse_id FROM warehouses WHERE tenant_id = @TenantId AND warehouse_id IN @Ids AND is_active = 1 ORDER BY warehouse_id LOCK IN SHARE MODE",
             new { TenantId = tenantId, Ids = warehouseIds }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>지운 BOM · 지운 완제품이면 조립을 막는다. 안 막으면 지운 상품에 재고가 생긴다. 지우는 중이면 끝나기를 기다렸다가 본다.</summary>
+    /// <remarks>
+    /// 「중지」한 완제품은 막지 않는다. 해체에서는 부르지 않는다. 막으면 지운 BOM 으로 만든 것을 풀 길이 없다.
+    /// BOM 지우기는 BOM 한 줄만, 상품 지우기는 상품 한 줄만 잠그고 재고는 잠그지 않으므로 여기서 둘을 잡아도 서로 물리지 않는다.
+    /// </remarks>
+    private async Task EnsureNotDeletedForAssembleAsync(IDbTransaction tx, string tenantId, string bomId, CancellationToken ct)
+    {
+        var rows = (await _db.QueryAsync<(string Bom, bool Active, string Product, bool Deleted)>(new CommandDefinition(
+            """
+            SELECT h.bom_name, h.is_active, i.item_name, i.is_deleted
+              FROM bom_headers h JOIN items i ON i.tenant_id = h.tenant_id AND i.item_id = h.product_item_id
+             WHERE h.tenant_id = @TenantId AND h.bom_id = @BomId
+              LOCK IN SHARE MODE
+            """,
+            new { TenantId = tenantId, BomId = bomId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false)).ToList();
+        if (rows.Count == 0) throw new InvalidOperationException("BOM을 찾을 수 없습니다.");
+        if (!rows[0].Active) throw new InvalidOperationException($"「{rows[0].Bom}」은(는) 지운 BOM이라 생산할 수 없습니다. BOM 목록에서 다시 골라 주세요.");
+        if (rows[0].Deleted) throw new InvalidOperationException($"「{rows[0].Product}」은(는) 지운 상품이라 생산할 수 없습니다. 쓰는 상품으로 BOM을 다시 만들어 주세요.");
+    }
 
     /// <summary>
     /// 어느 조립에서 몇 개를 풀고 어떤 자재가 얼마에 어느 창고로 돌아가는지 셈한다. 읽기만 한다(20261231 DF-E-051-⑶).
