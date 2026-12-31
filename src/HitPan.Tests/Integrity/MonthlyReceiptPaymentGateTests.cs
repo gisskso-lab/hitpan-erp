@@ -211,7 +211,7 @@ public sealed class MonthlyReceiptPaymentTests
         {
             if (sql.Contains("FROM monthly_closing") && sql.Contains("LOCK IN SHARE MODE"))
                 addedWhenChecked.Add(db!.WritesTo("INSERT INTO monthly_summary ").Count);
-            return null;
+            return Partner(sql);
         });
 
         await RunAsync(db, kind, delete: false);
@@ -234,7 +234,10 @@ public sealed class MonthlyReceiptPaymentTests
     private static ScriptedConnection Money(Func<string, int>? rowsOf = null) => new((sql, _) =>
         sql.Contains("FROM collections") || sql.Contains("FROM payments")
             ? new("PartnerId,Amount,Method,Date,SourceType", new object?[] { "P", 500m, "cash", Day, null })
-            : null, rowsOf);
+            : Partner(sql), rowsOf);
+
+    /// <summary>등록할 때 보는 업체 확인에 「우리 회사 업체」로 답한다.</summary>
+    private static ScriptedRows? Partner(string sql) => sql.Contains("FROM partners") ? new("Count", new object?[] { 1 }) : null;
 
     private static async Task<string> RunAsync(ScriptedConnection db, string kind, bool delete)
     {
