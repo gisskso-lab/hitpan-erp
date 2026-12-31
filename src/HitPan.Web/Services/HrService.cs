@@ -236,10 +236,11 @@ public sealed class HrClientService(HttpClient http)
     }
 
     // HR 경비
-    public async Task<List<HrExpenseModel>> GetHrExpensesAsync(CancellationToken ct = default)
+    /// <summary>직원 경비 목록. 못 읽었으면 null — 「신청된 경비가 없습니다」로 보이면 안 된다(20261231).</summary>
+    public async Task<List<HrExpenseModel>?> GetHrExpensesAsync(CancellationToken ct = default)
     {
         try { return await http.GetFromJsonAsync<List<HrExpenseModel>>("api/hr/expense-requests", ct) ?? new(); }
-        catch (Exception ex) { LogFailure(nameof(GetHrExpensesAsync), ex); return new(); }
+        catch (Exception ex) { LogFailure(nameof(GetHrExpensesAsync), ex); return null; }
     }
 
     /// <summary>
@@ -280,8 +281,8 @@ public sealed class HrClientService(HttpClient http)
             if (!r.IsSuccessStatusCode)
             {
                 // "마감된 기간입니다" 같은 이유가 직원에게 닿아야 다음 행동을 안다.
-                var msg = await ReadMessageAsync(r, ct).ConfigureAwait(false);
-                return (false, msg is null ? null : new CreateHrExpenseResultModel { Message = msg });
+                var msg = ApiErrorText.ExtractNewMoney(await r.Content.ReadAsStringAsync(ct).ConfigureAwait(false), (int)r.StatusCode);
+                return (false, new CreateHrExpenseResultModel { Message = msg });
             }
 
             var result = await r.Content
@@ -294,7 +295,8 @@ public sealed class HrClientService(HttpClient http)
         {
             // 헌법 #15 — 빈 catch 금지. 종전엔 `catch { return false; }` 라 원인이 사라졌다.
             Console.Error.WriteLine($"[HrService] 경비 신청 실패: {ex.GetType().Name}: {ex.Message}");
-            return (false, null);
+            // 20261231 — 이미 적혔을 수 있다. 까닭 없이 「신청하지 못했습니다」라고 하면 다시 눌러 두 건이 된다.
+            return (false, new CreateHrExpenseResultModel { Message = ApiErrorText.NewSaveUnknownText });
         }
     }
 

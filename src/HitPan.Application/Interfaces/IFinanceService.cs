@@ -7,6 +7,7 @@ public interface IFinanceService
 {
     // 현금출납장
     Task<List<CashbookDto>> GetCashbookAsync(string tenantId, DateTime? from, DateTime? to, CancellationToken ct = default);
+    Task<List<CashbookAccountDto>> GetCashbookAccountsAsync(string tenantId, string txType, string? method, CancellationToken ct = default);
     Task<CashbookCreateResult> CreateCashbookAsync(CreateCashbookRequest req, string tenantId, string userId, CancellationToken ct = default);
     Task DeleteCashbookAsync(string id, string tenantId, CancellationToken ct = default);
 

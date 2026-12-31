@@ -68,7 +68,7 @@ public sealed partial class ScreenWordsGateTests
         Assert.Matches(@"<MudGrid Spacing=""2"" Class=""pa-2 mb-2 no-print"">\s*<MudItem[^>]*><MudDatePicker Label=""시작일""", page);
         Assert.Matches(@"<MudTh Class=""no-print""[^>]*>관리</MudTh>", page);
         Assert.Matches(@"<MudTd Class=""no-print""[^>]*>\s*@if \(_actions\.Delete\)", page);
-        Assert.Matches(@"PrintAsync\(""현금출납장"",\s*\$""\{_from:yyyy-MM-dd\} ~ \{_to:yyyy-MM-dd\}", page);
+        Assert.Matches(@"PrintAllRowsAsync\(_table, _items\.Count, ""현금출납장"",\s*\$""\{_shown\}", page);
     }
 
     [Fact(DisplayName = "결함 96 도움말 — 상위 부서에 못 고르는 부서의 까닭 · 초과근무 수당 금액이 장부에 적힌다는 것")]

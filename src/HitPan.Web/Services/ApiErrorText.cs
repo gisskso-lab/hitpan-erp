@@ -63,7 +63,7 @@ public static class ApiErrorText
     /// <summary>20261231 — <b>자동발주</b>(알림의 발주 포함)가 끊겼을 때 쓰는 글.</summary>
     public const string AutoOrderUnknownText = "발주서가 만들어졌는지 확인하지 못했습니다. 발주서 목록을 먼저 본 뒤 없을 때만 다시 눌러 주세요.";
 
-    /// <summary>20261231 — <b>메일 · 팩스 보내기</b>가 끊겼을 때 쓰는 글. 두 번 보내지 않도록 기록부터 보게 한다.</summary>
+    /// <summary>20261231 — <b>메일 · 팩스 보내기</b>가 끊겼을 때 쓰는 글. 두 번 보내지 않도록 받는 분께 먼저 확인하게 한다.</summary>
     public const string SendUnknownText = "보냈는지 확인하지 못했습니다. 받는 분께 먼저 확인하고, 못 받으셨을 때만 다시 보내 주세요.";
 
     /// <summary>서버 PC 가 꺼졌거나 중간에서 끊겨, 서버가 아닌 곳이 답했을 때 쓰는 글.</summary>
@@ -168,6 +168,17 @@ public static class ApiErrorText
     /// </summary>
     public static string ExtractNewSave(string? body, int statusCode) =>
         ExtractOr(NewSaveUnknownText, body, statusCode);
+
+    /// <summary>
+    /// 20261231 — <b>돈 기록 새로 등록</b>(현금출납장 · 경비 · 어음 · 카드 · 은행)의 실패 본문 → 표시 문장. <see cref="ExtractNewSave"/> 와 같고,
+    /// 읽을 까닭이 없는 503 도 「모름」으로 본다. 두 건이 되면 돈이 두 번 적히므로 다시 누르라고 하지 않는다.
+    /// </summary>
+    public static string ExtractNewMoney(string? body, int statusCode)
+    {
+        if (statusCode != 503) return ExtractNewSave(body, statusCode);
+        var said = Extract(body, statusCode);
+        return said == ServerUnreachableText || string.IsNullOrWhiteSpace(body) ? NewSaveUnknownText : said;
+    }
 
     /// <summary>실패 본문 → 표시 문장. 서버가 일을 끝냈을 수 있으면(<see cref="MayHaveReachedServer"/>) 안 됐다고 하지 않고 <paramref name="unknown"/> 을 준다.</summary>
     public static string ExtractOr(string unknown, string? body, int statusCode) =>

@@ -7,6 +7,20 @@ namespace HitPan.Web.Services;
 public sealed class FinanceClientService(HttpClient http)
 {
     // 현금출납장
+    /// <summary>현금출납장을 읽는다. 못 읽으면 null — 0건과 가른다(20261231 결함 96).</summary>
+    public async Task<List<CashbookModel>?> LoadCashbookAsync(DateTime? from, DateTime? to, CancellationToken ct = default)
+    {
+        var q = new List<string>();
+        if (from.HasValue) q.Add($"from={from:yyyy-MM-dd}");
+        if (to.HasValue) q.Add($"to={to:yyyy-MM-dd}");
+        try { return await http.GetFromJsonAsync<List<CashbookModel>>("api/finance/cashbook" + (q.Count == 0 ? "" : "?" + string.Join('&', q)), ct) ?? new(); }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[FinanceService.LoadCashbookAsync] {ex.GetType().Name}: {ex.Message}");
+            return null;
+        }
+    }
+
     public async Task<List<CashbookModel>> GetCashbookAsync(DateTime? from = null, DateTime? to = null, CancellationToken ct = default)
     {
         var q = "api/finance/cashbook?";
@@ -14,6 +28,21 @@ public sealed class FinanceClientService(HttpClient http)
         if (to.HasValue) q += $"to={to:yyyy-MM-dd}&";
         try { return await http.GetFromJsonAsync<List<CashbookModel>>(q.TrimEnd('&', '?'), ct) ?? new(); }
         catch { return new(); }
+    }
+
+    /// <summary>「무슨 돈」에서 고를 수 있는 것(20261231 결함 48-나). 못 읽으면 null — 빈 목록과 가른다.</summary>
+    public async Task<List<CashbookAccountModel>?> GetCashbookAccountsAsync(string txType, string method, CancellationToken ct = default)
+    {
+        try
+        {
+            return await http.GetFromJsonAsync<List<CashbookAccountModel>>(
+                $"api/finance/cashbook/accounts?txType={Uri.EscapeDataString(txType)}&method={Uri.EscapeDataString(method)}", ct);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[FinanceService.GetCashbookAccountsAsync] {ex.GetType().Name}: {ex.Message}");
+            return null;
+        }
     }
 
     public async Task<bool> CreateCashbookAsync(CreateCashbookModel m, CancellationToken ct = default)
@@ -32,7 +61,7 @@ public sealed class FinanceClientService(HttpClient http)
             using var r = await http.PostAsJsonAsync("api/finance/cashbook", m, ct);
             if (r.IsSuccessStatusCode) return (true, null, new());
             var body = await r.Content.ReadAsStringAsync(ct);
-            return (false, ApiErrorText.Extract(body, (int)r.StatusCode), CashbookSameMoney.Read(body));
+            return (false, ApiErrorText.ExtractNewMoney(body, (int)r.StatusCode), CashbookSameMoney.Read(body));   // 이미 적혔을 수 있으면 목록부터 보게 한다
         }
         catch (Exception ex)
         {
@@ -84,7 +113,7 @@ public sealed class FinanceClientService(HttpClient http)
 
     // 경비 — 헌법 #19·#25 정합 (5/26 진범 #4·#7 봉합)
     // default: 최근 30일 + limit 500. 호출자가 명시적으로 from/to 지정 시 그대로 전달.
-    public async Task<(List<ExpenseModel> Items, bool Denied)> GetExpensesAsync(DateTime? from = null, DateTime? to = null, int limit = 500, CancellationToken ct = default)
+    public async Task<(List<ExpenseModel> Items, bool Denied, bool Failed)> GetExpensesAsync(DateTime? from = null, DateTime? to = null, int limit = 500, CancellationToken ct = default)
     {
         var effFrom = from ?? DateTime.Today.AddDays(-30);
         var effTo = to ?? DateTime.Today;
@@ -106,12 +135,12 @@ public sealed class FinanceClientService(HttpClient http)
             using var r = await http.PostAsJsonAsync("api/finance/expenses", m, ct);
             return r.IsSuccessStatusCode
                 ? (true, null)
-                : (false, ApiErrorText.Extract(await r.Content.ReadAsStringAsync(ct), (int)r.StatusCode));
+                : (false, ApiErrorText.ExtractNewMoney(await r.Content.ReadAsStringAsync(ct), (int)r.StatusCode));
         }
         catch (Exception ex)
         {
             Console.Error.WriteLine($"[FinanceService.CreateExpenseDetailedAsync] {ex.GetType().Name}: {ex.Message}");
-            return (false, ApiErrorText.ServerUnreachableText);
+            return (false, ApiErrorText.NewSaveUnknownText);   // 이미 적혔을 수 있다
         }
     }
 
@@ -121,13 +150,13 @@ public sealed class FinanceClientService(HttpClient http)
         try
         {
             using var r = await http.PostAsJsonAsync("api/finance/expenses", m, ct);
-            if (!r.IsSuccessStatusCode) return (null, ApiErrorText.Extract(await r.Content.ReadAsStringAsync(ct), (int)r.StatusCode));
+            if (!r.IsSuccessStatusCode) return (null, ApiErrorText.ExtractNewMoney(await r.Content.ReadAsStringAsync(ct), (int)r.StatusCode));
             return ((await r.Content.ReadFromJsonAsync<CreatedExpense>(cancellationToken: ct))?.Id ?? string.Empty, null);
         }
         catch (Exception ex)
         {
             Console.Error.WriteLine($"[FinanceService.CreateExpenseReturningIdAsync] {ex.GetType().Name}: {ex.Message}");
-            return (null, ApiErrorText.ServerUnreachableText);
+            return (null, ApiErrorText.NewSaveUnknownText);   // 이미 적혔을 수 있다
         }
     }
 

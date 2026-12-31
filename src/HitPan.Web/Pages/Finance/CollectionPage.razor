@@ -426,6 +426,7 @@ else
 
     // 이력 — 2026-05-13: ServerData 패턴으로 전환. _history는 더 이상 사용 안 함.
     private MudTable<CollectionModel>? _historyTable;
+    private List<CollectionModel>? _printRows;   // 인쇄하는 동안만 — 받아 둔 모든 줄
 
     // 다이얼로그: 전표 펼침
     private bool _docsDialogVisible;
@@ -580,17 +581,23 @@ else
     /// <remarks>
     /// 이 화면은 표가 <b>둘</b>이다(미수금 현황 / 수금 이력). 지금 보고 있는 쪽 이름을 찍는다 —
     /// 종이 제목과 내용이 다르면 대사에 못 쓴다 (사장님 지시 2026-08-12).
-    /// ⚠️ 수금 이력은 페이징이라 <b>화면에 보이는 쪽만</b> 인쇄된다. 전부 뽑으려면 엑셀을 쓴다.
     /// </remarks>
     private async Task PrintAsync()
     {
         if (BlockExportWhenNotLoaded()) return;
 
-        await GridExport.PrintAsync(
-            _showHistory ? "수금 이력" : "미수금 현황",
-            _showHistory
-                ? null
-                : $"총 {_receivables.Summary.Count:N0}개 업체 · 미수 합계 {_receivables.Summary.Sum(s => s.Outstanding):N0}원 · 연체 {_overdueCount:N0}개 업체");
+        if (_showHistory)
+        {
+            if (_historyTable is null) return;
+            // 엑셀과 같은 조회로 모두 받는다.
+            await GridExport.PrintFetchedRowsAsync(_historyTable, _historyData.TotalItems,
+                () => PagedFetchAll.GetAsync((page, size) => CollSvc.LoadCollectionsPagedAsync(page, size), c => c.CollectionId),
+                rows => _printRows = rows, "수금 이력", n => $"총 {n:N0}건");
+            return;
+        }
+
+        await GridExport.PrintAsync("미수금 현황",
+            $"총 {_receivables.Summary.Count:N0}개 업체 · 미수 합계 {_receivables.Summary.Sum(s => s.Outstanding):N0}원 · 연체 {_overdueCount:N0}개 업체");
     }
 
     /// <summary>
@@ -601,6 +608,7 @@ else
     {
         // ⬛ [낡은 줄 · 20261227] _loading = true; … finally { _loading = false; }
         // DF-E-228-⑶ · 세부는 비공개 — 쪽을 넘길 때의 진행 막대는 표가 스스로 켠다.
+        if (_printRows is { } held) return new TableData<CollectionModel> { Items = held, TotalItems = held.Count };
         var page = state.Page + 1;
         var loaded = await CollSvc.LoadCollectionsPagedAsync(page, state.PageSize, ct: ct);
         // 20261227 DF-E-228-⑶ · 세부는 비공개 — 그만둔 요청은 마지막으로 받은 자료를 그대로 돌려준다.

@@ -187,6 +187,7 @@ else
 @code {
     private DateTime? _from = DateTime.Today.AddDays(-30);
     private DateTime? _to = DateTime.Today;
+    private readonly HitPan.Web.Helpers.ShownPeriod _shown = new();   // 표가 어느 기간의 것인지
     private string _searchText = "";
     // 🔴 20260827작3 — 기본을 「전표별」로 둔다. 사장님이 확인하려던 것은 장부다.
     private string _viewType = "doc";
@@ -243,6 +244,7 @@ else
         //   ⇒ 작성중이 있으면 두 화면 건수가 다르다. 그게 **틀린 게 아니라 다른 질문**이다.
         //     장부에서 draft 를 빼면 담당자가 자기가 쓰던 전표를 못 찾는다.
         //   ⇒ 대신 상태 칸으로 구분되게 하고, 아래 안내줄로 차이를 명시한다.
+        var asked = (_from, _to);
         if (_viewType == "doc")
         {
             // ⬛ [낡은 줄 · 20261225] _docRows = await DeliverySvc.GetPurchaseReturnListAsync(_from, _to);
@@ -251,6 +253,7 @@ else
             if (view != _viewType) return;
             _docRows = docs.Data;
             _loadFailed = docs.ShowFailure;
+            if (_loadFailed) _shown.Failed(); else _shown.Loaded(asked);
             _loading = false;
             StateHasChanged();
             return;
@@ -268,6 +271,7 @@ else
         if (view != _viewType) return;
         _reportData = report.Data;
         _loadFailed = report.ShowFailure;
+        if (_loadFailed) _shown.Failed(); else _shown.Loaded(asked);
         _loading = false;
         StateHasChanged();
     }
@@ -316,7 +320,7 @@ else
     /// <summary>화면을 인쇄한다.</summary>
     /// <summary>엑셀·인쇄가 함께 쓰는 부제(기간·건수).</summary>
     /// <remarks>한 곳에서 만든다 — 따로 만들면 파일과 종이의 기간이 갈린다.</remarks>
-    private string BuildSubtitle() => $"{_from:yyyy-MM-dd} ~ {_to:yyyy-MM-dd} · 총 {(_viewType == "doc" ? _docRows.Count : _reportData.Count):N0}건";
+    private string BuildSubtitle() => $"{_shown} · 총 {(_viewType == "doc" ? _docRows.Count : _reportData.Count):N0}건";
 
     /// <summary>화면을 인쇄한다. 인쇄창에서 "PDF로 저장" 을 고르면 PDF 가 된다.</summary>
     /// <remarks>
