@@ -293,7 +293,7 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
             return services.Object;
         }
 
-        private BomService Bom => new(Db, Mock.Of<IEventPublisher>(), Mock.Of<IAuditService>(), WithPurchase());
+        public BomService Bom => new(Db, Mock.Of<IEventPublisher>(), Mock.Of<IAuditService>(), WithPurchase());
 
         /// <summary>매입까지 자동으로 — 판매 확정 뒤 묻는 창과 부족 알림의 단추. 판매 쪽은 공급처를 지우기 전에 받아 둔 후보를 보낸다.</summary>
         public Func<Task> AutoOrder(bool fromSale, string item, string alert, string supplier) => fromSale
