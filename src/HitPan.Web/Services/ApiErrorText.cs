@@ -170,7 +170,7 @@ public static class ApiErrorText
         ExtractOr(NewSaveUnknownText, body, statusCode);
 
     /// <summary>
-    /// 20261231 — <b>돈 기록 새로 등록</b>(경비 · 어음 · 카드 · 은행)의 실패 본문 → 표시 문장. <see cref="ExtractNewSave"/> 와 같고,
+    /// 20261231 — <b>돈 기록 새로 등록</b>(현금출납장 · 경비 · 어음 · 카드 · 은행)의 실패 본문 → 표시 문장. <see cref="ExtractNewSave"/> 와 같고,
     /// 읽을 까닭이 없는 503 도 「모름」으로 본다. 두 건이 되면 돈이 두 번 적히므로 다시 누르라고 하지 않는다.
     /// </summary>
     public static string ExtractNewMoney(string? body, int statusCode)
