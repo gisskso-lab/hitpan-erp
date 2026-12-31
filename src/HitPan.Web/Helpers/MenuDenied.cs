@@ -19,7 +19,8 @@ public static class MenuDenied
         ["ACCOUNTING"] = "회계",
         ["MONTHLY_CLOSING"] = "월마감",
         ["COLLECTION"] = "수금",
-        ["PARTNER"] = "업체마스터"
+        ["PARTNER"] = "업체마스터",
+        ["ITEM"] = "상품마스터"
     };
 
     public static string NameOf(string menuCode) => Names[menuCode];

@@ -42,6 +42,7 @@ public sealed partial class ReadFailedIsNotZeroGateTests
     [InlineData("매입 전표 목록", "[]")]
     [InlineData("미수 연체", "[]")]
     [InlineData("월마감 상태", "[]")]
+    [InlineData("상품 목록", "[]")]
     public async Task Service_TellsThreeApart(string which, string empty)
     {
         async Task<string> AskAsync(int status, string body)
@@ -55,6 +56,7 @@ public sealed partial class ReadFailedIsNotZeroGateTests
                 "매입 전표 목록" => await new DeliveryService(http, NullLogger<DeliveryService>.Instance).GetPurchaseReceiptListAsync(),
                 "미수 연체" => await new PartnerMasterService(http).GetAgingAsync(),
                 "월마감 상태" => await new MonthlyClosingService(http).GetStatusAsync(),
+                "상품 목록" => await new ItemMasterService(http).GetListWithReasonAsync(null, null),
                 _ => throw new ArgumentOutOfRangeException(nameof(which))
             });
         }
