@@ -416,6 +416,12 @@ public partial class SalesOrderPage : ComponentBase
             return;
         }
 
+        if (_hasUnsavedChanges)
+        {
+            Snackbar.Add(ApiErrorText.UnsavedBeforeConvertText, Severity.Warning);
+            return;
+        }
+
         var confirm = await DialogService.ShowMessageBoxAsync(
             "판매전환 확인",
             "현재 수주서를 거래명세서로 전환하시겠습니까?",

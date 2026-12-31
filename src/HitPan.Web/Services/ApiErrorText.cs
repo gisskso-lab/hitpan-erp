@@ -37,6 +37,9 @@ public static class ApiErrorText
     /// </summary>
     public const string NewSaveUnknownText = "저장되었는지 확인하지 못했습니다. 목록을 먼저 본 뒤 없을 때만 다시 저장해 주세요.";
 
+    /// <summary>고친 뒤 저장하지 않고 전환을 눌렀을 때. 그대로 넘기면 저장돼 있던 옛 수량과 금액으로 전표가 생긴다.</summary>
+    public const string UnsavedBeforeConvertText = "저장하지 않은 내용이 있습니다. 먼저 [저장]을 누른 뒤 다시 눌러 주세요. 고친 것을 버리려면 목록에서 다시 여세요.";
+
     /// <summary>
     /// 20261230 — <b>매입전환</b>이 끊겼을 때 쓰는 글. 이미 만들어졌을 수 있으므로 목록부터 보게 한다.
     /// </summary>

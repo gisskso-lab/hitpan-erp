@@ -483,6 +483,12 @@ public partial class PurchaseOrderPage : ComponentBase
             return;
         }
 
+        if (_hasUnsavedChanges)
+        {
+            Snackbar.Add(ApiErrorText.UnsavedBeforeConvertText, Severity.Warning);
+            return;
+        }
+
         var confirm = await DialogService.ShowMessageBoxAsync(
             "매입전환 확인",
             "현재 발주서를 매입명세서로 전환하시겠습니까?",

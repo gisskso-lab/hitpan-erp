@@ -270,6 +270,8 @@ public partial class QuotationPage : ComponentBase
             return;
         }
 
+        if (_isConverting) return;   // 넘기는 중에 고쳐 저장하면 수주와 견적이 달라진다
+
         // 저장은 끝났는데 다시 읽다가 막힌 것을 「저장하지 못했다」고 알리지 않으려고 적어 둔다.
         var saved = false;
         _isSaving = true;   // 답이 오기 전에 다시 누르면 같은 견적이 두 장 된다
@@ -476,6 +478,12 @@ public partial class QuotationPage : ComponentBase
         if (_draft is null || string.IsNullOrWhiteSpace(_draft.Id))
         {
             Snackbar.Add("저장된 견적서를 먼저 선택해주세요.", Severity.Warning);
+            return;
+        }
+
+        if (_hasUnsavedChanges && !_isConverted)
+        {
+            Snackbar.Add(ApiErrorText.UnsavedBeforeConvertText, Severity.Warning);
             return;
         }
 

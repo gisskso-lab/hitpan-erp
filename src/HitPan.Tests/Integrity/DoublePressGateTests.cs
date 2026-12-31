@@ -24,4 +24,18 @@ public sealed class DoublePressGateTests
             body.Replace("\r", "").Replace("\n", " "));
         Assert.Matches(@"finally\s*\{\s*" + flag + @" = false;\s*\}", body);
     }
+
+    [Theory(DisplayName = "저장 안 한 채 전환 — 묻거나 보내기 전에 멈춘다. 옛 수량 · 금액으로 넘어가지 않는다(글자)")]
+    [InlineData("Sales/QuotationPage.razor.cs", "ConvertToSalesOrderAsync")]
+    [InlineData("Sales/SalesOrderPage.razor.cs", "ConvertToDeliveryAsync")]
+    [InlineData("Purchase/PurchaseOrderPage.razor.cs", "ConvertToReceiptAsync")]
+    public void Convert_StopsWhenUnsaved(string page, string method)
+    {
+        var text = SourceText.StripComments(TestSource.Read(new[] { "src", "HitPan.Web", "Pages" }.Concat(page.Split('/')).ToArray()));
+        var start = text.IndexOf($"private async Task {method}()", StringComparison.Ordinal);
+        Assert.True(start >= 0, "함수를 못 찾았다 — 시험이 헛돈다.");
+
+        Assert.Matches(@"^(?:(?!\bawait\b).)*\bif \(_hasUnsavedChanges(?: && !_isConverted)?\)\s*\{\s*Snackbar\.Add\(ApiErrorText\.UnsavedBeforeConvertText, Severity\.Warning\);\s*return;\s*\}(?s:.*)\bawait\b",
+            text[start..].Replace("\r", "").Replace("\n", " "));
+    }
 }
