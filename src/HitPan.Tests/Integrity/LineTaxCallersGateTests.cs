@@ -68,8 +68,12 @@ public sealed class LineTaxCallersGateTests
         : sql.Contains("item_name = @ItemName") ? ScriptedRows.One("exempt")
         : sql.Contains("FROM warehouses") ? ScriptedRows.One("W")
         : sql.Contains("MAX(") ? ScriptedRows.One(0)
-        : sql.Contains("COUNT(*) FROM items") ? ScriptedRows.One(closed is null ? 2 : 1)   // 품목이 우리 회사 것인지 세는 물음
+        : sql.Contains("FROM items WHERE") ? new("item_name,is_deleted", (closed is null ? new[] { "쌀", "컵" } : ["컵"]).Select(name => new object?[] { name, false }).ToArray())   // 품목이 우리 회사 것이고 지우지 않은 것인지 보는 물음
+        : sql.Contains("FROM partners") ? LivePartner
         : null);
+
+    /// <summary>업체가 우리 회사 것이고 지우지 않은 것인지 보는 물음의 답(20261231).</summary>
+    private static ScriptedRows LivePartner => new("partner_name,is_deleted", new object?[] { "시험 업체", false });
 
     private static CreateDeliveryRequest Request(DateTime date, params (string? Id, string? Name)[] lines) => new()
     {
@@ -89,6 +93,7 @@ public sealed class LineTaxCallersGateTests
         var db = new ScriptedConnection((sql, _) =>
             sql.Contains("FROM stock_alerts sa") ? new("ItemId,ItemName,ShortageQty,AutoOrderPartnerId,AutoOrderQty,PurchasePrice,Status,ItemType,AutoReceiveOnOrder,TaxType,NowQty,SafetyQty,StillShort",
                 new object?[] { "I", "자재", 10m, "P", 10m, 1_000m, "pending", "material", false, taxType, 0m, 10m, true })
+            : sql.Contains("FROM partners") ? LivePartner
             : null);
         await new BomService(db, Mock.Of<IEventPublisher>(), Mock.Of<IAuditService>()).OrderAlertAsync("A", "T");
         Assert.Equal((decimal)expected, Assert.Single(db.WritesTo("INSERT INTO purchase_orders"))["Vat"]);

@@ -579,6 +579,11 @@ public sealed class TaxInvoiceMigratedLockGateTests
             INSERT INTO items (item_id, tenant_id, item_code, item_name, item_type, unit, is_active, created_at, updated_at)
             VALUES ('{Item}', '{Tid}', 'MIGLOCK', '잠금시험품목', 'goods', 'EA', 1, NOW(6), NOW(6))
             """);
+        // 20261231 — 저장이 업체도 본다.
+        Exec(db, $"""
+            INSERT INTO partners (partner_id, tenant_id, partner_code, partner_name, partner_type, is_active, created_at, updated_at)
+            VALUES ('{Partner}', '{Tid}', 'MIGLOCK', '잠금시험업체', 'both', 1, NOW(6), NOW(6))
+            """);
         Exec(db, $"""
             INSERT INTO tax_invoices
               (invoice_id, tenant_id, delivery_id, invoice_no, issued_at, issued_by, amount_total, vat_total, status, etax_status)
