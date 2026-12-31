@@ -244,6 +244,8 @@
     <Compile Include="..\HitPan.Web\Services\PermissionService.cs" Link="Linked\WebPermissionService.cs" />
     <!-- D9 3번 — 승인이 거절된 까닭이 결재관리 화면까지 오는지 가짜 응답으로 실제로 불러 잰다. -->
     <Compile Include="..\HitPan.Web\Services\ApprovalService.cs" Link="Linked\WebApprovalService.cs" />
+    <!-- 결함 96 (12-31) — 인쇄 · 엑셀 머리글의 기간이 표의 기간인지(CashbookPrintGateTests). -->
+    <Compile Include="..\HitPan.Web\Helpers\ShownPeriod.cs" Link="Linked\ShownPeriod.cs" />
     <Compile Include="..\HitPan.Web\Services\CashbookSameMoney.cs" Link="Linked\CashbookSameMoney.cs" />
     <Compile Include="..\HitPan.Web\Models\BillsCardsBankModels.cs" Link="Linked\BillsCardsBankModels.cs" />
     <Compile Include="..\HitPan.Web\Services\BillsCardsBankService.cs" Link="Linked\WebBillsCardsBankService.cs" />

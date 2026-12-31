@@ -78,6 +78,7 @@
     // --- 필터 ---
     private DateTime? _from = DateTime.Today.AddDays(-30);
     private DateTime? _to = DateTime.Today;
+    private readonly HitPan.Web.Helpers.ShownPeriod _shown = new();   // 표가 어느 기간의 것인지
     private string _searchText = "";
     private bool _isLoading;
 
@@ -109,16 +110,19 @@
         StateHasChanged();
         try
         {
+            var asked = (_from, _to);
             var qs = new List<string>();
             if (_from.HasValue) qs.Add($"from={_from:yyyy-MM-dd}");
             if (_to.HasValue) qs.Add($"to={_to:yyyy-MM-dd}");
             var path = "api/stock/transfer/history" + (qs.Any() ? "?" + string.Join("&", qs) : "");
             _data = await Http.GetFromJsonAsync<List<StockTransferRow>>(path) ?? new();
+            _shown.Loaded(asked);
         }
         catch (Exception _hp15Ex)
         {
             Console.Error.WriteLine($"[HP15] " + _hp15Ex.GetType().Name + ": " + _hp15Ex.Message);
             _data = new();
+            _shown.Failed();
         }
         finally
         {
@@ -142,7 +146,7 @@
         }).ToList();
 
         // _filteredData 는 IEnumerable(지연 계산)이라 .Count 속성이 없다 — 이미 만든 rows 를 센다.
-        var subtitle = $"{_from:yyyy-MM-dd} ~ {_to:yyyy-MM-dd} · 총 {rows.Count:N0}건";
+        var subtitle = $"{_shown} · 총 {rows.Count:N0}건";
         await GridExport.ExportExcelAsync("창고이동 현황", headers, rows, subtitle);
     }
 
@@ -153,5 +157,5 @@
     /// 거래처·세무사가 무슨 자료인지 알 수 없다 (사장님 지시 2026-08-12).
     /// </remarks>
     private async Task PrintAsync()
-        => await GridExport.PrintAsync("창고이동 현황", $"{_from:yyyy-MM-dd} ~ {_to:yyyy-MM-dd}");
+        => await GridExport.PrintAsync("창고이동 현황", $"{_shown}");
 }

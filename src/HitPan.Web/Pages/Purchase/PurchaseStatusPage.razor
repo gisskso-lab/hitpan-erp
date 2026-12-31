@@ -165,6 +165,7 @@ else
 @code {
     private DateTime? _from = DateTime.Today.AddDays(-30);
     private DateTime? _to = DateTime.Today;
+    private readonly HitPan.Web.Helpers.ShownPeriod _shown = new();   // 표가 어느 기간의 것인지
     private string _searchText = "";
     // 🔴 20260827작3 — 기본을 「전표별」로. 사장님이 확인하려던 것은 장부다.
     private string _viewType = "doc";
@@ -209,10 +210,12 @@ else
         // 🔴 20260827작3 — 「전표별」은 집계가 아니라 전표 목록 API 를 부른다.
         //   ⚠️ includeReturns: true — 이 장부의 목적이 **매입↔반품 대조**다.
         //     날짜창 밖 매입이라도 그 기간에 반품이 일어났으면 보여야 대조가 된다(작1 §8-B).
+        var asked = (_from, _to);
         if (_viewType == "doc")
         {
             _docRows = await DeliverySvc.GetPurchaseReceiptListAsync(
                 _from, _to, null, default, includeReturns: true);
+            _shown.Loaded(asked);
             StateHasChanged();
             return;
         }
@@ -226,6 +229,7 @@ else
         try
         {
             _reportData = await Http.GetFromJsonAsync<List<ReportRow>>(path) ?? new();
+            _shown.Loaded(asked);
         }
         catch (Exception _hp15Ex)
         {
@@ -234,6 +238,7 @@ else
             Logger.LogWarning(_hp15Ex, "매입현황 집계를 읽지 못했습니다.");
             Snackbar.Add("매입현황 조회에 실패했습니다. 잠시 후 다시 시도해주세요.", Severity.Error);
             _reportData = new();
+            _shown.Failed();
         }
         StateHasChanged();
     }
@@ -277,7 +282,7 @@ else
     /// <summary>화면을 인쇄한다.</summary>
     /// <summary>엑셀·인쇄가 함께 쓰는 부제(기간·건수).</summary>
     /// <remarks>한 곳에서 만든다 — 따로 만들면 파일과 종이의 기간이 갈린다.</remarks>
-    private string BuildSubtitle() => $"{_from:yyyy-MM-dd} ~ {_to:yyyy-MM-dd} · {(_viewType == "doc" ? "" : "확정한 전표만 · ")}{HitPan.Web.Services.ReturnNotes.InSubtitle(HitPan.Web.Services.ReturnNotes.ForPurchase(_viewType))}총 {(_viewType == "doc" ? _docRows.Count : _reportData.Count):N0}건";
+    private string BuildSubtitle() => $"{_shown} · {(_viewType == "doc" ? "" : "확정한 전표만 · ")}{HitPan.Web.Services.ReturnNotes.InSubtitle(HitPan.Web.Services.ReturnNotes.ForPurchase(_viewType))}총 {(_viewType == "doc" ? _docRows.Count : _reportData.Count):N0}건";
 
     /// <summary>화면을 인쇄한다. 인쇄창에서 "PDF로 저장" 을 고르면 PDF 가 된다.</summary>
     /// <remarks>

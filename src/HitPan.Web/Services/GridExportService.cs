@@ -122,6 +122,71 @@ public sealed class GridExportService
         }
     }
 
+    /// <summary>
+    /// 쪽을 나눈 표의 줄을 모두 펼쳐 인쇄하고, 끝나면 보던 쪽으로 돌린다(20261231 결함 96).
+    /// 그냥 인쇄하면 지금 쪽만 찍히는데 머리글은 「총 n건」이라고 한다.
+    /// </summary>
+    /// <remarks>
+    /// 줄을 모두 화면이 이미 갖고 있는 표에만 쓴다. 쪽마다 서버에서 받아 오는 표는 <see cref="PrintFetchedRowsAsync"/>.
+    /// 화면에 보이는 줄만 그리는 표(Virtualize)는 안 된다.
+    /// </remarks>
+    /// <param name="count">표의 전체 줄 수.</param>
+    public async Task PrintAllRowsAsync(MudTableBase table, int count, string title, string? subtitle)
+    {
+        if (count > PrintMaxRows) { await PrintAsync(title, PageOnly(subtitle)); return; }
+
+        var (rowsPerPage, page) = (table.RowsPerPage, table.CurrentPage);
+        var expand = count > rowsPerPage;
+        if (expand)
+        {
+            table.SetRowsPerPage(count);
+            await Task.Delay(1);   // 펼친 줄이 화면에 그려진 뒤에 인쇄한다
+        }
+        try
+        {
+            await PrintAsync(title, subtitle);
+        }
+        finally
+        {
+            if (expand)
+            {
+                table.SetRowsPerPage(rowsPerPage);
+                table.NavigateTo(page);
+            }
+        }
+    }
+
+    /// <summary>한 번에 종이로 뽑는 줄 수. 이보다 많으면 화면이 멈출 수 있어 지금 쪽만 인쇄하고 그렇다고 적는다.</summary>
+    public const int PrintMaxRows = 5_000;
+
+    private static string PageOnly(string? subtitle)
+        => (string.IsNullOrWhiteSpace(subtitle) ? "" : subtitle + " · ") + "줄이 많아 지금 쪽만 인쇄 — 전부는 엑셀로 내보내 주세요";
+
+    /// <summary>쪽마다 서버에서 받아 오는 표를 모두 받아 인쇄하고, 끝나면 보던 쪽을 다시 읽는다(20261231 결함 96).</summary>
+    /// <param name="total">화면이 아는 전체 줄 수.</param>
+    /// <param name="loadAll">지금 조건의 줄을 모두 받는다(엑셀과 같은 조회).</param>
+    /// <param name="hold">줄을 넘기면 표의 읽기가 서버에 묻지 않고 그 줄을 준다. null 이면 전처럼 서버에 묻는다.</param>
+    public async Task PrintFetchedRowsAsync<T>(MudTable<T> table, int total, Func<Task<PagedFetchAll.Result<T>>> loadAll,
+        Action<List<T>?> hold, string title, Func<int, string?> subtitle)
+    {
+        if (total > PrintMaxRows) { await PrintAsync(title, PageOnly(subtitle(total))); return; }
+
+        var all = await loadAll();
+        if (!all.Ok) { _snackbar.Add("전체 자료를 다 받지 못해 인쇄하지 않았습니다. 다시 시도해 주세요.", Severity.Warning); return; }
+        hold(all.Items);
+        try
+        {
+            await table.ReloadServerData();
+            await Task.Delay(1);   // 받은 줄이 화면에 그려진 뒤에 인쇄한다
+            await PrintAsync(title, subtitle(all.Items.Count));
+        }
+        finally
+        {
+            hold(null);
+            await table.ReloadServerData();
+        }
+    }
+
     private static async Task<string?> TryReadMessageAsync(HttpResponseMessage res)
     {
         try

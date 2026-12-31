@@ -7,6 +7,20 @@ namespace HitPan.Web.Services;
 public sealed class FinanceClientService(HttpClient http)
 {
     // 현금출납장
+    /// <summary>현금출납장을 읽는다. 못 읽으면 null — 0건과 가른다(20261231 결함 96).</summary>
+    public async Task<List<CashbookModel>?> LoadCashbookAsync(DateTime? from, DateTime? to, CancellationToken ct = default)
+    {
+        var q = new List<string>();
+        if (from.HasValue) q.Add($"from={from:yyyy-MM-dd}");
+        if (to.HasValue) q.Add($"to={to:yyyy-MM-dd}");
+        try { return await http.GetFromJsonAsync<List<CashbookModel>>("api/finance/cashbook" + (q.Count == 0 ? "" : "?" + string.Join('&', q)), ct) ?? new(); }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[FinanceService.LoadCashbookAsync] {ex.GetType().Name}: {ex.Message}");
+            return null;
+        }
+    }
+
     public async Task<List<CashbookModel>> GetCashbookAsync(DateTime? from = null, DateTime? to = null, CancellationToken ct = default)
     {
         var q = "api/finance/cashbook?";

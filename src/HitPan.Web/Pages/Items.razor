@@ -142,8 +142,8 @@ else
     <MudPaper Elevation="0" Class="hitpan-card" Style="overflow:hidden">
 @*  헌법 #19·#25 정합 — 5/27 P1-5 봉합 (audit: rows=338 × buttons 5개 = 1,701개 DOM 폭탄)
     RowsPerPage 50 default + Pager로 페이지당 행 제한. 검색은 _items 전체에서 작동. *@
-        <MudTable Items="_items" Dense="true" Hover="true" Striped="true" T="ItemListModel"
-                  RowsPerPage="50" Breakpoint="Breakpoint.Sm">
+        <MudTable @ref="_table" Items="_items" Dense="true" Hover="true" Striped="true" T="ItemListModel"
+                  @bind-RowsPerPage="_pageSize" Breakpoint="Breakpoint.Sm">
             <HeaderContent>
                 <MudTh>코드</MudTh>
                 <MudTh>상품명</MudTh>
@@ -223,6 +223,9 @@ else
 
 @code {
     private List<ItemListModel> _items = new();
+    private MudTable<ItemListModel>? _table;
+    // 고정값이면 화면이 다시 그려질 때 처음 값으로 돌아가, 인쇄하려고 펼친 줄이 도로 접힌다.
+    private int _pageSize = 50;
     private bool _loading = true;
     private string _search = "";
     private string _typeFilter = "";
@@ -439,7 +442,6 @@ else
     /// <summary>화면을 인쇄한다. 인쇄창에서 "PDF로 저장" 을 고르면 PDF 가 된다.</summary>
     /// <remarks>
     /// 제목·조건을 같이 넘긴다 — 안 넘기면 종이에 표만 나온다 (사장님 지시 2026-08-12).
-    /// ⚠️ 이 화면은 페이징이라 <b>지금 보고 있는 쪽만</b> 인쇄된다. 전부 뽑으려면 엑셀을 쓴다.
     /// </remarks>
     private async Task PrintAsync()
     {
@@ -448,7 +450,7 @@ else
         if (!string.IsNullOrWhiteSpace(_typeFilter)) parts.Add($"유형: {_typeFilter}");
         parts.Add($"총 {_items.Count:N0}건");
 
-        await GridExport.PrintAsync("상품 마스터", string.Join(" · ", parts));
+        if (_table is not null) await GridExport.PrintAllRowsAsync(_table, _items.Count, "상품 마스터", string.Join(" · ", parts));
     }
 
     private static string GetTypeLabel(string type) => type switch
