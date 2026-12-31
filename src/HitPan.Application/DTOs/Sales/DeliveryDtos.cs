@@ -42,6 +42,14 @@ public class DeliveryDetailDto : DeliveryListDto
     /// </summary>
     public string? LinkedOrderNo { get; set; }
 
+    /// <summary>앞 전표에서 넘어온 전표라 업체를 못 바꾼다(DC-786). 서버가 정하고 화면은 그대로 쓴다.</summary>
+    public bool PartnerLocked { get; set; }
+
+    /// <summary>앞 전표의 번호 · 업체.</summary>
+    public string? SourceDocNo { get; set; }
+    public string? SourcePartnerId { get; set; }
+    public string? SourcePartnerName { get; set; }
+
     public List<DeliveryItemDto> Items { get; set; } = new();
     public decimal PrevReceivable { get; set; }
     public decimal TodaySales { get; set; }
@@ -125,6 +133,15 @@ public class SalesOrderDetailDto
     public decimal VatAmount { get; set; }
     public string Status { get; set; } = string.Empty;
     public string? Memo { get; set; }
+
+    /// <summary>앞 전표에서 넘어온 전표라 업체를 못 바꾼다(DC-786). 서버가 정하고 화면은 그대로 쓴다.</summary>
+    public bool PartnerLocked { get; set; }
+
+    /// <summary>앞 전표의 번호 · 업체.</summary>
+    public string? SourceDocNo { get; set; }
+    public string? SourcePartnerId { get; set; }
+    public string? SourcePartnerName { get; set; }
+
     public List<SalesOrderDetailItemDto> Items { get; set; } = new();
 }
 

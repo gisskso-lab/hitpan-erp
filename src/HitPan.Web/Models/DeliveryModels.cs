@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using HitPan.Contracts;
 
 namespace HitPan.Web.Models;
@@ -179,6 +180,40 @@ public sealed class DeliveryDraftModel
 
     /// <summary>이전 단계 연결 문서 (예: 발주)</summary>
     public string? LinkedPurchaseOrderDocumentNo { get; set; }
+
+    /// <summary>앞 전표에서 넘어온 전표라 업체 칸을 잠근다(DC-786). 잠글지는 서버만 정한다.</summary>
+    public bool PartnerLocked { get; set; }
+
+    /// <summary>앞 전표의 번호 · 업체.</summary>
+    public string? SourceDocNo { get; set; }
+    public string? SourcePartnerId { get; set; }
+
+    /// <summary>전환과 자동 발주가 메모 맨 앞에 적는 글(QuotationService · SalesService · PurchaseService · BomService). 그 꼴을 바꾸면 여기도 바꾼다.</summary>
+    private static readonly Regex AutoMemoHead = new(
+        @"^\s*(?:견적서 전환: (?:견-\d{8}-\d+|[^\s,;·]*\d[^\s,;·]*)|[수발]주 \S*\d\S* 에서 전환|자동발주서 — (?:BOM 자재부족|안전재고 미달\(판매확정\)|재고 부족|바로 매입))"
+        + @"(?: · 지워진 창고 「.*?」 대신 「.*?」로 넣음)*\s*(?:·\s*)?",
+        RegexOptions.CultureInvariant);
+
+    /// <summary>복사본을 새 전표로 만든다(DC-786). 번호 · 앞 전표 이음 · 줄 번호 · 잠금 · 메모 맨 앞의 자동 글을 비우고 내용은 남긴다. 네 화면의 [복사]가 함께 쓴다.</summary>
+    public void ResetForCopy()
+    {
+        Id = Guid.NewGuid().ToString();
+        DocumentNumber = null;
+        LinkedQuoteDocumentNo = null;
+        LinkedSalesOrderDocumentNo = null;
+        LinkedPurchaseOrderDocumentNo = null;
+        PartnerLocked = false;
+        SourceDocNo = null;
+        SourcePartnerId = null;
+        Status = "draft";
+        foreach (var line in Lines) line.DeliveryItemId = null;
+
+        if (Memo is not null && AutoMemoHead.Match(Memo) is { Success: true } head)
+        {
+            var written = Memo[head.Length..];
+            Memo = written.Length == 0 ? null : written;
+        }
+    }
 }
 
 public sealed class DeliverySummaryModel
@@ -269,6 +304,14 @@ public sealed class DeliveryDetailDto : DeliveryListDto
 
     /// <summary>연결된 수주서 번호 (20260825작5). 화면이 지어내던 가짜 번호를 대체한다.</summary>
     public string? LinkedOrderNo { get; set; }
+
+    /// <summary>앞 전표에서 넘어온 전표라 업체를 못 바꾼다(DC-786). 서버가 정하고 화면은 그대로 쓴다.</summary>
+    public bool PartnerLocked { get; set; }
+
+    /// <summary>앞 전표의 번호 · 업체.</summary>
+    public string? SourceDocNo { get; set; }
+    public string? SourcePartnerId { get; set; }
+    public string? SourcePartnerName { get; set; }
 
     public List<DeliveryItemDto> Items { get; set; } = new();
     public decimal PrevReceivable { get; set; }
@@ -587,6 +630,15 @@ public sealed class PurchaseReceiptDetailModel
     public decimal VatAmount { get; set; }
     public string Status { get; set; } = string.Empty;
     public string? Memo { get; set; }
+
+    /// <summary>앞 전표에서 넘어온 전표라 업체를 못 바꾼다(DC-786). 서버가 정하고 화면은 그대로 쓴다.</summary>
+    public bool PartnerLocked { get; set; }
+
+    /// <summary>앞 전표의 번호 · 업체.</summary>
+    public string? SourceDocNo { get; set; }
+    public string? SourcePartnerId { get; set; }
+    public string? SourcePartnerName { get; set; }
+
     public List<PurchaseReceiptDetailItem> Items { get; set; } = new();
 }
 
@@ -685,6 +737,15 @@ public sealed class SalesOrderDetailModel
     public decimal VatAmount { get; set; }
     public string Status { get; set; } = string.Empty;
     public string? Memo { get; set; }
+
+    /// <summary>앞 전표에서 넘어온 전표라 업체를 못 바꾼다(DC-786). 서버가 정하고 화면은 그대로 쓴다.</summary>
+    public bool PartnerLocked { get; set; }
+
+    /// <summary>앞 전표의 번호 · 업체.</summary>
+    public string? SourceDocNo { get; set; }
+    public string? SourcePartnerId { get; set; }
+    public string? SourcePartnerName { get; set; }
+
     public List<SalesOrderDetailItem> Items { get; set; } = new();
 }
 

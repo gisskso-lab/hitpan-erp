@@ -1358,7 +1358,7 @@
     private async Task CopyAsync()
     {
         if (_draft is null) return;
-        _draft.Id = Guid.NewGuid().ToString();
+        _draft.ResetForCopy();
         // 20261229 결함 39 — 반품을 복사하면 새 거래명세서다. (−) 수량 · 파손 · 반품 메모를 가져가지 않는다.
         if (_isReturnMode)
         {
@@ -1373,11 +1373,7 @@
 
         // 🔴 W-G1-51 갈래 E⑶ (G7 · 새 전표 길) — 복사본은 새 전표다. 「반품 전표」 표시 끔.
         ClearReturnState();
-        _draft.Status = "draft";
-        _draft.DocumentNumber = null;
         _draft.SalesDate = DateTime.Today;
-        // 20261229 결함 33 — 복사본은 새 전표라 원본의 줄 번호를 갖지 않는다.
-        foreach (var line in _draft.Lines) line.DeliveryItemId = null;
         _isNew = true;
         _hasUnsavedChanges = true;
         RecalculateSummary();

@@ -85,7 +85,7 @@ public sealed class DocumentLineLinkGateTests
         Assert.Contains("DeliveryLineModel.FromDetail(", page);
         Assert.Contains("x.ToUpdateItem()", page);
         var copy = page[page.IndexOf("async Task CopyAsync()", StringComparison.Ordinal)..];
-        Assert.Contains("line.DeliveryItemId = null", copy[..copy.IndexOf("private Task AddNew()", StringComparison.Ordinal)]);
+        Assert.Contains("_draft.ResetForCopy();", copy[..copy.IndexOf("private Task AddNew()", StringComparison.Ordinal)]);
         var grid = SourceText.StripComments(File.ReadAllText(RepoFile("src", "HitPan.Web", "Components", "Sales", "DeliveryGrid.razor")));
         Assert.Contains("line.ChangeItem(item.ItemId)", grid);
     }
@@ -108,7 +108,7 @@ public sealed class DocumentLineLinkGateTests
         Assert.DoesNotContain("-API", code);
         Assert.Contains($"DeliveryItemId = it.{lineId}", code);
         Assert.Contains($"{lineId} = x.DeliveryItemId", code);
-        Assert.Contains("line.DeliveryItemId = null", code);   // 복사본
+        Assert.Contains("_draft.ResetForCopy();", code);   // 복사본의 줄 번호는 ResetForCopy 가 비운다(ChainCopy 시험)
     }
 
     [Fact(DisplayName = "결함 37 매입반품 화면 — 불러온 매입 번호를 보내고, 새 전표 · 복사 · 업체 바꿈이면 비움")]
