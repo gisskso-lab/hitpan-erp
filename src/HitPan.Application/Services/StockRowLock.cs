@@ -3,7 +3,7 @@ using Dapper;
 
 namespace HitPan.Application.Services;
 
-/// <summary>20261231 — 창고 재고 줄을 늘 같은 차례(상품 → 창고)로 잠근다. 판매 확정과 매출취소가 함께 쓴다.</summary>
+/// <summary>20261231 — 창고 재고 줄을 늘 같은 차례(상품 → 창고)로 잠근다. 판매 확정 · 매출취소 · 조립 · 해체가 함께 쓴다.</summary>
 /// <remarks>
 /// 회사 합산 재고로 검사하므로 그 상품의 모든 창고 줄을 잠근다. 한 줄이라도 겹치면 두 사람이 한 줄로 선다.
 /// 있는 줄만 하나씩 잠근다. 범위로 잠그면 줄 사이의 빈자리까지 함께 잡혀, 둘이 같은 빈자리에 새 창고 줄을 넣으려다 서로를 기다린다.
@@ -19,12 +19,23 @@ internal static class StockRowLock
     /// <param name="ct">취소 토큰.</param>
     public static async Task LockAsync(
         IDbConnection reader, IDbTransaction? readerTx, IDbConnection conn, IDbTransaction tx, string tenantId, IEnumerable<string> itemIds, CancellationToken ct)
+        => await LockRowsAsync(conn, tx, tenantId, await ReadRowsAsync(reader, readerTx, tenantId, itemIds, ct), ct);
+
+    /// <summary>잠글 재고 줄의 목록만 읽는다. 보통 읽기라, 연결이 하나뿐인 곳(조립 · 해체)은 거래를 열기 전에 부른다.</summary>
+    public static async Task<IReadOnlyList<(string ItemId, string WarehouseId)>> ReadRowsAsync(
+        IDbConnection reader, IDbTransaction? readerTx, string tenantId, IEnumerable<string> itemIds, CancellationToken ct)
     {
         var ids = itemIds.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        if (ids.Count == 0) return;
-        var rows = await reader.QueryAsync<(string ItemId, string WarehouseId)>(new CommandDefinition(
+        if (ids.Count == 0) return [];
+        return (await reader.QueryAsync<(string ItemId, string WarehouseId)>(new CommandDefinition(
             "SELECT item_id, warehouse_id FROM item_stock WHERE tenant_id = @TenantId AND item_id IN @Ids",
-            new { TenantId = tenantId, Ids = ids }, transaction: readerTx, cancellationToken: ct));
+            new { TenantId = tenantId, Ids = ids }, transaction: readerTx, cancellationToken: ct))).ToList();
+    }
+
+    /// <summary>읽어 둔 줄을 상품 → 창고 차례로 하나씩 잠근다.</summary>
+    public static async Task LockRowsAsync(
+        IDbConnection conn, IDbTransaction tx, string tenantId, IReadOnlyList<(string ItemId, string WarehouseId)> rows, CancellationToken ct)
+    {
         foreach (var (itemId, warehouseId) in rows.OrderBy(x => x.ItemId, StringComparer.Ordinal).ThenBy(x => x.WarehouseId, StringComparer.Ordinal))
         {
             await conn.ExecuteScalarAsync<string?>(new CommandDefinition(

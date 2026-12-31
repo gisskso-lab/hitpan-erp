@@ -79,6 +79,40 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         await w.AssertStockAsync(item, main: 4m, second: 0m);
     }
 
+    [Theory(DisplayName = "해체-31 해체 겹침 — 그 완제품 · 그 자재를 파는 확정과 동시에 와도 서로 물리지 않고 둘 다 됨")]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public async Task Disassemble_WithSaleConfirm_Overlap(bool sellMaterial, bool saleFirst)
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(Disassemble_WithSaleConfirm_Overlap));
+        if (w is null) return;
+        var (product, material, disassemble) = await w.AssembledAsync(made: 10m, takeApart: 5m);
+        var sold = sellMaterial ? material : product;
+        var sale = await w.ConfirmLaterAsync(purchase: false, await w.LinesAsync(purchase: false, (sold, 3m, w.Main)));
+
+        var (first, second) = await w.OverlapAsync(w.HoldStock(sold), saleFirst ? sale : disassemble, saleFirst ? disassemble : sale);
+
+        Assert.Null(first);
+        Assert.Null(second);
+        await w.AssertStockAsync(product, main: sellMaterial ? 5m : 2m, second: 0m);
+        await w.AssertStockAsync(material, main: sellMaterial ? 92m : 95m, second: 0m);   // 100 − 10 + 5
+    }
+
+    [Fact(DisplayName = "조립 겹침 — 쓸 창고를 지우는 중이면 기다렸다가 거절, 지운 창고에 완제품 0")]
+    public async Task Produce_WhileWarehouseDeleted_Refused()
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(Produce_WhileWarehouseDeleted_Refused));
+        if (w is null) return;
+        var item = await w.ItemAsync(stock: 10m);
+
+        var error = await w.WhileUncommittedAsync(World.CloseWarehouseSql, new { Id = w.Main }, await w.ProduceLaterAsync(item, 6m));
+
+        Assert.Equal("조금 전에 지운 창고가 있습니다. 다시 해 주세요.", Assert.IsType<InvalidOperationException>(error).Message);
+        await w.AssertStockAsync(item, main: 10m, second: 0m);
+    }
+
     private sealed partial class World
     {
         public const string CloseWarehouseSql = "UPDATE warehouses SET is_active = 0 WHERE warehouse_id = @Id";
@@ -100,6 +134,20 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
                 """, new { B = bom, T, P = product, M = material, Qty = qty });
             var service = new BomService(await SideAsync(), Mock.Of<IEventPublisher>(), Mock.Of<IAuditService>());
             return () => service.AssembleAsync(new BomAssembleDto { BomId = bom, ProduceQty = 1m }, T, "u");
+        }
+
+        /// <summary>자재 100개에서 제품을 <paramref name="made"/>개 조립해 두고, <paramref name="takeApart"/>개를 푸는 일을 준비한다.</summary>
+        public async Task<(string Product, string Material, Func<Task> Disassemble)> AssembledAsync(decimal made, decimal takeApart)
+        {
+            var (product, material, bom) = (await ItemAsync(), await ItemAsync(stock: 100m), Guid.NewGuid().ToString());
+            await Db.ExecuteAsync("""
+                UPDATE items SET purchase_price = 100 WHERE item_id = @M;
+                INSERT INTO bom_headers (bom_id, tenant_id, product_item_id, bom_name) VALUES (@B, @T, @P, '시험 BOM');
+                INSERT INTO bom_items (bom_item_id, bom_id, tenant_id, seq_no, material_item_id, qty) VALUES (UUID(), @B, @T, 1, @M, 1);
+                """, new { B = bom, T, P = product, M = material });
+            var service = new BomService(await SideAsync(), Mock.Of<IEventPublisher>(), Mock.Of<IAuditService>());
+            await service.AssembleAsync(new BomAssembleDto { BomId = bom, ProduceQty = made }, T, "u");
+            return (product, material, () => service.DisassembleAsync(new BomAssembleDto { BomId = bom, ProduceQty = takeApart }, T, "u"));
         }
 
         public Task<long> TransferRowsAsync(string item) => Db.ExecuteScalarAsync<long>(

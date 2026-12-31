@@ -170,8 +170,10 @@ else
     </TitleContent>
     <DialogContent>
         <MudText Class="mb-3">
-            BOM '<strong>@_bomName</strong>' 완제품을 해체합니다.<br />
-            완제품 수량만큼 재고가 차감되고, 자재 @_materials.Count 종이 BOM 비율대로 재고로 복귀합니다.
+            BOM '<strong>@_bomName</strong>' 완제품을 해체합니다. 이 BOM으로 가장 최근에 만든 것부터, 그때 쓴 자재로 되돌립니다. 만든 기록이 없는 제품은 지금 BOM에 적힌 수량대로 풉니다.
+        </MudText>
+        <MudText Class="mb-3">
+            나눠 풀면 한 개가 안 되는 자재는 나중에 모아서 돌아옵니다. 이미 버린 자재가 있으면 재고 실사로 줄여 주세요.
         </MudText>
         <MudNumericField T="decimal" @bind-Value="_disassembleQty" Label="해체 수량" Variant="Variant.Outlined"
                          Margin="Margin.Dense" Min="0.01m" HideSpinButtons="false" />
@@ -469,7 +471,7 @@ else
 
         if (ok)
         {
-            Snackbar.Add($"조립 해체 완료 — 완제품 {_disassembleQty:N0}개 차감, 자재 복귀됨.", Severity.Success);
+            Snackbar.Add($"조립 해체 완료 — 완제품 {_disassembleQty:#,0.##}개 차감, 자재 복귀됨.", Severity.Success);
             _showDisassembleDialog = false;
         }
         else

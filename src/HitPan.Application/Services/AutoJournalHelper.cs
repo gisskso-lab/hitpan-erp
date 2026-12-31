@@ -572,6 +572,7 @@ internal static class AutoJournalHelper
     /// <remarks>
     /// 옛 생산은 제품이 아니라 재공품에 적혀 있다. 그 BOM 이 재공품에 남긴 돈을 먼저 빼고, 넘는 몫만 제품에서 뺀다.
     /// 어느 생산을 푸는지는 자료로 이어져 있지 않아 분개 설명의 <c>(BOM:번호)</c> 로 찾는다.
+    /// 20261231 — 조립 기록이 있는 것을 풀 때는 <paramref name="bomId"/> 를 비워 부른다. 그 조립은 제품에 적혔으므로 옛 재공품을 읽지도 빼지도 않는다.
     /// </remarks>
     public static async Task RecordBomDisassembleAsync(
         IDbConnection conn,
@@ -580,7 +581,7 @@ internal static class AutoJournalHelper
         string sourceId,
         string documentNo,
         DateTime entryDate,
-        string bomId,
+        string? bomId,
         string productItemId,
         IReadOnlyList<(string ItemId, decimal Amount)> materials,
         string? employeeId,
@@ -592,7 +593,7 @@ internal static class AutoJournalHelper
         var entryNo = $"JE-{entryDate:yyyyMMdd}-{Guid.NewGuid().ToString()[..8].ToUpperInvariant()}";
         var (productAccount, amounts) = await SplitMaterialsByStockAccountAsync(conn, tx, tenantId, productItemId, materials, ct);
         var total = amounts.Values.Sum();
-        var fromOld = Math.Min(Math.Max(total, 0m), await OldWorkInProcessAsync(conn, tx, tenantId, bomId, ct));
+        var fromOld = bomId is null ? 0m : Math.Min(Math.Max(total, 0m), await OldWorkInProcessAsync(conn, tx, tenantId, bomId, ct));
 
         await InsertEntryAsync(conn, tx, entryId, tenantId, entryNo, entryDate,
             "bom_disassemble", sourceId, employeeId, $"BOM해체 역분개: {documentNo}", ct);

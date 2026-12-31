@@ -85,6 +85,7 @@ public sealed partial class BomDisassembleGateTests
         if (Skip(nameof(Marker_StaysHidden))) return;
         await using var db = await OpenAsync();
         await SeedOneMaterialAsync(db);
+        await SeedJournalAccountsAsync(db);
         var svc = NewService(db);
 
         await svc.AssembleAsync(Qty(10m), T, Uid);
