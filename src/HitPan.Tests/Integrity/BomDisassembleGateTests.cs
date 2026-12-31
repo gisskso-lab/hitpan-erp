@@ -19,14 +19,13 @@ namespace HitPan.Tests.Integrity;
 /// <para>임시 표가 아니라 <b>출하 DDL 로 만든 새 DB</b>(<see cref="LegacyBalanceMatchDbFixture"/>)를 쓴다 —
 /// 둘째 연결에서도 보이고(시험 6), 분개 줄의 계정 외래키와 차 · 대변 CHECK 가 살아 있다(시험 1 · 5).
 /// 사례마다 회사(tenant)와 품목 번호를 새로 만들어 서로 섞이지 않는다.</para>
-/// <para>🔴 <b>못 보는 것</b> — 「원래대로」 안 되는 네 경우(Loss · 소수 수량을 나눠 해체 / 조립 뒤 BOM 고침 / 조립 뒤 단가 바뀜 /
-/// Loss · 소수 수량이면 한 번에 풀어도 분개가 다름)는
-/// 재고 = 원장이 그대로 맞아서 이 시험이 모두 초록이어도 안 드러난다(<c>DF-E-051-⑶</c>). 여기 자료는 Loss 0 · 정수 · 같은 단가다.</para>
+/// <para>이 파일의 자료는 Loss 0 · 정수 · 같은 단가다. Loss · 소수 수량을 나눠 해체 / 조립 뒤 BOM 고침 / 조립 뒤 단가 바뀜은
+/// 재고 = 원장이 그대로 맞아서 여기서는 안 드러난다. 그것은 해체-14 ~ 29(<c>BomDisassembleGateTests.AssembledCost.cs</c>)가 본다(<c>DF-E-051-⑶</c>).</para>
 /// <para>20261229 결함 47 — 생산 · 해체의 기대 계정을 재공품에서 제품(15000)으로 바꿨다(DC-727 짝표 #15).
 /// 해체 금액은 자재 금액의 합이라 완제품 단가가 0이거나 달라도 같다. 새 시험은 해체-8 ~ 13.</para>
 /// </remarks>
 [Collection("DeviceAndKeyGate")]
-public sealed class BomDisassembleGateTests : IClassFixture<LegacyBalanceMatchDbFixture>
+public sealed partial class BomDisassembleGateTests : IClassFixture<LegacyBalanceMatchDbFixture>
 {
     private readonly LegacyBalanceMatchDbFixture _fx;
     private readonly ITestOutputHelper _out;
@@ -312,7 +311,7 @@ public sealed class BomDisassembleGateTests : IClassFixture<LegacyBalanceMatchDb
     //   거짓 빨강 — 혼자 부른 호출도 다섯 번 거푸 교착이면 빨강이다. 다툴 상대가 없어 정상이면 안 난다.
     //   거짓 초록 — ① 교착이 많아도 초록이다(횟수는 아래 줄로만 남는다 · DF-E-051-⑷)
     //              ② 빼는 문장의 「재고가 남았을 때만」 조건을 지워도 초록일 수 있다. 마지막 2개를 다투다 교착이 나면
-    //                 다시 부를 때 앞쪽 재고 확인이 먼저 막기 때문이다. 그 조건은 시험 7 이 잰다.
+    //                 다시 부를 때 앞쪽 재고 확인이 먼저 막기 때문이다. 교착 0 은 해체-28 이 잰다.
     [Fact(DisplayName = "해체-6 두 연결이 같은 완제품을 동시에 해체 — 성공한 횟수만큼만 움직이고 모자라면 거절한다")]
     public async Task D6_동시에_해체해도_성공한_만큼만_움직인다()
     {
@@ -392,8 +391,9 @@ public sealed class BomDisassembleGateTests : IClassFixture<LegacyBalanceMatchDb
 
     // ── 7 ─────────────────────────────────────────────────────────────────
     // 시험 6 이 운에 맡기는 한 순간을 정해 놓고 만든다 — 해체가 「재고 있음」을 확인한 뒤, 빼기 전에 다른 사람이 마지막 2개를 가져간다.
-    //   빨강 — 빼는 문장의 「재고가 남았을 때만」 조건이 없어지면 재고가 −2 가 된다.
-    //   거짓 초록은 막았다 — 해체가 재고 줄을 기다리는 것을 본 뒤에만 놓아주고, 앞쪽 재고 확인이 아니라 빼는 문장이 거절했는지 글로 가린다.
+    //   빨강 — 재고 줄을 잠근 뒤의 셈이 없어지거나 옛 값을 보면 거절하지 못한다.
+    //   20261231 — 전에는 빼는 문장의 「재고가 남았을 때만」 조건이 없어지면 −2 가 됐다. 이제 잠근 뒤의 셈이 먼저 막아, 그 조건은 둘째 막이로 남고 이 시험은 재지 않는다.
+    //   거짓 초록은 막았다 — 해체가 재고 줄을 기다리는 것을 본 뒤에만 놓아주고, 거래 앞의 확인이 아니라 잠근 뒤의 셈이 거절했는지 글로 가린다.
     //   거짓 빨강 — 30초 안에 해체가 재고 줄까지 못 가면 빨강이다(느린 서버). 그 까닭을 글로 남긴다.
     [Fact(DisplayName = "해체-7 재고를 확인한 뒤 다른 사람이 먼저 빼 가면 거절하고 음수가 되지 않는다")]
     public async Task D7_확인한_뒤_재고가_없어지면_거절한다()
@@ -420,7 +420,7 @@ public sealed class BomDisassembleGateTests : IClassFixture<LegacyBalanceMatchDb
             await Task.Delay(100);
             waiting = await other.ExecuteScalarAsync<int>("""
                 SELECT COUNT(*) FROM information_schema.PROCESSLIST
-                 WHERE ID=@Id AND (INFO LIKE '%INSERT INTO stock_adjust_logs%' OR INFO LIKE '%UPDATE item_stock%')
+                 WHERE ID=@Id AND (INFO LIKE '%INSERT INTO stock_adjust_logs%' OR INFO LIKE '%UPDATE item_stock%' OR INFO LIKE '%FROM item_stock%FOR UPDATE%')
                 """, new { Id = thread }, tx) == 1;
         }
         await tx.CommitAsync();

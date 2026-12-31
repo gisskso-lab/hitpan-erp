@@ -206,6 +206,9 @@ public sealed class MonthClosedGuardTests
         : sql.Contains("bi.bom_item_id AS BomItemId") ? new("MaterialItemId,MaterialItemName,Unit,Qty,LossRate,CurrentStock", new object?[] { "A", "자재", "EA", 2m, 0m, 1_000m })
         : sql.Contains("SELECT COUNT(*) FROM warehouses") ? ScriptedRows.One(1L)   // 결함 91 — 이송이 받는 창고를 먼저 본다
         : sql.Contains("SELECT warehouse_id FROM warehouses") ? ScriptedRows.One("W")
+        : sql.Contains("FROM bom_headers h JOIN items i") ? new("Bom,Active,Product,Deleted", new object?[] { "시험 BOM", true, "제품", false })   // 지우지 않은 BOM · 완제품
+        : sql.Contains("SELECT item_id, warehouse_id FROM item_stock") ? new("ItemId,WarehouseId", new object?[] { "P", "W" })   // 잠글 재고 줄
+        : sql.Contains("SELECT warehouse_id, current_qty FROM item_stock") ? new("WarehouseId,Qty", new object?[] { "W", 1_000m })   // 완제품이 창고마다 몇 개
         : sql.Contains("FROM item_stock") ? ScriptedRows.One(1_000m)
         : null);
 

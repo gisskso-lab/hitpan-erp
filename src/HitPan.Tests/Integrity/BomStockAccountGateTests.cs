@@ -73,6 +73,9 @@ public sealed class BomStockAccountGateTests
             : sql.Contains("bi.bom_item_id AS BomItemId") ? new("MaterialItemId,MaterialItemName,Unit,Qty,LossRate,CurrentStock",
                 new object?[] { "A", "자재", "EA", 2m, 0m, 1_000m }, new object?[] { "S", "상품", "EA", 1m, 0m, 1_000m })
             : sql.Contains("SELECT warehouse_id FROM warehouses") ? ScriptedRows.One("W")
+            : sql.Contains("FROM bom_headers h JOIN items i") ? new("Bom,Active,Product,Deleted", new object?[] { "시험 BOM", true, "제품", false })   // 지우지 않은 BOM · 완제품
+            : sql.Contains("SELECT item_id, warehouse_id FROM item_stock") ? new("ItemId,WarehouseId", new object?[] { "P", "W" })   // 잠글 재고 줄
+            : sql.Contains("SELECT warehouse_id, current_qty FROM item_stock") ? new("WarehouseId,Qty", new object?[] { "W", 1_000m })   // 완제품이 창고마다 몇 개
             : sql.Contains("FROM item_stock") ? ScriptedRows.One(1_000m)
             : sql.Contains("COALESCE(purchase_price") ? ScriptedRows.One((string?)(args.GetValueOrDefault("ItemId") ?? args.GetValueOrDefault("Pid")) switch { "A" => priceA, "S" => priceB, _ => productPrice })
             : sql.Contains("SELECT item_id, item_type FROM items") ? new("ItemId,ItemType", new object?[] { "A", typeA }, new object?[] { "S", typeB }, new object?[] { "P", "product" })
