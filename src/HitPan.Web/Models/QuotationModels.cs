@@ -94,6 +94,8 @@ public sealed class QuotationLineModel
             return;
         }
 
+        _saved = null;   // 한 번 고친 줄은 되돌려도 다시 셈한다 — 앞 판이 옛 품목의 금액으로 저장한 줄을 고칠 수 있게
+
         var discountRatio = 1m - (DiscountRate / 100m);
         if (discountRatio < 0m)
         {

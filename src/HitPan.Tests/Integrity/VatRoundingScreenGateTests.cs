@@ -86,6 +86,19 @@ public sealed class VatRoundingScreenGateTests : IDisposable
         Assert.Equal((1_000m, 100m), (quote.Amount, quote.VatAmount));
     }
 
+    [Fact(DisplayName = "견적: 틀린 금액으로 저장된 줄은 그대로 보이고, 수량을 고쳤다가 되돌리면 단가 × 수량으로 다시 셈")]
+    public void WrongSavedQuotationAmount_FixedByEditingBack()
+    {
+        var quote = new QuotationLineModel { ItemId = "I", Quantity = 5m, UnitPrice = 2_000m, TaxType = "taxable" }.WithSaved(50_000m, 5_000m);
+        quote.RecalculateAmount();
+        Assert.Equal((50_000m, 5_000m), (quote.Amount, quote.VatAmount));
+        quote.Quantity = 6m;
+        quote.RecalculateAmount();
+        quote.Quantity = 5m;
+        quote.RecalculateAmount();
+        Assert.Equal((10_000m, 1_000m), (quote.Amount, quote.VatAmount));
+    }
+
     [Fact(DisplayName = "D9 2번 화면이 회사 설정을 읽어 셈에 씀 — 못 읽으면 앞 회사 값이 남지 않고 「반올림」")]
     public async Task Screen_LoadsMode()
     {
