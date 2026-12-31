@@ -223,12 +223,18 @@ public sealed class StockAdjustTests
 {
     internal const string ReasonTooLong = "조정 사유는 200자까지 적을 수 있습니다. 줄여서 다시 시도해 주세요.";
 
+    /// <summary>실사가 먼저 잠그고 읽는 창고 · 상품 줄 — 둘 다 쓰는 것으로 답한다.</summary>
+    private static ScriptedRows? OpenMasters(string sql)
+        => sql.Contains("FROM warehouses WHERE") ? new ScriptedRows("wh_name,is_active", new object?[] { "기본창고", true })
+            : sql.Contains("is_deleted FROM items") ? new ScriptedRows("item_name,is_deleted", new object?[] { "나사", false })
+            : null;
+
     [Theory(DisplayName = "결함 51 조정 사유 — 앞뒤 빈칸을 뺀 200자까지 받고, 넘으면 거래를 열기 전에 거절한다. 활동 기록에도 같은 글이 간다")]
     [InlineData(200, true)]
     [InlineData(201, false)]
     public async Task Reason_Limit(int length, bool saved)
     {
-        var db = new ScriptedConnection((sql, _) => sql.Contains("FROM item_stock") ? new ScriptedRows("Qty,Cost", new object?[] { 13m, 1_000m }) : null);
+        var db = new ScriptedConnection((sql, _) => sql.Contains("FROM item_stock") ? new ScriptedRows("Qty,Cost", new object?[] { 13m, 1_000m }) : OpenMasters(sql));
         var audit = new Mock<IAuditService>();
         var text = new string('가', length);
         var adjust = () => new StockService(Mock.Of<IUnitOfWork>(), Mock.Of<ICurrentTenant>(), db, audit.Object)
@@ -255,7 +261,7 @@ public sealed class StockAdjustTests
             sql.Contains("FROM item_stock") ? new ScriptedRows("Qty,Cost", new object?[] { (decimal)book, 1_000m })
             : sql.Contains("item_type FROM items") ? new ScriptedRows("item_id,item_type", new object?[] { "I", "material" })
             : sql.Contains("SUM(debit_amount)") ? new ScriptedRows("Debit,Credit", new object?[] { 1_000m, 1_000m })
-            : null);
+            : OpenMasters(sql));
 
         await new StockService(Mock.Of<IUnitOfWork>(), Mock.Of<ICurrentTenant>(), db, Mock.Of<IAuditService>())
             .AdjustStockAsync("T", "U", new StockAdjustRequest { ItemId = "I", WarehouseId = "W", ActualQty = counted });

@@ -214,6 +214,16 @@ public class StockService : IStockService
             {
                 await ApprovalTriggerHelper.EnsureNotClosedAsync(_dbConnection, tx, tenantId, now, ct).ConfigureAwait(false);
 
+                // 20261231 — 창고와 상품 줄을 나눠 잠그고 읽는다. 지우는 중이면 끝나기를 기다린다. 잠그는 차례는 「창고 → 상품 → 재고」다(이송 · 확정 · 창고 지우기와 같다).
+                var warehouse = (await _dbConnection.QueryAsync<(string Name, bool Open)>(new CommandDefinition(
+                    "SELECT wh_name, is_active FROM warehouses WHERE tenant_id = @TenantId AND warehouse_id = @WarehouseId LOCK IN SHARE MODE",
+                    new { TenantId = tenantId, req.WarehouseId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false)).ToList();
+                if (warehouse.Count == 0) throw new InvalidOperationException(WarehouseTenantGuard.NotThisTenantMessage);
+                var item = (await _dbConnection.QueryAsync<(string Name, bool Deleted)>(new CommandDefinition(
+                    "SELECT item_name, is_deleted FROM items WHERE tenant_id = @TenantId AND item_id = @ItemId LOCK IN SHARE MODE",
+                    new { TenantId = tenantId, req.ItemId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false)).ToList();
+                if (item.Count == 0) throw new InvalidOperationException(ItemTenantGuard.NotThisTenantItemMessage);
+
                 // 1. 장부 수량 — 줄을 잠그고 읽는다. 읽은 뒤 판매 · 매입이 끼면 차이를 잘못 센다.
                 const string stockSql = """
                     SELECT current_qty AS Qty, avg_cost AS Cost
@@ -225,6 +235,18 @@ public class StockService : IStockService
                     new CommandDefinition(stockSql, new { TenantId = tenantId, req.ItemId, req.WarehouseId },
                         transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
                 currentQty = stock.Qty;
+
+                // 20261231 — 지운 상품 · 지운 창고의 재고는 늘리지 못한다. 줄이거나 0으로 맞추는 것은 막지 않는다.
+                //   화면에서 지운 상품에 남은 재고를 정리하는 길이다(결함 91). 「중지」한 상품도 막지 않는다.
+                if (req.ActualQty > 0m && req.ActualQty > currentQty)
+                {
+                    if (item[0].Deleted)
+                        throw new InvalidOperationException($"「{item[0].Name}」은(는) 지운 상품이라 재고를 늘릴 수 없습니다. " + (currentQty == 0m
+                            ? "상품을 다시 골라 주세요."
+                            : $"지금 장부 수량은 {currentQty:#,0.##}개입니다. 남은 재고를 정리하려면 실사수량을 0으로 적어 주세요."));
+                    if (!warehouse[0].Open)
+                        throw new InvalidOperationException($"「{warehouse[0].Name}」은(는) 지워진 창고라 재고를 늘릴 수 없습니다. 창고를 다시 골라 주세요.");
+                }
 
                 // 2. 차이 계산
                 diff = req.ActualQty - currentQty;
