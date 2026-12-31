@@ -4,6 +4,7 @@ using HitPan.Application.Common;
 using HitPan.Application.DTOs.Sales;
 using HitPan.Application.Interfaces;
 using HitPan.Contracts;
+using MySqlConnector;
 
 namespace HitPan.Application.Services;
 
@@ -84,7 +85,10 @@ public class QuotationService : IQuotationService
     }
 
     /// <inheritdoc />
-    public async Task<QuotationDetailDto?> GetAsync(string tenantId, string quoteId, CancellationToken ct = default)
+    public Task<QuotationDetailDto?> GetAsync(string tenantId, string quoteId, CancellationToken ct = default)
+        => ReadAsync(tenantId, quoteId, null, ct);
+
+    private async Task<QuotationDetailDto?> ReadAsync(string tenantId, string quoteId, IDbTransaction? tx, CancellationToken ct)
     {
         const string headerSql = """
                                  SELECT
@@ -115,7 +119,7 @@ public class QuotationService : IQuotationService
                                  """;
 
         var detail = await _db.QueryFirstOrDefaultAsync<QuotationDetailDto>(
-            new CommandDefinition(headerSql, new { TenantId = tenantId, QuoteId = quoteId }, cancellationToken: ct));
+            new CommandDefinition(headerSql, new { TenantId = tenantId, QuoteId = quoteId }, transaction: tx, cancellationToken: ct));
         if (detail is null)
         {
             return null;
@@ -143,7 +147,7 @@ public class QuotationService : IQuotationService
                                """;
 
         detail.Items = (await _db.QueryAsync<QuotationItemDto>(
-            new CommandDefinition(itemSql, new { TenantId = tenantId, QuoteId = quoteId }, cancellationToken: ct))).ToList();
+            new CommandDefinition(itemSql, new { TenantId = tenantId, QuoteId = quoteId }, transaction: tx, cancellationToken: ct))).ToList();
         return detail;
     }
 
@@ -181,6 +185,8 @@ public class QuotationService : IQuotationService
                                        )
                                        """;
 
+        // 머리와 줄은 함께 저장되거나 함께 안 된다. 따로 두면 도중에 끊겼을 때 합계는 온전하고 줄이 모자란 견적이 남는다.
+        using var tx = await BeginAsync(ct);
         await _db.ExecuteAsync(new CommandDefinition(
             insertHeaderSql,
             new
@@ -200,9 +206,10 @@ public class QuotationService : IQuotationService
                 // 표면화만 안 됐다). 사장님 결재 — created_by 는 user_id 체계로 통일한다.
                 CreatedBy = _currentTenant.UserId
             },
-            cancellationToken: ct));
+            transaction: tx, cancellationToken: ct));
 
-        await InsertItemsAsync(quoteId, request.Items, ct);
+        await InsertItemsAsync(quoteId, request.Items, tx, ct);
+        tx.Commit();
         return quoteId;
     }
 
@@ -250,6 +257,8 @@ public class QuotationService : IQuotationService
                                          AND (status <> 'converted' OR partner_id = @PartnerId)
                                        """;
 
+        // 머리를 먼저 고쳐 견적을 쥔다. 줄을 다 바꿀 때까지 전환이 기다리므로 새 합계와 옛 줄이 섞인 수주가 안 생긴다.
+        using var tx = await BeginAsync(ct);
         var saved = await _db.ExecuteAsync(new CommandDefinition(
             updateHeaderSql,
             new
@@ -267,10 +276,11 @@ public class QuotationService : IQuotationService
                 // 20260825작5: created_by 와 같은 체계(user_id)로 맞춘다.
                 UpdatedBy = _currentTenant.UserId
             },
-            cancellationToken: ct));
+            transaction: tx, cancellationToken: ct));
         if (saved == 0)
         {
             // 그 사이 지워졌거나 수주로 넘어갔다. 줄을 지우기 전에 멈춘다.
+            tx.Rollback();   // 거래를 연 채로는 아래를 읽지 못한다.
             await EnsureExistsAsync(tenantId, quoteId, ct);
             throw new InvalidOperationException(partnerLocked);
         }
@@ -279,9 +289,10 @@ public class QuotationService : IQuotationService
                                       DELETE FROM quotation_items
                                       WHERE quote_id = @QuoteId
                                       """;
-        await _db.ExecuteAsync(new CommandDefinition(deleteItemsSql, new { QuoteId = quoteId }, cancellationToken: ct));
+        await _db.ExecuteAsync(new CommandDefinition(deleteItemsSql, new { QuoteId = quoteId }, transaction: tx, cancellationToken: ct));
 
-        await InsertItemsAsync(quoteId, request.Items, ct);
+        await InsertItemsAsync(quoteId, request.Items, tx, ct);
+        tx.Commit();
     }
 
     /// <inheritdoc />
@@ -291,13 +302,7 @@ public class QuotationService : IQuotationService
     public async Task DeleteAsync(string tenantId, string quoteId, CancellationToken ct = default)
     {
         // 전환된 문서 삭제 차단
-        var status = await _db.QueryFirstOrDefaultAsync<string>(new CommandDefinition(
-            "SELECT status FROM quotations WHERE tenant_id=@TenantId AND quote_id=@QuoteId AND is_deleted=0",
-            new { TenantId = tenantId, QuoteId = quoteId }, cancellationToken: ct));
-        if (status == "converted")
-        {
-            throw new InvalidOperationException("수주로 전환된 견적서는 삭제할 수 없습니다.");
-        }
+        await EnsureNotConvertedAsync();
 
         const string sql = """
                            UPDATE quotations
@@ -307,13 +312,26 @@ public class QuotationService : IQuotationService
                            WHERE tenant_id = @TenantId
                              AND quote_id = @QuoteId
                              AND is_deleted = 0
+                             AND status <> 'converted'
                            """;
 
         var affected = await _db.ExecuteAsync(
             new CommandDefinition(sql, new { TenantId = tenantId, QuoteId = quoteId }, cancellationToken: ct));
         if (affected == 0)
         {
+            await EnsureNotConvertedAsync();   // 위에서 본 뒤에 수주로 넘어갔을 수 있다
             throw new InvalidOperationException("삭제할 견적서를 찾을 수 없습니다.");
+        }
+
+        async Task EnsureNotConvertedAsync()
+        {
+            var status = await _db.QueryFirstOrDefaultAsync<string>(new CommandDefinition(
+                "SELECT status FROM quotations WHERE tenant_id=@TenantId AND quote_id=@QuoteId AND is_deleted=0",
+                new { TenantId = tenantId, QuoteId = quoteId }, cancellationToken: ct));
+            if (status == "converted")
+            {
+                throw new InvalidOperationException("수주로 전환된 견적서는 삭제할 수 없습니다.");
+            }
         }
     }
 
@@ -323,7 +341,14 @@ public class QuotationService : IQuotationService
     /// </summary>
     public async Task<string> ConvertToSalesOrderAsync(string tenantId, string quoteId, CancellationToken ct = default)
     {
-        var quote = await GetAsync(tenantId, quoteId, ct)
+        // 견적을 먼저 쥔다. 이 앞에 다른 읽기를 두면 늦은 쪽이 넘기기 전의 상태를 읽어 수주가 두 장이 된다.
+        using var tx = await BeginAsync(ct);
+        _ = await _db.ExecuteScalarAsync<string?>(new CommandDefinition(
+                "SELECT quote_id FROM quotations WHERE tenant_id = @TenantId AND quote_id = @QuoteId AND is_deleted = 0 FOR UPDATE",
+                new { TenantId = tenantId, QuoteId = quoteId }, transaction: tx, cancellationToken: ct))
+            ?? throw new InvalidOperationException("견적서를 찾을 수 없습니다.");
+
+        var quote = await ReadAsync(tenantId, quoteId, tx, ct)
                     ?? throw new InvalidOperationException("견적서를 찾을 수 없습니다.");
 
         // 이미 전환된 견적서는 중복 전환 차단 (사장님: "사슬동작중 중복생성 절대금지")
@@ -334,7 +359,7 @@ public class QuotationService : IQuotationService
             //   작8 교훈: 막는 것 ≠ 알려주는 것. 막으면서 "어느 수주로 갔는지" 를 줘야 한다.
             var convertedNo = await _db.QueryFirstOrDefaultAsync<string?>(new CommandDefinition(
                 "SELECT order_no FROM sales_orders WHERE order_id=@Oid AND tenant_id=@Tid",
-                new { Oid = quote.ConvertedOrderId, Tid = tenantId }, cancellationToken: ct));
+                new { Oid = quote.ConvertedOrderId, Tid = tenantId }, transaction: tx, cancellationToken: ct));
 
             // 못 찾으면(구 데이터라 번호가 그대로 들어있는 경우) 있는 값을 보여준다 — 빈 손으로 돌려보내지 않는다.
             throw new InvalidOperationException(
@@ -344,8 +369,8 @@ public class QuotationService : IQuotationService
         // 🔴 W-G1-51 후1 K3 (가) — 견적 → 수주 전환. 고치기 전 들어간 원본 견적 줄이 남아 있을 수 있어
         //   원본 줄 id 로 한 번 본다. 번호 따기 · 수주 머리 INSERT 전(거절되면 수주 0 · 견적 상태 그대로).
         await ItemTenantGuard.EnsureItemsNotDeletedAsync(
-            _db, tenantId, quote.Items.Select(x => x.ItemId), null, ct);
-        await PartnerTenantGuard.EnsurePartnersNotDeletedAsync(_db, tenantId, [quote.PartnerId], null, ct);   // 20261231
+            _db, tenantId, quote.Items.Select(x => x.ItemId), tx, ct);
+        await PartnerTenantGuard.EnsurePartnersNotDeletedAsync(_db, tenantId, [quote.PartnerId], tx, ct);   // 20261231
 
         // 수주 문서번호 채번 — WO-11 한글 prefix
         // 🔴 20260827작9 W2 — COUNT+1 → MAX+1 (위 GenerateQuoteNoAsync 와 같은 이유).
@@ -355,32 +380,39 @@ public class QuotationService : IQuotationService
         var today = BusinessDate.Today;
         var prefix = $"수-{today:yyyyMMdd}-";
         var orderNo = await DocumentNumberHelper.NextNumberAsync(
-            _db, tenantId, "sales_orders", "order_no", prefix, ct);
+            _db, tenantId, "sales_orders", "order_no", prefix, ct, tx);
         var orderId = Guid.NewGuid().ToString();
 
         // 수주 헤더 생성
-        await _db.ExecuteAsync(new CommandDefinition(
-            """
-            INSERT INTO sales_orders (order_id, tenant_id, order_no, partner_id, employee_id,
-              order_date, delivery_date, status, total_amount, vat_amount, memo,
-              quotation_id, created_at, updated_at)
-            VALUES (@Id, @TenantId, @OrderNo, @PartnerId, NULL,
-              @OrderDate, NULL, 'draft', @TotalAmount, @VatAmount, @Memo,
-              @QuotationId, NOW(6), NOW(6))
-            """,
-            new
-            {
-                Id = orderId, TenantId = tenantId, OrderNo = orderNo,
-                PartnerId = quote.PartnerId, OrderDate = today,
-                TotalAmount = quote.TotalAmount, VatAmount = quote.VatAmount,
+        try
+        {
+            await _db.ExecuteAsync(new CommandDefinition(
+                """
+                INSERT INTO sales_orders (order_id, tenant_id, order_no, partner_id, employee_id,
+                  order_date, delivery_date, status, total_amount, vat_amount, memo,
+                  quotation_id, created_at, updated_at)
+                VALUES (@Id, @TenantId, @OrderNo, @PartnerId, NULL,
+                  @OrderDate, NULL, 'draft', @TotalAmount, @VatAmount, @Memo,
+                  @QuotationId, NOW(6), NOW(6))
+                """,
+                new
+                {
+                    Id = orderId, TenantId = tenantId, OrderNo = orderNo,
+                    PartnerId = quote.PartnerId, OrderDate = today,
+                    TotalAmount = quote.TotalAmount, VatAmount = quote.VatAmount,
 
-                // 🔴 20260827작10 W2 — memo 는 사람이 읽는 흔적으로 그대로 두고,
-                //   기계가 되짚는 축은 quotation_id 컬럼으로 따로 둔다(DB-114).
-                //   종전엔 이 memo 가 유일한 연결이었는데, 수주서를 수정하면 화면 값으로
-                //   덮어써져 **연결이 조용히 소멸**했다.
-                Memo = $"견적서 전환: {quote.QuoteNo}",
-                QuotationId = quoteId
-            }, cancellationToken: ct));
+                    // 🔴 20260827작10 W2 — memo 는 사람이 읽는 흔적으로 그대로 두고,
+                    //   기계가 되짚는 축은 quotation_id 컬럼으로 따로 둔다(DB-114).
+                    //   종전엔 이 memo 가 유일한 연결이었는데, 수주서를 수정하면 화면 값으로
+                    //   덮어써져 **연결이 조용히 소멸**했다.
+                    Memo = $"견적서 전환: {quote.QuoteNo}",
+                    QuotationId = quoteId
+                }, transaction: tx, cancellationToken: ct));
+        }
+        catch (MySqlException ex) when (ex.ErrorCode == MySqlErrorCode.DuplicateKeyEntry)
+        {
+            throw new InvalidOperationException("같은 순간에 다른 전표가 저장됐습니다. 다시 눌러 주세요.", ex);
+        }
 
         // 수주 품목 생성
         foreach (var item in quote.Items)
@@ -397,7 +429,7 @@ public class QuotationService : IQuotationService
                     OrderId = orderId, TenantId = tenantId,
                     ItemId = item.ItemId, Qty = item.Qty,
                     UnitPrice = LineTax.UnitOf(item.Amount, item.Qty, item.UnitPrice), Amount = item.Amount, VatAmount = item.VatAmount
-                }, cancellationToken: ct));
+                }, transaction: tx, cancellationToken: ct));
         }
 
         // 견적서 상태 업데이트
@@ -410,9 +442,22 @@ public class QuotationService : IQuotationService
             //   varchar(36) 이라 문자열이 그냥 들어가 에러가 안 났고, 이 값으로 JOIN 하는 코드도 없어
             //   아무도 못 봤다. 이제 id 를 넣는다 — 기존 행은 DB-114 가 되짚어 치환한다.
             new { TenantId = tenantId, QuoteId = quoteId, OrderId = orderId },
-            cancellationToken: ct));
+            transaction: tx, cancellationToken: ct));
 
+        tx.Commit();
         return orderNo;
+    }
+
+    /// <summary>거래를 연다. 끝에서 확정하지 않고 나가면 되돌아간다.</summary>
+    private async Task<IDbTransaction> BeginAsync(CancellationToken ct)
+    {
+        if (_db.State != ConnectionState.Open)
+        {
+            if (_db is System.Data.Common.DbConnection dbConn) await dbConn.OpenAsync(ct);
+            else _db.Open();
+        }
+
+        return _db.BeginTransaction();
     }
 
     /// <summary>견적 줄의 공급가를 원 단위로, 세금을 다른 전표와 같은 규칙으로 바로잡는다(20261230 D9 2번). 수주로 전환할 때는 이 값을 그대로 옮긴다.</summary>
@@ -485,8 +530,9 @@ public class QuotationService : IQuotationService
     /// </summary>
     /// <param name="quoteId">견적서 식별자다.</param>
     /// <param name="items">품목 목록이다.</param>
+    /// <param name="tx">머리와 함께 확정할 거래다.</param>
     /// <param name="ct">취소 토큰이다.</param>
-    private async Task InsertItemsAsync(string quoteId, List<QuotationItemDto> items, CancellationToken ct)
+    private async Task InsertItemsAsync(string quoteId, List<QuotationItemDto> items, IDbTransaction tx, CancellationToken ct)
     {
         const string insertItemSql = """
                                      INSERT INTO quotation_items
@@ -523,7 +569,7 @@ public class QuotationService : IQuotationService
                     item.Memo,
                     SortOrder = sortOrder
                 },
-                cancellationToken: ct));
+                transaction: tx, cancellationToken: ct));
         }
     }
 

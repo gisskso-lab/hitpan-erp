@@ -57,6 +57,9 @@ public partial class SalesOrderPage : ComponentBase
     // 신규 문서 여부다.
     private bool _isNew = true;
 
+    // 저장의 답을 기다리는 중이다.
+    private bool _isSaving;
+
     [Inject] private SettingsService SettingsSvc { get; set; } = default!;
 
     /// <summary>
@@ -117,7 +120,8 @@ public partial class SalesOrderPage : ComponentBase
     /// <param name="value">사용자가 선택한 주문일</param>
     private async Task OnOrderDateChangedAsync(DateTime? value)
     {
-        if (_draft is null)
+        // 날짜 칸은 전표를 열어 값이 바뀌기만 해도 이 함수를 부른다. 같은 값이면 사람이 고친 것이 아니다.
+        if (_draft is null || value == _draft.SalesDate)
         {
             return;
         }
@@ -245,13 +249,14 @@ public partial class SalesOrderPage : ComponentBase
     /// </summary>
     private async Task SaveAsync()
     {
-        if (_draft is null)
+        if (_draft is null || _isSaving)
         {
             return;
         }
 
         _draft.DocumentType = "수주";
 
+        _isSaving = true;   // 답이 오기 전에 다시 누르면 같은 수주서가 두 장 된다
         try
         {
             if (_isNew)
@@ -293,6 +298,10 @@ public partial class SalesOrderPage : ComponentBase
             Logger.LogWarning(ex, "수주서 저장 중 오류");
             Snackbar.Add(_isNew ? ApiErrorText.NewSaveUnknownText : ApiErrorText.SaveConnectionText, Severity.Error);
             return;
+        }
+        finally
+        {
+            _isSaving = false;
         }
 
         _hasUnsavedChanges = false;
@@ -405,6 +414,12 @@ public partial class SalesOrderPage : ComponentBase
         if (_draft is null || string.IsNullOrWhiteSpace(_draft.Id) || _isNew)
         {
             Snackbar.Add("저장된 수주서를 먼저 선택해주세요.", Severity.Warning);
+            return;
+        }
+
+        if (_hasUnsavedChanges)
+        {
+            Snackbar.Add(ApiErrorText.UnsavedBeforeConvertText, Severity.Warning);
             return;
         }
 

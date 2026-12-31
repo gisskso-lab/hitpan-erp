@@ -96,8 +96,15 @@ public class QuotationController : ControllerBase
             return Forbid();
         }
 
-        var id = await _quotationService.CreateAsync(tenantId, request, ct);
-        return Created($"/api/quotations/{id}", new { id });
+        try
+        {
+            var id = await _quotationService.CreateAsync(tenantId, request, ct);
+            return Created($"/api/quotations/{id}", new { id });
+        }
+        catch (Exception ex) when (BusyDocument.IsDeadlock(ex))
+        {
+            return BadRequest(new { message = BusyDocument.Message });
+        }
     }
 
     /// <summary>
@@ -117,8 +124,15 @@ public class QuotationController : ControllerBase
             return Forbid();
         }
 
-        await _quotationService.UpdateAsync(tenantId, id, request, ct);
-        return Ok();
+        try
+        {
+            await _quotationService.UpdateAsync(tenantId, id, request, ct);
+            return Ok();
+        }
+        catch (Exception ex) when (BusyDocument.IsDeadlock(ex))
+        {
+            return BadRequest(new { message = BusyDocument.Message });
+        }
     }
 
     /// <summary>
@@ -137,8 +151,15 @@ public class QuotationController : ControllerBase
             return Forbid();
         }
 
-        await _quotationService.DeleteAsync(tenantId, id, ct);
-        return Ok();
+        try
+        {
+            await _quotationService.DeleteAsync(tenantId, id, ct);
+            return Ok();
+        }
+        catch (Exception ex) when (BusyDocument.IsDeadlock(ex))
+        {
+            return BadRequest(new { message = BusyDocument.Message });
+        }
     }
 
     /// <summary>
@@ -157,7 +178,14 @@ public class QuotationController : ControllerBase
             return Forbid();
         }
 
-        var convertedOrderId = await _quotationService.ConvertToSalesOrderAsync(tenantId, id, ct);
-        return Ok(new { id, convertedOrderId, status = "converted" });
+        try
+        {
+            var convertedOrderId = await _quotationService.ConvertToSalesOrderAsync(tenantId, id, ct);
+            return Ok(new { id, convertedOrderId, status = "converted" });
+        }
+        catch (Exception ex) when (BusyDocument.IsDeadlock(ex))
+        {
+            return BadRequest(new { message = BusyDocument.Message });
+        }
     }
 }

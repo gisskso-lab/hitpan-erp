@@ -47,6 +47,9 @@ public partial class PurchaseOrderPage : ComponentBase
     // 신규 문서 여부다.
     private bool _isNew = true;
 
+    // 저장의 답을 기다리는 중이다.
+    private bool _isSaving;
+
     /// <summary>
     /// 초기 진입 시 신규 발주 초안을 구성한다.
     /// </summary>
@@ -127,7 +130,8 @@ public partial class PurchaseOrderPage : ComponentBase
     /// <returns>UI 갱신</returns>
     private async Task OnOrderDateChangedAsync(DateTime? value)
     {
-        if (_draft is null)
+        // 날짜 칸은 전표를 열어 값이 바뀌기만 해도 이 함수를 부른다. 같은 값이면 사람이 고친 것이 아니다.
+        if (_draft is null || value == _draft.SalesDate)
         {
             return;
         }
@@ -145,6 +149,12 @@ public partial class PurchaseOrderPage : ComponentBase
     /// <returns>UI 갱신</returns>
     private async Task OnDeliveryDueDateChangedAsync(DateTime? value)
     {
+        // 날짜 칸은 전표를 열어 값이 바뀌기만 해도 이 함수를 부른다. 같은 값이면 사람이 고친 것이 아니다.
+        if (value == _deliveryDueDate)
+        {
+            return;
+        }
+
         // null 이면 당일로 두어 DatePicker 가 비지 않게 한다.
         _deliveryDueDate = value ?? DateTime.Today;
         MarkDirty();
@@ -262,7 +272,7 @@ public partial class PurchaseOrderPage : ComponentBase
     /// <returns>HTTP 또는 스텁 처리</returns>
     private async Task SaveAsync()
     {
-        if (_draft is null)
+        if (_draft is null || _isSaving)
         {
             return;
         }
@@ -303,6 +313,7 @@ public partial class PurchaseOrderPage : ComponentBase
             }).ToList()
         };
 
+        _isSaving = true;   // 답이 오기 전에 다시 누르면 같은 발주서가 두 장 된다
         try
         {
             // 20261229 결함 30 — 불러온 전표는 고쳐 저장(PUT)한다. 늘 새로 저장하면 같은 전표가 두 장이 된다.
@@ -351,6 +362,10 @@ public partial class PurchaseOrderPage : ComponentBase
             // 네트워크·직렬화 오류도 동일 — 저장 실패를 위장하지 않는다. dirty 유지로 입력 보존.
             LinkLog.LogWarning(ex, "발주서 저장의 답을 받지 못했습니다");
             Snackbar.Add(_isNew ? ApiErrorText.NewSaveUnknownText : ApiErrorText.SaveConnectionText, Severity.Error);
+        }
+        finally
+        {
+            _isSaving = false;
         }
     }
 
@@ -472,6 +487,12 @@ public partial class PurchaseOrderPage : ComponentBase
         if (_status == "Closed")
         {
             Snackbar.Add("이미 입고 완료된 발주서입니다. 매입전환이 불가합니다.", Severity.Warning);
+            return;
+        }
+
+        if (_hasUnsavedChanges)
+        {
+            Snackbar.Add(ApiErrorText.UnsavedBeforeConvertText, Severity.Warning);
             return;
         }
 
