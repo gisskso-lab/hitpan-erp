@@ -1413,6 +1413,8 @@ public class PurchaseService : IPurchaseService
         await ItemTenantGuard.EnsureItemsBelongToTenantAsync(
             _db, tenantId, request.Items.Select(x => x.ItemId), null, ct);
 
+        await WarehouseTenantGuard.EnsureBelongsAsync(_db, null, tenantId, request.Items.Select(x => x.WarehouseId), ct);   // 20261231 — 지운 창고는 된다
+
         // 🔴🔴 20260827작7 W2-1 (사장님 지시 "당장 봉합") — **중복 발행 차단 + 상태 가드.**
         //
         //   [무엇을 겪고서] 전환 경로(ConvertReceiptToReturnAsync)에는 `FOR UPDATE` 중복가드와
@@ -1522,7 +1524,7 @@ public class PurchaseService : IPurchaseService
                         ReturnId = returnId, Tid = tenantId,
                         ItemId = it.ItemId, Qty = it.Qty,
                         Price = it.UnitPrice, Supply = it.SupplyAmount,
-                        Vat = it.VatAmount, Wh = it.WarehouseId
+                        Vat = it.VatAmount, Wh = string.IsNullOrWhiteSpace(it.WarehouseId) ? null : it.WarehouseId
                     }, transaction: tx, cancellationToken: ct));
             }
 
@@ -1572,6 +1574,7 @@ public class PurchaseService : IPurchaseService
         //   20261229 결함 37 부터 머리 UPDATE → 줄 DELETE → INSERT 는 한 거래다.
         await ItemTenantGuard.EnsureItemsBelongToTenantAsync(
             _db, tenantId, request.Items.Select(x => x.ItemId), null, ct);
+        await WarehouseTenantGuard.EnsureBelongsAsync(_db, null, tenantId, request.Items.Select(x => x.WarehouseId), ct);   // 20261231
 
         var returnDate = request.ReturnDate == default ? BusinessDate.Today : request.ReturnDate.Date;   // 20260825작18 W4
         await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tenantId, (DateTime)current.return_date, ct);   // 결함 60 — 옛 날짜
@@ -1632,7 +1635,7 @@ public class PurchaseService : IPurchaseService
                         ReturnId = returnId, Tid = tenantId,
                         ItemId = it.ItemId, Qty = it.Qty,
                         Price = it.UnitPrice, Supply = it.SupplyAmount,
-                        Vat = it.VatAmount, Wh = it.WarehouseId
+                        Vat = it.VatAmount, Wh = string.IsNullOrWhiteSpace(it.WarehouseId) ? null : it.WarehouseId
                     }, transaction: tx, cancellationToken: ct));
             }
 
@@ -1790,6 +1793,8 @@ public class PurchaseService : IPurchaseService
             var items = (await conn.QueryAsync<dynamic>(new CommandDefinition(
                 "SELECT item_id, qty, unit_price, supply_amount, warehouse_id FROM purchase_return_items WHERE return_id=@Id AND tenant_id=@Tid",
                 new { Id = returnId, Tid = tenantId }, transaction: dbTx, cancellationToken: ct))).ToList();
+            // 20261231 — 재고를 쓰기 앞에서 줄의 창고를 본다. 음수 재고를 허용한 회사는 아래 재고 확인이 없다.
+            await WarehouseTenantGuard.EnsureBelongsAsync(conn, dbTx, tenantId, items.Select(x => (string?)x.warehouse_id), ct);
             var rd = (DateTime)header.return_date;
             var partnerId = (string)header.partner_id;
             returnNo = (string)header.return_no;
@@ -1840,7 +1845,7 @@ public class PurchaseService : IPurchaseService
             // 늘 같은 차례(품목 · 창고)로 잠가 두 사람이 서로를 기다리지 않게 한다.
             var returnGroups = items
                 .GroupBy(it => (ItemId: (string)it.item_id,
-                    Wh: string.IsNullOrEmpty((string?)it.warehouse_id) ? returnDefaultWh : (string)it.warehouse_id))
+                    Wh: string.IsNullOrWhiteSpace((string?)it.warehouse_id) ? returnDefaultWh : (string)it.warehouse_id))
                 .Select(g => new
                 {
                     g.Key.ItemId,

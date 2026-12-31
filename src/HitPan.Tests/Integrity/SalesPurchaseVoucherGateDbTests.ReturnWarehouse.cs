@@ -39,14 +39,13 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         Assert.Equal(before, await w.ReturnLinesAsync());
     }
 
+    // 판매반품 줄은 표의 외래키 때문에 없는 창고 번호로는 저장될 수 없어, 그 초안의 확정은 매입반품만 본다.
     [Theory(DisplayName = "반품 줄의 창고 확인 — 확정: 이미 저장된 초안도 거절하고 초안 · 재고 · 원장 · 분개 · 잔액 그대로. 음수 재고를 허용한 회사도 같음")]
     [InlineData(true, OtherWh, false)]
     [InlineData(true, OtherWh, true)]
     [InlineData(true, MissingWh, true)]
     [InlineData(true, PaddedWh, true)]
     [InlineData(false, OtherWh, false)]
-    [InlineData(false, MissingWh, false)]
-    [InlineData(false, PaddedWh, false)]
     public async Task ReturnConfirm_WarehouseCheck_Refused(bool purchase, string kind, bool allowNegative)
     {
         await using var w = await World.OpenAsync(_fx, nameof(ReturnConfirm_WarehouseCheck_Refused));
@@ -124,6 +123,21 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
 
         await w.AssertStockAsync(item, main: purchase ? 7m : 13m, second: 10m);
         Assert.Equal(w.Main, await w.Db.ExecuteScalarAsync<string>("SELECT GROUP_CONCAT(warehouse_id) FROM stock_ledger WHERE source_id = @Id", new { Id = id }));
+    }
+
+    [Fact(DisplayName = "창고 칸에 빈칸만 적힌 매입반품 초안의 확정 — 기본 창고 재고가 바뀜")]
+    public async Task ReturnConfirm_BlankWarehouseDraft_GoesToDefault()
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(ReturnConfirm_BlankWarehouseDraft_GoesToDefault));
+        if (w is null) return;
+        var item = await w.TwoWarehouseItemAsync(10m, 10m);
+        await w.AllowNegativeStockAsync();
+        var id = await w.SaveReturnAsync(purchase: true, null, (item, 3m, w.Second, false));
+        await w.MoveReturnLinesAsync(purchase: true, id, w.Second, "  ");
+
+        await w.ConfirmReturnAsync(purchase: true, id);
+
+        await w.AssertStockAsync(item, main: 7m, second: 10m);
     }
 
     [Theory(DisplayName = "매입에서 전환한 반품 — 창고가 지워졌어도 고쳐 저장 · 확정이 됨")]

@@ -2658,6 +2658,8 @@ public class SalesService : ISalesService
         await ItemTenantGuard.EnsureItemsBelongToTenantAsync(
             _db, tenantId, request.Items.Select(x => x.ItemId), null, ct);
 
+        await WarehouseTenantGuard.EnsureBelongsAsync(_db, null, tenantId, request.Items.Select(x => x.WarehouseId), ct);   // 20261231 — 지운 창고는 된다
+
         // 🔴 20260828작14 W5 — 잔량 기준 (사장님 결재 4·6).
         //
         //   종전(20260827작9 W5)은 "같은 명세서에 살아있는 반품이 하나라도 있으면 차단" 이었다.
@@ -2739,7 +2741,7 @@ public class SalesService : ISalesService
                         ReturnId = returnId, Tid = tenantId, DeliveryItemId = it.DeliveryItemId,
                         ItemId = it.ItemId, Qty = it.Qty, Price = it.UnitPrice,
                         OrigPrice = it.OriginalUnitPrice ?? it.UnitPrice,
-                        Supply = it.SupplyAmount, Vat = it.VatAmount, Wh = it.WarehouseId,
+                        Supply = it.SupplyAmount, Vat = it.VatAmount, Wh = string.IsNullOrWhiteSpace(it.WarehouseId) ? null : it.WarehouseId,
                         // 20260825작6: 파손 로스 여부 — 확정 시 재고 반영을 가른다.
                         IsLoss = it.IsLoss
                     }, transaction: tx, cancellationToken: ct));
@@ -2781,6 +2783,7 @@ public class SalesService : ISalesService
         //   20261229 결함 39 부터 머리 UPDATE → 줄 DELETE → INSERT 는 한 거래다.
         await ItemTenantGuard.EnsureItemsBelongToTenantAsync(
             _db, tenantId, request.Items.Select(x => x.ItemId), null, ct);
+        await WarehouseTenantGuard.EnsureBelongsAsync(_db, null, tenantId, request.Items.Select(x => x.WarehouseId), ct);   // 20261231
 
         var returnDate = request.ReturnDate == default ? BusinessDate.Today : request.ReturnDate.Date;
         await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tenantId, (DateTime)current.return_date, ct);   // 결함 60 — 옛 날짜
@@ -2843,7 +2846,7 @@ public class SalesService : ISalesService
                         ReturnId = returnId, Tid = tenantId, DeliveryItemId = it.DeliveryItemId,
                         ItemId = it.ItemId, Qty = it.Qty, Price = it.UnitPrice,
                         OrigPrice = it.OriginalUnitPrice ?? it.UnitPrice,
-                        Supply = it.SupplyAmount, Vat = it.VatAmount, Wh = it.WarehouseId,
+                        Supply = it.SupplyAmount, Vat = it.VatAmount, Wh = string.IsNullOrWhiteSpace(it.WarehouseId) ? null : it.WarehouseId,
                         // 20260825작6: 파손 로스 여부 — 확정 시 재고 반영을 가른다.
                         IsLoss = it.IsLoss
                     }, transaction: tx, cancellationToken: ct));
@@ -3163,6 +3166,8 @@ public class SalesService : ISalesService
                 // 20260825작6: is_loss 를 함께 읽는다 — 파손품은 재고에 넣지 않는다.
                 $"SELECT item_id, delivery_item_id, qty, unit_price, supply_amount, warehouse_id, {lossSelect} FROM sales_return_items WHERE return_id=@Id AND tenant_id=@Tid",
                 new { Id = returnId, Tid = tenantId }, transaction: dbTx, cancellationToken: ct))).ToList();
+            // 20261231 — 재고를 쓰기 앞에서 줄의 창고를 본다. 재고에 안 적히는 파손 줄도 같이 본다.
+            await WarehouseTenantGuard.EnsureBelongsAsync(conn, dbTx, tenantId, items.Select(x => (string?)x.warehouse_id), ct);
             rd = (DateTime)header.return_date;
             var partnerId = (string)header.partner_id;
             returnNo = (string)header.return_no;
@@ -3200,7 +3205,7 @@ public class SalesService : ISalesService
             var returnGroups = items
                 .Where(it => !IsLossValue((object?)it.is_loss))
                 .GroupBy(it => (ItemId: (string)it.item_id,
-                    Wh: string.IsNullOrEmpty((string?)it.warehouse_id) ? returnDefaultWh : (string)it.warehouse_id))
+                    Wh: string.IsNullOrWhiteSpace((string?)it.warehouse_id) ? returnDefaultWh : (string)it.warehouse_id))
                 .Select(g => new
                 {
                     g.Key.ItemId,

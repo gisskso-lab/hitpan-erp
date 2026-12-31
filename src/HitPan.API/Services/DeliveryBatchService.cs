@@ -43,6 +43,7 @@ public sealed class DeliveryBatchService : IDeliveryBatchService
             await ItemTenantGuard.EnsureItemsNotDeletedAsync(
                 _db, tenantId, requests.SelectMany(r => r.Items).Select(x => x.ItemId?.Trim()), tx, ct);
             await PartnerTenantGuard.EnsurePartnersNotDeletedAsync(_db, tenantId, requests.Select(r => r.PartnerId), tx, ct);   // 20261231
+            await WarehouseTenantGuard.EnsureOpenForSaveAsync(_db, tx, tenantId, requests.SelectMany(r => r.Items).Select(x => x.WarehouseId), ct);   // 20261231
 
             var now = DateTime.Now;
             var dateToken = now.ToString("yyyyMMdd");
