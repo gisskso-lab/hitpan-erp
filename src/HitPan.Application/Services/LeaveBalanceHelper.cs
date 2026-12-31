@@ -56,7 +56,7 @@ public static class LeaveBalanceHelper
     /// <remarks>20261229 결함 21 — 몸은 모든 문서가 함께 쓰는 <see cref="ApprovalLinkHelper.CloseLinkedAsync"/> 다. 결재 이력도 거기서 남긴다.</remarks>
     public static Task CloseLinkedApprovalAsync(
         IDbConnection db, IDbTransaction tx, string tenantId, string requestId, string status, CancellationToken ct = default,
-        string? actorEmployeeId = null, string? comment = null)
+        string? actorEmployeeId = null, string? comment = null, string? actorUserId = null)
         => ApprovalLinkHelper.CloseLinkedAsync(db, tx, tenantId, "leave", requestId, status,
-            actorEmployeeId, actorName: null, comment, includeApproved: false, ct);
+            actorEmployeeId, actorName: null, comment, includeApproved: false, ct, actorUserId);
 }

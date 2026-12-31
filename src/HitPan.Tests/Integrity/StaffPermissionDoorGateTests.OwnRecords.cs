@@ -76,7 +76,7 @@ public sealed partial class StaffPermissionDoorGateTests
     {
         var svc = new Mock<IHrService>(MockBehavior.Strict);
         svc.Setup(s => s.GetAttendanceAsync(Tenant, null, null, passed, seesAll, viewer, It.IsAny<CancellationToken>())).ReturnsAsync(new List<AttendanceDto>());
-        svc.Setup(s => s.GetOvertimeAsync(Tenant, null, null, seesAll, viewer, It.IsAny<CancellationToken>())).ReturnsAsync(new List<OvertimeDto>());
+        svc.Setup(s => s.GetOvertimeAsync(Tenant, null, null, seesAll, viewer, It.IsAny<CancellationToken>(), It.IsAny<string?>())).ReturnsAsync(new List<OvertimeDto>());
         Assert.IsType<OkObjectResult>(await Hr(svc, user, claim).GetAttendance(null, null, asked, default));
         Assert.IsType<OkObjectResult>(await Hr(svc, user, claim).GetOvertime(null, null, default));
         svc.VerifyAll();

@@ -36,6 +36,29 @@ public static class ExpenseApproverGuard
         throw new InvalidOperationException(RefusedMessage);
     }
 
+    /// <summary>누른 사람이 대표인가. 사원과 이어진 사람은 사원으로, 안 이어진 계정은 계정으로 본다(20261231).</summary>
+    public static Task<bool> IsOwnerAsync(
+        IDbConnection db, IDbTransaction? tx, string tenantId, string? employeeId, string? userId, CancellationToken ct)
+        => string.IsNullOrWhiteSpace(employeeId)
+            ? IsOwnerAccountAsync(db, tx, tenantId, userId, ct)
+            : IsOwnerEmployeeAsync(db, tx, tenantId, employeeId, ct);
+
+    /// <summary>이 계정이 이 회사의 대표 계정인가. 꺼졌거나 지운 계정은 대표가 아니다. 계정 종류가 관리자인 것만으로는 대표로 보지 않는다.</summary>
+    /// <param name="userId">로그인 정보의 계정 번호. 비면 대표가 아니다.</param>
+    public static async Task<bool> IsOwnerAccountAsync(
+        IDbConnection db, IDbTransaction? tx, string tenantId, string? userId, CancellationToken ct)
+        => !string.IsNullOrWhiteSpace(userId)
+           && await db.ExecuteScalarAsync<int>(new CommandDefinition(
+               """
+               SELECT COUNT(*) FROM users
+                WHERE user_id = @UserId
+                  AND tenant_id = @TenantId
+                  AND is_parent = 1
+                  AND is_active = 1
+                  AND is_deleted = 0
+               """,
+               new { TenantId = tenantId, UserId = userId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false) == 1;
+
     /// <summary>이 사원이 대표(부모계정, <c>users.is_parent = 1</c>)인가. 죽은 계정은 대표가 아니다. 결재관리도 이 함수로 본다.</summary>
     public static async Task<bool> IsOwnerEmployeeAsync(
         IDbConnection db, IDbTransaction? tx, string tenantId, string employeeId, CancellationToken ct)

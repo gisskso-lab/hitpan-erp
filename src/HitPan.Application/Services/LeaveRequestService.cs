@@ -26,7 +26,7 @@ public sealed class LeaveRequestService : ILeaveRequestService
     // 20261225 DC-753 · DF-E-291-⑵ — 남의 반려 사유는 읽지 않는다(조회문의 CASE). 사원 번호가 없는 계정은 본인 줄이 없어 모두 빈 값.
     //   나중에 신청 사유(lr.reason)를 이 응답에 실으면 같은 기준으로 가려야 한다.
     public async Task<List<LeaveRequestListDto>> GetListAsync(string tenantId, string? employeeId,
-        bool seesAll, string? viewerEmployeeId, CancellationToken ct = default)
+        bool seesAll, string? viewerEmployeeId, CancellationToken ct = default, string? viewerUserId = null)
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
 
@@ -66,7 +66,7 @@ public sealed class LeaveRequestService : ILeaveRequestService
             cancellationToken: ct)).ConfigureAwait(false);
 
         var list = rows.ToList();
-        await ApprovalLinkHelper.MarkCanProcessAsync(_db, tenantId, viewerEmployeeId, list, ct).ConfigureAwait(false);
+        await ApprovalLinkHelper.MarkCanProcessAsync(_db, tenantId, viewerEmployeeId, list, ct, viewerUserId).ConfigureAwait(false);
         return list;
     }
 
@@ -176,7 +176,7 @@ public sealed class LeaveRequestService : ILeaveRequestService
         return requestId;
     }
 
-    public async Task<bool> ApproveAsync(string tenantId, string approverId, ApproveLeaveRequest request, CancellationToken ct = default)
+    public async Task<bool> ApproveAsync(string tenantId, string? approverId, ApproveLeaveRequest request, CancellationToken ct = default, string? actorUserId = null)
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
 
@@ -206,11 +206,11 @@ public sealed class LeaveRequestService : ILeaveRequestService
         try
         {
             // 결재 순서 — 결재가 진행 중이면 대표만 여기서 처리한다. 결재 문서를 잠그고 본 뒤에 닫는다.
-            await ApprovalLinkHelper.EnsureLineOrderAsync(_db, tx, tenantId, "leave", request.RequestId, approverId, ct).ConfigureAwait(false);
+            await ApprovalLinkHelper.EnsureLineOrderAsync(_db, tx, tenantId, "leave", request.RequestId, approverId, ct, actorUserId).ConfigureAwait(false);
 
             // 봉합 (2026-06-23, NEW-A1 양방향): 업무 화면에서 처리하면 대응 결재문서도 닫아 결재함 유령 pending 제거.
             //   20261229 결함 21 — 잠그는 차례를 「결재 문서 → 업무 문서」로 맞춰 앞으로 옮겼다. 아래가 0줄이면 함께 되돌아간다.
-            await LeaveBalanceHelper.CloseLinkedApprovalAsync(_db, tx, tenantId, request.RequestId, "approved", ct, approverId).ConfigureAwait(false);
+            await LeaveBalanceHelper.CloseLinkedApprovalAsync(_db, tx, tenantId, request.RequestId, "approved", ct, approverId, actorUserId: actorUserId).ConfigureAwait(false);
 
             var affected = await _db.ExecuteAsync(new CommandDefinition(
                 sql,
@@ -236,7 +236,7 @@ public sealed class LeaveRequestService : ILeaveRequestService
         }
     }
 
-    public async Task<bool> RejectAsync(string tenantId, string approverId, ApproveLeaveRequest request, CancellationToken ct = default)
+    public async Task<bool> RejectAsync(string tenantId, string? approverId, ApproveLeaveRequest request, CancellationToken ct = default, string? actorUserId = null)
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
 
@@ -260,11 +260,11 @@ public sealed class LeaveRequestService : ILeaveRequestService
         try
         {
             // 결재 순서 — 결재가 진행 중이면 대표만 여기서 처리한다. 결재 문서를 잠그고 본 뒤에 닫는다.
-            await ApprovalLinkHelper.EnsureLineOrderAsync(_db, tx, tenantId, "leave", request.RequestId, approverId, ct).ConfigureAwait(false);
+            await ApprovalLinkHelper.EnsureLineOrderAsync(_db, tx, tenantId, "leave", request.RequestId, approverId, ct, actorUserId).ConfigureAwait(false);
 
             // 봉합 (2026-06-23, NEW-A1 양방향): 업무 화면에서 처리하면 대응 결재문서도 닫아 결재함 유령 pending 제거.
             //   20261229 결함 21 — 잠그는 차례를 「결재 문서 → 업무 문서」로 맞춰 앞으로 옮겼다. 아래가 0줄이면 함께 되돌아간다.
-            await LeaveBalanceHelper.CloseLinkedApprovalAsync(_db, tx, tenantId, request.RequestId, "rejected", ct, approverId, request.RejectReason).ConfigureAwait(false);
+            await LeaveBalanceHelper.CloseLinkedApprovalAsync(_db, tx, tenantId, request.RequestId, "rejected", ct, approverId, request.RejectReason, actorUserId).ConfigureAwait(false);
 
             var affected = await _db.ExecuteAsync(new CommandDefinition(
                 sql,

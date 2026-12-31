@@ -99,7 +99,7 @@ public sealed class AbsenceService : IAbsenceService
         """;
 
     public async Task<List<AbsenceDto>> GetListAsync(string tenantId, string? employeeId, string? status,
-        DateTime? from, DateTime? to, CancellationToken ct = default, string? viewerEmployeeId = null)
+        DateTime? from, DateTime? to, CancellationToken ct = default, string? viewerEmployeeId = null, string? viewerUserId = null)
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
 
@@ -125,7 +125,7 @@ public sealed class AbsenceService : IAbsenceService
             cancellationToken: ct)).ConfigureAwait(false);
 
         var list = rows.ToList();
-        await ApprovalLinkHelper.MarkCanProcessAsync(_db, tenantId, viewerEmployeeId, list, ct).ConfigureAwait(false);
+        await ApprovalLinkHelper.MarkCanProcessAsync(_db, tenantId, viewerEmployeeId, list, ct, viewerUserId).ConfigureAwait(false);
         return list;
     }
 
@@ -423,8 +423,8 @@ public sealed class AbsenceService : IAbsenceService
     /// <summary>
     /// 승인. 🔴 <b>사원 상태를 함께 바꾼다</b> — 사장님: <i>"상태처리 : 재직 휴직 연차"</i>.
     /// </summary>
-    public async Task ApproveAsync(string tenantId, string actorId, string absenceId,
-        CancellationToken ct = default)
+    public async Task ApproveAsync(string tenantId, string? actorId, string absenceId,
+        CancellationToken ct = default, string? actorUserId = null)
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
 
@@ -456,11 +456,11 @@ public sealed class AbsenceService : IAbsenceService
         try
         {
             // 결재 순서 — 결재가 진행 중이면 대표만 여기서 처리한다. 결재 문서를 잠그고 본 뒤에 닫는다.
-            await ApprovalLinkHelper.EnsureLineOrderAsync(_db, tx, tenantId, DocType, absenceId, actorId, ct).ConfigureAwait(false);
+            await ApprovalLinkHelper.EnsureLineOrderAsync(_db, tx, tenantId, DocType, absenceId, actorId, ct, actorUserId).ConfigureAwait(false);
 
             // 20261229 결함 21 — 결재관리에 올라간 결재 문서를 먼저 닫는다(차례 = 결재 문서 → 휴직 → 사원).
             await ApprovalLinkHelper.CloseLinkedAsync(_db, tx, tenantId, DocType, absenceId, "approved",
-                actorId, actorName: null, comment: null, includeApproved: false, ct).ConfigureAwait(false);
+                actorId, actorName: null, comment: null, includeApproved: false, ct, actorUserId).ConfigureAwait(false);
 
             var affected = await _db.ExecuteAsync(new CommandDefinition(
                 """
@@ -489,8 +489,8 @@ public sealed class AbsenceService : IAbsenceService
         }
     }
 
-    public async Task RejectAsync(string tenantId, string actorId, string absenceId, string? reason,
-        CancellationToken ct = default)
+    public async Task RejectAsync(string tenantId, string? actorId, string absenceId, string? reason,
+        CancellationToken ct = default, string? actorUserId = null)
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
 
@@ -499,10 +499,10 @@ public sealed class AbsenceService : IAbsenceService
         try
         {
             // 결재 순서 — 승인과 같다.
-            await ApprovalLinkHelper.EnsureLineOrderAsync(_db, tx, tenantId, DocType, absenceId, actorId, ct).ConfigureAwait(false);
+            await ApprovalLinkHelper.EnsureLineOrderAsync(_db, tx, tenantId, DocType, absenceId, actorId, ct, actorUserId).ConfigureAwait(false);
 
             await ApprovalLinkHelper.CloseLinkedAsync(_db, tx, tenantId, DocType, absenceId, "rejected",
-                actorId, actorName: null, reason, includeApproved: false, ct).ConfigureAwait(false);
+                actorId, actorName: null, reason, includeApproved: false, ct, actorUserId).ConfigureAwait(false);
 
             var affected = await _db.ExecuteAsync(new CommandDefinition(
                 """
@@ -547,8 +547,8 @@ public sealed class AbsenceService : IAbsenceService
         }
     }
 
-    public async Task CancelAsync(string tenantId, string actorId, string absenceId,
-        CancellationToken ct = default)
+    public async Task CancelAsync(string tenantId, string? actorId, string absenceId,
+        CancellationToken ct = default, string? actorUserId = null)
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
 
@@ -560,7 +560,7 @@ public sealed class AbsenceService : IAbsenceService
             """,
             new { TenantId = tenantId, AbsenceId = absenceId },
             cancellationToken: ct)).ConfigureAwait(false);
-        var isOwn = string.Equals(target, actorId, StringComparison.OrdinalIgnoreCase);
+        var isOwn = actorId is not null && string.Equals(target, actorId, StringComparison.OrdinalIgnoreCase);
 
         // 20261229 결함 21 — 거둔 휴직의 결재도 함께 「취소」로 닫는다. 승인된 결재도 닫아야 다시 올릴 때 옛 승인이 남지 않는다.
         using (var tx = _db.BeginTransaction())
@@ -570,10 +570,10 @@ public sealed class AbsenceService : IAbsenceService
                 // 결재 순서 — 결재가 진행 중이면 본인이나 결재를 올린 사람이 거두는 것 말고는 승인 · 반려와 같은 검사를 거친다. 이미 승인된 휴직은 앞과 같다.
                 if (!isOwn && status != "approved"
                     && !await ApprovalLinkHelper.IsRequesterAsync(_db, tx, tenantId, DocType, absenceId, actorId, ct).ConfigureAwait(false))
-                    await ApprovalLinkHelper.EnsureLineOrderAsync(_db, tx, tenantId, DocType, absenceId, actorId, ct).ConfigureAwait(false);
+                    await ApprovalLinkHelper.EnsureLineOrderAsync(_db, tx, tenantId, DocType, absenceId, actorId, ct, actorUserId).ConfigureAwait(false);
 
                 await ApprovalLinkHelper.CloseLinkedAsync(_db, tx, tenantId, DocType, absenceId, "cancelled",
-                    actorId, actorName: null, comment: "휴직 취소", includeApproved: true, ct).ConfigureAwait(false);
+                    actorId, actorName: null, comment: "휴직 취소", includeApproved: true, ct, actorUserId).ConfigureAwait(false);
 
                 var affected = await _db.ExecuteAsync(new CommandDefinition(
                     """

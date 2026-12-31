@@ -116,12 +116,16 @@ public class HrController : ControllerBase
     {
         var tid = HttpContext.Items["TenantId"]?.ToString();
         var actor = HttpContext.Items["EmployeeId"]?.ToString();
-        if (string.IsNullOrEmpty(tid) || string.IsNullOrEmpty(actor)) return Forbid();
+        if (string.IsNullOrEmpty(tid)) return Forbid();   // 사원과 안 이어진 계정이 대표인지는 서비스가 본다(20261231)
         if (string.IsNullOrWhiteSpace(req.EmployeeId)) return BadRequest(new { message = "대상 직원을 선택해 주세요." });
 
-        var id = await _svc.CheckInProxyAsync(tid, req.EmployeeId, actor,
-            new CheckInOutRequest { Memo = req.Memo }, ct);
-        return Ok(new { id, message = "출근 처리했습니다." });
+        try
+        {
+            var id = await _svc.CheckInProxyAsync(tid, req.EmployeeId, actor,
+                new CheckInOutRequest { Memo = req.Memo }, ct, HttpContext.Items["UserId"]?.ToString());
+            return Ok(new { id, message = "출근 처리했습니다." });
+        }
+        catch (UnauthorizedAccessException) { return Forbid(); }
     }
 
     [HttpPost("attendance/proxy/check-out")]
@@ -130,11 +134,15 @@ public class HrController : ControllerBase
     {
         var tid = HttpContext.Items["TenantId"]?.ToString();
         var actor = HttpContext.Items["EmployeeId"]?.ToString();
-        if (string.IsNullOrEmpty(tid) || string.IsNullOrEmpty(actor)) return Forbid();
+        if (string.IsNullOrEmpty(tid)) return Forbid();   // 사원과 안 이어진 계정이 대표인지는 서비스가 본다(20261231)
         if (string.IsNullOrWhiteSpace(req.EmployeeId)) return BadRequest(new { message = "대상 직원을 선택해 주세요." });
 
-        await _svc.CheckOutProxyAsync(tid, req.EmployeeId, actor, ct);
-        return Ok(new { message = "퇴근 처리했습니다." });
+        try
+        {
+            await _svc.CheckOutProxyAsync(tid, req.EmployeeId, actor, ct, HttpContext.Items["UserId"]?.ToString());
+            return Ok(new { message = "퇴근 처리했습니다." });
+        }
+        catch (UnauthorizedAccessException) { return Forbid(); }
     }
 
     // ── 🆕 20260928작4 쿨타임 §6 · C-5 — 퇴근 고치기 · 고치기 이력 (추가 · #1) ──────────
@@ -188,7 +196,7 @@ public class HrController : ControllerBase
     {
         var tid = HttpContext.Items["TenantId"]?.ToString();
         if (string.IsNullOrEmpty(tid)) return Forbid();
-        try { return Ok(await closing.GetAsync(tid, month, HttpContext.Items["EmployeeId"]?.ToString(), ct)); }
+        try { return Ok(await closing.GetAsync(tid, month, HttpContext.Items["EmployeeId"]?.ToString(), ct, HttpContext.Items["UserId"]?.ToString())); }
         catch (InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }
     }
 
@@ -214,10 +222,10 @@ public class HrController : ControllerBase
         var tid = HttpContext.Items["TenantId"]?.ToString();
         var eid = HttpContext.Items["EmployeeId"]?.ToString();
         if (string.IsNullOrEmpty(tid)) return Forbid();
-        if (string.IsNullOrEmpty(eid)) return NoEmployee();
+        // 사원과 이어지지 않은 대표도 처리한다. 대표인지는 서비스가 본다(20261231).
         try
         {
-            var message = await closing.DecideAsync(tid, req, eid, HttpContext.Items["UserName"]?.ToString(), ct);
+            var message = await closing.DecideAsync(tid, req, eid, HttpContext.Items["UserName"]?.ToString(), ct, HttpContext.Items["UserId"]?.ToString());
             // 저장이 끝난 뒤 올린 사람에게 한 번 알린다. 본인이 올린 것이면 보내지 않는다(메신저가 거른다).
             try
             {
@@ -253,7 +261,7 @@ public class HrController : ControllerBase
         var tid = HttpContext.Items["TenantId"]?.ToString();
         if (string.IsNullOrEmpty(tid)) return Forbid();
         var scope = await StaffScope.ResolveAsync(HttpContext, _permission, "HR", _logger, ct);
-        var list = await _svc.GetOvertimeAsync(tid, from, to, scope.SeesAll, scope.EmployeeId, ct);
+        var list = await _svc.GetOvertimeAsync(tid, from, to, scope.SeesAll, scope.EmployeeId, ct, HttpContext.Items["UserId"]?.ToString());
 
         // 20261230 결함 66 — 권한 확인. 남의 수당 금액은 급여를 볼 수 있는 사람에게만 싣는다.
         var others = list.Where(o => o.EmployeeId != scope.EmployeeId).ToList();
@@ -292,7 +300,7 @@ public class HrController : ControllerBase
         try
         {
             var actor = HttpContext.Items["EmployeeId"]?.ToString();
-            var ok = await _svc.ApproveOvertimeAsync(id, tid, req.Action, ct, actor, HttpContext.Items["UserName"]?.ToString());
+            var ok = await _svc.ApproveOvertimeAsync(id, tid, req.Action, ct, actor, HttpContext.Items["UserName"]?.ToString(), HttpContext.Items["UserId"]?.ToString());
             if (ok) await resultNotifier.NotifyAsync(tid, "overtime", id, actor, approved: req.Action == "approved");   // 결함 22
             const string gone = "이미 처리되었거나 대상을 찾을 수 없습니다.";
             return ok ? Ok() : BadRequest(new { error = gone, message = gone });

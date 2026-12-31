@@ -57,7 +57,10 @@ public class HrService : IHrService
                        SeesAll = seesAll ? 1 : 0, Me = string.IsNullOrEmpty(viewerEmployeeId) ? null : viewerEmployeeId }, cancellationToken: ct))).ToList();
     }
 
-    public async Task<string> CheckInAsync(string tenantId, string employeeId, CheckInOutRequest req, CancellationToken ct = default)
+    public Task<string> CheckInAsync(string tenantId, string employeeId, CheckInOutRequest req, CancellationToken ct = default)
+        => CheckInAsync(tenantId, employeeId, req, null, ct);
+
+    private async Task<string> CheckInAsync(string tenantId, string employeeId, CheckInOutRequest req, IDbTransaction? tx, CancellationToken ct)
     {
         await EnsureOpenAsync(ct);
         var id = Guid.NewGuid().ToString();
@@ -68,10 +71,10 @@ public class HrService : IHrService
             VALUES (@Id, @TenantId, @EmpId, @Today, @Now, 'normal', @Memo)
             ON DUPLICATE KEY UPDATE attendance_id = attendance_id
             """,
-            new { Id = id, TenantId = tenantId, EmpId = employeeId, Today = now.Date, Now = now, Memo = req.Memo }, cancellationToken: ct));
+            new { Id = id, TenantId = tenantId, EmpId = employeeId, Today = now.Date, Now = now, Memo = req.Memo }, transaction: tx, cancellationToken: ct));
         var today = await _db.QuerySingleAsync<string>(new CommandDefinition(
             "SELECT attendance_id FROM attendance WHERE tenant_id = @TenantId AND employee_id = @EmpId AND work_date = @Today",
-            new { TenantId = tenantId, EmpId = employeeId, Today = now.Date }, cancellationToken: ct));
+            new { TenantId = tenantId, EmpId = employeeId, Today = now.Date }, transaction: tx, cancellationToken: ct));
         if (today == id) return id;
 
         // 오늘 줄이 이미 있다. 20261230 결함 70 — 지각 · 결근으로 먼저 표시한 날이면 출근 시각이 비어 있으니 그 줄을 채운다. 표시는 사람이 바꾼다.
@@ -80,18 +83,21 @@ public class HrService : IHrService
             UPDATE attendance SET check_in = @Now, memo = COALESCE(@Memo, memo)
             WHERE tenant_id = @TenantId AND attendance_id = @Id AND check_in IS NULL
             """,
-            new { Now = now, req.Memo, TenantId = tenantId, Id = today }, cancellationToken: ct));
+            new { Now = now, req.Memo, TenantId = tenantId, Id = today }, transaction: tx, cancellationToken: ct));
         if (filled == 0) throw new InvalidOperationException("오늘 이미 출근 처리되었습니다.");
         return today;
     }
 
-    public async Task CheckOutAsync(string tenantId, string employeeId, CancellationToken ct = default)
+    public Task CheckOutAsync(string tenantId, string employeeId, CancellationToken ct = default) => CheckOutAsync(tenantId, employeeId, null, ct);
+
+    /// <returns>퇴근을 적은 근태 번호</returns>
+    private async Task<string> CheckOutAsync(string tenantId, string employeeId, IDbTransaction? tx, CancellationToken ct)
     {
         await EnsureOpenAsync(ct);
         var now = DateTime.Now;
         var att = await _db.QueryFirstOrDefaultAsync<(string Id, DateTime CheckIn)>(new CommandDefinition(
             "SELECT attendance_id AS Id, check_in AS CheckIn FROM attendance WHERE tenant_id = @TenantId AND employee_id = @EmpId AND work_date = @Today AND check_out IS NULL AND check_in IS NOT NULL",
-            new { TenantId = tenantId, EmpId = employeeId, Today = now.Date }, cancellationToken: ct));
+            new { TenantId = tenantId, EmpId = employeeId, Today = now.Date }, transaction: tx, cancellationToken: ct));
         if (string.IsNullOrEmpty(att.Id)) throw new InvalidOperationException("출근 기록이 없거나 이미 퇴근 처리되었습니다.");
 
         var hours = Math.Round((now - att.CheckIn).TotalHours, 1);
@@ -109,8 +115,9 @@ public class HrService : IHrService
                  SET check_out = @Now, work_hours = @Hours,
                      check_out_source = CASE WHEN check_out_source = 'cooltime_blank' THEN NULL ELSE check_out_source END
                WHERE attendance_id = @Id AND check_out IS NULL",
-            new { Now = now, Hours = hours, Id = att.Id }, cancellationToken: ct));
+            new { Now = now, Hours = hours, Id = att.Id }, transaction: tx, cancellationToken: ct));
         if (updated == 0) throw new InvalidOperationException("출근 기록이 없거나 이미 퇴근 처리되었습니다.");
+        return att.Id;
     }
 
     /// <summary>
@@ -139,23 +146,61 @@ public class HrService : IHrService
     /// </para>
     /// </remarks>
     public async Task<string> CheckInProxyAsync(string tenantId, string targetEmployeeId,
-        string actorEmployeeId, CheckInOutRequest req, CancellationToken ct = default)
+        string? actorEmployeeId, CheckInOutRequest req, CancellationToken ct = default, string? actorUserId = null)
     {
         await EnsureOpenAsync(ct);
         await EnsureSameTenantEmployeeAsync(tenantId, targetEmployeeId, ct);
 
-        var actorNote = $"대리입력({actorEmployeeId})";
+        var actorNote = $"대리입력({await ProxyActorAsync(tenantId, actorEmployeeId, actorUserId, ct)})";
         var memo = string.IsNullOrWhiteSpace(req.Memo) ? actorNote : $"{req.Memo} / {actorNote}";
-        return await CheckInAsync(tenantId, targetEmployeeId, new CheckInOutRequest { Memo = memo }, ct);
+        using var tx = _db.BeginTransaction();
+        try
+        {
+            var id = await CheckInAsync(tenantId, targetEmployeeId, new CheckInOutRequest { Memo = memo }, tx, ct);
+            await AccountTrail.WriteAsync(_db, tx, tenantId, actorUserId, "proxy_check_in", "attendance", id, "대리 출근", ct);
+            tx.Commit();
+            return id;
+        }
+        catch
+        {
+            tx.Rollback();
+            throw;
+        }
     }
 
     /// <summary>🔴 <b>대리 퇴근</b>. 소속 검증은 <see cref="CheckInProxyAsync"/> 와 같은 이유로 필수다.</summary>
     public async Task CheckOutProxyAsync(string tenantId, string targetEmployeeId,
-        string actorEmployeeId, CancellationToken ct = default)
+        string? actorEmployeeId, CancellationToken ct = default, string? actorUserId = null)
     {
         await EnsureOpenAsync(ct);
         await EnsureSameTenantEmployeeAsync(tenantId, targetEmployeeId, ct);
-        await CheckOutAsync(tenantId, targetEmployeeId, ct);
+        await ProxyActorAsync(tenantId, actorEmployeeId, actorUserId, ct);
+        using var tx = _db.BeginTransaction();
+        try
+        {
+            var id = await CheckOutAsync(tenantId, targetEmployeeId, tx, ct);
+            await AccountTrail.WriteAsync(_db, tx, tenantId, actorUserId, "proxy_check_out", "attendance", id, "대리 퇴근", ct);
+            tx.Commit();
+        }
+        catch
+        {
+            tx.Rollback();
+            throw;
+        }
+    }
+
+    /// <summary>대신 넣은 사람을 메모에 적을 말. 사원 번호, 사원과 이어지지 않은 대표면 계정 이름(20261231).</summary>
+    /// <remarks>사원과 이어지지 않은 계정은 대표일 때만 된다. 아니면 <see cref="UnauthorizedAccessException"/>.</remarks>
+    private async Task<string> ProxyActorAsync(string tenantId, string? actorEmployeeId, string? actorUserId, CancellationToken ct)
+    {
+        if (!string.IsNullOrWhiteSpace(actorEmployeeId)) return actorEmployeeId;
+        if (!await ExpenseApproverGuard.IsOwnerAccountAsync(_db, null, tenantId, actorUserId, ct))
+            throw new UnauthorizedAccessException("사원과 이어지지 않은 계정은 대표님만 대신 넣을 수 있습니다.");
+        var name = await _db.ExecuteScalarAsync<string?>(new CommandDefinition(
+            "SELECT user_name FROM users WHERE tenant_id = @TenantId AND user_id = @UserId",
+            new { TenantId = tenantId, UserId = actorUserId }, cancellationToken: ct));
+        if (string.IsNullOrWhiteSpace(name)) return "대표";
+        return name.Length > 36 ? name[..36] : name;   // 메모 칸이 좁다. 사원 번호가 들어가던 만큼만 쓴다.
     }
 
     /// <summary>
@@ -201,7 +246,7 @@ public class HrService : IHrService
     // ═══ 초과근무 ═══
 
     public async Task<List<OvertimeDto>> GetOvertimeAsync(string tenantId, DateTime? from, DateTime? to,
-        bool seesAll, string? viewerEmployeeId, CancellationToken ct = default)
+        bool seesAll, string? viewerEmployeeId, CancellationToken ct = default, string? viewerUserId = null)
     {
         await EnsureOpenAsync(ct);
         var sql = """
@@ -223,7 +268,7 @@ public class HrService : IHrService
         var rows = (await _db.QueryAsync<OvertimeDto>(new CommandDefinition(
             sql, new { TenantId = tenantId, From = from, To = to,
                        SeesAll = seesAll ? 1 : 0, Me = string.IsNullOrEmpty(viewerEmployeeId) ? null : viewerEmployeeId }, cancellationToken: ct))).ToList();
-        await ApprovalLinkHelper.MarkCanProcessAsync(_db, tenantId, viewerEmployeeId, rows, ct);
+        await ApprovalLinkHelper.MarkCanProcessAsync(_db, tenantId, viewerEmployeeId, rows, ct, viewerUserId);
         return rows;
     }
 
@@ -286,7 +331,7 @@ public class HrService : IHrService
     /// 20261229 결함 21 — 결재관리에 올라간 결재 문서도 같은 거래에서 같은 결과로 닫는다. 차례는 결재 문서 → 초과근무다.
     /// </remarks>
     public async Task<bool> ApproveOvertimeAsync(string overtimeId, string tenantId, string action, CancellationToken ct = default,
-        string? actorEmployeeId = null, string? actorName = null)
+        string? actorEmployeeId = null, string? actorName = null, string? actorUserId = null)
     {
         await EnsureOpenAsync(ct);
         var status = action == "approved" ? "approved" : "rejected";
@@ -294,10 +339,10 @@ public class HrService : IHrService
         try
         {
             // 결재 순서 — 결재가 진행 중이면 대표만 여기서 처리한다. 결재 문서를 잠그고 본 뒤에 닫는다. 승인 · 반려 모두 같다.
-            await ApprovalLinkHelper.EnsureLineOrderAsync(_db, tx, tenantId, "overtime", overtimeId, actorEmployeeId, ct);
+            await ApprovalLinkHelper.EnsureLineOrderAsync(_db, tx, tenantId, "overtime", overtimeId, actorEmployeeId, ct, actorUserId);
 
             await ApprovalLinkHelper.CloseLinkedAsync(_db, tx, tenantId, "overtime", overtimeId, status,
-                actorEmployeeId, actorName, comment: null, includeApproved: false, ct);
+                actorEmployeeId, actorName, comment: null, includeApproved: false, ct, actorUserId);
 
             var affected = await _db.ExecuteAsync(new CommandDefinition(
                 """

@@ -28,7 +28,7 @@ public sealed class AttendanceClosingService : IAttendanceClosingService
         _notifier = notifier;
     }
 
-    public async Task<AttendanceClosingDto> GetAsync(string tenantId, string month, string? viewerEmployeeId, CancellationToken ct = default)
+    public async Task<AttendanceClosingDto> GetAsync(string tenantId, string month, string? viewerEmployeeId, CancellationToken ct = default, string? viewerUserId = null)
     {
         var first = ParseMonth(month);
         await EnsureOpenAsync(ct);
@@ -50,8 +50,8 @@ public sealed class AttendanceClosingService : IAttendanceClosingService
 
         if (dto.Status == "pending")
         {
-            if (dto.InApproval) await ApprovalLinkHelper.MarkCanProcessAsync(_db, tenantId, viewerEmployeeId, [dto], ct);
-            else dto.CanProcess = await IsOwnerAsync(null, tenantId, viewerEmployeeId, ct);
+            if (dto.InApproval) await ApprovalLinkHelper.MarkCanProcessAsync(_db, tenantId, viewerEmployeeId, [dto], ct, viewerUserId);
+            else dto.CanProcess = await ExpenseApproverGuard.IsOwnerAsync(_db, null, tenantId, viewerEmployeeId, viewerUserId, ct);
         }
         return dto;
     }
@@ -130,7 +130,8 @@ public sealed class AttendanceClosingService : IAttendanceClosingService
     }
 
     public async Task<string> DecideAsync(
-        string tenantId, DecideAttendanceClosingRequest req, string actorEmployeeId, string? actorName, CancellationToken ct = default)
+        string tenantId, DecideAttendanceClosingRequest req, string? actorEmployeeId, string? actorName, CancellationToken ct = default,
+        string? actorUserId = null)
     {
         var first = ParseMonth(req.Month);
         if (req.Action is not ("approved" or "rejected")) throw new InvalidOperationException("승인 · 반려 가운데 하나를 골라 주세요.");
@@ -139,11 +140,11 @@ public sealed class AttendanceClosingService : IAttendanceClosingService
             ?? throw new InvalidOperationException("아직 올리지 않은 달입니다.");
 
         using var tx = _db is DbConnection dbc ? await dbc.BeginTransactionAsync(ct) : _db.BeginTransaction();
-        await ApprovalLinkHelper.EnsureLineOrderAsync(_db, tx, tenantId, DocType, id, actorEmployeeId, ct);
-        if (!await IsOwnerAsync(tx, tenantId, actorEmployeeId, ct))
+        await ApprovalLinkHelper.EnsureLineOrderAsync(_db, tx, tenantId, DocType, id, actorEmployeeId, ct, actorUserId);
+        if (!await ExpenseApproverGuard.IsOwnerAsync(_db, tx, tenantId, actorEmployeeId, actorUserId, ct))
             throw new InvalidOperationException("근태 마감은 대표님만 이 화면에서 승인 · 반려할 수 있습니다.");
         await ApprovalLinkHelper.CloseLinkedAsync(_db, tx, tenantId, DocType, id, req.Action,
-            actorEmployeeId, actorName, req.Reason, includeApproved: false, ct);
+            actorEmployeeId, actorName, req.Reason, includeApproved: false, ct, actorUserId);
         if (await ApplyDecisionAsync(_db, tx, tenantId, id, req.Action, actorEmployeeId, req.Reason, ct) == 0)
             throw new InvalidOperationException("이미 처리된 근태 마감입니다.");
         tx.Commit();
@@ -230,9 +231,6 @@ public sealed class AttendanceClosingService : IAttendanceClosingService
             ? first : throw new InvalidOperationException("마감할 달을 골라 주세요.");
 
     internal static string MonthLabel(DateTime first) => $"{first.Year}년 {first.Month}월";
-
-    private async Task<bool> IsOwnerAsync(IDbTransaction? tx, string tenantId, string? employeeId, CancellationToken ct)
-        => !string.IsNullOrWhiteSpace(employeeId) && await ExpenseApproverGuard.IsOwnerEmployeeAsync(_db, tx, tenantId, employeeId, ct);
 
     private async Task EnsureOpenAsync(CancellationToken ct)
     {

@@ -663,7 +663,7 @@ public sealed partial class StaffPermissionDoorGateTests
     public async Task 연차_목록_판정(string user, string? employeeId, bool canSeeAll)
     {
         var leave = new Mock<ILeaveRequestService>(MockBehavior.Strict);
-        leave.Setup(s => s.GetListAsync(Tenant, null, canSeeAll, employeeId, It.IsAny<CancellationToken>()))
+        leave.Setup(s => s.GetListAsync(Tenant, null, canSeeAll, employeeId, It.IsAny<CancellationToken>(), It.IsAny<string?>()))
             .ReturnsAsync(new List<LeaveRequestListDto>());
         var permission = user == "throw" ? ThrowingPermission() : PermissionTable();
         var sut = new LeaveRequestController(leave.Object, permission.Object, NullLogger<LeaveRequestController>.Instance)
@@ -672,7 +672,7 @@ public sealed partial class StaffPermissionDoorGateTests
         };
 
         Assert.IsType<OkObjectResult>(await sut.GetList(null, CancellationToken.None));
-        leave.Verify(s => s.GetListAsync(Tenant, null, canSeeAll, employeeId, It.IsAny<CancellationToken>()), Times.Once);
+        leave.Verify(s => s.GetListAsync(Tenant, null, canSeeAll, employeeId, It.IsAny<CancellationToken>(), It.IsAny<string?>()), Times.Once);
     }
 
     [Theory(DisplayName = "G-11 앞단 🔴 업체 목록 둘 · 한 건 조회 — 「수금」 보기 판정을 서비스에 넘기고 200 · 판정이 던지면 잔액을 빼고 경고 기록을 남긴다")]
