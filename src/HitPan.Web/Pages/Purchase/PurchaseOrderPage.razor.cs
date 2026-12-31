@@ -228,11 +228,8 @@ public partial class PurchaseOrderPage : ComponentBase
     private async Task CopyAsync()
     {
         if (_draft is null) return;
-        _draft.Id = Guid.NewGuid().ToString();
-        _draft.DocumentNumber = null;
+        _draft.ResetForCopy();
         _draft.SalesDate = DateTime.Today;
-        // 20261229 결함 30 — 복사본은 새 전표라 원본의 줄 번호를 갖지 않는다.
-        foreach (var line in _draft.Lines) line.DeliveryItemId = null;
         _isNew = true;
         _hasUnsavedChanges = true;
         _status = "Draft";

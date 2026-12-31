@@ -212,8 +212,7 @@ public partial class SalesOrderPage : ComponentBase
     private async Task CopyAsync()
     {
         if (_draft is null) return;
-        _draft.Id = Guid.NewGuid().ToString();
-        _draft.DocumentNumber = null;
+        _draft.ResetForCopy();
         _draft.SalesDate = DateTime.Today;
         _isNew = true;
         _hasUnsavedChanges = true;
@@ -550,6 +549,9 @@ public partial class SalesOrderPage : ComponentBase
             SalesCompany = detail.PartnerName,
             Memo = detail.Memo,
             Status = detail.Status,
+            PartnerLocked = detail.PartnerLocked,
+            SourceDocNo = detail.SourceDocNo,
+            SourcePartnerId = detail.SourcePartnerId,
             Lines = lines
         };
         _status = string.Equals(detail.Status, "confirmed", StringComparison.OrdinalIgnoreCase)

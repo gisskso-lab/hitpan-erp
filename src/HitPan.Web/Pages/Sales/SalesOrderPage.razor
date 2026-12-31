@@ -46,6 +46,8 @@
                 <MudItem xs="12" md="4">
                     <MudAutocomplete T="string" Label="거래처" Value="_draft.SalesCompany"
                         ValueChanged="OnSalesCompanyChangedAsync" SearchFunc="SearchPartnerAsync"
+                        ReadOnly="@_draft.PartnerLocked"
+                        HelperText="@(_draft.PartnerLocked ? "견적서에서 넘어온 수주서라 업체를 바꿀 수 없습니다. 다른 업체에 주려면 견적서를 [복사]하세요." : null)"
                         Margin="Margin.Dense" Placeholder="거래처 검색" />
                 </MudItem>
                 <MudItem xs="12" md="5">
