@@ -145,7 +145,7 @@ public sealed partial class ApprovalLinkDbTests
     /// <c>information_schema.innodb_trx</c>는 서버가 잠깐 담아 둔 값이라 앞 바퀴의 기다림이 보일 수 있고, 함께 도는 다른 시험의 기다림도 보인다.
     /// 그래서 담아 두지 않는 엔진 상태에서 그 연결의 거래만 본다.
     /// </remarks>
-    private static async Task WaitForLockAsync(MySqlConnection watch, MySqlConnection waiter, Task running)
+    internal static async Task WaitForLockAsync(MySqlConnection watch, MySqlConnection waiter, Task running)
     {
         var mark = $"MariaDB thread id {waiter.ServerThread},";
         for (var i = 0; i < 100 && !running.IsCompleted; i++)
