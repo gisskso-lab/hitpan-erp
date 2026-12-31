@@ -423,10 +423,12 @@ public class StockService : IStockService
 
         // 20261230 결함 91 — 받는 창고는 우리 회사가 지금 쓰는 창고여야 한다. 지운 창고로 보내면 재고가 다시 묶인다.
         //   보내는 창고는 지운 창고여도 된다(거기 남은 재고를 꺼내는 길이다).
-        const string toOpenSql = "SELECT COUNT(*) FROM warehouses WHERE tenant_id = @TenantId AND warehouse_id = @WarehouseId AND is_active = 1";
-        if (await _dbConnection.ExecuteScalarAsync<long>(
-                new CommandDefinition(toOpenSql, new { TenantId = tenantId, WarehouseId = req.ToWarehouseId }, cancellationToken: ct)).ConfigureAwait(false) == 0)
-            throw new InvalidOperationException("받는 창고가 삭제되었거나 없습니다. 창고를 다시 골라 주세요.");
+        //   여기와 아래 수량 확인은 빠른 안내일 뿐이다. 그 사이 바뀔 수 있어 거래 안에서 잠그고 다시 본다(20261231).
+        const string toOpenSql = "SELECT warehouse_id FROM warehouses WHERE tenant_id = @TenantId AND warehouse_id = @WarehouseId AND is_active = 1";
+        const string toClosedMessage = "받는 창고가 삭제되었거나 없습니다. 창고를 다시 골라 주세요.";
+        if (await _dbConnection.ExecuteScalarAsync<string?>(
+                new CommandDefinition(toOpenSql, new { TenantId = tenantId, WarehouseId = req.ToWarehouseId }, cancellationToken: ct)).ConfigureAwait(false) is null)
+            throw new InvalidOperationException(toClosedMessage);
 
         // 출발 창고 가용 수량 확인 — 실 스키마에 available_qty 없음 → current_qty 사용.
         const string checkSql = """
@@ -437,8 +439,10 @@ public class StockService : IStockService
         var availableQty = await _dbConnection.ExecuteScalarAsync<decimal>(
             new CommandDefinition(checkSql, new { TenantId = tenantId, req.ItemId, WarehouseId = req.FromWarehouseId }, cancellationToken: ct)).ConfigureAwait(false);
 
-        if (availableQty < req.Qty)
-            throw new InvalidOperationException($"보내는 창고에 재고가 모자랍니다. 지금 {availableQty:#,0.##}개, 옮기려는 수량 {req.Qty:#,0.##}개.");
+        if (availableQty < req.Qty) throw NotEnough(availableQty);
+
+        InvalidOperationException NotEnough(decimal current)
+            => new($"보내는 창고에 재고가 모자랍니다. 지금 {current:#,0.##}개, 옮기려는 수량 {req.Qty:#,0.##}개.");
 
         var now = BusinessDate.Now;
         var ym = now.ToString("yyyy-MM");
@@ -451,6 +455,51 @@ public class StockService : IStockService
         {
             // 20261230 결함 60 — 이송은 분개가 없어 분개 쪽 검사에 안 걸린다. 적기 전에 여기서 막는다.
             await ApprovalTriggerHelper.EnsureNotClosedAsync(_dbConnection, tx, tenantId, now, ct).ConfigureAwait(false);
+
+            // 20261231 — 받는 창고를 나눠 잠그고 다시 본다. 지우는 중이면 끝나기를 기다린다. 잠그는 차례는 「창고 → 재고」로 확정 · 창고 지우기와 같다.
+            if (await _dbConnection.ExecuteScalarAsync<string?>(new CommandDefinition(toOpenSql + " LOCK IN SHARE MODE",
+                    new { TenantId = tenantId, WarehouseId = req.ToWarehouseId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false) is null)
+                throw new InvalidOperationException(toClosedMessage);
+
+            // item_stock 두 줄 — 창고 번호순으로 바꾼다. 가→나와 나→가가 함께 와도 같은 줄부터 잡아 서로를 기다리지 않는다.
+            if (string.CompareOrdinal(req.FromWarehouseId, req.ToWarehouseId) < 0)
+            {
+                await TakeFromAsync().ConfigureAwait(false);
+                await PutToAsync().ConfigureAwait(false);
+            }
+            else
+            {
+                await PutToAsync().ConfigureAwait(false);
+                await TakeFromAsync().ConfigureAwait(false);
+            }
+
+            // 보내는 창고 차감 — 그만큼 남아 있을 때만 뺀다. 함께 온 이송 · 판매 · 생산이 먼저 빼 갔으면 0줄이고, 전부 되돌아간다.
+            async Task TakeFromAsync()
+            {
+                var arg = new { req.Qty, Now = now, TenantId = tenantId, req.ItemId, WarehouseId = req.FromWarehouseId };
+                var taken = await _dbConnection.ExecuteAsync(new CommandDefinition(
+                    """
+                    UPDATE item_stock
+                    SET current_qty = current_qty - @Qty, last_updated_at = @Now
+                    WHERE tenant_id = @TenantId AND item_id = @ItemId AND warehouse_id = @WarehouseId
+                      AND current_qty >= @Qty
+                    """, arg, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+                if (taken == 0)
+                    throw NotEnough(await _dbConnection.ExecuteScalarAsync<decimal?>(new CommandDefinition(
+                        "SELECT current_qty FROM item_stock WHERE tenant_id = @TenantId AND item_id = @ItemId AND warehouse_id = @WarehouseId FOR UPDATE",
+                        arg, transaction: tx, cancellationToken: ct)).ConfigureAwait(false) ?? 0m);
+            }
+
+            // 받는 창고 증가 (없으면 INSERT) — stock_id PK 필요, last_updated_at 사용
+            Task<int> PutToAsync() => _dbConnection.ExecuteAsync(new CommandDefinition(
+                """
+                INSERT INTO item_stock (stock_id, tenant_id, item_id, warehouse_id, current_qty, avg_cost, last_updated_at)
+                VALUES (UUID(), @TenantId, @ItemId, @WarehouseId, @Qty, 0, @Now)
+                ON DUPLICATE KEY UPDATE
+                    current_qty = current_qty + @Qty,
+                    last_updated_at = @Now
+                """,
+                new { TenantId = tenantId, req.ItemId, WarehouseId = req.ToWarehouseId, req.Qty, Now = now }, transaction: tx, cancellationToken: ct));
 
             // 이송 이벤트 하나의 sourceId 를 쓰고, ledger 2건(out+in)을 같은 id로 묶어 추적성 확보.
             var transferSourceId = Guid.NewGuid().ToString();
@@ -499,30 +548,6 @@ public class StockService : IStockService
                 Memo = req.Memo ?? "재고 이송",
                 CreatedBy = userId,
                 CreatedAt = now
-            }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
-
-            // item_stock: 출발 창고 차감 (실 스키마: available_qty/updated_at 없음)
-            const string updateFrom = """
-                UPDATE item_stock
-                SET current_qty = current_qty - @Qty, last_updated_at = @Now
-                WHERE tenant_id = @TenantId AND item_id = @ItemId AND warehouse_id = @WarehouseId
-                """;
-            await _dbConnection.ExecuteAsync(new CommandDefinition(updateFrom, new
-            {
-                req.Qty, Now = now, TenantId = tenantId, req.ItemId, WarehouseId = req.FromWarehouseId
-            }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
-
-            // item_stock: 도착 창고 증가 (없으면 INSERT) — stock_id PK 필요, last_updated_at 사용
-            const string upsertTo = """
-                INSERT INTO item_stock (stock_id, tenant_id, item_id, warehouse_id, current_qty, avg_cost, last_updated_at)
-                VALUES (UUID(), @TenantId, @ItemId, @WarehouseId, @Qty, 0, @Now)
-                ON DUPLICATE KEY UPDATE
-                    current_qty = current_qty + @Qty,
-                    last_updated_at = @Now
-                """;
-            await _dbConnection.ExecuteAsync(new CommandDefinition(upsertTo, new
-            {
-                TenantId = tenantId, req.ItemId, WarehouseId = req.ToWarehouseId, req.Qty, Now = now
             }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
 
             tx.Commit();
