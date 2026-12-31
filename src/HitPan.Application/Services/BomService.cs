@@ -1277,6 +1277,8 @@ public class BomService : IBomService
 
         if (string.IsNullOrWhiteSpace(alert.AutoOrderPartnerId))
             throw new InvalidOperationException("자동발주 공급처가 설정되지 않았습니다. BOM 자재에서 '자동발주 공급처'를 먼저 지정하세요.");
+        await PartnerTenantGuard.EnsurePartnersNotDeletedAsync(
+            _db, tenantId, [alert.AutoOrderPartnerId], null, ct, PartnerTenantGuard.DeletedAutoOrderSupplierMessage).ConfigureAwait(false);   // 20261231
 
         var orderQty = alert.AutoOrderQty > 0 ? alert.AutoOrderQty : alert.ShortageQty;
         // 결함 94 — 지금 재고가 안전재고와 똑같으면 모자란 수량이 0이다. 0개짜리 발주서는 만들지 않는다.
@@ -1596,7 +1598,8 @@ public class BomService : IBomService
                     CEIL(bi.qty * (1 + bi.loss_rate/100) * @ProduceQty) - COALESCE(s.qty, 0),
                     COALESCE(i.auto_order_qty, 0)
                 ) AS SuggestedOrderQty,
-                i.auto_order_partner_id AS PartnerId,
+                -- 20261231 — 지운 업체는 「공급처 없음」으로 보인다(아래 업체 이음에서 빠진다). 판매 쪽 후보와 같다.
+                p.partner_id     AS PartnerId,
                 p.partner_name   AS PartnerName,
                 COALESCE(i.purchase_price, i.cost_price, 0) AS UnitPrice,
                 CASE
@@ -1611,7 +1614,7 @@ public class BomService : IBomService
                      FROM item_stock GROUP BY tenant_id, item_id
               ) s ON s.tenant_id = i.tenant_id AND s.item_id = i.item_id
               LEFT JOIN partners p
-                ON p.partner_id = i.auto_order_partner_id AND p.tenant_id = i.tenant_id
+                ON p.partner_id = i.auto_order_partner_id AND p.tenant_id = i.tenant_id AND p.is_deleted = 0
              WHERE bi.bom_id     = @BomId
                AND bi.tenant_id  = @Tid
                AND IFNULL(i.auto_order_enabled, 0) = 1

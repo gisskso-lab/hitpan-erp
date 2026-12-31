@@ -34,8 +34,9 @@ public class PurchaseService : IPurchaseService
     public async Task<string> CreateOrderAsync(CreatePurchaseOrderRequest request, CancellationToken ct = default)
     {
         // 🔴 W-G1-51 후1 E8 — 번호 따기 · 첫 쓰기 전에 품목이 이 회사 것인지 본다(회사 값 = JWT).
-        await ItemTenantGuard.EnsureItemsBelongToTenantAsync(
+        await ItemTenantGuard.EnsureItemsNotDeletedAsync(
             _db, _currentTenant.TenantId, request.Items.Select(x => x.ItemId), null, ct);
+        await PartnerTenantGuard.EnsurePartnersNotDeletedAsync(_db, _currentTenant.TenantId, [request.PartnerId], null, ct);   // 20261231
 
         // 20261229 결함 49 — 화면이 보낸 세금을 품목의 세금 구분에 맞춘다. 전표 합은 아래에서 이 줄들로 셈한다.
         foreach (var x in request.Items) x.SupplyAmount = LineTax.WonSupply(x.SupplyAmount);   // 20261230 D9 2번 — 공급가도 줄마다 원 단위
@@ -108,8 +109,9 @@ public class PurchaseService : IPurchaseService
     public async Task<string> CreateReceiptAsync(CreateReceiptRequest request, CancellationToken ct = default)
     {
         // 🔴 W-G1-51 후1 E9 — 번호 따기 · 첫 쓰기 전에 본다(회사 값 = JWT). 발주 → 매입 전환도 이 입구를 지난다.
-        await ItemTenantGuard.EnsureItemsBelongToTenantAsync(
+        await ItemTenantGuard.EnsureItemsNotDeletedAsync(
             _db, _currentTenant.TenantId, request.Items.Select(x => x.ItemId), null, ct);
+        await PartnerTenantGuard.EnsurePartnersNotDeletedAsync(_db, _currentTenant.TenantId, [request.PartnerId], null, ct);   // 20261231
         await WarehouseTenantGuard.EnsureOpenForSaveAsync(_db, _currentTenant.TenantId!, request.Items.Select(x => x.WarehouseId), ct);   // 20261231
 
         // 20261229 결함 49 — 화면이 보낸 세금을 품목의 세금 구분에 맞춘다. 전표 합은 아래에서 이 줄들로 셈한다.
@@ -227,7 +229,8 @@ public class PurchaseService : IPurchaseService
                 $"매입명세서({string.Join(", ", receiptNos)})로 이어진 발주서라 고칠 수 없습니다. 매입명세서를 먼저 정리하세요.");
         }
 
-        await ItemTenantGuard.EnsureItemsBelongToTenantAsync(conn, tenantId, request.Items.Select(x => x.ItemId), dbTx, ct);
+        await ItemTenantGuard.EnsureItemsNotDeletedAsync(conn, tenantId, request.Items.Select(x => x.ItemId), dbTx, ct);
+        await PartnerTenantGuard.EnsurePartnersNotDeletedAsync(conn, tenantId, [request.PartnerId], dbTx, ct);   // 20261231
 
         foreach (var x in request.Items) x.SupplyAmount = LineTax.WonSupply(x.SupplyAmount);   // 20261230 D9 2번 — 공급가도 줄마다 원 단위
         var vats = await LineTaxNormalizer.NormalizeVatAsync(
@@ -307,7 +310,8 @@ public class PurchaseService : IPurchaseService
                 $"「{PurchaseStatusLabels.Receipt(status)}」 상태의 매입명세서는 고칠 수 없습니다. 임시저장 상태에서만 고칠 수 있습니다.");
         }
 
-        await ItemTenantGuard.EnsureItemsBelongToTenantAsync(_db, tenantId, request.Items.Select(x => x.ItemId), null, ct);
+        await ItemTenantGuard.EnsureItemsNotDeletedAsync(_db, tenantId, request.Items.Select(x => x.ItemId), null, ct);
+        await PartnerTenantGuard.EnsurePartnersNotDeletedAsync(_db, tenantId, [request.PartnerId], null, ct);   // 20261231
         await WarehouseTenantGuard.EnsureOpenForSaveAsync(_db, tenantId, request.Items.Select(x => x.WarehouseId), ct);   // 20261231
 
         // 결함 60 — 마감한 달의 전표는 고칠 수 없고, 마감한 달로 옮길 수도 없다.
