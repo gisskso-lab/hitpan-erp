@@ -155,7 +155,8 @@ public sealed partial class ApprovalLinkOrderTests
     [InlineData("labor_contract", true)]
     public async Task CreateByHand_LinkedTypes_Refused(string docType, bool passes)
     {
-        var db = new ScriptDb(sql => sql.Contains("FROM approval_doc_lines", StringComparison.Ordinal)
+        var db = new ScriptDb(sql => sql.Contains("COUNT(*) FROM approval_doc_lines", StringComparison.Ordinal) ? Row(("n", 1))   // 문서를 적은 뒤 다시 세는 단계 수
+            : sql.Contains("FROM approval_doc_lines", StringComparison.Ordinal)
             ? Row(("LineId", "L"), ("DocType", docType), ("SeqNo", 1), ("ApproverId", "BOSS"), ("ApproverName", "부장")) : null);
         var ex = await Record.ExceptionAsync(() => new ApprovalService(db, Mock.Of<IAuditService>())
             .CreateApprovalAsync(new CreateApprovalRequest { DocType = docType, RefId = "R", Title = "t" }, "T", "E", "직원"));
