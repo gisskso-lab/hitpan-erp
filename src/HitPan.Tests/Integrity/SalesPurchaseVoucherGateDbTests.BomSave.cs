@@ -99,6 +99,29 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         Assert.Equal(new[] { elsewhere }, await w.DefaultBomsAsync(other));
     }
 
+    [Theory(DisplayName = "지운 BOM을 열어 둔 창에서 고쳐 저장 — 거절하고, 살아 있는 BOM의 기본 표시 · 지운 BOM의 이름과 줄 · 원가 그대로")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task BomUpdate_Deleted_Refused(bool asDefault)
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(BomUpdate_Deleted_Refused));
+        if (w is null) return;
+        var (product, mine) = (await w.ItemAsync(), await w.PricedItemAsync(100m));
+        var alive = await w.Bom.CreateAsync(World.BomBody(product, (mine, 1m)), w.T);
+        var body = World.BomBody(product, (mine, 2m));
+        body.IsDefault = false;
+        var gone = await w.Bom.CreateAsync(body, w.T);
+        await w.Bom.DeleteAsync(gone, w.T);
+        var before = await w.BomBooksAsync();
+
+        (body.IsDefault, body.Items[0].Qty) = (asDefault, 9m);
+        var error = await Record.ExceptionAsync(() => w.Bom.UpdateAsync(gone, body, w.T));
+
+        Assert.Equal(new[] { alive }, await w.DefaultBomsAsync(product));
+        Assert.Equal(before, await w.BomBooksAsync());
+        Assert.Equal("BOM을 찾을 수 없습니다.", Assert.IsType<InvalidOperationException>(error).Message);
+    }
+
     [Theory(DisplayName = "우리 회사에 없는 BOM을 고쳐 저장 — 「BOM을 찾을 수 없습니다.」 하고 줄이 안 생김")]
     [InlineData(OtherWh)]
     [InlineData(MissingWh)]

@@ -394,11 +394,12 @@ public class BomService : IBomService
                 """
                 UPDATE bom_headers SET
                   bom_name=@BomName, is_default=@IsDefault, memo=@Memo, updated_at=NOW(6)
-                WHERE bom_id=@BomId AND tenant_id=@TenantId
+                WHERE bom_id=@BomId AND tenant_id=@TenantId AND is_active=1
                 """,
                 new { BomId = bomId, TenantId = tenantId, BomName = dto.BomName, IsDefault = dto.IsDefault ? 1 : 0, Memo = dto.Memo },
                 transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
 
+            // 지운 BOM을 열어 둔 창에서 기본으로 저장하면 살아 있는 BOM의 기본이 꺼지므로, 지운 것도 없는 것으로 본다.
             if (saved == 0) throw new InvalidOperationException("BOM을 찾을 수 없습니다.");
 
             // 기본은 완제품마다 하나다. 둘이면 조립상품을 팔 때 자재가 두 배로 나간다. 완제품은 요청이 아니라 저장된 머리의 것으로 본다.
