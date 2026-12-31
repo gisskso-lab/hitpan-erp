@@ -188,6 +188,18 @@ public sealed class DeliveryDraftModel
     public string? SourceDocNo { get; set; }
     public string? SourcePartnerId { get; set; }
 
+    /// <summary>
+    /// 잠근 초안의 업체가 앞 전표와 다르면 앞 전표의 업체로 맞춘다(DC-786). 맞췄으면 참 — 화면은 단가를 확인하고 저장하라고 알린다.
+    /// 전에 업체만 바꿔 저장한 초안이 여기에 걸린다. 그대로 두면 서버가 저장도 확정도 거절한다.
+    /// </summary>
+    public bool AlignPartnerToSource(string? sourcePartnerName)
+    {
+        if (!PartnerLocked || Status != "draft" || string.IsNullOrWhiteSpace(SourcePartnerId) || SourcePartnerId == PartnerId) return false;
+        PartnerId = SourcePartnerId;
+        SalesCompany = sourcePartnerName ?? string.Empty;
+        return true;
+    }
+
     /// <summary>새 전표의 저장 번호(DC-786). 저장이 안 되면 같은 번호로 다시 보내 두 장이 되지 않게 한다. 새 전표와 복사본은 새 번호다. 지금은 매입만 쓴다.</summary>
     public string SaveKey { get; private set; } = Guid.NewGuid().ToString();
 

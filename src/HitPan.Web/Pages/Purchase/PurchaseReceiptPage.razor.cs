@@ -304,6 +304,16 @@ public partial class PurchaseReceiptPage : ComponentBase
     /// <returns>HTTP 또는 스텁 처리</returns>
     private async Task SaveAsync()
     {
+        // 20270101 — 저장이 끝나기 전에 또 누른 것은 받지 않는다. 안 되고 끝나도 풀린다.
+        if (_isSaving) return;
+        _isSaving = true;
+        try { await SaveReceiptAsync(); }
+        finally { _isSaving = false; }
+    }
+
+    private bool _isSaving;
+    private async Task SaveReceiptAsync()
+    {
         if (_draft is null || _receiptDate is null)
         {
             return;
@@ -346,10 +356,16 @@ public partial class PurchaseReceiptPage : ComponentBase
             }
         }
 
+        // DC-786 — 발주 없이 저장하면 서버가 발주서를 함께 만든다. 모르고 지나가지 않게 먼저 알린다(판매와 같은 꼴).
+        if (_isNew && await DialogService.ShowMessageBoxAsync(
+                "발주서 자동 생성", "발주서가 없는 거래입니다. 발주서를 자동 생성합니다.", yesText: "저장", noText: "취소") != true)
+            return;
+
         // 추후 PurchaseService 연동 필요: Blazor WebAssembly 가 Application 을 참조하지 않으므로 현재는 JSON DTO 로만 직렬화한다.
         var request = new PurchaseReceiptCreateJsonRequest
         {
             PoId = null,
+            SaveKey = _draft.SaveKey,
             PartnerId = _draft.PartnerId!,
             ReceiptDate = _receiptDate.Value,
             Memo = _draft.Memo,
@@ -378,6 +394,7 @@ public partial class PurchaseReceiptPage : ComponentBase
                 : await Http.PutAsJsonAsync($"api/purchase/receipts/{Uri.EscapeDataString(_draft.Id!)}", request);
             if (resp.IsSuccessStatusCode)
             {
+                var created = _isNew;
                 if (_isNew)
                 {
                     // 새로 저장했을 때만 본문에 id 가 온다.
@@ -400,6 +417,8 @@ public partial class PurchaseReceiptPage : ComponentBase
                 // 서버가 정한 번호 · 줄 번호 · 세금을 화면에 담는다. 다시 저장해도 이 전표를 고친다.
                 await LoadReceiptAsync(_draft.Id!, announce: false);
                 Snackbar.Add("매입명세서가 서버에 저장되었습니다.", Severity.Success);
+                if (created && !string.IsNullOrWhiteSpace(_draft.SourceDocNo))
+                    Snackbar.Add($"발주서 {_draft.SourceDocNo} 가 자동 생성되었습니다.", Severity.Info);
                 return;
             }
 
@@ -569,7 +588,7 @@ public partial class PurchaseReceiptPage : ComponentBase
     private bool _isConfirming;
     private async Task ConfirmAsync()
     {
-        if (_isConfirming) return;
+        if (_isConfirming || _isSaving) return;
         if (_draft is null || string.IsNullOrWhiteSpace(_draft.Id) || _isNew)
         {
             Snackbar.Add("먼저 매입명세서를 저장해주세요.", Severity.Warning);
@@ -746,13 +765,19 @@ public partial class PurchaseReceiptPage : ComponentBase
             SalesCompany = detail.PartnerName,
             Memo = detail.Memo,
             Status = detail.Status,
+            LinkedPurchaseOrderDocumentNo = detail.SourceDocNo,
+            PartnerLocked = detail.PartnerLocked,
+            SourceDocNo = detail.SourceDocNo,
+            SourcePartnerId = detail.SourcePartnerId,
             Lines = lines
         };
+        var aligned = _draft.AlignPartnerToSource(detail.SourcePartnerName);
         _receiptDate = detail.ReceiptDate;
         _status = string.Equals(detail.Status, "confirmed", StringComparison.OrdinalIgnoreCase)
             ? "Confirmed" : "Draft";
         _isNew = false;
-        _hasUnsavedChanges = false;
+        _hasUnsavedChanges = aligned;
+        if (aligned) Snackbar.Add("발주서의 업체와 달라 맞췄습니다. 단가를 확인하고 저장해 주세요.", Severity.Warning);
         _selectedLine = null;
 
         // 라인별 Warehouse 가 비어 있으면 헤더 기본 창고로 채우는 건 편집 시 적용.
@@ -761,7 +786,7 @@ public partial class PurchaseReceiptPage : ComponentBase
 
         if (TabService.ActiveTabId is { } tabId)
         {
-            TabService.SetTabDirty(tabId, false);
+            TabService.SetTabDirty(tabId, aligned);
             TabService.UpdateSubTitle(tabId, _draft.SalesCompany);
         }
 
@@ -825,6 +850,10 @@ public sealed class PurchaseReceiptCreateJsonRequest
     // 연동 발주 Id(없으면 직접 입고)
     [JsonPropertyName("poId")]
     public string? PoId { get; set; }
+
+    // 새 전표마다 하나인 저장 번호 — 같은 저장이 두 번 가도 한 장만 남는다
+    [JsonPropertyName("saveKey")]
+    public string? SaveKey { get; set; }
 
     // 공급처 Id
     [JsonPropertyName("partnerId")]
