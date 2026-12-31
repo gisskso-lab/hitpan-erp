@@ -130,14 +130,54 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
 
         var results = await w.SalesWithPurchase.CreateAutoOrdersAsync(ThroughScreen(await w.Bom.GetAssembleAutoOrderCandidatesAsync(bom, w.T, 4m)), w.T, autoReceive: true);
 
-        var (orders, _, payable) = await w.OrderedAsync(supplier);
-        Assert.Equal((1, 0m), (orders, payable));
+        var ordered = await w.OrderedAsync(supplier);
+        Assert.Equal((1, 0, 0m), ordered);   // 매입 초안도 남지 않는다
         Assert.Equal(0, await w.Db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM purchase_receipts WHERE tenant_id = @T AND status <> 'draft'", new { w.T }));
         Assert.Equal(1m, await w.StockOfAsync(item, w.Main));
         Assert.Equal(before, await w.FootprintAsync());
         var made = Assert.Single(results);
         Assert.False(made.Success);
         Assert.Contains("지운 상품입니다", made.Reason);
+    }
+
+    [Fact(DisplayName = "같은 전표 번호로 월 집계에 두 번 더함 — 금액은 한 번만 늘고, 다른 전표는 더해짐")]
+    public async Task MonthlySummary_SameDocTwice_AddedOnce()
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(MonthlySummary_SameDocTwice_AddedOnce));
+        if (w is null) return;
+        async Task<bool> AddAsync(string doc, decimal amount)
+        {
+            await using var tx = await w.Db.BeginTransactionAsync();
+            var added = await MonthlySummaryGuard.TryApplyAsync(w.Db, tx, w.T, Day, "purchase_receipt_confirmed", doc, MonthlySummaryGuard.SummaryField.TotalPurchase, amount);
+            await tx.CommitAsync();
+            return added;
+        }
+
+        var added = (await AddAsync("전표-1", 1_000m), await AddAsync("전표-1", 1_000m));
+
+        Assert.Equal((0m, 1_000m), await w.MonthTotalsAsync());
+        Assert.Equal((true, false), added);
+        Assert.True(await AddAsync("전표-2", 500m));
+        Assert.Equal((0m, 1_500m), await w.MonthTotalsAsync());
+    }
+
+    [Fact(DisplayName = "판매 하나와 매입 하나를 확정 — 월 집계의 판매 · 매입이 그 전표의 공급가 합계와 같음(세금은 안 들어감)")]
+    public async Task MonthlySummary_AfterConfirm_EqualsSupply()
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(MonthlySummary_AfterConfirm_EqualsSupply));
+        if (w is null) return;
+        var item = await w.ItemAsync(stock: 100m);
+        var (delivery, _) = await w.DeliveryAsync(null, null, item, 7m, w.Main);
+        var (receipt, _) = await w.ReceiptAsync(item, 4m, w.Main);
+
+        await w.ConfirmDeliveryAsync(delivery);
+        await w.Purchase.ConfirmReceiptAsync(receipt, new ConfirmReceiptRequest());
+
+        var supply = await w.Db.QuerySingleAsync<(decimal, decimal)>("""
+            SELECT (SELECT SUM(supply_amount) FROM sales_delivery_items WHERE delivery_id = @delivery), (SELECT SUM(supply_amount) FROM purchase_receipt_items WHERE receipt_id = @receipt)
+            """, new { delivery, receipt });
+        Assert.Equal((700m, 400m), supply);
+        Assert.Equal(supply, await w.MonthTotalsAsync());
     }
 
     private sealed record FirstRowRace(string Item, (string Doc, decimal Qty, Exception? Error) First, (string Doc, decimal Qty, Exception? Error) Second, bool Met, decimal OwedBefore);
@@ -190,6 +230,10 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
             var total = used.Sum() * 100m;
             return $"{string.Join(" | ", used.Select(u => $"{u:0.##}:{u:0.##}:{u * 100m:0.##}"))} | {-made:0.##}:{-made:0.##}:{total:0.##} | {total:0.##}={total:0.##}";
         }
+
+        /// <summary>시험 달(2026년 11월) 월 집계의 판매 · 매입.</summary>
+        public Task<(decimal Sales, decimal Purchase)> MonthTotalsAsync() => Db.QuerySingleAsync<(decimal, decimal)>(
+            "SELECT total_sales, total_purchase FROM monthly_summary WHERE tenant_id = @T AND `year_month` = '202611'", new { T });
 
         /// <summary>실사 화면의 품목 칸에 더해지는 「지웠지만 재고가 남은 상품」.</summary>
         public Task<List<ItemListDto>> CountableDeletedAsync() => new ItemService(Db, Mock.Of<IAuditService>(), Mock.Of<IServiceProvider>()).GetDeletedStockedAsync(T);
