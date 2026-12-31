@@ -535,13 +535,12 @@ public class PurchaseService : IPurchaseService
             await AddOrderReceivedQtyAsync(conn, dbTx, receipt.TenantId, receiptItems, overReceiptAllow, ct);
         }
 
-        // 봉합 (2026-06-21, 7차 전수조사 B-1 P0): stock_ledger UNIQUE 키 (tenant, source_type, source_id,
-        //   item_id, move_type, warehouse_id — 창고는 DB-117 에서 더해짐) 단위 유일. 종전엔 입고 라인별로 그대로 AddAsync 해, 한 입고에 같은 품목이
-        //   2라인(다른 창고·단가) 들어가면 같은 키가 2번 INSERT → SaveChangesAsync UNIQUE 위반 → 매입 전체
-        //   롤백("매입했는데 재고 안 늘어남", 헌법 #20). 판매와 동일하게 item_id 로 합산해 키당 1행만 기록.
+        // stock_ledger UNIQUE 키 (tenant, source_type, source_id, item_id, move_type, warehouse_id — 창고는 DB-117 에서 더해짐).
+        //   같은 품목이 여러 줄이면 라인별로 적을 수 없으므로 「상품 + 창고」로 합산해 창고마다 한 줄 적는다(판매와 같다).
+        //   20261231 — 종전엔 상품별 한 줄을 첫 줄의 창고로 몰아 적어, 창고마다 늘리는 item_stock 과 창고별 숫자가 어긋났다.
         var receiptSourceType = string.IsNullOrWhiteSpace(receipt.PoId) ? "direct_purchase" : "purchase_receipt";
         var ledgers = new List<StockLedger>();
-        foreach (var grp in receiptItems.GroupBy(x => x.ItemId))
+        foreach (var grp in receiptItems.GroupBy(x => (x.ItemId, x.WarehouseId)))
         {
             var first = grp.First();
             var qtySum = grp.Sum(x => x.Qty);
@@ -550,8 +549,8 @@ public class PurchaseService : IPurchaseService
             {
                 LedgerId = 0,
                 TenantId = receipt.TenantId,
-                ItemId = grp.Key,
-                WarehouseId = first.WarehouseId,
+                ItemId = grp.Key.ItemId,
+                WarehouseId = grp.Key.WarehouseId,
                 PartnerId = receipt.PartnerId,
                 LedgerDate = receipt.ReceiptDate,
                 Ym = receipt.ReceiptDate.ToString("yyyy-MM"),

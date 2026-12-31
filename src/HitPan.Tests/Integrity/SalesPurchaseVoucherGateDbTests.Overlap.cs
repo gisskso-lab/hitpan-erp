@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Dapper;
 using HitPan.Application.DTOs.Purchase;
@@ -262,17 +263,23 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
             return (await one, await two);
         }
 
-        /// <summary>이 DB 에서 0.3초 넘게 같은 문장에 머문 연결이 그만큼 될 때까지 기다린다.</summary>
+        /// <summary>이 DB 에서 0.3초 넘게 같은 문장에 머물고, 엔진이 「잠금 대기」라고 적은 연결이 그만큼 될 때까지 기다린다.</summary>
         private async Task WaitBlockedAsync(int count, Task<Exception?> work)
         {
             for (var i = 0; i < 150; i++)
             {
                 if (work.IsCompleted) Assert.Fail($"겹치지 않고 먼저 끝났습니다: {(await work)?.ToString() ?? "성공"}");
-                var blocked = await Db.ExecuteScalarAsync<int>("""
-                    SELECT COUNT(*) FROM information_schema.PROCESSLIST
+                var slow = (await Db.QueryAsync<long>("""
+                    SELECT ID FROM information_schema.PROCESSLIST
                      WHERE DB = DATABASE() AND ID <> CONNECTION_ID() AND COMMAND <> 'Sleep' AND TIME_MS > 300
-                    """);
-                if (blocked >= count) return;
+                    """)).ToList();
+                if (slow.Count >= count)
+                {
+                    // 20261231 — 오래 걸리는 것과 기다리는 것은 다르다. 엔진 상태에서 그 연결의 거래가 잠금에 멈췄는지 본다.
+                    var status = (await Db.QueryFirstAsync<(string Type, string Name, string Status)>("SHOW ENGINE INNODB STATUS")).Status;
+                    var waiting = status.Split("---TRANSACTION ").Skip(1).Where(b => b.Contains("\nLOCK WAIT ", StringComparison.Ordinal)).ToList();
+                    if (slow.Count(id => waiting.Any(b => b.Contains($"MariaDB thread id {id},", StringComparison.Ordinal))) >= count) return;
+                }
                 await Task.Delay(100);
             }
 

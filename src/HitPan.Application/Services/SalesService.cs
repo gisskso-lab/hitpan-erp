@@ -442,6 +442,10 @@ public class SalesService : ISalesService
             throw new InvalidOperationException("확정 전인 전표만 확정할 수 있습니다.");
         }
 
+        // 20261231 — 이 설정은 거래 앞에서 읽는다. 거래 안에서 재고를 잠그기 전에 보통 읽기를 하면 그때의 옛 재고를 보게 된다.
+        var negativeStockSetting = await workflowRepo.FindAsync(x => x.SettingKey == "stock.negative_stock_allow" && x.IsActive);
+        var negativeStockAllow = negativeStockSetting.FirstOrDefault()?.SettingValue == "true";
+
         // ── 단일 트랜잭션 (EF + Dapper 공유) ──
         // 브라운킴 지적 듀얼 트랜잭션 해소: EF의 DbContext 트랜잭션을 시작하고
         // Dapper는 DbContext의 실연결·트랜잭션으로 실행 → 중간 실패 시 전체 롤백.
@@ -450,7 +454,7 @@ public class SalesService : ISalesService
         var conn = _unitOfWork.GetDbConnection();
         var dbTx = tx.DbTransaction;
 
-        // 0) 잠그는 차례는 「수주 머리 → 명세서 머리 → 수주 줄 → 창고 재고」다. 확정과 매출취소가 같은 차례를 쓴다.
+        // 0) 잠그는 차례는 「수주 머리 → 명세서 머리 → 월마감 → 창고 재고 → 수주 줄」이다. 확정과 매출취소가 같은 차례를 쓴다.
         //    매출취소는 잔액을 다시 셀 때 같은 업체의 명세서를 모두 읽는다. 명세서를 먼저 잡고 수주를 기다리면 둘이 서로를 기다린다.
         await LockOrderAsync(conn, dbTx, _currentTenant.TenantId, draft.OrderId, ct);
 
@@ -464,6 +468,22 @@ public class SalesService : ISalesService
             transaction: dbTx, cancellationToken: ct));
         if (claimed == 0) throw new InvalidOperationException(PurchaseService.DraftTakenMessage);
 
+        // 0-1) 20261231 — 이 전표에서 나갈 상품(조립 자재 포함)의 창고 재고를 잠근다. 두 사람이 같은 상품을 동시에 확정하면 한 사람씩 서서,
+        //      뒤에 온 쪽이 앞에서 팔린 수량을 보고 검사한다.
+        //      🔴 여기까지는 잠그는 읽기만 한다. 거래 안의 보통 읽기는 처음 읽은 때의 값을 계속 돌려주므로, 잠그기 전에 하나라도 하면
+        //         잠근 뒤의 원장 합이 옛 값이 된다. 월마감 검사도 취소 · 이송과 같은 차례가 되게 재고 앞에서 한다.
+        var deliveryDate = await conn.ExecuteScalarAsync<DateTime>(new CommandDefinition(
+            "SELECT delivery_date FROM sales_deliveries WHERE delivery_id=@Id AND tenant_id=@Tid FOR UPDATE",
+            new { Id = deliveryId, Tid = _currentTenant.TenantId }, transaction: dbTx, cancellationToken: ct));
+        await ApprovalTriggerHelper.EnsureNotClosedAsync(conn, dbTx, _currentTenant.TenantId!, deliveryDate, ct);
+        var lockedLines = (await conn.QueryAsync<(string? ItemId, string? WarehouseId)>(new CommandDefinition(
+            "SELECT item_id, warehouse_id FROM sales_delivery_items WHERE delivery_id=@Id AND tenant_id=@Tid FOR UPDATE",
+            new { Id = deliveryId, Tid = _currentTenant.TenantId }, transaction: dbTx, cancellationToken: ct))).ToList();
+        //      자재 명세와 재고 줄 목록은 이 거래 밖(다른 연결)에서 읽는다.
+        var lockedItems = lockedLines.Select(x => x.ItemId).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+        lockedItems.UnionWith((await LoadAssemblyMaterialsAsync(_db, null, _currentTenant.TenantId!, lockedItems, ct)).Select(x => x.MaterialItemId));
+        await StockRowLock.LockAsync(_db, null, conn, dbTx, _currentTenant.TenantId!, lockedItems, ct);
+
         //    머리와 줄은 차지한 뒤에 다시 읽는다. 그 사이 고쳐 저장됐으면 새 값이 온다.
         var delivery = (await deliveryRepo.FindAsync(x => x.Id == deliveryId)).First();
 
@@ -476,10 +496,11 @@ public class SalesService : ISalesService
             throw new InvalidOperationException("합계가 0원인 거래명세서는 확정할 수 없습니다. 품목·수량·단가를 확인해주세요.");
         }
 
-        // 월마감 체크 — 마감된 월의 전표 확정 차단
-        await ApprovalTriggerHelper.EnsureNotClosedAsync(conn, dbTx, delivery.TenantId, delivery.DeliveryDate, ct);
-
         var lines = await deliveryItemRepo.FindAsync(x => x.DeliveryId == deliveryId);
+
+        // 조립상품(assembly) 자재 소비 — 「자재 + 그 조립 줄의 창고」로 모은다. 잠그는 사이 자재 명세가 바뀌었으면 안 잠근 상품이 섞이므로 멈춘다.
+        var materials = await ExplodeAssemblyBomAsync(conn, dbTx, delivery.TenantId, lines, ct);
+        if (materials.Any(m => !lockedItems.Contains(m.ItemId))) throw new InvalidOperationException(PurchaseService.DraftTakenMessage);
 
         if (!string.IsNullOrWhiteSpace(delivery.OrderId))
         {
@@ -488,71 +509,25 @@ public class SalesService : ISalesService
             await AddOrderDeliveredQtyAsync(conn, dbTx, delivery.TenantId, lines, overDeliveryAllow, ct);
         }
 
-        var negativeStockSetting = await workflowRepo.FindAsync(x => x.SettingKey == "stock.negative_stock_allow" && x.IsActive);
-        var negativeStockAllow = negativeStockSetting.FirstOrDefault()?.SettingValue == "true";
-
         if (!negativeStockAllow)
         {
-            foreach (var line in lines)
-            {
-                // 사장님 헌법 (2026-04-26): "재고로 판매 흐름이 막히면 안 된다"
-                //   - 히트판 타겟 소기업 95%는 창고 1개. 창고 단위 필터로 막으면 판매 못 침.
-                //   - 회사 합산(전 창고)으로 가용재고 판단. ledger 'out' 기표는 거래명세서 라인의
-                //     warehouse_id 그대로 저장되어 DB 추적 유지(창고담당자·이송 데이터는 베타 이후 정리).
-                //   - 다창고 고객용 Picking Strategy / 재고관리 모듈은 정식 버전 작지서로.
-                // 봉합 (2026-06-23, 5차 전수조사 SALES-04 P1급): 종전엔 ledgerRepo.FindAsync 로 해당 품목의
-                //   stock_ledger 전 행을 메모리로 로드한 뒤 C# Sum 했다. stock_ledger 는 INSERT ONLY(절대원칙 #3)
-                //   라 행이 영구 누적되어, 회전 빠른 품목은 수만~수십만 행 → 거래명세서 확정(hot path)마다
-                //   전량 로드 = 대형 고객사(헌법 #26 2GB·30년)에서 메모리·지연 폭발. 코드베이스 표준(StockService
-                //   :113)대로 서버측 SQL 집계로 교체한다. tenant_id 도 명시(EF 글로벌 필터 의존 제거).
-                //   재고 검사는 이 확정의 OUT 원장 추가(아래 foreach) 전 시점이라 커밋된 잔량만 봐도 정합.
-                var currentBalance = await conn.ExecuteScalarAsync<decimal>(new CommandDefinition(
-                    "SELECT COALESCE(SUM(qty_in) - SUM(qty_out), 0) FROM stock_ledger WHERE tenant_id = @TenantId AND item_id = @ItemId",
-                    new { TenantId = delivery.TenantId, ItemId = line.ItemId }, transaction: dbTx, cancellationToken: ct));
-                if (currentBalance - line.Qty < 0m)
-                {
-                    throw new InvalidOperationException("재고가 부족합니다.");
-                }
-
-                // 🔴 20260903작19 — 회사엔 있는데 **그 창고엔** 없는 경우를 알린다.
-                //
-                //   사장님 오더: 창고 간 이동은 재고이송으로 사람이 한다(자동 배분 안 함).
-                //   ⇒ 그렇다면 "이 창고엔 없다" 는 사실을 **사용자가 알아야** 재고이송을 할 수 있다.
-                //     모르면 그냥 확정돼 그 창고가 음수가 된다 — 사장님이 겪으신 -15 가 그것이다.
-                //
-                //   🔴 **막지 않는다.** 회사 합산이 통과했으면 판매는 나간다(4/26 헌법 #20).
-                //     막는 것과 알려주는 것은 다르다 — 8/27 작7 에서 이 둘을 혼동해 반려났다.
-                //     여기서는 경고만 남기고 흐름은 그대로 둔다.
-                var warehouseBalance = await conn.ExecuteScalarAsync<decimal>(new CommandDefinition(
-                    """
-                    SELECT COALESCE(SUM(qty_in) - SUM(qty_out), 0) FROM stock_ledger
-                     WHERE tenant_id = @TenantId AND item_id = @ItemId AND warehouse_id = @WarehouseId
-                    """,
-                    new { TenantId = delivery.TenantId, ItemId = line.ItemId, WarehouseId = line.WarehouseId },
-                    transaction: dbTx, cancellationToken: ct));
-
-                if (warehouseBalance - line.Qty < 0m)
-                {
-                    // 헌법 #15 — 조용히 넘기지 않는다. 운영자가 뒤늦게라도 추적할 수 있어야 한다.
-                    Console.Error.WriteLine(
-                        $"[SalesService] 창고 재고 부족(경고·차단 아님): 전표={delivery.DeliveryNo} "
-                      + $"품목={line.ItemId} 창고={line.WarehouseId} 창고잔량={warehouseBalance} 출고={line.Qty} "
-                      + $"회사잔량={currentBalance} ⇒ 재고이송이 필요한 상태다.");
-                }
-            }
+            // 사장님 헌법 (2026-04-26): "재고로 판매 흐름이 막히면 안 된다"
+            //   - 히트판 타겟 소기업 95%는 창고 1개. 창고 단위 필터로 막으면 판매 못 침.
+            //   - 회사 합산(전 창고)으로 가용재고 판단. ledger 'out' 기표는 거래명세서 라인의
+            //     warehouse_id 그대로 저장되어 DB 추적 유지(창고담당자·이송 데이터는 베타 이후 정리).
+            //   - 다창고 고객용 Picking Strategy / 재고관리 모듈은 정식 버전 작지서로.
+            // 20261231 — 줄마다 따로 보면 10개에서 6 + 6이 둘 다 지나간다. 전표 안의 같은 상품(낱개 줄 + 조립 자재)을 모두 더해 한 번 본다.
+            await EnsureStockForConfirmAsync(conn, dbTx, delivery, lines, materials, ct);
         }
 
-        // 봉합 (2026-06-21, 7차 전수조사 B-1 P0): stock_ledger UNIQUE 키 = (tenant_id, source_type, source_id,
-        //   item_id, move_type) — warehouse·라인식별자 없음(품목단위 유일). 종전엔 라인별로 그대로 AddAsync 해,
-        //   한 거래명세서에 같은 품목이 2라인(다른 창고·다른 단가) 들어가면 같은 키가 2번 INSERT → SaveChangesAsync
-        //   UNIQUE 위반 → 거래 전체 롤백("재고 안 빠짐", 헌법 #20). 표준 데모는 통과하나 실사용 첫날 터지는 잠복형.
-        //   봉합: INSERT 전 item_id 로 합산해 키당 1행만 기록(수량·금액 합산). warehouse 는 회사 합산 가용재고
-        //   정책(위 317행 주석 — 다창고는 정식 버전)상 원장 키가 아니므로 대표 1개로 기록해도 무결성 손실 없음.
+        // stock_ledger UNIQUE 키 = (tenant_id, source_type, source_id, item_id, move_type, warehouse_id — 창고는 DB-117 에서 더해짐).
+        //   같은 품목이 여러 줄이면 라인별로 적을 수 없으므로 「상품 + 창고」로 합산해 창고마다 한 줄 적는다.
+        //   20261231 — 종전엔 상품별 한 줄을 첫 줄의 창고로 몰아 적어, 창고마다 빼는 item_stock 과 창고별 숫자가 어긋났다.
         //   단가는 라인별로 다를 수 있어 금액(SupplyAmount) 합을 그대로 보존하고, UnitCost 는 합산 단가(금액/수량)로 보정.
         //   20261229 — 검사가 모두 끝날 때까지는 목록에만 모은다. EF 에 먼저 얹어 두면, 자재가 모자라 멈춘 확정의 원장이
         //   같은 요청의 다음 확정(일괄 확정)에 섞여 저장된다.
         var ledgers = new List<StockLedger>();
-        foreach (var grp in lines.GroupBy(x => x.ItemId))
+        foreach (var grp in lines.GroupBy(x => (x.ItemId, x.WarehouseId)))
         {
             var first = grp.First();
             var qtySum = grp.Sum(x => x.Qty);
@@ -560,8 +535,8 @@ public class SalesService : ISalesService
             ledgers.Add(new StockLedger
             {
                 TenantId = delivery.TenantId,
-                ItemId = grp.Key,
-                WarehouseId = first.WarehouseId,
+                ItemId = grp.Key.ItemId,
+                WarehouseId = grp.Key.WarehouseId,
                 PartnerId = delivery.PartnerId,
                 EmployeeId = delivery.EmployeeId,
                 LedgerDate = delivery.DeliveryDate,
@@ -577,11 +552,26 @@ public class SalesService : ISalesService
             });
         }
 
-        // 조립상품(assembly) BOM 폭파 — 자재별 추가 OUT 원장 생성
-        // 봉합 (2026-06-23, 5차 전수조사 SALES-03 P2): 완제품 재고 검사(311~)와 달리 조립 자재 소비에는
-        //   음수재고 검사가 없어, negative_stock_allow=false 로 설정한 고객의 약속이 자재 경로에서 깨졌다.
-        //   negativeStockAllow 를 넘겨 동일하게 검사하도록 한다(헌법 #20 무결성·#25 정확성).
-        await ExplodeAssemblyBomAsync(conn, dbTx, delivery, lines, ledgers, negativeStockAllow, ct);
+        // 조립상품(assembly) BOM 폭파 — 자재별 추가 OUT 원장 생성. 음수재고 검사는 위에서 낱개 줄과 함께 끝냈다.
+        ledgers.AddRange(materials.Select(m => new StockLedger
+        {
+            TenantId = delivery.TenantId,
+            ItemId = m.ItemId,
+            WarehouseId = m.WarehouseId,
+            PartnerId = delivery.PartnerId,
+            EmployeeId = delivery.EmployeeId,
+            LedgerDate = delivery.DeliveryDate,
+            Ym = delivery.DeliveryDate.ToString("yyyy-MM"),
+            MoveType = StockMoveType.Out,
+            SourceType = "bom_explosion",
+            SourceId = delivery.DeliveryId,
+            DocNo = delivery.DeliveryNo,
+            QtyIn = 0m,
+            QtyOut = m.Qty,
+            UnitCost = 0m,
+            SupplyAmount = 0m,
+            Memo = "조립 자재소비"
+        }));
 
         try
         {
@@ -1224,27 +1214,41 @@ public class SalesService : ISalesService
                 await TaxInvoiceCancelStep.CancelInTxAsync(_db, tx, tenantId, invoiceId, employeeId, ct);
             }
 
-            var items = (await _db.QueryAsync<dynamic>(new CommandDefinition(
-                "SELECT item_id, warehouse_id, qty, unit_price, supply_amount FROM sales_delivery_items WHERE delivery_id=@Id AND tenant_id=@Tid",
-                new { Id = deliveryId, Tid = tenantId }, transaction: tx, cancellationToken: ct))).ToList();
+            // 0-3) 20261231 — 되돌릴 상품(조립 자재 포함)의 창고 재고를 확정과 같은 차례로 먼저 잠근다.
+            //      조립품을 먼저 되돌리고 자재를 뒤에 되돌리면, 자재부터 잠근 다른 확정과 서로를 기다린다.
+            var stockItems = await _db.QueryAsync<string?>(new CommandDefinition(
+                """
+                SELECT item_id FROM sales_delivery_items WHERE delivery_id=@Id AND tenant_id=@Tid
+                UNION
+                SELECT item_id FROM stock_ledger WHERE tenant_id=@Tid AND source_type='bom_explosion' AND source_id=@Id
+                """,
+                new { Id = deliveryId, Tid = tenantId }, transaction: tx, cancellationToken: ct));
+            await StockRowLock.LockAsync(_db, tx, _db, tx, tenantId, stockItems.OfType<string>(), ct);
 
             string ym = dd.ToString("yyyy-MM");
 
             // 1) 원본 완제품 OUT의 역행 IN 원장
-            // 봉합 (2026-06-21, 7차 전수조사 B-1 P0): 역행 원장도 stock_ledger UNIQUE 키
-            //   (tenant, source_type=sales_cancel, source_id=deliveryId, item_id, move_type=in) 단위 유일.
-            //   확정과 동일하게 같은 품목 2라인이면 라인별 INSERT 가 키를 2번 찍어 취소 자체가 차단됐다(헌법 #20).
-            //   item_id 로 합산해 역행도 키당 1행만 기록(확정 OUT 합산과 대칭).
-            var reverseGroups = items
-                .GroupBy(it => (string)it.item_id)
-                .Select(g => new
-                {
-                    ItemId = g.Key,
-                    Wh = (string)g.First().warehouse_id,
-                    Qty = g.Sum(x => (decimal)x.qty),
-                    Supply = g.Sum(x => (decimal)x.supply_amount),
-                    UnitPrice = (decimal)g.First().unit_price
-                });
+            //   20261231 — 전표 줄이 아니라 확정 때 적힌 원장 줄을 뒤집는다(아래 조립 자재 · 매입반품 취소와 같은 꼴).
+            //   첫 창고로 몰아 적힌 옛 전표도 원장이 적힌 창고로 돌아온다. item_stock 은 확정 때 전표 줄대로 뺐으므로 아래 3)에서 전표 줄대로 돌린다.
+            var reverseGroups = (await _db.QueryAsync<WrittenStockRow>(new CommandDefinition(
+                """
+                SELECT item_id AS ItemId, warehouse_id AS Wh, qty_out AS Qty, unit_cost AS UnitPrice, supply_amount AS Supply
+                  FROM stock_ledger
+                 WHERE tenant_id=@Tid AND source_type='sales_delivery' AND source_id=@Id AND move_type='out'
+                 ORDER BY item_id, warehouse_id
+                """,
+                new { Id = deliveryId, Tid = tenantId }, transaction: tx, cancellationToken: ct))).ToList();
+            if (reverseGroups.Count == 0)
+            {
+                // 적힌 원장이 없는 옛 전표는 막지 않고 전표 줄을 「상품 + 창고」로 묶어 적는다.
+                reverseGroups = (await _db.QueryAsync<WrittenStockRow>(new CommandDefinition(
+                    """
+                    SELECT item_id AS ItemId, warehouse_id AS Wh, SUM(qty) AS Qty, MIN(unit_price) AS UnitPrice, SUM(supply_amount) AS Supply
+                      FROM sales_delivery_items WHERE delivery_id=@Id AND tenant_id=@Tid
+                     GROUP BY item_id, warehouse_id ORDER BY item_id, warehouse_id
+                    """,
+                    new { Id = deliveryId, Tid = tenantId }, transaction: tx, cancellationToken: ct))).ToList();
+            }
             foreach (var it in reverseGroups)
             {
                 await _db.ExecuteAsync(new CommandDefinition(
@@ -1884,98 +1888,96 @@ public class SalesService : ISalesService
 
     // ─────────────────────────────────────────────────────────────────────
     // 조립상품 BOM 폭파: assembly 품목 출고 시 BOM 자재별 추가 OUT 원장 생성
-    // 완제품 OUT 원장은 유지(추적용), 자재 OUT은 이곳에서 추가 기록.
+    // 완제품 OUT 원장은 유지(추적용), 자재 OUT은 이곳에서 셈해 확정이 함께 적는다.
     // ─────────────────────────────────────────────────────────────────────
-    private static async Task ExplodeAssemblyBomAsync(
-        IDbConnection conn,
-        IDbTransaction dbTx,
-        SalesDelivery delivery,
-        IReadOnlyList<SalesDeliveryItem> lines,
-        List<StockLedger> ledgers,
-        bool negativeStockAllow,
-        CancellationToken ct)
+    /// <summary>조립 줄이 쓰는 자재를 「자재 + 그 조립 줄의 창고」로 모은다. 공통 자재를 쓰는 조립품이 여러 줄이어도 원장 키당 한 줄이다.</summary>
+    private static async Task<List<(string ItemId, string WarehouseId, decimal Qty)>> ExplodeAssemblyBomAsync(
+        IDbConnection conn, IDbTransaction dbTx, string tenantId, IReadOnlyList<SalesDeliveryItem> lines, CancellationToken ct)
     {
-        var itemIds = lines.Select(x => x.ItemId).Distinct().ToList();
-        if (itemIds.Count == 0) return;
+        var bom = (await LoadAssemblyMaterialsAsync(conn, dbTx, tenantId, lines.Select(x => x.ItemId), ct))
+            .ToLookup(x => x.ProductItemId, StringComparer.OrdinalIgnoreCase);
+        return lines
+            .SelectMany(l => bom[l.ItemId ?? string.Empty], (l, m) => (ItemId: m.MaterialItemId, l.WarehouseId, Qty: l.Qty * m.BomQty))
+            .GroupBy(x => (x.ItemId, x.WarehouseId))
+            .Select(g => (g.Key.ItemId, g.Key.WarehouseId, g.Sum(x => x.Qty)))
+            .ToList();
+    }
 
-        const string assemblySql = "SELECT item_id FROM items WHERE tenant_id=@TenantId AND item_type='assembly' AND item_id IN @Ids";
-        var assemblyIds = (await conn.QueryAsync<string>(
-                              new CommandDefinition(assemblySql,
-                                  new { TenantId = delivery.TenantId, Ids = itemIds },
-                                  transaction: dbTx, cancellationToken: ct))).ToHashSet();
-        if (assemblyIds.Count == 0) return;
+    /// <summary>조립상품의 기본 자재 명세 — 조립상품이 아니면 줄이 없다.</summary>
+    private static async Task<List<(string ProductItemId, string MaterialItemId, decimal BomQty)>> LoadAssemblyMaterialsAsync(
+        IDbConnection conn, IDbTransaction? tx, string tenantId, IEnumerable<string?> itemIds, CancellationToken ct)
+    {
+        var ids = itemIds.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (ids.Count == 0) return new();
+        return (await conn.QueryAsync<(string, string, decimal)>(new CommandDefinition(
+            """
+            SELECT bh.product_item_id, bi.material_item_id, bi.qty
+              FROM items i
+              JOIN bom_headers bh ON bh.tenant_id = i.tenant_id AND bh.product_item_id = i.item_id AND bh.is_default = 1 AND bh.is_active = 1
+              JOIN bom_items bi ON bi.bom_id = bh.bom_id
+             WHERE i.tenant_id = @TenantId AND i.item_type = 'assembly' AND i.item_id IN @Ids
+            """,
+            new { TenantId = tenantId, Ids = ids }, transaction: tx, cancellationToken: ct))).ToList();
+    }
 
-        const string bomSql = """
-            SELECT bi.material_item_id AS MaterialItemId, bi.qty AS BomQty
-            FROM bom_headers bh
-            JOIN bom_items bi ON bi.bom_id = bh.bom_id
-            WHERE bh.tenant_id=@TenantId
-              AND bh.product_item_id=@ProductId
-              AND bh.is_default=1
-              AND bh.is_active=1
-            """;
+    /// <summary>
+    /// 전표에서 나갈 수량을 상품마다 모두 더해(낱개 줄 + 조립 자재) 회사 합산 재고와 견준다. 모자라면 상품 이름과 수량을 대며 거절한다.
+    /// </summary>
+    /// <remarks>
+    /// 그 창고에만 모자란 것은 막지 않고 알리기만 한다(20260903작19 · 사장님 오더: 창고 간 이동은 재고이송으로 사람이 한다).
+    /// 재고는 원장을 DB 에서 더해 읽는다 — 줄을 모두 가져와 더하면 오래 쓴 회사에서 느리다(2026-06-23).
+    /// </remarks>
+    private static async Task EnsureStockForConfirmAsync(
+        IDbConnection conn, IDbTransaction tx, SalesDelivery delivery, IReadOnlyList<SalesDeliveryItem> lines,
+        IReadOnlyList<(string ItemId, string WarehouseId, decimal Qty)> materials, CancellationToken ct)
+    {
+        var needs = lines.Select(l => (l.ItemId, l.WarehouseId, l.Qty)).Concat(materials)
+            .GroupBy(x => x.ItemId, StringComparer.OrdinalIgnoreCase).ToList();
+        if (needs.Count == 0) return;
+        var balances = (await conn.QueryAsync<(string ItemId, string WarehouseId, decimal Qty)>(new CommandDefinition(
+            """
+            SELECT item_id, warehouse_id, SUM(qty_in) - SUM(qty_out) FROM stock_ledger
+             WHERE tenant_id = @TenantId AND item_id IN @Ids
+             GROUP BY item_id, warehouse_id
+            """,
+            new { delivery.TenantId, Ids = needs.Select(x => x.Key).ToList() }, transaction: tx, cancellationToken: ct)))
+            .ToLookup(x => x.ItemId, StringComparer.OrdinalIgnoreCase);
+        var looseItems = lines.Select(l => l.ItemId).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        // 봉합 (2026-06-21, 7차 전수조사 B-1 P0): bom_explosion OUT 원장도 stock_ledger UNIQUE 키
-        //   (tenant, source_type=bom_explosion, source_id=deliveryId, item_id, move_type=out) 단위 유일이다.
-        //   종전엔 (조립라인 × 자재) 이중 루프로 자재별 OUT 을 라인마다 AddAsync 해, 공통 자재를 쓰는 조립품이
-        //   2라인이거나 한 BOM 에 같은 자재가 2줄이면 같은 키가 2번 INSERT → SaveChangesAsync UNIQUE 위반 →
-        //   거래 전체 롤백(헌법 #20). 봉합: 자재 소비량을 material_item_id 로 누적 합산한 뒤 자재당 1행만 기록.
-        //   음수재고 검사도 합산 총소비량으로 1회 — 라인별 개별 검사가 잔량을 중복 소진 없이 각각 통과시키던 허점도 닫힘.
-        var materialConsumption = new Dictionary<string, decimal>();
-        var assemblyLines = lines.Where(l => assemblyIds.Contains(l.ItemId)).ToList();
-        foreach (var line in assemblyLines)
+        foreach (var need in needs)
         {
-            var materials = await conn.QueryAsync<(string MaterialItemId, decimal BomQty)>(
-                new CommandDefinition(bomSql,
-                    new { TenantId = delivery.TenantId, ProductId = line.ItemId },
-                    transaction: dbTx, cancellationToken: ct));
-
-            foreach (var m in materials)
+            var have = balances[need.Key].Sum(x => x.Qty);
+            var want = need.Sum(x => x.Qty);
+            if (have < want)
             {
-                materialConsumption.TryGetValue(m.MaterialItemId, out var acc);
-                materialConsumption[m.MaterialItemId] = acc + line.Qty * m.BomQty;
+                var name = await conn.ExecuteScalarAsync<string?>(new CommandDefinition(
+                    "SELECT item_name FROM items WHERE tenant_id = @TenantId AND item_id = @ItemId",
+                    new { delivery.TenantId, ItemId = need.Key }, transaction: tx, cancellationToken: ct));
+                throw new InvalidOperationException(
+                    $"{(looseItems.Contains(need.Key) ? "" : "조립 자재 ")}재고가 부족합니다. 「{name ?? "품목"}」 있는 수량 {have:#,0.###}, 필요한 수량 {want:#,0.###}");
+            }
+
+            foreach (var wh in need.GroupBy(x => x.WarehouseId, StringComparer.OrdinalIgnoreCase))
+            {
+                var inWarehouse = balances[need.Key].Where(x => string.Equals(x.WarehouseId, wh.Key, StringComparison.OrdinalIgnoreCase)).Sum(x => x.Qty);
+                if (inWarehouse >= wh.Sum(x => x.Qty)) continue;
+                // 헌법 #15 — 조용히 넘기지 않는다. 운영자가 뒤늦게라도 추적할 수 있어야 한다.
+                Console.Error.WriteLine(
+                    $"[SalesService] 창고 재고 부족(경고·차단 아님): 전표={delivery.DeliveryNo} "
+                  + $"품목={need.Key} 창고={wh.Key} 창고잔량={inWarehouse} 출고={wh.Sum(x => x.Qty)} "
+                  + $"회사잔량={have} ⇒ 재고이송이 필요한 상태다.");
             }
         }
-        if (materialConsumption.Count == 0) return;
+    }
 
-        // 대표 창고: 조립 라인 중 첫 라인의 창고(완제품 OUT 합산과 동일 — 회사 합산 가용재고 정책, 317행 주석).
-        //   materialConsumption.Count>0 이면 자재를 만든 조립 라인이 반드시 존재하므로 assemblyLines 는 비어있지 않다.
-        var bomWarehouseId = assemblyLines[0].WarehouseId;
-        foreach (var (materialItemId, consumeQty) in materialConsumption)
-        {
-            // SALES-03 봉합: negative_stock_allow=false 면 자재도 회사 합산 잔량으로 음수재고 검사
-            //   (완제품 검사 311~ 와 동일 정책·동일 SQL 집계). 합산 총소비량으로 검사 — 부족하면 확정 차단.
-            if (!negativeStockAllow)
-            {
-                var matBalance = await conn.ExecuteScalarAsync<decimal>(new CommandDefinition(
-                    "SELECT COALESCE(SUM(qty_in) - SUM(qty_out), 0) FROM stock_ledger WHERE tenant_id = @TenantId AND item_id = @ItemId",
-                    new { TenantId = delivery.TenantId, ItemId = materialItemId }, transaction: dbTx, cancellationToken: ct));
-                if (matBalance - consumeQty < 0m)
-                {
-                    throw new InvalidOperationException("조립 자재 재고가 부족합니다.");
-                }
-            }
-
-            ledgers.Add(new StockLedger
-            {
-                TenantId = delivery.TenantId,
-                ItemId = materialItemId,
-                WarehouseId = bomWarehouseId,
-                PartnerId = delivery.PartnerId,
-                EmployeeId = delivery.EmployeeId,
-                LedgerDate = delivery.DeliveryDate,
-                Ym = delivery.DeliveryDate.ToString("yyyy-MM"),
-                MoveType = StockMoveType.Out,
-                SourceType = "bom_explosion",
-                SourceId = delivery.DeliveryId,
-                DocNo = delivery.DeliveryNo,
-                QtyIn = 0m,
-                QtyOut = consumeQty,
-                UnitCost = 0m,
-                SupplyAmount = 0m,
-                Memo = "조립 자재소비"
-            });
-        }
+    /// <summary>확정 때 원장에 적힌 줄 — 취소가 그대로 뒤집는다.</summary>
+    private sealed class WrittenStockRow
+    {
+        public string ItemId { get; init; } = string.Empty;
+        public string Wh { get; init; } = string.Empty;
+        public decimal Qty { get; init; }
+        public decimal? UnitPrice { get; init; }
+        public decimal? Supply { get; init; }
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -3176,8 +3178,8 @@ public class SalesService : ISalesService
             if (string.IsNullOrEmpty(returnDefaultWh))
                 throw new InvalidOperationException("활성 창고가 없습니다. 창고를 먼저 등록해주세요.");
 
-            // stock_ledger UNIQUE 키(tenant, source_type=sales_return, source_id=returnId, item_id, move_type=in)
-            // 단위 유일 — 같은 품목 2라인이면 item_id 합산해 키당 1행만 기록(7차 B-1 대칭).
+            // stock_ledger UNIQUE 키(tenant, source_type=sales_return, source_id=returnId, item_id, move_type=in, warehouse_id)
+            // 단위 유일 — 「상품 + 창고」로 합산해 창고마다 1행만 기록한다(20261231 · 종전엔 첫 줄의 창고로 몰렸다).
             // 🔴 20260825작6 — 파손 로스는 재고에 넣지 않는다.
             //   사장님 정의: "파손이면 로스로 정의, 파손이 아니면 재입고(재고반영)".
             //   팔 수 없는 물건을 재고로 잡으면 현장에서 세는 숫자와 어긋난다.
@@ -3185,16 +3187,17 @@ public class SalesService : ISalesService
             //      물건은 못 쓰지만 고객에게 돈은 돌려주기 때문이다.
             var returnGroups = items
                 .Where(it => !IsLossValue((object?)it.is_loss))
-                .GroupBy(it => (string)it.item_id)
+                .GroupBy(it => (ItemId: (string)it.item_id,
+                    Wh: string.IsNullOrEmpty((string?)it.warehouse_id) ? returnDefaultWh : (string)it.warehouse_id))
                 .Select(g => new
                 {
-                    ItemId = g.Key,
-                    Wh = string.IsNullOrEmpty((string?)g.First().warehouse_id) ? returnDefaultWh : (string)g.First().warehouse_id,
+                    g.Key.ItemId,
+                    g.Key.Wh,
                     Qty = g.Sum(x => (decimal)x.qty),
                     Supply = g.Sum(x => (decimal)x.supply_amount),
                     UnitPrice = (decimal)g.First().unit_price
                 })
-                .OrderBy(g => g.ItemId, StringComparer.Ordinal)   // 창고 재고는 늘 같은 차례로 잠근다
+                .OrderBy(g => g.ItemId, StringComparer.Ordinal).ThenBy(g => g.Wh, StringComparer.Ordinal)   // 창고 재고는 늘 같은 차례로 잠근다
                 .ToList();
 
             // 1) 재고원장 Reverse IN INSERT (매출 OUT의 역행 — 반품 입고로 재고 증가)
@@ -3358,22 +3361,33 @@ public class SalesService : ISalesService
             if (string.IsNullOrEmpty(returnDefaultWh))
                 throw new InvalidOperationException("활성 창고가 없습니다. 창고를 먼저 등록해주세요.");
 
-            // 확정 시 item_id 합산 1행 기록과 대칭으로, 취소도 item_id 합산해 키당 1행만 역행 기록.
-            //   stock_ledger UNIQUE 키(tenant, source_type=sales_return_cancel, source_id=returnId, item_id, move_type=out).
+            // 20261231 — 확정 때 적힌 원장 줄을 그대로 뒤집어 원장과 item_stock 을 둘 다 되돌린다(매입반품 취소와 같은 방법).
+            //   옛 확정은 둘 다 첫 창고로 몰아 적었으므로, 전표 줄로 되돌리면 둘이 함께 틀려 정합성 검사도 모른다.
+            var returnGroups = (await conn.QueryAsync<WrittenStockRow>(new CommandDefinition(
+                """
+                SELECT item_id AS ItemId, warehouse_id AS Wh, qty_in AS Qty, unit_cost AS UnitPrice, supply_amount AS Supply
+                  FROM stock_ledger
+                 WHERE tenant_id=@Tid AND source_type='sales_return' AND source_id=@Id AND move_type='in'
+                 ORDER BY item_id, warehouse_id
+                """,
+                new { Id = returnId, Tid = tenantId }, transaction: dbTx, cancellationToken: ct))).ToList();
+
+            // 적힌 원장이 없는 옛 반품은 막지 않고 전표 줄을 「상품 + 창고」로 묶어 되돌린다. 모두 파손이면 원장도 되돌릴 것도 없다.
             // 🔴 20260825작6 — 확정에서 재고에 안 넣은 로스는 취소에서도 빼지 않는다.
             //   안 넣은 것을 빼면 재고가 그만큼 마이너스로 어긋난다. 확정과 반드시 같은 잣대여야 한다.
-            var returnGroups = items
+            if (returnGroups.Count == 0) returnGroups = items
                 .Where(it => !IsLossValue((object?)it.is_loss))
-                .GroupBy(it => (string)it.item_id)
-                .Select(g => new
+                .GroupBy(it => (ItemId: (string)it.item_id,
+                    Wh: string.IsNullOrEmpty((string?)it.warehouse_id) ? returnDefaultWh : (string)it.warehouse_id))
+                .Select(g => new WrittenStockRow
                 {
-                    ItemId = g.Key,
-                    Wh = string.IsNullOrEmpty((string?)g.First().warehouse_id) ? returnDefaultWh : (string)g.First().warehouse_id,
+                    ItemId = g.Key.ItemId,
+                    Wh = g.Key.Wh,
                     Qty = g.Sum(x => (decimal)x.qty),
                     Supply = g.Sum(x => (decimal)x.supply_amount),
                     UnitPrice = (decimal)g.First().unit_price
                 })
-                .OrderBy(g => g.ItemId, StringComparer.Ordinal)   // 창고 재고는 늘 같은 차례로 잠근다
+                .OrderBy(g => g.ItemId, StringComparer.Ordinal).ThenBy(g => g.Wh, StringComparer.Ordinal)   // 창고 재고는 늘 같은 차례로 잠근다
                 .ToList();
 
             // 1) 재고원장 Reverse OUT INSERT (확정 IN 되돌림 — 반품 취소로 재고 다시 감소)
