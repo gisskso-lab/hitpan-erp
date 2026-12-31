@@ -243,7 +243,7 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         }
 
         /// <summary>Program.cs 와 같은 모양 — 요청 하나에 연결 하나 · 작업 단위 하나.</summary>
-        public Task<IHost> DoorHostAsync() => new HostBuilder().ConfigureWebHost(web =>
+        public Task<IHost> DoorHostAsync(bool sameKey = false) => new HostBuilder().ConfigureWebHost(web =>
         {
             web.UseTestServer();
             web.ConfigureServices(s =>
@@ -280,6 +280,7 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
                 app.UseAuthentication();
                 app.UseAuthorization();
                 app.UseMiddleware<TenantMiddleware>();
+                if (sameKey) app.UseMiddleware<IdempotencyMiddleware>();   // 키를 안 보내는 다른 시험은 끈 채로 둔다
                 app.UseEndpoints(e => e.MapControllers());
             });
         }).StartAsync();
