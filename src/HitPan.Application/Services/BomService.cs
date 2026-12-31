@@ -525,9 +525,11 @@ public class BomService : IBomService
         var bom = await GetAsync(bomId, tenantId, ct).ConfigureAwait(false) ?? throw new InvalidOperationException("BOM을 찾을 수 없습니다.");
         var materials = new List<BomMaterialCheckDto>();
         decimal totalCost = 0;
-        foreach (var item in bom.Items)
+        // 20270101 — 같은 자재가 두 줄이면 합쳐 견준다. 줄마다 따로 견주면 넉넉해 보이고 생산만 거절된다. 올림은 앞과 같이 줄마다 한다.
+        foreach (var same in bom.Items.GroupBy(x => x.MaterialItemId, StringComparer.OrdinalIgnoreCase))
         {
-            var required = Math.Ceiling(item.Qty * (1 + item.LossRate / 100m) * produceQty);
+            var item = same.First();
+            var required = same.Sum(x => Math.Ceiling(x.Qty * (1 + x.LossRate / 100m) * produceQty));
             string? partnerName = null;
             if (!string.IsNullOrWhiteSpace(item.AutoOrderPartnerId))
             {
@@ -1798,7 +1800,7 @@ public class BomService : IBomService
         //  재고가 자동발주수량보다는 부족하지 않을 경우 = 자동발주 수량으로 발주."
         //
         // 한 줄 룰: SuggestedOrderQty = MAX(부족분, 자동발주수량).
-        //   부족분 = CEIL(bi.qty * (1 + bi.loss_rate/100) * produceQty) - 현재고
+        //   부족분 = SUM(CEIL(qty * (1 + loss_rate/100) * produceQty)) - 현재고 — 같은 자재가 두 줄이면 합친다(20270101).
         //
         // 이유: 자동발주수량은 평소 단위(MOQ 역할)일 뿐, 큰 생산 1회를 50회로 쪼개 누르게 만들면 자동화 의미 없음.
         // 정식 버전에선 moq_qty 별도 컬럼으로 분리 예정 (사장님 지시 2026-04-26).
@@ -1810,7 +1812,7 @@ public class BomService : IBomService
                 COALESCE(s.qty, 0) AS CurrentQty,
                 COALESCE(i.safety_stock, i.safe_stock, 0) AS SafetyQty,
                 GREATEST(
-                    CEIL(bi.qty * (1 + bi.loss_rate/100) * @ProduceQty) - COALESCE(s.qty, 0),
+                    bi.need_qty - COALESCE(s.qty, 0),
                     COALESCE(i.auto_order_qty, 0)
                 ) AS SuggestedOrderQty,
                 -- 20261231 — 지운 업체는 「공급처 없음」으로 보인다(아래 업체 이음에서 빠진다). 판매 쪽 후보와 같다.
@@ -1821,7 +1823,11 @@ public class BomService : IBomService
                   WHEN COALESCE(s.qty, 0) <= 0 THEN 'out_of_stock'
                   ELSE 'below_safety'
                 END AS Reason
-              FROM bom_items bi
+              FROM (
+                   SELECT tenant_id, material_item_id, SUM(CEIL(qty * (1 + loss_rate/100) * @ProduceQty)) AS need_qty
+                     FROM bom_items WHERE bom_id = @BomId AND tenant_id = @Tid
+                    GROUP BY tenant_id, material_item_id
+              ) bi
               JOIN items i
                 ON i.item_id = bi.material_item_id AND i.tenant_id = bi.tenant_id
               LEFT JOIN (
@@ -1830,11 +1836,9 @@ public class BomService : IBomService
               ) s ON s.tenant_id = i.tenant_id AND s.item_id = i.item_id
               LEFT JOIN partners p
                 ON p.partner_id = i.auto_order_partner_id AND p.tenant_id = i.tenant_id AND p.is_deleted = 0
-             WHERE bi.bom_id     = @BomId
-               AND bi.tenant_id  = @Tid
-               AND IFNULL(i.auto_order_enabled, 0) = 1
+             WHERE IFNULL(i.auto_order_enabled, 0) = 1
                -- 20270101 — 이번 생산에 모자란 자재만. 생산 창이 보여 준 것과 같아야, 사람이 못 본 자재까지 매입되지 않는다. 안전재고 이하는 부족 알림이 따로 알린다.
-               AND COALESCE(s.qty, 0) < CEIL(bi.qty * (1 + bi.loss_rate/100) * @ProduceQty)
+               AND COALESCE(s.qty, 0) < bi.need_qty
             """;
 
         var rows = await _db.QueryAsync<DTOs.Sales.AutoOrderCandidateDto>(new CommandDefinition(
