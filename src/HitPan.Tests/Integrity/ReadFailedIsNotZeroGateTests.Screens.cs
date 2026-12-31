@@ -110,7 +110,7 @@ public sealed partial class ReadFailedIsNotZeroGateTests
     public void EveryMoneyScreen_IsListed()
     {
         var covered = Screens.Select(s => s.File).ToHashSet(StringComparer.Ordinal);
-        Assert.Empty(MustCover.Where(f => !covered.Contains(f)));
+        Assert.DoesNotContain(MustCover, f => !covered.Contains(f));
 
         var pages = Path.Combine(RepoRoot(), "src", "HitPan.Web", "Pages");
         var found = Directory.EnumerateFiles(pages, "*.razor", SearchOption.AllDirectories)
@@ -122,7 +122,7 @@ public sealed partial class ReadFailedIsNotZeroGateTests
         Assert.True(found.Count >= MustCover.Length, $"화면을 {found.Count}곳만 찾았다");
         var unknown = found.Where(f => !covered.Contains(f) && !Elsewhere.ContainsKey(f)).ToList();
         Assert.True(unknown.Count == 0, "못 읽은 것과 0을 가르는지 시험이 없는 화면: " + string.Join(" · ", unknown));
-        Assert.Empty(Elsewhere.Keys.Where(f => !File.Exists(Path.Combine(pages, f))));
+        Assert.DoesNotContain(Elsewhere.Keys, f => !File.Exists(Path.Combine(pages, f)));
     }
 
     public static TheoryData<string> ScreenNames() => new(Screens.Select(s => s.ToString()));
@@ -412,7 +412,7 @@ public sealed partial class ReadFailedIsNotZeroGateTests
             var body = path switch
             {
                 "api/finance/vat" or "api/finance/dashboard" or "api/finance/profit/unposted" => "{}",
-                "api/partners/paged" => """{"items":[{"partnerId":"p1","partnerCode":"C1","partnerName":"가나상사","isActive":true}],"totalCount":1,"page":1,"pageSize":500}""",
+                "api/partners/paged" => """{"items":[{"partnerId":"p1","partnerCode":"C1","partnerName":"가나상사","balance":0,"isActive":true}],"totalCount":1,"page":1,"pageSize":500}""",
                 _ => "[]"
             };
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
