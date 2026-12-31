@@ -491,6 +491,7 @@ public class SalesService : ISalesService
 
         //    머리와 줄은 차지한 뒤에 다시 읽는다. 그 사이 고쳐 저장됐으면 새 값이 온다.
         var delivery = (await deliveryRepo.FindAsync(x => x.Id == deliveryId)).First();
+        if (lockedLines.Any(x => string.IsNullOrWhiteSpace(x.ItemId))) throw new InvalidOperationException(PurchaseService.BlankItemMessage);   // 20270101
 
         // 20261229 결함 49 — 고치기 전에 저장된 초안의 세금을 0원 검사와 분개 앞에서 바로잡는다.
         delivery.VatAmount = await DraftLineTax.FixAsync(conn, dbTx, delivery.TenantId, DraftLineTax.Delivery, deliveryId, ct) ?? delivery.VatAmount;
@@ -502,6 +503,9 @@ public class SalesService : ISalesService
         }
 
         var lines = await deliveryItemRepo.FindAsync(x => x.DeliveryId == deliveryId);
+        // 20270101 — 저장과 겹쳐 지워진 상품 · 업체면 여기서 멈춘다. 「중지」는 막지 않는다. 되돌리는 문(취소 · 반품)에는 넣지 않는다.
+        await ItemTenantGuard.EnsureItemsNotDeletedAsync(conn, delivery.TenantId, lines.Select(x => x.ItemId), dbTx, ct);
+        await PartnerTenantGuard.EnsurePartnersNotDeletedAsync(conn, delivery.TenantId, [delivery.PartnerId], dbTx, ct);
 
         // 조립상품(assembly) 자재 소비 — 「자재 + 그 조립 줄의 창고」로 모은다. 잠그는 사이 자재 명세가 바뀌었으면 안 잠근 상품이 섞이므로 멈춘다.
         var materials = await ExplodeAssemblyBomAsync(conn, dbTx, delivery.TenantId, lines, ct);

@@ -151,6 +151,67 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         }
     }
 
+    [Theory(DisplayName = "20270101 저장한 뒤 업체 · 상품이 지워진 초안을 확정 — 이름을 대며 거절하고 장부 · 초안 그대로")]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task Confirm_DeletedMaster_Refused(bool purchase, bool partnerGone)
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(Confirm_DeletedMaster_Refused));
+        if (w is null) return;
+        var item = await w.GhostItemAsync();
+        var (doc, _) = await w.DraftAsync(purchase, item, 10m);
+        await (partnerGone ? w.DeletePartnerAsync(w.Partner) : w.DeleteItemAsync(item));
+        var before = await w.FootprintAsync();
+
+        var error = await Rejects(await w.ConfirmLaterAsync(purchase, doc));
+
+        Assert.Equal(partnerGone ? "「시험 거래처」은(는) 지운 업체입니다. 업체를 다시 고른 뒤 저장해 주세요."
+            : $"「{GhostItem}」은(는) 지운 상품입니다. 그 줄의 상품을 다시 고른 뒤 저장해 주세요.", error.Message);
+        Assert.Equal(before, await w.FootprintAsync());
+        Assert.Equal("draft", await w.DocStatusAsync(purchase, doc));
+    }
+
+    [Theory(DisplayName = "20270101 상품 번호가 빈 줄이 든 초안을 확정 — 거절하고 원장 0 · 초안 그대로")]
+    [InlineData(true, "")]
+    [InlineData(true, " ")]
+    [InlineData(true, null)]
+    [InlineData(false, "")]
+    [InlineData(false, " ")]
+    [InlineData(false, null)]
+    public async Task Confirm_BlankItem_Refused(bool purchase, string? blank)
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(Confirm_BlankItem_Refused));
+        if (w is null) return;
+        await w.AllowNegativeStockAsync();   // 재고 검사가 먼저 막아 주지 않는 회사
+        var item = await w.ItemAsync(stock: 100m);
+        var doc = await w.LinesAsync(purchase, (item, 10m, w.Main), ("(빈 자리)", 1m, w.Main));
+        await w.Db.ExecuteAsync($"UPDATE {(purchase ? "purchase_receipt_items" : "sales_delivery_items")} SET item_id = @blank WHERE tenant_id = @T AND item_id = '(빈 자리)'", new { blank, w.T });
+        var before = await w.FootprintAsync();
+
+        var error = await Record.ExceptionAsync(await w.ConfirmLaterAsync(purchase, doc));
+
+        Assert.Equal(before, await w.FootprintAsync());
+        Assert.Equal("상품을 고르지 않은 줄이 있습니다. 상품을 골라 저장한 뒤 확정해 주세요.", Assert.IsType<InvalidOperationException>(error).Message);
+        Assert.Equal("draft", await w.DocStatusAsync(purchase, doc));
+    }
+
+    [Theory(DisplayName = "20270101 저장한 뒤 업체 · 상품을 중지한 초안 — 확정됨")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Confirm_PausedMaster_Works(bool purchase)
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(Confirm_PausedMaster_Works));
+        if (w is null) return;
+        var item = await w.ItemAsync(stock: 100m);
+        var (doc, _) = await w.DraftAsync(purchase, item, 10m);
+        await w.PauseAsync("partners", "partner_id", w.Partner);
+        await w.PauseAsync("items", "item_id", item);
+        await (await w.ConfirmLaterAsync(purchase, doc))();
+        await w.AssertBooksAsync(purchase, doc, item, qty: 10m, stockBefore: 100m);
+    }
+
     private sealed partial class World
     {
         /// <summary>업체를 지운 상태로 만든다. 저장만 한 전표가 쓰면 화면의 지우기는 막히므로 지우기가 적는 값만 바로 적는다.</summary>
