@@ -132,6 +132,7 @@ public class SalesService : ISalesService
         //   id 가 빈 줄(이름으로 찾기 · 이미 이 회사 안에서만 찾음)은 함수가 뺀다.
         await ItemTenantGuard.EnsureItemsBelongToTenantAsync(
             _db, _currentTenant.TenantId, request.Items.Select(x => x.ItemId?.Trim()), null, ct);
+        await WarehouseTenantGuard.EnsureOpenForSaveAsync(_db, _currentTenant.TenantId!, request.Items.Select(x => x.WarehouseId), ct);   // 20261231
 
         // 🔴 20260828작14 W5 — P0-1 봉합: **화면이 지나가는 경로에 잔량 검사를 둔다.**
         //
@@ -454,7 +455,7 @@ public class SalesService : ISalesService
         var conn = _unitOfWork.GetDbConnection();
         var dbTx = tx.DbTransaction;
 
-        // 0) 잠그는 차례는 「수주 머리 → 명세서 머리 → 월마감 → 창고 재고 → 수주 줄」이다. 확정과 매출취소가 같은 차례를 쓴다.
+        // 0) 잠그는 차례는 「수주 머리 → 명세서 머리 → 월마감 → 창고 → 창고 재고 → 수주 줄」이다. 확정과 매출취소가 같은 차례를 쓴다.
         //    매출취소는 잔액을 다시 셀 때 같은 업체의 명세서를 모두 읽는다. 명세서를 먼저 잡고 수주를 기다리면 둘이 서로를 기다린다.
         await LockOrderAsync(conn, dbTx, _currentTenant.TenantId, draft.OrderId, ct);
 
@@ -479,6 +480,8 @@ public class SalesService : ISalesService
         var lockedLines = (await conn.QueryAsync<(string? ItemId, string? WarehouseId)>(new CommandDefinition(
             "SELECT item_id, warehouse_id FROM sales_delivery_items WHERE delivery_id=@Id AND tenant_id=@Tid FOR UPDATE",
             new { Id = deliveryId, Tid = _currentTenant.TenantId }, transaction: dbTx, cancellationToken: ct))).ToList();
+        //      그 사이 지워진 창고면 여기서 멈춘다. 지우는 중이면 끝나기를 기다렸다가 본다.
+        await WarehouseTenantGuard.EnsureOpenForConfirmAsync(conn, dbTx, _currentTenant.TenantId!, lockedLines.Select(x => x.WarehouseId), ct);
         //      자재 명세와 재고 줄 목록은 이 거래 밖(다른 연결)에서 읽는다.
         var lockedItems = lockedLines.Select(x => x.ItemId).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
         lockedItems.UnionWith((await LoadAssemblyMaterialsAsync(_db, null, _currentTenant.TenantId!, lockedItems, ct)).Select(x => x.MaterialItemId));
@@ -937,6 +940,7 @@ public class SalesService : ISalesService
         // 🔴 W-G1-51 후1 E6 — 트랜잭션 · 머리 UPDATE 전에 본다(회사 값 = JWT 에서 온 인자).
         await ItemTenantGuard.EnsureItemsBelongToTenantAsync(
             _db, tenantId, dto.Items.Select(x => x.ItemId), null, ct);
+        await WarehouseTenantGuard.EnsureOpenForSaveAsync(_db, tenantId, dto.Items.Select(x => x.WarehouseId), ct);   // 20261231
 
         // 20261229 결함 60 — 마감한 달의 전표는 고칠 수 없고, 마감한 달로 옮길 수도 없다.
         await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tenantId, oldDate, ct);
