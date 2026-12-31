@@ -260,10 +260,10 @@ public sealed class TaxInvoiceService : ITaxInvoiceService
                    (SELECT o.invoice_no FROM tax_invoices o WHERE o.invoice_id = ti.amendment_of AND o.tenant_id = ti.tenant_id) AS OriginalInvoiceNo,
                    IF(EXISTS (SELECT 1 FROM tax_invoices s WHERE s.invoice_id = ti.invoice_id AND {TaxInvoiceCancelStep.SentCondition}), 1, 0) AS Sent
               FROM tax_invoices ti
-              LEFT JOIN sales_deliveries sd ON sd.delivery_id = ti.delivery_id
+              LEFT JOIN sales_deliveries sd ON sd.delivery_id = ti.delivery_id AND sd.tenant_id = ti.tenant_id
               LEFT JOIN sales_returns sr
                 ON ti.source_type = 'sales_return' AND sr.return_id = SUBSTRING_INDEX(ti.source_id, ':취소:', 1) AND sr.tenant_id = ti.tenant_id
-              LEFT JOIN partners p ON p.partner_id = COALESCE(sd.partner_id, sr.partner_id)
+              LEFT JOIN partners p ON p.partner_id = COALESCE(sd.partner_id, sr.partner_id) AND p.tenant_id = ti.tenant_id
              WHERE ti.tenant_id = @TenantId
                AND (sd.delivery_id IS NOT NULL OR sr.return_id IS NOT NULL)
                AND (@From IS NULL OR ti.issued_at >= @From)
