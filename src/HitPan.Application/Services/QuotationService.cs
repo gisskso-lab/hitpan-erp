@@ -396,7 +396,7 @@ public class QuotationService : IQuotationService
                 {
                     OrderId = orderId, TenantId = tenantId,
                     ItemId = item.ItemId, Qty = item.Qty,
-                    UnitPrice = item.UnitPrice, Amount = item.Amount, VatAmount = item.VatAmount
+                    UnitPrice = LineTax.UnitOf(item.Amount, item.Qty, item.UnitPrice), Amount = item.Amount, VatAmount = item.VatAmount
                 }, cancellationToken: ct));
         }
 

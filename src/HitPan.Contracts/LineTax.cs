@@ -42,6 +42,11 @@ public static class LineTax
     /// <summary>수량 × 단가의 공급가. 원 단위.</summary>
     public static decimal SupplyOf(decimal qty, decimal unitPrice) => WonSupply(qty * unitPrice);
 
+    /// <summary>할인을 담은 단가. 수량 × 단가가 공급가와 다르면(할인한 줄) 공급가 ÷ 수량이다. 단가 칸이 소수 둘째 자리까지라 거기서 반올림한다.</summary>
+    /// <remarks>수주와 명세서에는 할인율 칸이 없다. 할인 앞 단가를 그대로 넘기면 뒤에서 수량 × 단가로 다시 셈할 때 할인이 사라진다.</remarks>
+    public static decimal UnitOf(decimal supply, decimal qty, decimal unitPrice)
+        => qty <= 0m || SupplyOf(qty, unitPrice) == supply ? unitPrice : decimal.Round(supply / qty, 2, MidpointRounding.AwayFromZero);
+
     /// <summary>공급가의 부가세. 원 단위.</summary>
     /// <param name="mode">이 회사의 끝전 설정.</param>
     public static decimal VatOf(decimal supply, string? taxType, string? mode)

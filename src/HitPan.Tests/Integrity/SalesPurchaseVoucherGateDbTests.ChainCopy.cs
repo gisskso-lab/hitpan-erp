@@ -8,6 +8,7 @@ using Dapper;
 using HitPan.Application.DTOs.Purchase;
 using HitPan.Application.DTOs.Sales;
 using HitPan.Application.Services;
+using HitPan.Contracts;
 using Xunit;
 using Draft = HitPan.Web.Models.DeliveryDraftModel;
 using Line = HitPan.Web.Models.DeliveryLineModel;
@@ -206,14 +207,169 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         var load = PageText("Sales/SalesOrderPage.razor.cs");
         foreach (var kept in new[] { "PartnerLocked = detail.PartnerLocked,", "SourceDocNo = detail.SourceDocNo,", "SourcePartnerId = detail.SourcePartnerId," }) Assert.Contains(kept, load);
 
-        var web = new JsonSerializerOptions(JsonSerializerDefaults.Web);
-        T Cross<T>(object answer) => JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(answer, web), web)!;
         var order = Cross<HitPan.Web.Models.SalesOrderDetailModel>(new SalesOrderDetailDto { PartnerLocked = true, SourceDocNo = "견-1", SourcePartnerId = "A", SourcePartnerName = "가" });
         var delivery = Cross<HitPan.Web.Models.DeliveryDetailDto>(new DeliveryDetailDto { PartnerLocked = true, SourceDocNo = "수-1", SourcePartnerId = "A", SourcePartnerName = "가" });
         var receipt = Cross<HitPan.Web.Models.PurchaseReceiptDetailModel>(new PurchaseReceiptDetailDto { PartnerLocked = true, SourceDocNo = "발-1", SourcePartnerId = "A", SourcePartnerName = "가" });
         Assert.Equal((true, "견-1", "A", "가"), (order.PartnerLocked, order.SourceDocNo, order.SourcePartnerId, order.SourcePartnerName));
         Assert.Equal((true, "수-1", "A", "가"), (delivery.PartnerLocked, delivery.SourceDocNo, delivery.SourcePartnerId, delivery.SourcePartnerName));
         Assert.Equal((true, "발-1", "A", "가"), (receipt.PartnerLocked, receipt.SourceDocNo, receipt.SourcePartnerId, receipt.SourcePartnerName));
+    }
+
+    // ── 견적 할인 ──────────────────────────────────────────────────
+
+    [Fact(DisplayName = "견적 할인 — 10개 × 1,000원 할인 10%가 수주 · 명세서 · 받을 돈까지 감")]
+    public async Task QuoteDiscount_ReachesDelivery()
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(QuoteDiscount_ReachesDelivery));
+        if (w is null) return;
+        var item = await w.ItemAsync(stock: 100m);
+        var order = await w.OrderFromQuoteAsync(await w.DiscountQuoteAsync(w.Partner, item, 10m, 1_000m, 10m));
+        var delivery = await w.DeliverAsync(order);
+
+        Assert.Equal((10m, 900m, 9_000m, 900m), await w.OrderMoneyAsync(order));
+        Assert.Equal((10m, 900m, 9_000m, 900m), await w.DeliveryMoneyAsync(delivery));
+        Assert.Equal(9_900m, (await PartnerOutstanding.GetAsync(w.Db, null, w.T, w.Partner)).Receivable);
+    }
+
+    [Fact(DisplayName = "견적 할인 — 명세서를 4개로 고쳐 확정하고 나머지를 다시 넘기면 3,600 + 5,400")]
+    public async Task QuoteDiscount_SplitDelivery()
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(QuoteDiscount_SplitDelivery));
+        if (w is null) return;
+        var item = await w.ItemAsync(stock: 100m);
+        var order = await w.OrderFromQuoteAsync(await w.DiscountQuoteAsync(w.Partner, item, 10m, 1_000m, 10m));
+        var (first, _) = await w.Sales.ConvertOrderToDeliveryAsync(order, w.T);
+        var line = Assert.Single(await w.DeliveryScreenAsync(first));
+        line.Qty = 4m;
+        await w.Sales.UpdateDeliveryAsync(first, new UpdateDeliveryDto { OrderDate = Day, PartnerId = w.Partner, Items = { Cross<DeliveryItemDto>(line.ToUpdateItem()) } }, w.T, "u");
+        await w.ConfirmDeliveryAsync(first);
+        var second = await w.DeliverAsync(order);
+
+        Assert.Equal((4m, 900m, 3_600m, 360m), await w.DeliveryMoneyAsync(first));
+        Assert.Equal((6m, 900m, 5_400m, 540m), await w.DeliveryMoneyAsync(second));
+    }
+
+    [Theory(DisplayName = "견적 할인 — 한 번에 넘기면 1원도 안 어긋남. 할인 단가가 나눠떨어지지 않아도 같음")]
+    [InlineData(1_234, 1_000, 12.3, 1_082_218, 877)]
+    [InlineData(1_234, 999, 7.77, 1_136_980, 921.38)]
+    public async Task QuoteDiscount_SameSupplyAlongTheChain(decimal qty, decimal price, decimal rate, decimal supply, decimal unit)
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(QuoteDiscount_SameSupplyAlongTheChain));
+        if (w is null) return;
+        var item = await w.ItemAsync(stock: 2_000m);
+        var quote = await w.DiscountQuoteAsync(w.Partner, item, qty, price, rate);
+        var order = await w.OrderFromQuoteAsync(quote);
+        var delivery = await w.DeliverAsync(order);
+
+        Assert.Equal(supply, await w.Db.ExecuteScalarAsync<decimal>("SELECT total_amount FROM quotations WHERE quote_id = @quote", new { quote }));
+        var vat = LineTax.VatOf(supply, null, LineTax.Round);
+        Assert.Equal((qty, unit, supply, vat), await w.OrderMoneyAsync(order));
+        Assert.Equal((qty, unit, supply, vat), await w.DeliveryMoneyAsync(delivery));
+    }
+
+    [Theory(DisplayName = "견적 할인 — 할인 앞 단가가 적힌 옛 수주를 넘기면 바로잡힘. 4개가 이미 나갔으면 나머지 몫만")]
+    [InlineData(0, 10, 9_000)]
+    [InlineData(4, 6, 5_400)]
+    public async Task OldDiscountedOrder_Converted(decimal delivered, decimal qty, decimal supply)
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(OldDiscountedOrder_Converted));
+        if (w is null) return;
+        var (order, line) = await w.OrderAsync(await w.ItemAsync(stock: 100m), 10m);
+        await w.Db.ExecuteAsync("UPDATE sales_order_items SET unit_price = 1000, supply_amount = 9000, vat_amount = 900, delivered_qty = @delivered WHERE order_item_id = @line", new { delivered, line });
+
+        Assert.Equal((qty, 900m, supply, supply / 10m), await w.DeliveryMoneyAsync(await w.DeliverAsync(order)));
+    }
+
+    [Fact(DisplayName = "견적 할인 — 넘긴 수주를 화면에 담아 수량을 20으로 고치면 18,000")]
+    public async Task QuoteDiscount_OrderScreenQtyChange()
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(QuoteDiscount_OrderScreenQtyChange));
+        if (w is null) return;
+        var order = await w.OrderFromQuoteAsync(await w.DiscountQuoteAsync(w.Partner, await w.ItemAsync(), 10m, 1_000m, 10m));
+        var line = Assert.Single((await w.OrderScreenAsync(order)).Lines);
+        Assert.Equal(9_000m, line.Amount);
+        line.Qty = 20m;
+        Assert.Equal(18_000m, line.Amount);
+    }
+
+    [Fact(DisplayName = "견적 할인 — 그 명세서에서 4개를 반품하면 3,600이고 받을 돈이 그만큼 줄어듦")]
+    public async Task QuoteDiscount_PartialReturn()
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(QuoteDiscount_PartialReturn));
+        if (w is null) return;
+        var item = await w.ItemAsync(stock: 100m);
+        var delivery = await w.DeliverAsync(await w.OrderFromQuoteAsync(await w.DiscountQuoteAsync(w.Partner, item, 10m, 1_000m, 10m)));
+        var line = Assert.Single(await w.DeliveryScreenAsync(delivery));
+        line.Qty = 4m;
+        var body = w.SalesReturnBody(delivery, (item, line.DeliveryItemId, 4m, false));
+        (body.Items[0].UnitPrice, body.Items[0].SupplyAmount, body.Items[0].VatAmount) = (line.UnitPrice, line.Amount, line.VatAmount);
+        var ret = (await w.Sales.CreateSalesReturnAsync(body, w.T)).ReturnId;
+        await w.Sales.ConfirmSalesReturnAsync(ret, w.T, "u");
+
+        Assert.Equal(3_600m, await w.Db.ExecuteScalarAsync<decimal>("SELECT SUM(supply_amount) FROM sales_return_items WHERE return_id = @ret", new { ret }));
+        Assert.Equal(9_900m - 3_960m, (await PartnerOutstanding.GetAsync(w.Db, null, w.T, w.Partner)).Receivable);
+    }
+
+    [Theory(DisplayName = "견적 할인 — 견적을 복사해도 수주를 복사해도 다른 업체의 명세서까지 할인이 삶")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task QuoteDiscount_SurvivesCopy(bool copyOrder)
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(QuoteDiscount_SurvivesCopy));
+        if (w is null) return;
+        var (item, b) = (await w.ItemAsync(stock: 100m), await w.NamedPartnerAsync("나업체"));
+        var quote = await w.DiscountQuoteAsync(w.Partner, item, 10m, 1_000m, 10m);
+        string order;
+        if (copyOrder)
+        {
+            var draft = await w.OrderScreenAsync(await w.OrderFromQuoteAsync(quote));
+            draft.ResetForCopy();
+            order = await w.Sales.CreateOrderAsync(new CreateSalesOrderRequest
+            {
+                PartnerId = b, OrderDate = Day, Memo = draft.Memo,
+                Items = draft.Lines.Select(x => new CreateSalesOrderItemRequest { ItemId = x.ItemId, OrderedQty = x.Qty, UnitPrice = x.UnitPrice, SupplyAmount = x.Amount, VatAmount = x.VatAmount }).ToList(),
+            });
+            Assert.Equal((b, null, null), await w.Db.QuerySingleAsync<(string, string?, string?)>("SELECT partner_id, quotation_id, NULLIF(memo, '') FROM sales_orders WHERE order_id = @order", new { order }));
+        }
+        else
+        {
+            var copied = (await w.Quotes.GetAsync(w.T, quote))!;
+            order = await w.OrderFromQuoteAsync(await w.Quotes.CreateAsync(w.T, new CreateQuotationRequest { PartnerId = b, QuoteDate = Day, Items = copied.Items }));
+        }
+
+        Assert.Equal((10m, 900m, 9_000m, 900m), await w.DeliveryMoneyAsync(await w.DeliverAsync(order)));
+        Assert.Equal(9_900m, (await PartnerOutstanding.GetAsync(w.Db, null, w.T, b)).Receivable);
+    }
+
+    [Fact(DisplayName = "할인 없는 견적과 소수 단가 수주 — 넘겨도 1원도 안 바뀜")]
+    public async Task NoDiscount_ConversionUnchanged()
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(NoDiscount_ConversionUnchanged));
+        if (w is null) return;
+        var item = await w.ItemAsync(stock: 100m);
+        var plain = await w.OrderFromQuoteAsync(await w.DiscountQuoteAsync(w.Partner, item, 7m, 33.33m, 0m));
+        Assert.Equal((7m, 33.33m, 233m, 23m), await w.OrderMoneyAsync(plain));
+        Assert.Equal((7m, 33.33m, 233m, 23m), await w.DeliveryMoneyAsync(await w.DeliverAsync(plain)));
+
+        var (order, line) = await w.OrderAsync(item, 7m);
+        await w.Db.ExecuteAsync("UPDATE sales_order_items SET unit_price = 33.33, supply_amount = 233.31, vat_amount = 23.33, delivered_qty = 3 WHERE order_item_id = @line", new { line });
+        Assert.Equal((4m, 33.33m, 133m, 13m), await w.DeliveryMoneyAsync(await w.DeliverAsync(order)));
+    }
+
+    [Theory(DisplayName = "할인 단가 — 수량 × 단가가 공급가와 같으면 그대로, 다르면 공급가 ÷ 수량")]
+    [InlineData(9_000, 10, 1_000, 900)]
+    [InlineData(10_000, 10, 1_000, 1_000)]
+    [InlineData(233, 7, 33.33, 33.33)]
+    [InlineData(1_000, 3, 500, 333.33)]
+    [InlineData(5, 8, 1, 0.63)]
+    [InlineData(9_000, 0, 1_000, 1_000)]
+    public void UnitOf_DiscountedUnit(decimal supply, decimal qty, decimal unitPrice, decimal expected)
+        => Assert.Equal(expected, LineTax.UnitOf(supply, qty, unitPrice));
+
+    private static T Cross<T>(object answer)
+    {
+        var web = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        return JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(answer, web), web)!;
     }
 
     private static string? CopiedMemo(string? memo)
@@ -246,6 +402,50 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
 
         public static UpdateQuotationRequest QuoteBody(string partner, string item, decimal qty, string status)
             => new() { PartnerId = partner, QuoteDate = Day, Status = status, Items = QuoteLine(item, qty) };
+
+        /// <summary>할인한 견적 한 줄. 금액은 견적 화면이 셈한 것을 보낸다.</summary>
+        public Task<string> DiscountQuoteAsync(string partner, string item, decimal qty, decimal price, decimal rate)
+        {
+            var line = new HitPan.Web.Models.QuotationLineModel { ItemId = item, Quantity = qty, UnitPrice = price, DiscountRate = rate };
+            line.RecalculateAmount();
+            return Quotes.CreateAsync(T, new CreateQuotationRequest
+            {
+                PartnerId = partner, QuoteDate = Day,
+                Items = { new() { ItemId = item, Qty = qty, UnitPrice = price, DiscountRate = rate, Amount = line.Amount, VatAmount = line.VatAmount } },
+            });
+        }
+
+        /// <summary>수주를 명세서로 넘겨 확정한다.</summary>
+        public async Task<string> DeliverAsync(string order)
+        {
+            var (delivery, _) = await Sales.ConvertOrderToDeliveryAsync(order, T);
+            await ConfirmDeliveryAsync(delivery);
+            return delivery;
+        }
+
+        public Task<(decimal Qty, decimal Unit, decimal Supply, decimal Vat)> OrderMoneyAsync(string order) => Db.QuerySingleAsync<(decimal, decimal, decimal, decimal)>(
+            "SELECT ordered_qty, unit_price, supply_amount, vat_amount FROM sales_order_items WHERE order_id = @order", new { order });
+
+        public Task<(decimal Qty, decimal Unit, decimal Supply, decimal Vat)> DeliveryMoneyAsync(string delivery) => Db.QuerySingleAsync<(decimal, decimal, decimal, decimal)>(
+            "SELECT qty, unit_price, supply_amount, vat_amount FROM sales_delivery_items WHERE delivery_id = @delivery", new { delivery });
+
+        /// <summary>명세서를 화면이 여는 그릇에 담은 줄.</summary>
+        public async Task<List<Line>> DeliveryScreenAsync(string delivery)
+        {
+            var detail = Cross<HitPan.Web.Models.DeliveryDetailDto>((await Sales.GetDeliveryAsync(delivery, T))!);
+            return detail.Items.Select((x, i) => Line.FromDetail(x, i + 1, detail.Status)).ToList();
+        }
+
+        /// <summary>수주를 수주 화면이 여는 것과 같은 꼴로 담는다.</summary>
+        public async Task<Draft> OrderScreenAsync(string order)
+        {
+            var detail = Cross<HitPan.Web.Models.SalesOrderDetailModel>((await Sales.GetOrderDetailAsync(order, T))!);
+            return new Draft
+            {
+                Id = detail.OrderId, DocumentNumber = detail.OrderNo, PartnerId = detail.PartnerId, Memo = detail.Memo,
+                Lines = detail.Items.Select(x => new Line { ItemId = x.ItemId, Quantity = x.Qty, UnitPrice = x.UnitPrice }.WithSaved(x.SupplyAmount, x.VatAmount)).ToList(),
+            };
+        }
 
         /// <summary>견적을 수주로 넘기고 그 수주의 식별자를 준다(넘기기는 번호를 돌려준다).</summary>
         public async Task<string> OrderFromQuoteAsync(string quote)
