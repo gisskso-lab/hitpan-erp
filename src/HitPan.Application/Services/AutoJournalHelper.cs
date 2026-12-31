@@ -743,8 +743,10 @@ internal static class AutoJournalHelper
     /// <summary>
     /// 현금출납장 기표(20261229 결함 48).
     /// 입금 = 차변: 현금 · 보통예금 / 대변: 가수금. 출금 = 차변: 가지급금 / 대변: 현금 · 보통예금 · 미지급금(카드).
+    /// 「무슨 돈」을 골랐으면 가수금 · 가지급금 자리에 그 계정을 적는다(20261231 결함 48-나).
     /// </summary>
-    /// <remarks>출납장에는 무슨 돈인지 고르는 칸이 없어 아직 내용이 안 정해진 돈으로 적는다. 비용으로 적으면 손익이 저절로 바뀐다.</remarks>
+    /// <remarks>안 고른 줄은 아직 내용이 안 정해진 돈으로 적는다. 비용으로 적으면 손익이 저절로 바뀐다.</remarks>
+    /// <param name="moneyAccount">고른 계정. 고를 수 있는지는 부르는 쪽이 <see cref="CashbookMoneyAccounts.WhyNot"/> 으로 본 뒤다. 안 골랐으면 null.</param>
     public static async Task RecordCashbookAsync(
         IDbConnection conn,
         IDbTransaction tx,
@@ -757,6 +759,7 @@ internal static class AutoJournalHelper
         string? method,
         string? employeeId,
         string? memo,
+        string? moneyAccount,
         CancellationToken ct)
     {
         if (amount == 0m) return;   // CHECK chk_jl_debit_or_credit: 0/0 라인 금지
@@ -764,17 +767,18 @@ internal static class AutoJournalHelper
         var entryId = Guid.NewGuid().ToString();
         var entryNo = $"JE-{entryDate:yyyyMMdd}-{Guid.NewGuid().ToString()[..8].ToUpperInvariant()}";
         var cashAccount = ResolveCashbookAccount(isIncome, method);
+        var other = moneyAccount ?? (isIncome ? TemporaryReceiptLiability : TemporaryPaymentAsset);
         var desc = $"현금출납장: {memo}";
         if (desc.Length > 200) desc = desc[..200];   // 적요가 200자까지라 앞말을 붙이면 장부 칸(200자)을 넘을 수 있다
 
         await InsertEntryAsync(conn, tx, entryId, tenantId, entryNo, entryDate,
             "cashbook", sourceId, employeeId, desc, ct);
 
-        await InsertLineAsync(conn, tx, entryId, tenantId, isIncome ? cashAccount : TemporaryPaymentAsset, "debit",
-            amount, partnerId, isIncome ? "출납장 입금" : "출납장 출금(가지급금)", ct);
+        await InsertLineAsync(conn, tx, entryId, tenantId, isIncome ? cashAccount : other, "debit",
+            amount, partnerId, isIncome ? "출납장 입금" : moneyAccount is null ? "출납장 출금(가지급금)" : "출납장 출금", ct);
 
-        await InsertLineAsync(conn, tx, entryId, tenantId, isIncome ? TemporaryReceiptLiability : cashAccount, "credit",
-            amount, partnerId, isIncome ? "출납장 입금(가수금)" : "출납장 출금", ct);
+        await InsertLineAsync(conn, tx, entryId, tenantId, isIncome ? other : cashAccount, "credit",
+            amount, partnerId, isIncome && moneyAccount is null ? "출납장 입금(가수금)" : isIncome ? "출납장 입금" : "출납장 출금", ct);
 
         await EnsureEntryBalanceAsync(conn, tx, tenantId, entryId, ct);
     }

@@ -14,6 +14,19 @@ public class CashbookModel
     public decimal Balance { get; set; }
     public string PaymentMethod { get; set; } = string.Empty;
     public string? Memo { get; set; }
+    public string? MoneyName { get; set; }
+    public bool Linked { get; set; }
+
+    /// <summary>「무슨 돈」 칸(20261231 결함 48-나). 이은 줄은 다른 곳에 적힌 돈이고, 장부에 없는 옛 줄은 비운다.</summary>
+    public string MoneyText => Linked ? "이미 적힌 돈" : MoneyName ?? "";
+}
+
+/// <summary>현금출납장 「무슨 돈」의 고를 것 하나(20261231 결함 48-나).</summary>
+public class CashbookAccountModel
+{
+    public string AccountCode { get; set; } = string.Empty;
+    public string Label { get; set; } = string.Empty;
+    public string? Guide { get; set; }
 }
 
 public class CreateCashbookModel
@@ -26,6 +39,9 @@ public class CreateCashbookModel
     public decimal Amount { get; set; }
     public string PaymentMethod { get; set; } = "cash";
     public string? Memo { get; set; }
+
+    /// <summary>「무슨 돈」에서 고른 계정. 비우면 「나중에 정함」(20261231 결함 48-나).</summary>
+    public string AccountCode { get; set; } = "";
 
     // 20261229 결함 48 — 「이미 적힌 돈입니까」 물음의 답
     public bool DifferentMoney { get; set; }
@@ -43,21 +59,24 @@ public class CashbookSameMoneyModel
     public string? Description { get; set; }
     public decimal Amount { get; set; }
 
+    /// <summary>아직 승인하지 않은 경비(20261231 결함 48-나)</summary>
+    public bool Pending { get; set; }
+
     /// <summary>화면에 보일 한 줄. 예: 9/3 가나상사 수금 100,000</summary>
     public string Label
     {
         get
         {
-            var kind = DocType switch { "collection" => "수금", "payment" => "지급", "expense" => "경비", "payroll" => "급여", "severance" => "퇴직금", _ => "거래" };
+            var kind = DocType switch { "collection" => "수금", "payment" => "지급", "expense" => "경비", "payroll" => "급여", "severance" => "퇴직금", "cashbook" => "현금 · 통장 옮긴 돈", _ => "거래" };
             var who = PartnerName ?? "";
-            if (who.Length == 0 && DocType == "expense")
+            if (DocType == "cashbook" || (who.Length == 0 && DocType == "expense"))
             {
                 // 거래처가 없는 경비는 장부에 적힌 내용(「경비 자동기표: 내용」)으로 가린다
                 var text = Description ?? "";
                 var at = text.IndexOf(": ", StringComparison.Ordinal);
                 if (at >= 0) who = text[(at + 2)..];
             }
-            return $"{TxDate.Month}/{TxDate.Day} {(who.Length == 0 ? "" : who + " ")}{kind} {Amount:N0}";
+            return $"{TxDate.Month}/{TxDate.Day} {(who.Length == 0 ? "" : who + " ")}{kind} {Amount:N0}{(Pending ? " (승인 대기)" : "")}";
         }
     }
 }

@@ -30,6 +30,16 @@ public class FinanceController : ControllerBase
         return Ok(await _svc.GetCashbookAsync(tid, from, to, ct));
     }
 
+    /// <summary>「무슨 돈」에서 고를 수 있는 것(20261231 결함 48-나). 권한은 출납장 조회와 같다.</summary>
+    [HttpGet("cashbook/accounts")]
+    [RequirePermission("ACCOUNTING", "view")]
+    public async Task<IActionResult> GetCashbookAccounts([FromQuery] string txType, [FromQuery] string? method, CancellationToken ct)
+    {
+        var tid = HttpContext.Items["TenantId"]?.ToString();
+        if (string.IsNullOrEmpty(tid)) return Forbid();
+        return Ok(await _svc.GetCashbookAccountsAsync(tid, txType, method, ct));
+    }
+
     [HttpPost("cashbook")]
     [RequirePermission("ACCOUNTING", "create")]
     public async Task<IActionResult> CreateCashbook([FromBody] CreateCashbookRequest req, CancellationToken ct)

@@ -445,6 +445,7 @@ public sealed partial class CommonJournalGateTests : IClassFixture<LegacyBalance
             "entryDate" => Day,
             "ct" => CancellationToken.None,
             "accountCode" => "84100",
+            "moneyAccount" => "84100",   // 결함 48-나 — 현금출납장의 「무슨 돈」
             "method" => "cash",
             "grossPay" => 1_000m,
             "isIncome" => true,

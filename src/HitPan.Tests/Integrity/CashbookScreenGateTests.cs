@@ -179,6 +179,42 @@ public sealed class CashbookScreenGateTests
         Assert.Empty(CashbookSameMoney.Read("<html>꺼짐</html>"));
     }
 
+    [Fact(DisplayName = "결함 48-나 화면 — 승인 대기 경비와 옮긴 돈의 한 줄, 「무슨 돈」 칸의 글")]
+    public void Screen_MoneyText()
+    {
+        var day = new DateTime(2026, 9, 3);
+        Assert.Equal("9/3 택시 경비 9,000 (승인 대기)", new CashbookSameMoneyModel { DocType = "expense", TxDate = day, Amount = 9_000m, Description = "승인 대기: 택시", Pending = true }.Label);
+        Assert.Equal("9/3 통장에서 찾음 현금 · 통장 옮긴 돈 300,000", new CashbookSameMoneyModel { DocType = "cashbook", TxDate = day, Amount = 300_000m, Description = "현금출납장: 통장에서 찾음" }.Label);
+        Assert.Equal(("이미 적힌 돈", "지급임차료", ""), (new CashbookModel { Linked = true }.MoneyText, new CashbookModel { MoneyName = "지급임차료" }.MoneyText, new CashbookModel().MoneyText));
+    }
+
+    [Fact(DisplayName = "결함 48-나 화면 — 「무슨 돈」 목록을 읽고, 못 읽으면 빈 목록이 아니라 못 읽음으로 돌려준다")]
+    public async Task Screen_ReadsAccounts()
+    {
+        const string body = """[{"accountCode":"25500","label":"부가세 내거나 돌려받은 돈","guide":"안내"}]""";
+        var one = Assert.Single((await new FinanceClientService(Http(HttpStatusCode.OK, body)).GetCashbookAccountsAsync("expense", "cash"))!);
+        Assert.Equal(("25500", "부가세 내거나 돌려받은 돈", "안내"), (one.AccountCode, one.Label, one.Guide));
+        Assert.Null(await new FinanceClientService(Http(HttpStatusCode.BadGateway, "x")).GetCashbookAccountsAsync("expense", "cash"));
+    }
+
+    [Theory(DisplayName = "결함 48-나 이름 — 쉬운 말 뒤에 고객이 쓰는 계정 이름, 부가세를 고르면 안내")]
+    [InlineData("25300", true, "카드 대금 · 직원에게 갚은 경비(내 이름)")]
+    [InlineData("25400", true, "급여에서 뗀 세금 · 보험료(내 이름)")]
+    [InlineData("25500", true, "부가세 내거나 돌려받은 돈")]
+    [InlineData("13400", false, "먼저 내준 돈(내 이름)")]
+    [InlineData("25700", true, "먼저 받은 돈(내 이름)")]
+    [InlineData("83100", false, "월세(내 이름)")]
+    [InlineData("10300", true, "통장에서 찾은 돈(내 이름)")]
+    [InlineData("10300", false, "통장에 넣은 돈(내 이름)")]
+    [InlineData("10100", true, "통장에 넣은 현금(내 이름)")]
+    [InlineData("10100", false, "통장에서 찾은 현금(내 이름)")]
+    [InlineData("82600", false, "내 이름")]
+    public void Money_Label(string code, bool isIncome, string label)
+    {
+        Assert.Equal(label, CashbookMoneyAccounts.LabelOf(new() { Code = code, Name = "내 이름" }, isIncome));
+        Assert.Equal(code == "25500" ? "부가세 신고로 내거나 돌려받은 금액을 적어 주세요. 가산세는 줄을 나눠 「세금과공과」로 적어 주세요." : null, CashbookMoneyAccounts.GuideOf(code));
+    }
+
     [Fact(DisplayName = "결함 52 계정과목 등록 · 수정 · 삭제가 서버의 까닭을 그대로 돌려준다")]
     public async Task Accounts_ShowReason()
     {
@@ -230,7 +266,13 @@ public sealed class CashbookScreenGateTests
     public void CashbookPage_HasNoticeAndDelete()
     {
         var page = TestSource.Read("src", "HitPan.Web", "Pages", "Finance", "CashbookPage.razor");
-        Assert.Contains("직원에게 갚은 경비 · 카드 대금은 여기에 적어도 회계장부의 미지급금에서 빠지지 않습니다.", page);
+        // 48-나 — 이제 「무슨 돈」에서 고르면 빠진다(CTO 판정 2)
+        Assert.Contains("직원에게 갚은 경비 · 카드 대금은 「무슨 돈」에서 미지급금을 고르면 회계장부에서도 빠집니다. 부가세를 돌려받을 지출은 경비 화면에 적어 주세요.", page);
+        Assert.Contains("Label=\"무슨 돈\" @bind-Value=\"_edit.AccountCode\"", page);
+        Assert.Contains(">나중에 정함</MudSelectItem>", page);
+        Assert.Equal(2, page.Split("@bind-Value:after=\"LoadAccountsAsync\"").Length - 1);   // 구분과 결제수단
+        Assert.DoesNotContain("차변", page);
+        Assert.DoesNotContain("대변", page);
         Assert.Contains("DeleteAsync(context)", page);
         Assert.Contains("이 줄을 지우면 잔액과 회계장부에서도 빠집니다", page);
         Assert.Contains("@bind-Visible=\"_askOpen\"", page);

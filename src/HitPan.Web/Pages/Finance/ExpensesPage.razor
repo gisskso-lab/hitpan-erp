@@ -50,7 +50,7 @@
         @* 결함 71 — 회계 경비의 영수증은 등록하는 본인이 함께 올린다(서버와 같은 판정) *@
         <MudItem xs="12" md="2"><HitPan.Web.Components.Common.ReceiptPicker @bind-Value="_receipt" Visible="@_actions.Create" /></MudItem>
         <MudItem xs="12" md="2">
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Class="mt-1" FullWidth="true">등록</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Disabled="@_saving" Class="mt-1" FullWidth="true">등록</MudButton>
         </MudItem>
     </MudGrid>
 </MudPaper>
@@ -69,7 +69,7 @@
         </MudItem>
         <MudItem xs="12" md="2">
             <MudText Typo="Typo.body2" Class="mt-2" Style="color:var(--hitpan-text-faint)">
-                표시: @(_denied ? "-" : FilteredItems.Count.ToString()) / 전체: @(_denied ? "-" : _items.Count.ToString())
+                표시: @(_denied || _failed ? "-" : FilteredItems.Count.ToString()) / 전체: @(_denied || _failed ? "-" : _items.Count.ToString())
             </MudText>
         </MudItem>
     </MudGrid>
@@ -131,6 +131,10 @@
             {
                 <NoPermissionView Text="@(HitPan.Web.Helpers.MenuDenied.View("ACCOUNTING"))" InDialog="true" />
             }
+            else if (_failed)
+            {
+                <LoadFailedState Title="목록을 불러오지 못했습니다" Subtitle="없다는 뜻이 아닙니다. 잠시 뒤 다시 시도해 주세요." OnRetry="ReloadAsync" />
+            }
             else
             {
                 <MudText Class="pa-4" Style="color:var(--hitpan-text-faint)">등록된 경비가 없습니다.</MudText>
@@ -158,6 +162,7 @@
 @code {
     private List<ExpenseModel> _items = new();
     private bool _denied;   // 볼 권한이 없어 목록을 못 받았나
+    private bool _failed;   // 고장이나 끊김으로 목록을 못 받았나
     private CreateExpenseModel _edit = new();
     private DateTime? _editDate = DateTime.Today;
     private PreparedReceipt? _receipt;   // 새 경비에 붙일 영수증
@@ -173,10 +178,10 @@
     protected override async Task OnInitializedAsync()
     {
         _actions = await new AccountLinkApi(Http, LinkLog).GetMenuActionsAsync(AuthState, "ACCOUNTING");
-        (_items, _denied) = await FinSvc.GetExpensesAsync();
+        (_items, _denied, _failed) = await FinSvc.GetExpensesAsync();
     }
 
-    private async Task ReloadAsync() => (_items, _denied) = await FinSvc.GetExpensesAsync();
+    private async Task ReloadAsync() => (_items, _denied, _failed) = await FinSvc.GetExpensesAsync();
 
     // 결함 26 — 반려 사유 창
     private bool _showReject;
@@ -199,17 +204,34 @@
             return;
         }
         var (ok, message) = await FinSvc.ProcessExpenseDetailedAsync(id, action, reason);
-        if (ok) { Snackbar.Add(action == "approved" ? "승인됨" : "반려됨", Severity.Success); (_items, _denied) = await FinSvc.GetExpensesAsync(); StateHasChanged(); }
+        if (ok) { Snackbar.Add(action == "approved" ? "승인됨" : "반려됨", Severity.Success); (_items, _denied, _failed) = await FinSvc.GetExpensesAsync(); StateHasChanged(); }
         else Snackbar.Add(message ?? "처리 실패", Severity.Error);
     }
 
     private async Task SaveAsync()
     {
+        // 답을 기다리는 동안 다시 누르면 두 건이 된다.
+        if (_saving) return;
+        _saving = true;
+        try { await SaveOnceAsync(); }
+        finally { _saving = false; }
+    }
+
+    private bool _saving;
+
+    private async Task SaveOnceAsync()
+    {
         if (string.IsNullOrWhiteSpace(_edit.Description)) { Snackbar.Add("내용을 입력해주세요.", Severity.Warning); return; }
         if (_edit.Amount <= 0) { Snackbar.Add("금액을 입력해주세요.", Severity.Warning); return; }
         _edit.ExpenseDate = _editDate ?? DateTime.Today;
         var (id, message) = await FinSvc.CreateExpenseReturningIdAsync(_edit);
-        if (id is null) { Snackbar.Add(message ?? "등록하지 못했습니다.", Severity.Error); return; }
+        if (id is null)
+        {
+            // 등록됐는지 모를 때는 영수증을 잇지 않는다. 목록을 다시 읽어 있는지 보게 하고, 적던 것은 남긴다.
+            Snackbar.Add(ApiErrorText.Notice("등록하지 못했습니다.", message), Severity.Error);
+            if (message == ApiErrorText.NewSaveUnknownText) await ReloadAsync();
+            return;
+        }
         Snackbar.Add("등록됨", Severity.Success);
 
         // 저장과 올리기는 두 걸음이다. 올리기만 실패하면 경비는 남고, 목록에서 다시 올릴 수 있다.

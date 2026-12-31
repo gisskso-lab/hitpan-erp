@@ -126,6 +126,7 @@
 @code {
     private DateTime? _from = new DateTime(DateTime.Today.Year, 1, 1);
     private DateTime? _to = DateTime.Today;
+    private readonly HitPan.Web.Helpers.ShownPeriod _shown = new();   // 표가 어느 기간의 것인지
     private string _searchText = "";
     private string _viewType = "item-monthly";
     private List<ReportRow> _reportData = new();
@@ -155,6 +156,7 @@
 
     private async Task SearchAsync()
     {
+        var asked = (_from, _to);
         var qs = new List<string>();
         qs.Add($"view={_viewType}");
         if (_from.HasValue) qs.Add($"from={_from:yyyy-MM-dd}");
@@ -164,6 +166,7 @@
         try
         {
             _reportData = await Http.GetFromJsonAsync<List<ReportRow>>(path) ?? new();
+            _shown.Loaded(asked);
         }
         catch (Exception _hp15Ex)
         {
@@ -173,6 +176,7 @@
             if (_hp15Ex is not HttpRequestException { StatusCode: System.Net.HttpStatusCode.Forbidden })
                 Snackbar.Add("판매현황 조회에 실패했습니다. 잠시 후 다시 시도해주세요.", Severity.Error);
             _reportData = new();
+            _shown.Failed();
         }
         StateHasChanged();
     }
@@ -201,7 +205,7 @@
     /// <summary>화면을 인쇄한다.</summary>
     /// <summary>엑셀·인쇄가 함께 쓰는 부제(기간·건수).</summary>
     /// <remarks>한 곳에서 만든다 — 따로 만들면 파일과 종이의 기간이 갈린다.</remarks>
-    private string BuildSubtitle() => $"{_from:yyyy-MM-dd} ~ {_to:yyyy-MM-dd} · 확정한 전표만 · {HitPan.Web.Services.ReturnNotes.InSubtitle(HitPan.Web.Services.ReturnNotes.Net)}총 {_reportData.Count:N0}건";
+    private string BuildSubtitle() => $"{_shown} · 확정한 전표만 · {HitPan.Web.Services.ReturnNotes.InSubtitle(HitPan.Web.Services.ReturnNotes.Net)}총 {_reportData.Count:N0}건";
 
     /// <summary>화면을 인쇄한다. 인쇄창에서 "PDF로 저장" 을 고르면 PDF 가 된다.</summary>
     /// <remarks>
