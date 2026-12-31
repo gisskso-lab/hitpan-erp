@@ -220,4 +220,34 @@ public sealed partial class CommonJournalGateTests
         await ApproveSpentAsync(db, t, expense, ExpenseSource.Finance);
         Assert.Equal((balance, later), await OnlyRowAsync(svc, t));
     }
+
+    [Fact(DisplayName = "직원 경비 12 — 이 판을 쓰기 전의 경비는 경고로 세지 않고 다시 적지 말라고 알린다. 그 뒤의 것만 경고다")]
+    public async Task Repaid_12_BeforeThisVersion()
+    {
+        await using var db = await OpenAsync(nameof(Repaid_12_BeforeThisVersion));
+        if (db is null) return;
+        var t = await MoneyTenantAsync(db);
+        var svc = Finance(db);
+        Assert.Null((await OldUnpaidAsync(svc, t)).Detail);
+        await SpendAsync(db, t, 50_000m, DateTime.Today.AddDays(-120));
+        await SpendAsync(db, t, 70_000m, DateTime.Today.AddDays(-100), source: ExpenseSource.Finance);
+        const string Before = "이 판을 쓰기 전의 경비 2건은 갚은 표시가 없어 확인할 수 없습니다. 이미 갚았으면 다시 적지 마세요.";
+
+        // 출납장 분개가 하나도 없으면 모두 앞의 것이다
+        var none = await OldUnpaidAsync(svc, t);
+        Assert.Equal(("OK", Before), (none.Status, none.Detail));
+
+        var first = (await svc.CreateCashbookAsync(Cash("income", 1_000m, day: DateTime.Today), t, "u")).Id!;
+        await StartedAsync(db, t, 100);
+        Assert.Equal(("OK", Before), ((await OldUnpaidAsync(svc, t)).Status, (await OldUnpaidAsync(svc, t)).Detail));
+        await SpendAsync(db, t, 90_000m, DateTime.Today.AddDays(-99));
+        await svc.DeleteCashbookAsync(first, t);   // 첫 줄을 지워도 쓰기 시작한 날은 그대로다
+        var item = await OldUnpaidAsync(svc, t);
+        Assert.Equal("WARN", item.Status);
+        Assert.StartsWith("1건 · 90,000원", item.Detail);
+        Assert.EndsWith(Before, item.Detail);
+
+        // 물음은 줄이지 않는다
+        Assert.Equal(2, (await svc.CreateCashbookAsync(Repay(70_000m, Travel, DateTime.Today.AddDays(-10)), t, "u")).UnpaidExpenses.Count);
+    }
 }

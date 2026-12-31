@@ -1456,15 +1456,25 @@ public class FinanceService : IFinanceService
         });
 
         // 비용이 두 번 적히면 그만큼의 미지급금이 반드시 남는다. 어떤 길로 틀렸든 오래 남은 경비로 드러난다.
-        var (oldCount, oldSum) = await _db.QuerySingleAsync<(int Count, decimal Sum)>(new CommandDefinition(
-            $"SELECT COUNT(*), COALESCE(SUM(u.Amount), 0) FROM ({UnpaidExpenseSql}) u WHERE u.Pending = 0 AND u.ExpenseDate < CURDATE() - INTERVAL 60 DAY",
-            new { TenantId = tenantId }, cancellationToken: ct));
+        //   옛 출납장 줄에는 갚은 표시가 없다. 출납장 분개가 처음 만들어진 날(이 판을 쓰기 시작한 날)까지의 경비는 따로 세어 알려만 준다.
+        var (oldCount, oldSum, beforeCount) = await _db.QuerySingleAsync<(int Count, decimal Sum, int Before)>(new CommandDefinition(
+            $"""
+            SELECT COUNT(CASE WHEN u.ExpenseDate > s.Started THEN 1 END),
+                   COALESCE(SUM(CASE WHEN u.ExpenseDate > s.Started THEN u.Amount END), 0),
+                   COUNT(CASE WHEN u.ExpenseDate > s.Started THEN NULL ELSE 1 END)
+              FROM ({UnpaidExpenseSql}) u
+              CROSS JOIN (SELECT DATE(MIN(created_at)) AS Started FROM journal_entries WHERE tenant_id = @TenantId AND source_type = 'cashbook') s
+             WHERE u.Pending = 0 AND u.ExpenseDate < CURDATE() - INTERVAL 60 DAY
+            """, new { TenantId = tenantId }, cancellationToken: ct));
+        var oldNotes = new List<string>();
+        if (oldCount > 0) oldNotes.Add($"{oldCount}건 · {oldSum:N0}원 — 이미 갚았으면 현금출납장에 「직원에게 갚은 경비」로 적혀 있는지 확인해 주세요");
+        if (beforeCount > 0) oldNotes.Add($"이 판을 쓰기 전의 경비 {beforeCount}건은 갚은 표시가 없어 확인할 수 없습니다. 이미 갚았으면 다시 적지 마세요.");
         items.Add(new IntegrityItem
         {
             Category = "회계",
             CheckName = "60일 넘게 안 갚은 직원 경비",
             Status = oldCount == 0 ? "OK" : "WARN",
-            Detail = oldCount > 0 ? $"{oldCount}건 · {oldSum:N0}원 — 이미 갚았으면 현금출납장에 「직원에게 갚은 경비」로 적혀 있는지 확인해 주세요" : null
+            Detail = oldNotes.Count > 0 ? string.Join(" / ", oldNotes) : null
         });
 
         var pass = items.Count(x => x.Status == "OK");
