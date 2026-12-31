@@ -493,6 +493,14 @@ public sealed class MoneyFlowJournalGateTests
               ('84100','{Tid}','잡비','expense',13);
             """);
         Exec(db, $"INSERT INTO employees (employee_id,tenant_id,user_id,emp_name) VALUES ('E1','{Tid}','U1','시험직원');");
+        // 20270101 — 수금 · 지급이 등록된 업체인지 보므로 업체도 하나 둔다.
+        Exec(db, """
+            CREATE TEMPORARY TABLE partners (
+              partner_id varchar(36) NOT NULL PRIMARY KEY, tenant_id varchar(36) NOT NULL,
+              partner_name varchar(100) NOT NULL, is_deleted tinyint(1) NOT NULL DEFAULT 0
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+            """);
+        Exec(db, $"INSERT INTO partners (partner_id,tenant_id,partner_name) VALUES ('{Pid}','{Tid}','시험 업체');");
 
         return db;
     }
