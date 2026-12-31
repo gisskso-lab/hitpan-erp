@@ -113,6 +113,8 @@ public class PurchaseService : IPurchaseService
             _db, _currentTenant.TenantId, request.Items.Select(x => x.ItemId), null, ct);
         await PartnerTenantGuard.EnsurePartnersNotDeletedAsync(_db, _currentTenant.TenantId, [request.PartnerId], null, ct);   // 20261231
         await WarehouseTenantGuard.EnsureOpenForSaveAsync(_db, _currentTenant.TenantId!, request.Items.Select(x => x.WarehouseId), ct);   // 20261231
+        await SourceLineGuard.Purchase.EnsureForSaveAsync(   // 20270101 — 줄에 적힌 발주 줄 번호가 이 전표의 발주 것인지
+            _db, null, _currentTenant.TenantId, request.PoId, request.Items.Select(x => (x.PoItemId, (string?)x.ItemId)), ct);
 
         // 20261229 결함 49 — 화면이 보낸 세금을 품목의 세금 구분에 맞춘다. 전표 합은 아래에서 이 줄들로 셈한다.
         foreach (var x in request.Items) x.SupplyAmount = LineTax.WonSupply(x.SupplyAmount);   // 20261230 D9 2번 — 공급가도 줄마다 원 단위
@@ -346,10 +348,11 @@ public class PurchaseService : IPurchaseService
                 }, transaction: dbTx, cancellationToken: ct));
             if (headers != 1) throw new InvalidOperationException(DraftTakenMessage);
 
+            // 20270101 — 이 전표의 발주 것이 아니거나 상품이 다른 이음은 비어 있는 것으로 읽는다. 그런 초안은 열어서 저장하면 풀린다.
             var oldLines = (await conn.QueryAsync<(string LineId, string ItemId, string? PoItemId)>(new CommandDefinition(
-                """
-                SELECT receipt_item_id AS LineId, COALESCE(item_id, '') AS ItemId, po_item_id AS PoItemId
-                  FROM purchase_receipt_items WHERE receipt_id=@Id AND tenant_id=@Tid
+                $"""
+                SELECT d.receipt_item_id AS LineId, COALESCE(d.item_id, '') AS ItemId, {SourceLineGuard.Purchase.KeptLink} AS PoItemId
+                  FROM purchase_receipt_items d WHERE d.receipt_id=@Id AND d.tenant_id=@Tid
                 """,
                 new { Id = receiptId, Tid = tenantId }, transaction: dbTx, cancellationToken: ct)))
                 .Select(x => new DocumentLineLink.OldLine(x.LineId, x.ItemId, x.PoItemId)).ToList();
@@ -542,6 +545,7 @@ public class PurchaseService : IPurchaseService
         // 20270101 — 저장과 겹쳐 지워진 상품 · 업체면 여기서 멈춘다. 「중지」는 막지 않는다. 되돌리는 문(반품)에는 넣지 않는다.
         await ItemTenantGuard.EnsureItemsNotDeletedAsync(conn, receipt.TenantId, receiptItems.Select(x => x.ItemId), dbTx, ct);
         await PartnerTenantGuard.EnsurePartnersNotDeletedAsync(conn, receipt.TenantId, [receipt.PartnerId], dbTx, ct);
+        await SourceLineGuard.Purchase.EnsureForConfirmAsync(conn, dbTx, receipt.TenantId, receiptId, ct);   // 20270101 — 발주 번호가 비어 있어도 본다
         // 20261231 — 그 사이 지워진 창고면 멈춘다. 지우는 중이면 끝나기를 기다렸다가 본다. 잠그는 차례는 「전표 머리 → 창고 → 재고」다.
         await WarehouseTenantGuard.EnsureOpenForConfirmAsync(conn, dbTx, receipt.TenantId, receiptItems.Select(x => x.WarehouseId), ct);
 

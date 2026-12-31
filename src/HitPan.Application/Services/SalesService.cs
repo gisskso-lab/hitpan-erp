@@ -135,6 +135,9 @@ public class SalesService : ISalesService
             _db, _currentTenant.TenantId, request.Items.Select(x => x.ItemId?.Trim()), null, ct);
         await PartnerTenantGuard.EnsurePartnersNotDeletedAsync(_db, _currentTenant.TenantId, [request.PartnerId], null, ct);   // 20261231
         await WarehouseTenantGuard.EnsureOpenForSaveAsync(_db, _currentTenant.TenantId!, request.Items.Select(x => x.WarehouseId), ct);   // 20261231
+        // 20270101 — 줄에 적힌 수주 줄 번호가 이 전표의 수주 것인지. 자동 수주를 만들기 앞이라야 거절된 저장이 수주를 남기지 않는다.
+        await SourceLineGuard.Sales.EnsureForSaveAsync(
+            _db, null, _currentTenant.TenantId, request.OrderId, request.Items.Select(x => (x.OrderItemId, x.ItemId?.Trim())), ct);
 
         // 🔴 20260828작14 W5 — P0-1 봉합: **화면이 지나가는 경로에 잔량 검사를 둔다.**
         //
@@ -506,6 +509,7 @@ public class SalesService : ISalesService
         // 20270101 — 저장과 겹쳐 지워진 상품 · 업체면 여기서 멈춘다. 「중지」는 막지 않는다. 되돌리는 문(취소 · 반품)에는 넣지 않는다.
         await ItemTenantGuard.EnsureItemsNotDeletedAsync(conn, delivery.TenantId, lines.Select(x => x.ItemId), dbTx, ct);
         await PartnerTenantGuard.EnsurePartnersNotDeletedAsync(conn, delivery.TenantId, [delivery.PartnerId], dbTx, ct);
+        await SourceLineGuard.Sales.EnsureForConfirmAsync(conn, dbTx, delivery.TenantId, deliveryId, ct);   // 20270101 — 수주 번호가 비어 있어도 본다
 
         // 조립상품(assembly) 자재 소비 — 「자재 + 그 조립 줄의 창고」로 모은다. 잠그는 사이 자재 명세가 바뀌었으면 안 잠근 상품이 섞이므로 멈춘다.
         var materials = await ExplodeAssemblyBomAsync(conn, dbTx, delivery.TenantId, lines, ct);
@@ -1046,12 +1050,13 @@ public class SalesService : ISalesService
             //      ⇒ 그래서 **서버가 보존한다.** 화면에 의존하지 않는다.
             // 20261229 결함 33 — 이음을 되살리는 셈은 DocumentLineLink 가 한다. 수주 이음이 없는 줄도 읽어야
             //   「그 품목이 옛 전표에 한 줄뿐인가」를 바르게 센다.
+            // 20270101 — 이 전표의 수주 것이 아니거나 상품이 다른 이음은 비어 있는 것으로 읽는다. 그런 초안은 열어서 저장하면 풀린다.
             var oldLines = (await _db.QueryAsync<(string DeliveryItemId, string ItemId, string? OrderItemId)>(
                 new CommandDefinition(
-                    """
-                    SELECT delivery_item_id AS DeliveryItemId, item_id AS ItemId, order_item_id AS OrderItemId
-                      FROM sales_delivery_items
-                     WHERE delivery_id = @DeliveryId AND tenant_id = @TenantId
+                    $"""
+                    SELECT d.delivery_item_id AS DeliveryItemId, d.item_id AS ItemId, {SourceLineGuard.Sales.KeptLink} AS OrderItemId
+                      FROM sales_delivery_items d
+                     WHERE d.delivery_id = @DeliveryId AND d.tenant_id = @TenantId
                     """,
                     new { DeliveryId = deliveryId, TenantId = tenantId },
                     transaction: tx, cancellationToken: ct)))
