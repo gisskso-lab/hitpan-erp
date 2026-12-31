@@ -97,7 +97,7 @@
 <MudDialog @bind-Visible="_repaidOpen">
     <TitleContent><MudText Typo="Typo.h6">직원 경비를 갚은 돈입니까</MudText></TitleContent>
     <DialogContent>
-        <MudText Class="mb-2">아직 안 갚은 직원 경비가 있습니다. 이 돈이 그 경비를 갚은 돈이면 골라 주세요. 여러 건을 한 번에 갚았으면 모두 고르세요.</MudText>
+        <MudText Class="mb-2">아직 안 갚은 직원 경비가 있습니다. 이 돈이 그 경비를 갚은 돈이면 골라 주세요. 여러 건을 한 번에 갚았으면 모두 고르세요. 일부만 갚았으면 그 경비 하나만 고르세요.</MudText>
         <div style="max-height:320px;overflow-y:auto">
             @foreach (var u in _ask.UnpaidExpenses)
             {
@@ -106,22 +106,22 @@
             }
         </div>
         <MudText Typo="Typo.body2" Class="mt-2">고른 경비의 합 @PickedSum.ToString("N0")원 / 적은 금액 @_edit.Amount.ToString("N0")원</MudText>
-        @if (_picked.Count > 0 && PickedSum != _edit.Amount)
+        @if (Choice.Note is { } note)
         {
-            <MudText Typo="Typo.caption" Style="color:var(--hitpan-text-faint)">합이 적은 금액과 같아야 「고른 경비를 갚은 돈」을 누를 수 있습니다.</MudText>
+            <MudText Typo="Typo.body2">@note</MudText>
         }
     </DialogContent>
     <DialogActions>
         <MudButton OnClick="@(() => _repaidOpen = false)">취소</MudButton>
         @if (_edit.MoneyKind == CashbookMoneyKinds.ExpenseRepaid)
         {
-            <MudButton Variant="Variant.Outlined" Disabled="_busy" OnClick="SaveWithoutPickingAsync">고르지 않고 적기 — 일부만 갚음</MudButton>
+            <MudButton Variant="Variant.Outlined" Disabled="_busy" OnClick="SaveWithoutPickingAsync">고르지 않고 적기 — 목록에 없는 경비</MudButton>
         }
         else
         {
             <MudButton Variant="Variant.Outlined" Disabled="_busy" OnClick="SaveNewMoneyAsync">새로 쓴 돈 — 고른 대로 적기</MudButton>
         }
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_busy || _picked.Count == 0 || PickedSum != _edit.Amount)" OnClick="SaveRepaidAsync">고른 경비를 갚은 돈</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_busy || !Choice.CanSave)" OnClick="SaveRepaidAsync">@Choice.Button</MudButton>
     </DialogActions>
 </MudDialog>
 
@@ -240,6 +240,7 @@
     private CashbookQuestionModel _ask = new();
     private readonly HashSet<string> _picked = new();
     private decimal PickedSum => _ask.UnpaidExpenses.Where(u => _picked.Contains(u.ExpenseId)).Sum(u => u.Amount);
+    private (bool CanSave, string Button, string? Note) Choice => _ask.RepaidChoice(_picked, _edit.Amount);
 
     private void Pick(string id, bool on) { if (on) _picked.Add(id); else _picked.Remove(id); }
 

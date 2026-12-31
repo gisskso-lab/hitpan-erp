@@ -280,6 +280,9 @@ public sealed partial class CommonJournalGateTests
         var t = await MoneyTenantAsync(db);
         var svc = Finance(db);
         var old = DateTime.Today.AddDays(-61);
+        // 이 판을 쓰기 시작한 날(출납장 분개가 처음 만들어진 날)보다 뒤의 경비만 센다
+        await svc.CreateCashbookAsync(Cash("income", 1m, day: DateTime.Today), t, "u");
+        await StartedAsync(db, t, 90);
         await SpendAsync(db, t, 1_000m, DateTime.Today.AddDays(-60));
         Assert.Equal("OK", await CheckAsync(svc, t, OldUnpaidCheck));
         var a = await SpendAsync(db, t, 50_000m, old);

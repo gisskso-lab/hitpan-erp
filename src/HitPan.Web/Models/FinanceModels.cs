@@ -100,6 +100,22 @@ public class CashbookQuestionModel
     public List<CashbookUnpaidExpenseModel> UnpaidExpenses { get; set; } = new();
     public bool AskCardBill { get; set; }
     public bool Any => AskCardBill || UnpaidExpenses.Count > 0;
+
+    /// <summary>
+    /// 고른 경비와 적은 금액을 견줘 단추를 누를 수 있는지, 단추에 적을 글, 아래에 보일 안내를 정한다. 서버도 같은 규칙으로 다시 본다.
+    /// 하나만 골랐으면 일부만 갚아도 된다. 여러 건은 합이 같아야 한다.
+    /// </summary>
+    public (bool CanSave, string Button, string? Note) RepaidChoice(IReadOnlyCollection<string> picked, decimal amount)
+    {
+        const string whole = "고른 경비를 갚은 돈";
+        var sum = UnpaidExpenses.Where(u => picked.Contains(u.ExpenseId)).Sum(u => u.Amount);
+        if (picked.Count == 0) return (false, whole, null);
+        if (sum == amount) return (true, whole, null);
+        if (sum < amount) return (false, whole, "고른 경비의 합이 적은 금액보다 작습니다. 갚은 경비를 모두 골랐는지, 금액이 맞는지 확인해 주세요.");
+        return picked.Count == 1
+            ? (true, "이 경비의 일부를 갚은 돈", $"갚은 뒤 이 경비에 남는 금액 {sum - amount:N0}원")
+            : (false, whole, "여러 경비의 일부만 갚았으면 경비마다 나눠 적어 주세요.");
+    }
 }
 
 /// <summary>같은 날 같은 금액으로 이미 회계장부에 적힌 돈(20261229 결함 48).</summary>

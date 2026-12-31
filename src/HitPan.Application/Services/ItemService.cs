@@ -497,7 +497,7 @@ public sealed class ItemService : IItemService
         await PartnerTenantGuard.EnsurePartnerBelongsToTenantAsync(_db, tenantId, dto.PartnerId, null, ct).ConfigureAwait(false);
         if (!string.IsNullOrWhiteSpace(dto.PriceId))
         {
-            // 줄 번호를 받아 고칠 때 — 이 회사의 그 상품 줄이 아니면 고치지 않는다. 새 번호면 앞과 같이 새 줄이 된다.
+            // 줄 번호를 받아 고칠 때 — 이 회사의 줄인지만 본다. 다른 회사의 줄이면 고치지 않는다. 새 번호면 앞과 같이 새 줄이 된다.
             var others = await _db.ExecuteScalarAsync<int>(new CommandDefinition(
                 "SELECT COUNT(*) FROM item_special_prices WHERE price_id = @Id AND tenant_id <> @TenantId",
                 new { Id = priceId, TenantId = tenantId }, cancellationToken: ct)).ConfigureAwait(false);

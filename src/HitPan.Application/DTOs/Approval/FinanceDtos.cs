@@ -78,13 +78,13 @@ public class CreateCashbookRequest
     /// <summary>「무슨 돈」에서 고른 줄의 표시(<see cref="CashbookMoneyKind"/>).</summary>
     public string? MoneyKind { get; set; }
 
-    /// <summary>[고른 경비를 갚은 돈] — 갚은 경비의 번호. 합이 금액과 같아야 하고, 경비마다 한 줄씩 미지급금으로 적는다.</summary>
+    /// <summary>[고른 경비를 갚은 돈] — 갚은 경비의 번호. 남은 금액의 합이 금액과 같아야 하고, 경비마다 한 줄씩 미지급금으로 적는다. 하나만 고르면 일부만 갚아도 된다.</summary>
     public List<string>? RepaidExpenseIds { get; set; }
 
     /// <summary>[새로 쓴 돈] — 안 갚은 직원 경비가 있어도 고른 대로 적는다.</summary>
     public bool NewMoney { get; set; }
 
-    /// <summary>[고르지 않고 적기] — 「직원에게 갚은 경비」를 골랐는데 경비의 일부만 갚은 돈이다.</summary>
+    /// <summary>[고르지 않고 적기] — 「직원에게 갚은 경비」를 골랐는데 목록에 없는 경비다.</summary>
     public bool WithoutPicking { get; set; }
 
     /// <summary>[카드 대금 아님] — 적요에 「카드」가 있어도 고른 비용으로 적는다.</summary>
@@ -115,6 +115,8 @@ public class CashbookUnpaidExpenseDto
     /// <summary>직원 이름. 「회계」 조회 권한이 없으면 비운다(권한 확인).</summary>
     public string? EmployeeName { get; set; }
     public string Description { get; set; } = string.Empty;
+
+    /// <summary>아직 안 갚은 금액. 나눠 갚았으면 남은 금액이다.</summary>
     public decimal Amount { get; set; }
 
     /// <summary>아직 승인하지 않은 경비다.</summary>
