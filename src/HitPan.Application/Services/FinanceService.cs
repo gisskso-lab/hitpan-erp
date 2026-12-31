@@ -135,12 +135,16 @@ public class FinanceService : IFinanceService
           AND {NotCancelledNorLinkedSql}
         """;
 
+    /// <summary>
+    /// 이어진 것은 [같은 돈]으로 이은 줄뿐이다(20261231). 직원에게 갚은 줄(<see cref="ExpenseRepaid"/>)은 갚은 돈이라 여기서 빼지 않는다.
+    /// 빼면 먼저 갚은 경비와 같은 신용카드 줄을 묻지 않아 비용이 두 번 적힌다. 등록할 때의 물음과 정합성 검사가 같이 쓴다.
+    /// </summary>
     private const string NotCancelledNorLinkedSql = $"""
         NOT EXISTS (SELECT 1 FROM journal_entries x
                            WHERE x.tenant_id = e.tenant_id AND x.source_id = e.source_id AND x.source_type = CONCAT(e.source_type, '_cancel'))
           AND NOT EXISTS (SELECT 1 FROM cashbook k
                            WHERE k.tenant_id = e.tenant_id AND k.is_active = 1 AND k.ref_doc_id = e.source_id
-                             AND (k.ref_doc_type = e.source_type OR (e.source_type = 'expense' AND k.ref_doc_type = '{ExpenseRepaid}')))
+                             AND k.ref_doc_type = e.source_type)
         """;
 
     /// <summary>
@@ -170,6 +174,7 @@ public class FinanceService : IFinanceService
     /// 승인 전이라 결제한 곳은 견주지 않고 날짜와 합계만 본다.
     /// 20261231 — 카드 · 개인 돈으로 쓴 경비는 승인하면 미지급금으로만 적힌다. 출납장 줄도 카드(미지급금)일 때만 [같은 돈]이다.
     /// 현금 · 통장으로 나간 돈을 여기에 이으면 나간 돈이 장부에 안 적힌다. 직원 경비를 갚은 돈은 <see cref="UnpaidExpenseSql"/> 로 묻는다.
+    /// 승인 전에 먼저 갚은 경비도 신용카드 줄과는 견준다. 까닭은 <see cref="NotCancelledNorLinkedSql"/> 과 같다.
     /// </summary>
     private const string PendingExpenseSql = $"""
         SELECT 'expense' AS DocType, x.id AS DocId, x.day AS TxDate, NULL AS PartnerName, CONCAT('승인 대기: ', x.description) AS Description,
@@ -184,7 +189,7 @@ public class FinanceService : IFinanceService
                  WHERE tenant_id = @TenantId AND request_date = @Date AND status = 'pending' AND @CardOut = 1) x
          WHERE x.amount = @Amount
            AND NOT EXISTS (SELECT 1 FROM cashbook k
-                            WHERE k.tenant_id = @TenantId AND k.is_active = 1 AND k.ref_doc_type IN ('expense', '{ExpenseRepaid}') AND k.ref_doc_id = x.id)
+                            WHERE k.tenant_id = @TenantId AND k.is_active = 1 AND k.ref_doc_type = 'expense' AND k.ref_doc_id = x.id)
         """;
 
     /// <summary>
