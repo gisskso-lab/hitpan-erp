@@ -53,20 +53,21 @@ public sealed class FinanceClientService(HttpClient http)
 
     /// <summary>
     /// 현금출납장 등록(20261229 결함 48). 이미 장부에 적힌 돈일 수 있으면 <c>Same</c> 에 후보가 오고 저장은 안 된 것이다.
+    /// 갚은 직원 경비나 카드 대금인지 물어야 하면 <c>Ask</c> 에 온다(20261231).
     /// </summary>
-    public async Task<(bool Ok, string? Message, List<CashbookSameMoneyModel> Same)> CreateCashbookDetailedAsync(CreateCashbookModel m, CancellationToken ct = default)
+    public async Task<(bool Ok, string? Message, List<CashbookSameMoneyModel> Same, CashbookQuestionModel Ask)> CreateCashbookDetailedAsync(CreateCashbookModel m, CancellationToken ct = default)
     {
         try
         {
             using var r = await http.PostAsJsonAsync("api/finance/cashbook", m, ct);
-            if (r.IsSuccessStatusCode) return (true, null, new());
+            if (r.IsSuccessStatusCode) return (true, null, new(), new());
             var body = await r.Content.ReadAsStringAsync(ct);
-            return (false, ApiErrorText.ExtractNewMoney(body, (int)r.StatusCode), CashbookSameMoney.Read(body));   // 이미 적혔을 수 있으면 목록부터 보게 한다
+            return (false, ApiErrorText.ExtractNewMoney(body, (int)r.StatusCode), CashbookSameMoney.Read(body), CashbookSameMoney.ReadQuestion(body));   // 이미 적혔을 수 있으면 목록부터 보게 한다
         }
         catch (Exception ex)
         {
             Console.Error.WriteLine($"[FinanceService.CreateCashbookDetailedAsync] {ex.GetType().Name}: {ex.Message}");
-            return (false, ApiErrorText.NewSaveUnknownText, new());
+            return (false, ApiErrorText.NewSaveUnknownText, new(), new());
         }
     }
 

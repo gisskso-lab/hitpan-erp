@@ -31,15 +31,15 @@ public class FinanceService : IFinanceService
     {
         await EnsureOpenAsync(ct);
         // 누적 잔액은 SQL window function으로 계산 (O(n) 메모리 루프 제거)
-        var sql = """
+        var sql = $"""
             SELECT t.*,
-                   (SELECT a.account_name
+                   CASE WHEN t.RefType = '{ExpenseRepaid}' THEN '직원에게 갚은 경비' ELSE (SELECT a.account_name
                       FROM journal_entries e
                       JOIN journal_lines l ON l.tenant_id = e.tenant_id AND l.entry_id = e.entry_id
                       JOIN accounts a ON a.tenant_id = l.tenant_id AND a.account_code = l.account_code
                      WHERE e.tenant_id = @TenantId AND e.source_type = 'cashbook' AND e.source_id = t.CashbookId
                        AND ((t.TxType = 'income' AND l.credit_amount > 0) OR (t.TxType = 'expense' AND l.debit_amount > 0))
-                     LIMIT 1) AS MoneyName
+                     LIMIT 1) END AS MoneyName
               FROM (
                 SELECT c.cashbook_id AS CashbookId, c.tx_date AS TxDate, c.tx_type AS TxType,
                        c.category AS Category, c.partner_id AS PartnerId, p.partner_name AS PartnerName,
@@ -50,8 +50,8 @@ public class FinanceService : IFinanceService
                            ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
                        ) AS Balance,
                        c.payment_method AS PaymentMethod, c.memo AS Memo,
-                       c.ref_doc_id IS NOT NULL AS Linked,
-                       c.created_at AS CreatedAt
+                       (c.ref_doc_id IS NOT NULL AND COALESCE(c.ref_doc_type, '') <> '{ExpenseRepaid}') AS Linked,
+                       c.ref_doc_type AS RefType, c.created_at AS CreatedAt
                 FROM cashbook c
                 LEFT JOIN partners p ON p.partner_id = c.partner_id
                 WHERE c.tenant_id = @TenantId AND c.is_active = 1
@@ -73,12 +73,13 @@ public class FinanceService : IFinanceService
         await EnsureOpenAsync(ct);
         return (await CashbookMoneyAccounts.ReadAsync(_db, null, tenantId, null, ct))
             .Where(a => CashbookMoneyAccounts.WhyNot(a, isIncome, method) is null)
-            .Select(a => new CashbookAccountDto
+            .SelectMany(a => CashbookMoneyAccounts.KindsOf(a.Code, isIncome).Select(kind => new CashbookAccountDto
             {
                 AccountCode = a.Code,
-                Label = CashbookMoneyAccounts.LabelOf(a, isIncome),
+                Kind = kind,
+                Label = CashbookMoneyAccounts.LabelOf(a, isIncome, kind),
                 Guide = CashbookMoneyAccounts.GuideOf(a.Code)
-            }).ToList();
+            })).ToList();
     }
 
     private static bool IsCashbookIncome(string? txType) => txType switch
@@ -91,17 +92,27 @@ public class FinanceService : IFinanceService
     /// <summary>[다른 돈]이라고 답한 줄의 표시. 이은 전표가 없어도 정합성 검사가 다시 묻지 않는다.</summary>
     private const string CheckedDifferentMoney = "checked_different";
 
+    /// <summary>[새로 쓴 돈]이라고 답한 줄의 표시(20261231). 직원 경비와 다시 견주지 않는다. 수금 · 지급과는 전처럼 견준다.</summary>
+    private const string CheckedNewMoney = "checked_new_money";
+
+    /// <summary>[다른 돈]과 [새로 쓴 돈]을 둘 다 답한 줄의 표시.</summary>
+    private const string CheckedBoth = "checked_both";
+
+    /// <summary>직원에게 갚은 경비에 이은 줄(20261231). [같은 돈]으로 이은 줄(<c>expense</c>)과 달리 <b>제 분개가 있다</b>.</summary>
+    private const string ExpenseRepaid = CashbookMoneyKind.ExpenseRepaid;
+
     /// <summary>수금 · 지급 · 경비 · 급여 · 퇴직금이 저절로 적은 분개 가운데, 취소되지 않았고 다른 출납장 줄에 안 이어진 것(20261229 결함 48).</summary>
     private const string OpenAutoMoneySql = $"""
         e.source_type IN ('collection', 'payment', 'expense', 'payroll', 'severance')
           AND {NotCancelledNorLinkedSql}
         """;
 
-    private const string NotCancelledNorLinkedSql = """
+    private const string NotCancelledNorLinkedSql = $"""
         NOT EXISTS (SELECT 1 FROM journal_entries x
                            WHERE x.tenant_id = e.tenant_id AND x.source_id = e.source_id AND x.source_type = CONCAT(e.source_type, '_cancel'))
           AND NOT EXISTS (SELECT 1 FROM cashbook k
-                           WHERE k.tenant_id = e.tenant_id AND k.is_active = 1 AND k.ref_doc_type = e.source_type AND k.ref_doc_id = e.source_id)
+                           WHERE k.tenant_id = e.tenant_id AND k.is_active = 1 AND k.ref_doc_id = e.source_id
+                             AND (k.ref_doc_type = e.source_type OR (e.source_type = 'expense' AND k.ref_doc_type = '{ExpenseRepaid}')))
         """;
 
     /// <summary>
@@ -128,21 +139,64 @@ public class FinanceService : IFinanceService
     /// <summary>
     /// 아직 승인하지 않은 경비(20261231 결함 48-나). 비용을 골라 적은 뒤 같은 경비가 승인되면 손익에 두 번 잡혀서 먼저 묻는다.
     /// 승인 전이라 결제한 곳은 견주지 않고 날짜와 합계만 본다.
+    /// 20261231 — 카드 · 개인 돈으로 쓴 경비는 승인하면 미지급금으로만 적힌다. 출납장 줄도 카드(미지급금)일 때만 [같은 돈]이다.
+    /// 현금 · 통장으로 나간 돈을 여기에 이으면 나간 돈이 장부에 안 적힌다. 직원 경비를 갚은 돈은 <see cref="UnpaidExpenseSql"/> 로 묻는다.
     /// </summary>
-    private const string PendingExpenseSql = """
+    private const string PendingExpenseSql = $"""
         SELECT 'expense' AS DocType, x.id AS DocId, x.day AS TxDate, NULL AS PartnerName, CONCAT('승인 대기: ', x.description) AS Description,
                x.amount AS Amount, 1 AS Pending, x.created_at AS CreatedAt
           FROM (SELECT expense_id AS id, expense_date AS day, description, amount + vat_amount AS amount, created_at
                   FROM expenses
                  WHERE tenant_id = @TenantId AND expense_date = @Date AND is_active = 1 AND approval_status = 'pending'
+                   AND (@CardOut = 1 OR payment_method NOT IN ('card', 'personal'))
                 UNION ALL
                 SELECT request_id, request_date, description, amount, created_at
                   FROM hr_expense_requests
-                 WHERE tenant_id = @TenantId AND request_date = @Date AND status = 'pending') x
+                 WHERE tenant_id = @TenantId AND request_date = @Date AND status = 'pending' AND @CardOut = 1) x
          WHERE x.amount = @Amount
            AND NOT EXISTS (SELECT 1 FROM cashbook k
-                            WHERE k.tenant_id = @TenantId AND k.is_active = 1 AND k.ref_doc_type = 'expense' AND k.ref_doc_id = x.id)
+                            WHERE k.tenant_id = @TenantId AND k.is_active = 1 AND k.ref_doc_type IN ('expense', '{ExpenseRepaid}') AND k.ref_doc_id = x.id)
         """;
+
+    /// <summary>
+    /// 직원이 제 돈으로 쓰고 아직 돌려받지 못한 경비(20261231). 회계 화면의 개인카드와 직원이 올린 신청이다.
+    /// 승인한 것은 장부에 적힌 것만 센다. 출납장에서 이미 갚았거나 이은 것은 뺀다. 카드로 쓴 회사 경비는 넣지 않는다.
+    /// 등록할 때의 물음과 정합성 검사가 같은 글을 쓴다. 파라미터는 <c>@TenantId</c> 하나다.
+    /// </summary>
+    private const string UnpaidExpenseSql = $"""
+        SELECT x.id AS ExpenseId, x.day AS ExpenseDate, x.employee_id AS EmployeeId, x.description AS Description, x.amount AS Amount, x.pending AS Pending
+          FROM (SELECT expense_id AS id, expense_date AS day, employee_id, description, amount + vat_amount AS amount, approval_status = 'pending' AS pending
+                  FROM expenses
+                 WHERE tenant_id = @TenantId AND is_active = 1 AND payment_method = 'personal' AND approval_status IN ('approved', 'pending')
+                UNION ALL
+                SELECT request_id, request_date, employee_id, description, amount, status = 'pending'
+                  FROM hr_expense_requests
+                 WHERE tenant_id = @TenantId AND status IN ('approved', 'pending')) x
+         WHERE x.amount > 0
+           AND (x.pending = 1 OR EXISTS (SELECT 1 FROM journal_entries e
+                                          WHERE e.tenant_id = @TenantId AND e.source_type = 'expense' AND e.source_id = x.id))
+           AND NOT EXISTS (SELECT 1 FROM cashbook k
+                            WHERE k.tenant_id = @TenantId AND k.is_active = 1 AND k.ref_doc_type IN ('expense', '{ExpenseRepaid}') AND k.ref_doc_id = x.id)
+        """;
+
+    /// <summary>출금일 석 달 전부터의 안 갚은 직원 경비. 신청이 늦어 날짜가 출금일보다 뒤일 수 있어 뒤는 막지 않는다.</summary>
+    private async Task<List<CashbookUnpaidExpenseDto>> FindUnpaidExpensesAsync(IDbTransaction tx, string tenantId, DateTime paidOn, CancellationToken ct)
+        => (await _db.QueryAsync<CashbookUnpaidExpenseDto>(new CommandDefinition(
+            $"""
+            SELECT u.ExpenseId, u.ExpenseDate, emp.emp_name AS EmployeeName, u.Description, u.Amount, u.Pending
+              FROM ({UnpaidExpenseSql}) u
+              LEFT JOIN employees emp ON emp.employee_id = u.EmployeeId AND emp.tenant_id = @TenantId
+             WHERE u.ExpenseDate >= @Since
+             ORDER BY u.ExpenseDate, u.ExpenseId
+            """,
+            new { TenantId = tenantId, Since = paidOn.Date.AddMonths(-3) }, transaction: tx, cancellationToken: ct))).ToList();
+
+    /// <summary>적요에 「카드」가 있고 장부에 갚을 돈(미지급금)이 그만큼 있는가 — 카드 대금을 비용으로 고른 듯하다.</summary>
+    private async Task<bool> LooksLikeCardBillAsync(IDbTransaction tx, string tenantId, string? description, decimal amount, CancellationToken ct)
+        => description is not null && description.Contains("카드", StringComparison.Ordinal)
+            && await _db.ExecuteScalarAsync<decimal>(new CommandDefinition(
+                "SELECT COALESCE(SUM(credit_amount - debit_amount), 0) FROM journal_lines WHERE tenant_id = @TenantId AND account_code = @Account",
+                new { TenantId = tenantId, Account = AutoJournalHelper.AccountsPayableOther }, transaction: tx, cancellationToken: ct)) >= amount;
 
     /// <summary>같은 날 · 같은 방향 · 같은 금액 · 같은 현금 계정으로 이미 장부에 적힌 돈. 카드 출금이면 카드로 낸 지급도 본다.</summary>
     private async Task<List<CashbookSameMoneyDto>> FindSameMoneyAsync(
@@ -173,9 +227,14 @@ public class FinanceService : IFinanceService
     {
         await EnsureOpenAsync(ct);
         var isIncome = IsCashbookIncome(req.TxType);
+        // 20261231 — 직원 경비를 갚은 돈인지는 현금이나 통장에서 나간 돈일 때만 본다.
+        var cashOut = !isIncome && (string.Equals(req.PaymentMethod, "cash", StringComparison.OrdinalIgnoreCase)
+                                 || string.Equals(req.PaymentMethod, "bank_transfer", StringComparison.OrdinalIgnoreCase));
+        var repaidIds = req.RepaidExpenseIds?.Distinct().ToArray() ?? Array.Empty<string>();
+        if (repaidIds.Length > 0 && !cashOut)
+            throw new InvalidOperationException("직원에게 갚은 경비는 출금이고 결제수단이 현금이나 계좌이체일 때만 적을 수 있습니다.");
         await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tenantId, req.TxDate, ct);
         using var tx = _db.BeginTransaction();
-        var id = Guid.NewGuid().ToString();
         try
         {
             var prevBalance = await _db.QueryFirstOrDefaultAsync<decimal>(new CommandDefinition(
@@ -185,14 +244,30 @@ public class FinanceService : IFinanceService
             // 20261229 결함 48 — 입구 검사와 저장 사이에 그 달이 마감될 수 있어 거래 안에서 다시 본다(분개를 안 만드는 [같은 돈]도 막는다).
             await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tx, tenantId, req.TxDate, ct);
 
+            // 20261231 — 고른 경비를 먼저 잠근다. 두 사람이 같은 경비를 갚으면 뒤의 것은 앞의 것이 끝난 뒤에 다시 본다.
+            //   잠그기 전에 그냥 읽으면 앞의 것이 적은 줄이 안 보이므로 아래 읽기보다 앞에 둔다.
+            if (repaidIds.Length > 0)
+            {
+                var mine = new { TenantId = tenantId, Ids = repaidIds };
+                await _db.QueryAsync<string>(new CommandDefinition(
+                    "SELECT request_id FROM hr_expense_requests WHERE tenant_id = @TenantId AND request_id IN @Ids ORDER BY request_id FOR UPDATE",
+                    mine, transaction: tx, cancellationToken: ct));
+                await _db.QueryAsync<string>(new CommandDefinition(
+                    "SELECT expense_id FROM expenses WHERE tenant_id = @TenantId AND expense_id IN @Ids ORDER BY expense_id FOR UPDATE",
+                    mine, transaction: tx, cancellationToken: ct));
+            }
+
             // 20261231 결함 48-나 — 「무슨 돈」. 화면의 목록과 같은 함수로 다시 본다. 비우면 가수금 · 가지급금이다.
             string? account = null;
-            if (!string.IsNullOrWhiteSpace(req.AccountCode))
+            var isCost = false;
+            var code = repaidIds.Length > 0 ? AutoJournalHelper.AccountsPayableOther : req.AccountCode;
+            if (!string.IsNullOrWhiteSpace(code))
             {
-                var picked = (await CashbookMoneyAccounts.ReadAsync(_db, tx, tenantId, req.AccountCode, ct)).FirstOrDefault();
+                var picked = (await CashbookMoneyAccounts.ReadAsync(_db, tx, tenantId, code, ct)).FirstOrDefault();
                 if (CashbookMoneyAccounts.WhyNot(picked, isIncome, req.PaymentMethod) is { } why)
                     throw new InvalidOperationException(why);
                 account = picked!.Code;
+                isCost = picked.CountsAsExpense;
             }
 
             // 같은 돈 두 번 적기 막기. 수금 · 지급 · 경비 · 급여는 현금 · 예금 줄을 이미 저절로 적는다.
@@ -214,35 +289,92 @@ public class FinanceService : IFinanceService
                 return new CashbookCreateResult { Candidates = sameMoney };
             }
 
-            var income = req.TxType == "income" ? req.Amount : 0;
-            var expense = req.TxType == "expense" ? req.Amount : 0;
-            var balance = prevBalance + income - expense;
+            // 20261231 — 이미 비용으로 적힌 돈을 갚으면서 또 비용으로 적지 않게 먼저 묻는다.
+            var repaid = new List<CashbookUnpaidExpenseDto>();
+            var newMoney = false;
+            if (cashOut && linked is null)
+            {
+                if (repaidIds.Length == 0 && isCost && !req.NotCardBill && await LooksLikeCardBillAsync(tx, tenantId, req.Description, req.Amount, ct))
+                {
+                    tx.Rollback();
+                    return new CashbookCreateResult { AskCardBill = true };
+                }
 
-            await _db.ExecuteAsync(new CommandDefinition(
-                """
-                INSERT INTO cashbook (cashbook_id, tenant_id, tx_date, tx_type, category, partner_id,
-                       description, income_amount, expense_amount, balance, payment_method, memo, created_by, ref_doc_type, ref_doc_id)
-                VALUES (@Id, @TenantId, @TxDate, @TxType, @Category, @PartnerId,
-                       @Description, @Income, @Expense, @Balance, @Method, @Memo, @UserId, @RefType, @RefId)
-                """,
-                new { Id = id, TenantId = tenantId, req.TxDate, req.TxType, req.Category, req.PartnerId,
-                      req.Description, Income = income, Expense = expense, Balance = balance,
-                      Method = req.PaymentMethod, req.Memo, UserId = userId,
-                      RefType = linked?.DocType ?? (sameMoney.Count > 0 ? CheckedDifferentMoney : null), RefId = linked?.DocId },
-                transaction: tx, cancellationToken: ct));
+                var unpaid = await FindUnpaidExpensesAsync(tx, tenantId, req.TxDate, ct);
+                if (repaidIds.Length > 0)
+                {
+                    repaid = unpaid.Where(u => repaidIds.Contains(u.ExpenseId)).ToList();
+                    if (repaid.Count != repaidIds.Length)
+                        throw new InvalidOperationException("고른 경비 가운데 그 사이 갚았거나 바뀐 것이 있습니다. 다시 등록해 주세요.");
+                    if (repaid.Sum(u => u.Amount) != req.Amount)
+                        throw new InvalidOperationException("고른 경비의 합이 금액과 다릅니다. 경비를 다시 골라 주세요.");
+                }
+                else
+                {
+                    // 갚는 돈은 안 갚은 경비의 합보다 클 수 없다. 그래서 비용은 합으로 견준다. 한 건 · 모아 갚기 · 일부 갚기가 모두 걸린다.
+                    var toEmployee = account == AutoJournalHelper.AccountsPayableOther && req.MoneyKind == CashbookMoneyKind.ExpenseRepaid;
+                    var undecided = account is null or AutoJournalHelper.TemporaryPaymentAsset;
+                    var maybeRepaid = (isCost && unpaid.Count > 0 && unpaid.Sum(u => u.Amount) >= req.Amount)
+                                   || (undecided && unpaid.Any(u => u.Amount == req.Amount));
+                    if ((maybeRepaid && !req.NewMoney) || (toEmployee && unpaid.Count > 0 && !req.WithoutPicking))
+                    {
+                        tx.Rollback();
+                        return new CashbookCreateResult { UnpaidExpenses = unpaid };
+                    }
+                    newMoney = maybeRepaid;
+                }
+            }
 
-            // [같은 돈]은 이미 장부에 있으므로 분개를 만들지 않는다.
-            if (linked is null)
-                await AutoJournalHelper.RecordCashbookAsync(_db, tx, tenantId, id, req.TxDate, req.PartnerId,
-                    isIncome, req.Amount, req.PaymentMethod, userId, req.Description, account, ct);
+            // 갚은 경비는 하나마다 한 줄이다. 이음 칸이 하나뿐이고, 하나만 잘못 골랐으면 그 줄만 지우면 된다.
+            var mark = (sameMoney.Count > 0, newMoney) switch
+            {
+                (true, true) => CheckedBoth,
+                (true, false) => CheckedDifferentMoney,
+                (false, true) => CheckedNewMoney,
+                _ => null,
+            };
+            var rows = repaid.Count > 0
+                ? repaid.Select(u => (Amount: u.Amount, Text: repaid.Count == 1 ? req.Description : $"{req.Description} — {u.Description}",
+                                      RefType: (string?)ExpenseRepaid, RefId: (string?)u.ExpenseId)).ToList()
+                : new() { (req.Amount, req.Description, linked?.DocType ?? mark, linked?.DocId) };
+
+            var ids = new List<string>();
+            var balance = prevBalance;
+            foreach (var row in rows)
+            {
+                var id = Guid.NewGuid().ToString();
+                var text = row.Text.Length > 200 ? row.Text[..200] : row.Text;   // 적요 칸이 200자까지다
+                balance += isIncome ? row.Amount : -row.Amount;
+
+                await _db.ExecuteAsync(new CommandDefinition(
+                    """
+                    INSERT INTO cashbook (cashbook_id, tenant_id, tx_date, tx_type, category, partner_id,
+                           description, income_amount, expense_amount, balance, payment_method, memo, created_by, ref_doc_type, ref_doc_id)
+                    VALUES (@Id, @TenantId, @TxDate, @TxType, @Category, @PartnerId,
+                           @Description, @Income, @Expense, @Balance, @Method, @Memo, @UserId, @RefType, @RefId)
+                    """,
+                    new { Id = id, TenantId = tenantId, req.TxDate, req.TxType, req.Category, req.PartnerId,
+                          Description = text, Income = isIncome ? row.Amount : 0, Expense = isIncome ? 0 : row.Amount, Balance = balance,
+                          Method = req.PaymentMethod, req.Memo, UserId = userId, row.RefType, row.RefId },
+                    transaction: tx, cancellationToken: ct));
+
+                // [같은 돈]은 이미 장부에 있으므로 분개를 만들지 않는다. 갚은 경비는 나간 돈이 아직 없으므로 만든다.
+                if (linked is null)
+                    await AutoJournalHelper.RecordCashbookAsync(_db, tx, tenantId, id, req.TxDate, req.PartnerId,
+                        isIncome, row.Amount, req.PaymentMethod, userId, text, account, ct);
+                ids.Add(id);
+            }
             tx.Commit();
 
             // 감사로그 — 현금출납장 생성. 고른 계정도 남긴다([같은 돈]은 이미 적힌 분개를 따르므로 남길 것이 없다).
             var accountJson = account is null || linked is not null ? "" : $",\"account_code\":\"{account}\"";
-            var afterJson = $"{{\"tx_date\":\"{req.TxDate:yyyy-MM-dd}\",\"tx_type\":\"{req.TxType}\",\"amount\":{req.Amount}{accountJson}}}";
-            await _audit.LogAsync("create", "cashbook", id, afterJson: afterJson, ct: ct);
+            for (var i = 0; i < ids.Count; i++)
+            {
+                var afterJson = $"{{\"tx_date\":\"{req.TxDate:yyyy-MM-dd}\",\"tx_type\":\"{req.TxType}\",\"amount\":{rows[i].Amount}{accountJson}}}";
+                await _audit.LogAsync("create", "cashbook", ids[i], afterJson: afterJson, ct: ct);
+            }
 
-            return new CashbookCreateResult { Id = id };
+            return new CashbookCreateResult { Id = ids[0] };
         }
         catch (Exception)
         {
@@ -1228,7 +1360,7 @@ public class FinanceService : IFinanceService
                                     AND l.debit_amount = cl.debit_amount AND l.credit_amount = cl.credit_amount
                                     AND (l.account_code = cl.account_code
                                          OR (c.tx_type = 'expense' AND c.payment_method = 'card' AND {CardPaymentMoneySql}))
-               WHERE c.tenant_id = @T AND c.is_active = 1 AND COALESCE(c.ref_doc_type, '') = ''
+               WHERE c.tenant_id = @T AND c.is_active = 1 AND COALESCE(c.ref_doc_type, '') IN ('', '{CheckedNewMoney}')
                  AND cl.account_code IN ('{AutoJournalHelper.Cash}', '{AutoJournalHelper.BankDeposit}', '{AutoJournalHelper.AccountsPayableOther}')
                  AND ((c.tx_type = 'income' AND cl.debit_amount > 0) OR (c.tx_type = 'expense' AND cl.credit_amount > 0))
                  AND {OpenAutoMoneySql}
@@ -1243,15 +1375,17 @@ public class FinanceService : IFinanceService
         });
 
         // 20261231 결함 48-나 — 이어 둔 문서가 장부에 없으면(승인 전 · 반려 · 삭제) 이 줄의 돈도 장부에 없다. 알려만 준다.
+        //   갚은 직원 경비는 경비의 분개로 견준다.
         var linkedMissing = await _db.ExecuteScalarAsync<int>(new CommandDefinition(
-            """
-            SELECT COUNT(*) FROM cashbook c
-             WHERE c.tenant_id = @T AND c.is_active = 1 AND c.ref_doc_id IS NOT NULL
-               AND c.ref_doc_type IN ('collection', 'payment', 'expense', 'payroll', 'severance', 'cashbook')
+            $"""
+            SELECT COUNT(*) FROM (
+              SELECT tenant_id, ref_doc_id, CASE WHEN ref_doc_type = '{ExpenseRepaid}' THEN 'expense' ELSE ref_doc_type END AS doc_type
+                FROM cashbook WHERE tenant_id = @T AND is_active = 1 AND ref_doc_id IS NOT NULL) c
+             WHERE c.doc_type IN ('collection', 'payment', 'expense', 'payroll', 'severance', 'cashbook')
                AND (NOT EXISTS (SELECT 1 FROM journal_entries e
-                                 WHERE e.tenant_id = c.tenant_id AND e.source_type = c.ref_doc_type AND e.source_id = c.ref_doc_id)
+                                 WHERE e.tenant_id = c.tenant_id AND e.source_type = c.doc_type AND e.source_id = c.ref_doc_id)
                     OR EXISTS (SELECT 1 FROM journal_entries x
-                                WHERE x.tenant_id = c.tenant_id AND x.source_type = CONCAT(c.ref_doc_type, '_cancel') AND x.source_id = c.ref_doc_id))
+                                WHERE x.tenant_id = c.tenant_id AND x.source_type = CONCAT(c.doc_type, '_cancel') AND x.source_id = c.ref_doc_id))
             """, new { T = tenantId }, cancellationToken: ct));
         items.Add(new IntegrityItem
         {
@@ -1259,6 +1393,40 @@ public class FinanceService : IFinanceService
             CheckName = "현금출납장에 이어 둔 돈의 회계장부 기록",
             Status = linkedMissing == 0 ? "OK" : "WARN",
             Detail = linkedMissing > 0 ? $"{linkedMissing}건은 이어 둔 경비 · 수금 등이 아직 승인되지 않았거나 지워져 장부에 없음 — 반려했거나 지웠으면 출납장 줄을 지우고 다시 적어 주세요" : null
+        });
+
+        // 20261231 — 비용을 먼저 적고 경비를 나중에 승인한 것은 등록할 때 못 묻는다. 여기서 알려만 준다. [새로 쓴 돈]이라고 답한 줄은 뺀다.
+        var costTwice = await _db.ExecuteScalarAsync<int>(new CommandDefinition(
+            $"""
+            SELECT COUNT(DISTINCT u.ExpenseId)
+              FROM ({UnpaidExpenseSql}) u
+              JOIN cashbook c ON c.tenant_id = @TenantId AND c.is_active = 1 AND c.tx_type = 'expense' AND c.expense_amount = u.Amount
+                             AND c.payment_method IN ('cash', 'bank_transfer') AND c.ref_doc_id IS NULL
+                             AND COALESCE(c.ref_doc_type, '') NOT IN ('{CheckedNewMoney}', '{CheckedBoth}')
+                             AND c.tx_date BETWEEN u.ExpenseDate - INTERVAL 60 DAY AND u.ExpenseDate + INTERVAL 60 DAY
+              JOIN journal_entries e ON e.tenant_id = c.tenant_id AND e.source_type = 'cashbook' AND e.source_id = c.cashbook_id
+              JOIN journal_lines l ON l.tenant_id = e.tenant_id AND l.entry_id = e.entry_id AND l.debit_amount > 0
+              JOIN accounts a ON a.tenant_id = l.tenant_id AND a.account_code = l.account_code AND {ProfitExpenseSql("a.account_code", "a.account_type")}
+             WHERE u.Pending = 0
+            """, new { TenantId = tenantId }, cancellationToken: ct));
+        items.Add(new IntegrityItem
+        {
+            Category = "회계",
+            CheckName = "비용으로 두 번 적힌 듯한 직원 경비",
+            Status = costTwice == 0 ? "OK" : "WARN",
+            Detail = costTwice > 0 ? $"아직 안 갚은 경비 {costTwice}건과 같은 금액이 현금출납장에 비용으로 적혀 있음 — 같은 돈이면 출납장 줄을 지우고 「직원에게 갚은 경비」로 다시 적어 주세요" : null
+        });
+
+        // 비용이 두 번 적히면 그만큼의 미지급금이 반드시 남는다. 어떤 길로 틀렸든 오래 남은 경비로 드러난다.
+        var (oldCount, oldSum) = await _db.QuerySingleAsync<(int Count, decimal Sum)>(new CommandDefinition(
+            $"SELECT COUNT(*), COALESCE(SUM(u.Amount), 0) FROM ({UnpaidExpenseSql}) u WHERE u.Pending = 0 AND u.ExpenseDate < CURDATE() - INTERVAL 60 DAY",
+            new { TenantId = tenantId }, cancellationToken: ct));
+        items.Add(new IntegrityItem
+        {
+            Category = "회계",
+            CheckName = "60일 넘게 안 갚은 직원 경비",
+            Status = oldCount == 0 ? "OK" : "WARN",
+            Detail = oldCount > 0 ? $"{oldCount}건 · {oldSum:N0}원 — 이미 갚았으면 현금출납장에 「직원에게 갚은 경비」로 적혀 있는지 확인해 주세요" : null
         });
 
         var pass = items.Count(x => x.Status == "OK");

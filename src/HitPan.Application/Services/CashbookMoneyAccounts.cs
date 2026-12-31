@@ -1,5 +1,6 @@
 using System.Data;
 using Dapper;
+using HitPan.Application.DTOs.Approval;
 
 namespace HitPan.Application.Services;
 
@@ -22,7 +23,7 @@ internal static class CashbookMoneyAccounts
     /// <summary>자주 쓰는 것을 위에 둔다. 나머지는 계정과목 화면의 차례다.</summary>
     private static readonly string[] Front =
     {
-        AutoJournalHelper.Cash, AutoJournalHelper.BankDeposit, AutoJournalHelper.AccountsPayableOther, AutoJournalHelper.WithholdingPayable,
+        AutoJournalHelper.AccountsPayableOther, AutoJournalHelper.Cash, AutoJournalHelper.BankDeposit, AutoJournalHelper.WithholdingPayable,
         AutoJournalHelper.VatPayable, AutoJournalHelper.TemporaryPaymentAsset, AutoJournalHelper.TemporaryReceiptLiability, Rent,
     };
 
@@ -88,9 +89,16 @@ internal static class CashbookMoneyAccounts
             : "손익의 경비에 들어가지 않는 계정이라 고를 수 없습니다. 「무슨 돈」을 다시 골라 주세요.";
     }
 
+    /// <summary>계정 하나가 화면에서 몇 줄인가. 미지급금으로 나가는 돈은 카드 대금과 직원 경비 둘로 보인다(20261231). 적히는 계정은 같다.</summary>
+    internal static string?[] KindsOf(string code, bool isIncome) => code == AutoJournalHelper.AccountsPayableOther && !isIncome
+        ? new[] { CashbookMoneyKind.ExpenseRepaid, CashbookMoneyKind.CardBill }
+        : new string?[] { null };
+
     /// <summary>화면에 보일 이름. 괄호 안은 고객이 쓰는 계정 이름 그대로다.</summary>
-    internal static string LabelOf(Account account, bool isIncome) => account.Code switch
+    internal static string LabelOf(Account account, bool isIncome, string? kind = null) => account.Code switch
     {
+        AutoJournalHelper.AccountsPayableOther when kind == CashbookMoneyKind.CardBill => $"카드 대금({account.Name})",
+        AutoJournalHelper.AccountsPayableOther when kind == CashbookMoneyKind.ExpenseRepaid => $"직원에게 갚은 경비({account.Name})",
         AutoJournalHelper.Cash => isIncome ? $"통장에 넣은 현금({account.Name})" : $"통장에서 찾은 현금({account.Name})",
         AutoJournalHelper.BankDeposit => isIncome ? $"통장에서 찾은 돈({account.Name})" : $"통장에 넣은 돈({account.Name})",
         AutoJournalHelper.AccountsPayableOther => $"카드 대금 · 직원에게 갚은 경비({account.Name})",

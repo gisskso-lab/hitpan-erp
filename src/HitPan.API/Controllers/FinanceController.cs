@@ -42,7 +42,8 @@ public class FinanceController : ControllerBase
 
     [HttpPost("cashbook")]
     [RequirePermission("ACCOUNTING", "create")]
-    public async Task<IActionResult> CreateCashbook([FromBody] CreateCashbookRequest req, CancellationToken ct)
+    public async Task<IActionResult> CreateCashbook([FromBody] CreateCashbookRequest req,
+        [FromServices] IPermissionService permission, [FromServices] ILogger<FinanceController> logger, CancellationToken ct)
     {
         var tid = HttpContext.Items["TenantId"]?.ToString();
         var uid = HttpContext.Items["UserId"]?.ToString();
@@ -55,7 +56,31 @@ public class FinanceController : ControllerBase
                 error = "같은 날 같은 금액이 회계장부에 이미 적혀 있습니다. 같은 돈인지 확인해 주세요.",
                 candidates = result.Candidates
             });
+        // 20261231 — 안 갚은 직원 경비가 있거나 카드 대금인 듯하면 먼저 묻는다.
+        if (result.UnpaidExpenses.Count > 0)
+        {
+            if (!await CanSeeEmployeeNamesAsync(permission, logger, uid, tid, ct))
+                foreach (var expense in result.UnpaidExpenses) expense.EmployeeName = null;
+            return Conflict(new
+            {
+                error = "아직 안 갚은 직원 경비가 있습니다. 이 돈이 그 경비를 갚은 돈인지 확인해 주세요.",
+                unpaidExpenses = result.UnpaidExpenses
+            });
+        }
+        if (result.AskCardBill)
+            return Conflict(new { error = "카드 대금인지 확인해 주세요.", askCardBill = true });
         return Created($"/api/finance/cashbook/{result.Id}", new { id = result.Id });
+    }
+
+    /// <summary>직원 이름을 함께 보내도 되는가 — 경비 목록과 같은 「회계」 조회(권한 확인). 판정이 실패하면 이름을 뺀다.</summary>
+    private static async Task<bool> CanSeeEmployeeNamesAsync(IPermissionService permission, ILogger logger, string userId, string tenantId, CancellationToken ct)
+    {
+        try { return await permission.HasPermissionAsync(userId, tenantId, "ACCOUNTING", "view", ct); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "[Finance] 직원 이름 권한 판정 실패 — 이름을 빼고 보낸다 tenant={TenantId}", tenantId);
+            return false;
+        }
     }
 
     [HttpDelete("cashbook/{id}")]

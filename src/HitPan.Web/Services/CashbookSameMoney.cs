@@ -26,4 +26,16 @@ public static class CashbookSameMoney
             return new();
         }
     }
+
+    /// <summary>거절 응답에서 갚은 직원 경비 · 카드 대금 물음을 꺼낸다(20261231). 다른 까닭의 거절이면 묻는 것이 없다.</summary>
+    public static CashbookQuestionModel ReadQuestion(string? body)
+    {
+        if (string.IsNullOrWhiteSpace(body) || body.TrimStart()[0] != '{') return new();
+        try { return JsonSerializer.Deserialize<CashbookQuestionModel>(body, Options) ?? new(); }
+        catch (JsonException ex)
+        {
+            Console.Error.WriteLine($"[CashbookSameMoney.ReadQuestion] {ex.Message}");
+            return new();
+        }
+    }
 }

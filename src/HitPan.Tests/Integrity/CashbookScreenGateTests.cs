@@ -168,7 +168,7 @@ public sealed class CashbookScreenGateTests
               {"docType":"expense","docId":"E1","txDate":"2026-09-03T00:00:00","description":"경비 자동기표: 택시","amount":9000},
               {"docType":"payroll","docId":"P1","txDate":"2026-09-03T00:00:00","amount":3000000}]}
             """;
-        var (ok, _, same) = await new FinanceClientService(Http(HttpStatusCode.Conflict, body)).CreateCashbookDetailedAsync(new CreateCashbookModel());
+        var (ok, _, same, _) = await new FinanceClientService(Http(HttpStatusCode.Conflict, body)).CreateCashbookDetailedAsync(new CreateCashbookModel());
         Assert.False(ok);
         Assert.Equal(new[] { "9/3 가나상사 수금 100,000", "9/3 택시 경비 9,000", "9/3 급여 3,000,000" }, same.Select(s => s.Label));
 
@@ -195,6 +195,66 @@ public sealed class CashbookScreenGateTests
         var one = Assert.Single((await new FinanceClientService(Http(HttpStatusCode.OK, body)).GetCashbookAccountsAsync("expense", "cash"))!);
         Assert.Equal(("25500", "부가세 내거나 돌려받은 돈", "안내"), (one.AccountCode, one.Label, one.Guide));
         Assert.Null(await new FinanceClientService(Http(HttpStatusCode.BadGateway, "x")).GetCashbookAccountsAsync("expense", "cash"));
+    }
+
+    [Fact(DisplayName = "직원 경비 화면 — 안 갚은 경비와 카드 대금 물음을 읽고, 이름이 없으면 날짜 · 내용 · 금액만 보인다")]
+    public async Task Screen_ReadsQuestions()
+    {
+        async Task<CashbookQuestionModel> AskAsync(string body)
+            => (await new FinanceClientService(Http(HttpStatusCode.Conflict, body)).CreateCashbookDetailedAsync(new CreateCashbookModel())).Ask;
+        var ask = await AskAsync("""
+            {"error":"x","unpaidExpenses":[
+              {"expenseId":"E1","expenseDate":"2026-11-05T00:00:00","employeeName":"홍길동","description":"택시","amount":50000},
+              {"expenseId":"E2","expenseDate":"2026-11-06T00:00:00","description":"식대","amount":7000,"pending":true}]}
+            """);
+        Assert.Equal(new[] { "11/5 홍길동 · 택시 50,000원", "11/6 식대 7,000원 (승인 대기)" }, ask.UnpaidExpenses.Select(u => u.Label));
+        Assert.True((await AskAsync("""{"error":"x","askCardBill":true}""")).AskCardBill);
+        Assert.False((await AskAsync("""{"error":"마감된 기간입니다."}""")).Any);
+        Assert.False((await AskAsync("<html>꺼짐</html>")).Any);
+
+        Assert.Equal(("25300:card_bill", "83100"), (new CashbookAccountModel { AccountCode = "25300", Kind = CashbookMoneyKinds.CardBill }.Key, new CashbookAccountModel { AccountCode = "83100" }.Key));
+        Assert.Equal((CashbookMoneyKind.CardBill, CashbookMoneyKind.ExpenseRepaid), (CashbookMoneyKinds.CardBill, CashbookMoneyKinds.ExpenseRepaid));
+        var answered = new CreateCashbookModel { DifferentMoney = true, NewMoney = true, WithoutPicking = true, NotCardBill = true, SameDocId = "a", SameDocType = "b", RepaidExpenseIds = new() { "c" } };
+        answered.ClearAnswers();
+        Assert.Equal((false, false, false, false), (answered.DifferentMoney, answered.NewMoney, answered.WithoutPicking, answered.NotCardBill));
+        Assert.True(answered.SameDocId is null && answered.SameDocType is null && answered.RepaidExpenseIds is null);
+    }
+
+    [Theory(DisplayName = "직원 경비 — 권한 확인: 직원 이름은 「회계」 조회가 있을 때만 보내고, 판정이 실패하면 뺀다")]
+    [InlineData("yes", true)]
+    [InlineData("no", false)]
+    [InlineData("broken", false)]
+    public async Task Create_NamesNeedPermission(string can, bool named)
+    {
+        var svc = new Mock<IFinanceService>();
+        svc.Setup(s => s.CreateCashbookAsync(It.IsAny<CreateCashbookRequest>(), "t", "u", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CashbookCreateResult { UnpaidExpenses = { new() { ExpenseId = "E1", EmployeeName = "홍길동", Description = "택시", Amount = 1m } } });
+        var permission = new Mock<IPermissionService>();
+        var asked = permission.Setup(p => p.HasPermissionAsync("u", "t", "ACCOUNTING", "view", It.IsAny<CancellationToken>()));
+        if (can == "broken") asked.ThrowsAsync(new TimeoutException()); else asked.ReturnsAsync(can == "yes");
+        var http = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+        (http.Items["TenantId"], http.Items["UserId"]) = ("t", "u");
+        var sut = new HitPan.API.Controllers.FinanceController(svc.Object) { ControllerContext = new() { HttpContext = http } };
+
+        var refused = Assert.IsType<Microsoft.AspNetCore.Mvc.ConflictObjectResult>(await sut.CreateCashbook(Request("expense", "cash"), permission.Object,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<HitPan.API.Controllers.FinanceController>.Instance, default));
+        var sent = System.Text.Json.JsonSerializer.Serialize(refused.Value, new System.Text.Json.JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+        Assert.Contains("택시", sent);
+        Assert.Equal(named, sent.Contains("홍길동", StringComparison.Ordinal));
+    }
+
+    [Theory(DisplayName = "직원 경비 이름 — 미지급금은 나갈 때 두 줄로 맨 위에 보이고 들어올 때는 한 줄이다")]
+    [InlineData(false, "직원에게 갚은 경비(내 이름)|카드 대금(내 이름)")]
+    [InlineData(true, "카드 대금 · 직원에게 갚은 경비(내 이름)")]
+    public async Task Money_PayableKinds(bool isIncome, string labels)
+    {
+        var db = new ScriptedConnection((sql, _) => sql.Contains("FROM accounts a") ? new("Code,Name,Type,IsActive,CountsAsExpense",
+            new object?[] { "10300", "보통예금", "asset", true, false }, new object?[] { "25300", "내 이름", "liability", true, false }, new object?[] { "81100", "복리후생비", "expense", true, true }) : null);
+        var list = await Service(db).GetCashbookAccountsAsync("t", isIncome ? "income" : "expense", "cash");
+        var parts = labels.Split('|');
+        Assert.Equal(parts, list.Take(parts.Length).Select(a => a.Label));
+        Assert.All(list.Take(parts.Length), a => Assert.Equal("25300", a.AccountCode));
+        Assert.Equal(parts.Length, list.Count(a => a.AccountCode == "25300"));
     }
 
     [Theory(DisplayName = "결함 48-나 이름 — 쉬운 말 뒤에 고객이 쓰는 계정 이름, 부가세를 고르면 안내")]
@@ -267,8 +327,14 @@ public sealed class CashbookScreenGateTests
     {
         var page = TestSource.Read("src", "HitPan.Web", "Pages", "Finance", "CashbookPage.razor");
         // 48-나 — 이제 「무슨 돈」에서 고르면 빠진다(CTO 판정 2)
-        Assert.Contains("직원에게 갚은 경비 · 카드 대금은 「무슨 돈」에서 미지급금을 고르면 회계장부에서도 빠집니다. 부가세를 돌려받을 지출은 경비 화면에 적어 주세요.", page);
-        Assert.Contains("Label=\"무슨 돈\" @bind-Value=\"_edit.AccountCode\"", page);
+        // 20261231 — 미지급금이라는 계정 이름을 몰라도 고르게 두 줄로 나눴다(CTO 판정 13)
+        Assert.Contains("경비 화면에 이미 올린 경비를 갚는 돈은 「직원에게 갚은 경비」, 카드 값은 「카드 대금」을 고르세요. 비용을 다시 고르면 비용이 두 번 적힙니다. 부가세를 돌려받을 지출은 경비 화면에 적어 주세요.", page);
+        Assert.Contains("Label=\"무슨 돈\" @bind-Value=\"_moneyKey\"", page);
+        Assert.Contains("(_edit.AccountCode, _edit.MoneyKind) = (Picked?.AccountCode ?? \"\", Picked?.Kind);", page);
+        Assert.Contains("_edit.ClearAnswers();", page);
+        Assert.Contains("@bind-Visible=\"_repaidOpen\"", page);
+        Assert.Contains("@bind-Visible=\"_cardOpen\"", page);
+        Assert.Contains("Disabled=\"@(_busy || _picked.Count == 0 || PickedSum != _edit.Amount)\" OnClick=\"SaveRepaidAsync\"", page);
         Assert.Contains(">나중에 정함</MudSelectItem>", page);
         Assert.Equal(2, page.Split("@bind-Value:after=\"LoadAccountsAsync\"").Length - 1);   // 구분과 결제수단
         Assert.DoesNotContain("차변", page);
