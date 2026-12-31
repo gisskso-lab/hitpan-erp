@@ -180,6 +180,7 @@ public sealed partial class CommonJournalGateTests
         Assert.Equal(posted, await CashbookEntryAsync(db, t, "cashbook", first));
         // 같은 방향으로 한 번 더 옮긴 돈 · 다른 날 · 다른 금액은 묻지 않는다
         var again = (await svc.CreateCashbookAsync(Money(type, 300_000m, method, account), t, "u")).Id!;
+        Assert.NotNull(again);
         await svc.DeleteCashbookAsync(again, t);
         Assert.NotNull((await svc.CreateCashbookAsync(Cash(type2, 300_001m, method2), t, "u")).Id);
         var before = await EntryCountAsync(db, t);
@@ -349,6 +350,22 @@ public sealed partial class CommonJournalGateTests
         await svc.CreateCashbookAsync(Cash("income", 60_000m), t, "u");
         await SeedCollectionAsync(db, t, 60_000m);
         Assert.Equal("WARN", await TwiceAsync(svc, t));
+    }
+
+    [Fact(DisplayName = "결함 48-나 정합성 — 이어 둔 수금을 나중에 취소하면 장부에 없는 돈이라고 알린다")]
+    public async Task Money_IntegrityLinkedThenCancelled()
+    {
+        await using var db = await OpenAsync(nameof(Money_IntegrityLinkedThenCancelled));
+        if (db is null) return;
+        var t = await MoneyTenantAsync(db);
+        var svc = Finance(db);
+        var id = await SeedCollectionAsync(db, t, 7_000m);
+        var same = Cash("income", 7_000m);
+        (same.SameDocType, same.SameDocId) = ("collection", id);
+        Assert.NotNull((await svc.CreateCashbookAsync(same, t, "u")).Id);
+        Assert.Equal("OK", await CheckAsync(svc, t, LinkedCheck));
+        await SeedEntryAsync(db, t, "collection_cancel", id, new Line("10800", 7_000m, 0m, null, "x"), new Line("10100", 0m, 7_000m, null, "x"));
+        Assert.Equal("WARN", await CheckAsync(svc, t, LinkedCheck));
     }
 
     private const string LinkedCheck = "현금출납장에 이어 둔 돈의 회계장부 기록";
