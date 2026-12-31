@@ -695,6 +695,8 @@ internal static class AutoJournalHelper
     ///   사람이 한다. 카드·어음·수표를 보통예금으로 묶는 것도 같은 이유다 —
     ///   미수금/받을어음까지 쪼개면 수기 관리가 오히려 복잡해진다.
     ///   더 세분이 필요하면 그때 사장님 결재를 받아 나눈다.
+    ///   20261231 대표 결재 — <b>신용카드로 나간 돈</b>은 결제일까지 미지급금이다(<see cref="ResolveCashbookAccount"/>).
+    ///   지급 · 현금출납장 · 경비가 같다. 카드로 <b>받은</b> 수금과 어음 · 수표는 아직 여기서 정한 대로다.
     /// </remarks>
     private static string ResolveCashAccount(string? method)
         => string.Equals(method, "cash", StringComparison.OrdinalIgnoreCase)
@@ -733,7 +735,8 @@ internal static class AutoJournalHelper
     }
 
     /// <summary>
-    /// 현금출납장에 적은 돈이 드나드는 계정(20261229 결함 48). 카드로 나간 돈은 결제일까지 미지급금이고, 나머지는 수금 · 지급과 같다.
+    /// 현금출납장에 적은 돈과 지급한 돈이 드나드는 계정(20261229 결함 48 · 20261231 지급도 같이 씀).
+    /// 신용카드로 나간 돈은 결제일까지 미지급금이고, 나머지는 현금 · 보통예금이다.
     /// </summary>
     internal static string ResolveCashbookAccount(bool isIncome, string? method)
         => !isIncome && string.Equals(method, "card", StringComparison.OrdinalIgnoreCase)
@@ -824,9 +827,10 @@ internal static class AutoJournalHelper
     }
 
     /// <summary>
-    /// 지급 기표. 차변: 외상매입금 / 대변: 현금·보통예금.
-    /// 갚을 돈(외상매입금)이 줄고 현금이 나간다. 수금의 정확한 반대다.
+    /// 지급 기표. 차변: 외상매입금 / 대변: 현금·보통예금, 신용카드면 미지급금(20261231 대표 결재).
+    /// 갚을 돈(외상매입금)이 줄고 현금이 나간다. 신용카드면 카드사에 갚을 돈이 생기고, 통장은 카드 대금이 빠지는 날 준다.
     /// </summary>
+    /// <remarks>앞서 카드로 낸 지급은 보통예금으로 적혀 있고 고치지 않는다. 취소는 적힌 줄을 읽어 뒤집으므로 옛것도 새것도 맞다.</remarks>
     public static async Task RecordPaymentAsync(
         IDbConnection conn,
         IDbTransaction tx,
@@ -850,7 +854,7 @@ internal static class AutoJournalHelper
         await InsertLineAsync(conn, tx, entryId, tenantId, AccountsPayable, "debit",
             amount, partnerId, "외상매입금 상환", ct);
 
-        await InsertLineAsync(conn, tx, entryId, tenantId, ResolveCashAccount(method), "credit",
+        await InsertLineAsync(conn, tx, entryId, tenantId, ResolveCashbookAccount(false, method), "credit",
             amount, partnerId, "지급", ct);
     }
 

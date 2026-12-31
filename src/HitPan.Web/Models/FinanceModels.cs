@@ -18,7 +18,10 @@ public class CashbookModel
     public bool Linked { get; set; }
 
     /// <summary>「무슨 돈」 칸(20261231 결함 48-나). 이은 줄은 다른 곳에 적힌 돈이고, 장부에 없는 옛 줄은 비운다.</summary>
-    public string MoneyText => Linked ? "이미 적힌 돈" : MoneyName ?? "";
+    public string MoneyText => (Linked ? "이미 적힌 돈" : MoneyName ?? "") + (CardLater ? " (카드 · 결제일에 빠짐)" : "");
+
+    /// <summary>신용카드로 나간 줄이라 잔액은 카드 대금이 빠지는 날 준다(20261231).</summary>
+    public bool CardLater { get; set; }
 }
 
 /// <summary>현금출납장 「무슨 돈」의 고를 것 하나(20261231 결함 48-나).</summary>
@@ -180,7 +183,8 @@ public class ExpenseModel
     /// <summary>결제수단 글. 등록 칸에서 고르는 글과 같다.</summary>
     public string PaymentMethodText => PaymentMethod switch
     {
-        "card" => "법인카드",
+        "card" => "법인 신용카드",
+        "bank_transfer" => "계좌이체 · 체크카드",
         "cash" => "현금",
         "personal" => "개인카드",
         _ => PaymentMethod

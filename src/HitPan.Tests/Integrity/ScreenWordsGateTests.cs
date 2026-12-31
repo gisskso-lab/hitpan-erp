@@ -30,7 +30,8 @@ public sealed partial class ScreenWordsGateTests
     }
 
     [Theory(DisplayName = "결함 96 경비 결제수단 — 목록의 글이 등록 칸에서 고르는 글과 같다")]
-    [InlineData("card", "법인카드")]
+    [InlineData("card", "법인 신용카드")]
+    [InlineData("bank_transfer", "계좌이체 · 체크카드")]   // 20261231 대표 결재 — 체크카드는 바로 빠진다
     [InlineData("cash", "현금")]
     [InlineData("personal", "개인카드")]
     public void 경비_결제수단(string method, string text)

@@ -24,6 +24,9 @@ public class CashbookDto
 
     /// <summary>다른 곳에 이미 적힌 돈에 이은 줄이다. 제 분개가 없다.</summary>
     public bool Linked { get; set; }
+
+    /// <summary>신용카드로 나간 줄이라 잔액은 카드 대금이 빠지는 날 준다(20261231). 앞서 적은 카드 줄은 아니다.</summary>
+    public bool CardLater { get; set; }
 }
 
 /// <summary>현금출납장 「무슨 돈」의 고를 것 하나(20261231 결함 48-나).</summary>

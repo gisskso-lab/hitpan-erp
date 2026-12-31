@@ -58,7 +58,7 @@ internal static class CashbookMoneyAccounts
         // 양쪽이 같은 계정이면 장부에서 아무것도 움직이지 않는다.
         if (account.Code == AutoJournalHelper.ResolveCashbookAccount(isIncome, method))
             return account.Code == AutoJournalHelper.AccountsPayableOther
-                ? "카드로 낸 돈은 이미 미지급금으로 적힙니다. 결제수단이나 「무슨 돈」을 다시 골라 주세요."
+                ? "신용카드로 낸 돈은 이미 미지급금으로 적힙니다. 결제수단이나 「무슨 돈」을 다시 골라 주세요."
                 : "결제수단과 「무슨 돈」이 같습니다. 둘 중 하나를 바꿔 주세요.";
 
         switch (account.Code)
@@ -111,9 +111,12 @@ internal static class CashbookMoneyAccounts
     };
 
     /// <summary>골랐을 때 아래에 보일 안내. 없으면 null.</summary>
-    internal static string? GuideOf(string code) => code == AutoJournalHelper.VatPayable
+    /// <param name="oldCardPaid">앞서 카드로 낸 지급이 최근 석 달 안에 있다. 그 돈은 이미 통장에서 빠진 것으로 적혀 있다.</param>
+    internal static string? GuideOf(string code, string? kind = null, bool oldCardPaid = false) => code == AutoJournalHelper.VatPayable
         ? "부가세 신고로 내거나 돌려받은 금액을 적어 주세요. 가산세는 줄을 나눠 「세금과공과」로 적어 주세요."
-        : null;
+        : kind == CashbookMoneyKind.CardBill && oldCardPaid
+            ? "이 판을 설치하기 전에 카드로 낸 지급은 이미 통장에서 빠진 것으로 적혀 있습니다. 그 금액은 빼고 적어 주세요."
+            : null;
 
     private static bool Same(string? a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 }

@@ -43,8 +43,9 @@
         <MudItem xs="12" md="2">
             <MudSelect T="string" Label="결제수단" @bind-Value="_edit.PaymentMethod" @bind-Value:after="LoadAccountsAsync" Variant="Variant.Outlined" Margin="Margin.Dense">
                 <MudSelectItem Value="@("cash")">현금</MudSelectItem>
-                <MudSelectItem Value="@("bank_transfer")">계좌이체</MudSelectItem>
-                <MudSelectItem Value="@("card")">카드</MudSelectItem>
+                @* 20261231 — 나가는 돈은 신용카드만 결제일에 빠진다. 체크카드는 바로 빠지므로 계좌이체와 같다. *@
+                <MudSelectItem Value="@("bank_transfer")">@(_edit.TxType == "expense" ? "계좌이체 · 체크카드" : "계좌이체")</MudSelectItem>
+                <MudSelectItem Value="@("card")">@(_edit.TxType == "expense" ? "신용카드" : "카드")</MudSelectItem>
             </MudSelect>
         </MudItem>
         @* 20261231 결함 48-나 — 고를 것은 서버가 정한다. 저장할 때도 같은 규칙으로 다시 본다. *@
@@ -64,6 +65,9 @@
             }
             <MudText Typo="Typo.caption" Style="color:var(--hitpan-text-faint)">
                 경비 화면에 이미 올린 경비를 갚는 돈은 「직원에게 갚은 경비」, 카드 값은 「카드 대금」을 고르세요. 비용을 다시 고르면 비용이 두 번 적힙니다. 부가세를 돌려받을 지출은 경비 화면에 적어 주세요.
+            </MudText>
+            <MudText Typo="Typo.caption" Style="color:var(--hitpan-text-faint)">
+                카드로 받은 수금과 어음 · 수표로 주고받은 돈은 수금 · 지급에 적은 날 이미 통장에 적혔습니다. 여기에 또 적지 마세요.
             </MudText>
         </MudItem>
         <MudItem xs="12" md="2">

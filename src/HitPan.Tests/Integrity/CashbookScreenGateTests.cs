@@ -346,6 +346,23 @@ public sealed class CashbookScreenGateTests
         Assert.Contains("SaveDifferentAsync", page);
     }
 
+    [Fact(DisplayName = "카드 지급 6 — 지급 화면 세 자리와 출납장의 결제수단은 「계좌이체 · 체크카드」 · 「신용카드」이고 저장값은 그대로다. 받는 돈은 「카드」 그대로다(글자)")]
+    public void Card_Words()
+    {
+        var pay = TestSource.Read("src", "HitPan.Web", "Pages", "Finance", "PaymentPage.razor");
+        Assert.Equal(3, pay.Split("<MudSelectItem Value=\"@(\"bank_transfer\")\">계좌이체 · 체크카드</MudSelectItem>").Length - 1);
+        Assert.Equal(3, pay.Split("<MudSelectItem Value=\"@(\"card\")\">신용카드</MudSelectItem>").Length - 1);
+        Assert.DoesNotContain(">카드</MudSelectItem>", pay);
+        Assert.Contains(">카드</MudSelectItem>", TestSource.Read("src", "HitPan.Web", "Pages", "Finance", "CollectionPage.razor"));
+
+        var page = TestSource.Read("src", "HitPan.Web", "Pages", "Finance", "CashbookPage.razor");
+        Assert.Contains("<MudSelectItem Value=\"@(\"bank_transfer\")\">@(_edit.TxType == \"expense\" ? \"계좌이체 · 체크카드\" : \"계좌이체\")</MudSelectItem>", page);
+        Assert.Contains("<MudSelectItem Value=\"@(\"card\")\">@(_edit.TxType == \"expense\" ? \"신용카드\" : \"카드\")</MudSelectItem>", page);
+        Assert.Contains("카드로 받은 수금과 어음 · 수표로 주고받은 돈은 수금 · 지급에 적은 날 이미 통장에 적혔습니다. 여기에 또 적지 마세요.", page);
+        Assert.Equal(2, page.Split(".MoneyText").Length - 1);   // 표(인쇄)와 엑셀이 같은 글을 쓴다
+        Assert.Equal("가지급금 (카드 · 결제일에 빠짐)", new CashbookModel { MoneyName = "가지급금", CardLater = true }.MoneyText);
+    }
+
     // ── 받침대 ──────────────────────────────────────────────────────
 
     private static FinanceService Service(ScriptedConnection db) => new(db, Mock.Of<IAuditService>(), Mock.Of<INotificationService>());

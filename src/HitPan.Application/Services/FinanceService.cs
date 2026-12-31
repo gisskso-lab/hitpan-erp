@@ -45,16 +45,15 @@ public class FinanceService : IFinanceService
                        c.category AS Category, c.partner_id AS PartnerId, p.partner_name AS PartnerName,
                        c.description AS Description, c.income_amount AS IncomeAmount,
                        c.expense_amount AS ExpenseAmount,
-                       SUM(c.income_amount - c.expense_amount) OVER (
+                       SUM(CASE WHEN c.CardLater THEN 0 ELSE c.income_amount - c.expense_amount END) OVER (
                            ORDER BY c.tx_date ASC, c.created_at ASC, c.cashbook_id ASC
                            ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
                        ) AS Balance,
                        c.payment_method AS PaymentMethod, c.memo AS Memo,
                        (c.ref_doc_id IS NOT NULL AND COALESCE(c.ref_doc_type, '') <> '{ExpenseRepaid}') AS Linked,
-                       c.ref_doc_type AS RefType, c.created_at AS CreatedAt
-                FROM cashbook c
+                       c.ref_doc_type AS RefType, c.created_at AS CreatedAt, c.CardLater
+                FROM (SELECT k.*, {CardLaterSql} AS CardLater FROM cashbook k WHERE k.tenant_id = @TenantId AND k.is_active = 1) c
                 LEFT JOIN partners p ON p.partner_id = c.partner_id
-                WHERE c.tenant_id = @TenantId AND c.is_active = 1
             ) t WHERE 1 = 1
             """;
         // 20261229 결함 54 — 기간은 잔액을 다 쌓은 뒤 바깥에서 거른다. 안에서 거르면 기간 앞의 돈이 잔액에서 빠진다.
@@ -66,11 +65,33 @@ public class FinanceService : IFinanceService
             sql, new { TenantId = tenantId, From = from, To = to }, cancellationToken: ct))).ToList();
     }
 
+    /// <summary>
+    /// 신용카드로 나간 줄 — 화면 잔액은 카드 대금이 빠지는 날 한 번만 준다(20261231 대표 결재). 출납장 표의 별칭은 <c>k</c>.
+    /// 분개가 있거나 [같은 돈]으로 이은 줄만이다. 둘 다 이 판부터 생긴다. 앞서 적은 줄은 둘 다 없어 잔액이 1원도 안 바뀐다.
+    /// </summary>
+    private const string CardLaterSql = """
+        (k.tx_type = 'expense' AND k.payment_method = 'card'
+          AND (k.ref_doc_id IS NOT NULL
+               OR EXISTS (SELECT 1 FROM journal_entries ke WHERE ke.tenant_id = k.tenant_id AND ke.source_type = 'cashbook' AND ke.source_id = k.cashbook_id)))
+        """;
+
+    /// <summary>앞서 카드로 낸 지급(보통예금으로 적힌 것)이 최근 석 달 안에 있는가. 있으면 카드 대금에서 빼고 적으라고 안내한다.</summary>
+    private Task<bool> HasOldCardPaymentAsync(string tenantId, CancellationToken ct)
+        => _db.ExecuteScalarAsync<bool>(new CommandDefinition(
+            $"""
+            SELECT EXISTS (SELECT 1 FROM journal_entries e
+                             JOIN journal_lines l ON l.tenant_id = e.tenant_id AND l.entry_id = e.entry_id AND l.credit_amount > 0
+                            WHERE e.tenant_id = @TenantId AND e.entry_date >= CURDATE() - INTERVAL 3 MONTH AND {CardPaymentMoneySql}
+                              AND NOT EXISTS (SELECT 1 FROM journal_entries x
+                                               WHERE x.tenant_id = e.tenant_id AND x.source_id = e.source_id AND x.source_type = 'payment_cancel'))
+            """, new { TenantId = tenantId }, cancellationToken: ct));
+
     /// <summary>「무슨 돈」에서 고를 수 있는 것(20261231 결함 48-나). 저장할 때와 같은 함수로 거른다.</summary>
     public async Task<List<CashbookAccountDto>> GetCashbookAccountsAsync(string tenantId, string txType, string? method, CancellationToken ct = default)
     {
         var isIncome = IsCashbookIncome(txType);
         await EnsureOpenAsync(ct);
+        var oldCardPaid = !isIncome && await HasOldCardPaymentAsync(tenantId, ct);
         return (await CashbookMoneyAccounts.ReadAsync(_db, null, tenantId, null, ct))
             .Where(a => CashbookMoneyAccounts.WhyNot(a, isIncome, method) is null)
             .SelectMany(a => CashbookMoneyAccounts.KindsOf(a.Code, isIncome).Select(kind => new CashbookAccountDto
@@ -78,7 +99,7 @@ public class FinanceService : IFinanceService
                 AccountCode = a.Code,
                 Kind = kind,
                 Label = CashbookMoneyAccounts.LabelOf(a, isIncome, kind),
-                Guide = CashbookMoneyAccounts.GuideOf(a.Code)
+                Guide = CashbookMoneyAccounts.GuideOf(a.Code, kind, oldCardPaid)
             })).ToList();
     }
 
@@ -116,8 +137,9 @@ public class FinanceService : IFinanceService
         """;
 
     /// <summary>
-    /// 카드로 낸 지급이 적은 줄(20261230 CTO 판정 6). 지급은 카드여도 보통예금으로 적히는데 출납장의 카드 출금은 미지급금이라
-    /// 계정만 견주면 같은 돈을 못 찾는다. <b>출납장 줄이 카드 출금일 때만</b> 붙인다. 계좌이체 지급 · 급여는 묻지 않는다.
+    /// 카드로 낸 지급이 보통예금으로 적은 줄(20261230 CTO 판정 6). 출납장의 카드 출금은 미지급금이라 계정만 견주면 같은 돈을 못 찾는다.
+    /// <b>출납장 줄이 카드 출금일 때만</b> 붙인다. 계좌이체 지급 · 급여는 묻지 않는다.
+    /// 20261231 부터 카드 지급도 미지급금으로 적혀 저절로 찾는다. 이 글은 <b>옛 지급 때문에</b> 남긴다.
     /// </summary>
     private const string CardPaymentMoneySql = $"""
         e.source_type = 'payment' AND l.account_code = '{AutoJournalHelper.BankDeposit}'
