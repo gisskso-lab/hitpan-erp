@@ -56,6 +56,10 @@ public partial class QuotationPage : ComponentBase
     // 신규 문서 여부다.
     private bool _isNew = true;
 
+    // 저장 · 전환의 답을 기다리는 중이다.
+    private bool _isSaving;
+    private bool _isConverting;
+
     // 전환 완료 여부 — 전환된 문서는 수정·삭제 불가 (읽기 전용)
     private bool _isConverted => _draft?.Status == "converted";
 
@@ -261,13 +265,14 @@ public partial class QuotationPage : ComponentBase
     /// </summary>
     private async Task SaveAsync()
     {
-        if (_draft is null)
+        if (_draft is null || _isSaving)
         {
             return;
         }
 
         // 저장은 끝났는데 다시 읽다가 막힌 것을 「저장하지 못했다」고 알리지 않으려고 적어 둔다.
         var saved = false;
+        _isSaving = true;   // 답이 오기 전에 다시 누르면 같은 견적이 두 장 된다
         try
         {
             if (_isNew)
@@ -312,6 +317,10 @@ public partial class QuotationPage : ComponentBase
                 ? "견적서는 저장되었지만 저장한 내용을 다시 불러오지 못했습니다. 견적서 목록에서 확인해 주세요."
                 : _isNew ? ApiErrorText.NewSaveUnknownText : ApiErrorText.SaveConnectionText, Severity.Error);
             return;
+        }
+        finally
+        {
+            _isSaving = false;
         }
 
         _hasUnsavedChanges = false;
@@ -470,16 +479,25 @@ public partial class QuotationPage : ComponentBase
             return;
         }
 
-        var result = await QuotationService.ConvertToSalesOrderWithMessageAsync(_draft.Id);
-        var converted = result.Id;
-        if (!result.Success)
+        if (_isConverting) return;   // 다시 누른 것이 「이미 전환된 견적서」로 뜨지 않게 한다
+        _isConverting = true;
+        try
         {
-            Snackbar.Add($"수주서로 전환하지 못했습니다. {result.Error}", Severity.Error);
-            return;
-        }
+            var result = await QuotationService.ConvertToSalesOrderWithMessageAsync(_draft.Id);
+            var converted = result.Id;
+            if (!result.Success)
+            {
+                Snackbar.Add($"수주서로 전환하지 못했습니다. {result.Error}", Severity.Error);
+                return;
+            }
 
-        _draft.Status = "converted";
-        Snackbar.Add($"수주 전환 완료: {converted}", Severity.Success);
+            _draft.Status = "converted";
+            Snackbar.Add($"수주 전환 완료: {converted}", Severity.Success);
+        }
+        finally
+        {
+            _isConverting = false;
+        }
     }
 
     /// <summary>

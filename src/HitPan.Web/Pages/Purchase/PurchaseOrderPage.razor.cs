@@ -47,6 +47,9 @@ public partial class PurchaseOrderPage : ComponentBase
     // 신규 문서 여부다.
     private bool _isNew = true;
 
+    // 저장의 답을 기다리는 중이다.
+    private bool _isSaving;
+
     /// <summary>
     /// 초기 진입 시 신규 발주 초안을 구성한다.
     /// </summary>
@@ -262,7 +265,7 @@ public partial class PurchaseOrderPage : ComponentBase
     /// <returns>HTTP 또는 스텁 처리</returns>
     private async Task SaveAsync()
     {
-        if (_draft is null)
+        if (_draft is null || _isSaving)
         {
             return;
         }
@@ -303,6 +306,7 @@ public partial class PurchaseOrderPage : ComponentBase
             }).ToList()
         };
 
+        _isSaving = true;   // 답이 오기 전에 다시 누르면 같은 발주서가 두 장 된다
         try
         {
             // 20261229 결함 30 — 불러온 전표는 고쳐 저장(PUT)한다. 늘 새로 저장하면 같은 전표가 두 장이 된다.
@@ -351,6 +355,10 @@ public partial class PurchaseOrderPage : ComponentBase
             // 네트워크·직렬화 오류도 동일 — 저장 실패를 위장하지 않는다. dirty 유지로 입력 보존.
             LinkLog.LogWarning(ex, "발주서 저장의 답을 받지 못했습니다");
             Snackbar.Add(_isNew ? ApiErrorText.NewSaveUnknownText : ApiErrorText.SaveConnectionText, Severity.Error);
+        }
+        finally
+        {
+            _isSaving = false;
         }
     }
 
