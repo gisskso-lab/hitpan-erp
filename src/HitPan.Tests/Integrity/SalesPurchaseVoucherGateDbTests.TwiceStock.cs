@@ -1,13 +1,18 @@
 using System;
 using System.Linq;
 using System.Net.Http.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using Dapper;
 using HitPan.Application.DTOs.Bom;
 using HitPan.Application.DTOs.Stock;
+using HitPan.Application.Events;
+using HitPan.Application.Interfaces;
+using HitPan.Application.Services;
 using HitPan.Contracts.Idempotency;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Hosting;
+using Moq;
 using Xunit;
 
 namespace HitPan.Tests.Integrity;
@@ -83,6 +88,27 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         Assert.Equal((80m, 10m), (await w.StockOfAsync(material, w.Main), await w.StockOfAsync(product, w.Main)));
         await Three("/api/bom/disassemble", 4m);
         Assert.Equal((88m, 6m), (await w.StockOfAsync(material, w.Main), await w.StockOfAsync(product, w.Main)));
+    }
+
+    [Fact(DisplayName = "생산이 끝난 뒤 부족 알림에서 오류가 남 — 생산은 된 것으로 답한다. 실패라고 하면 다시 눌러 두 번 생산된다")]
+    public async Task Bom_AlertFailsAfterCommit_StillDone()
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(Bom_AlertFailsAfterCommit_StillDone));
+        if (w is null) return;
+        var (material, product, bom) = (await w.ItemAsync(stock: 100m), await w.ItemAsync(), Guid.NewGuid().ToString());
+        await w.Db.ExecuteAsync("""
+            INSERT INTO bom_headers (bom_id, tenant_id, product_item_id, bom_name, is_active) VALUES (@bom, @T, @product, '시험 BOM', 1);
+            INSERT INTO bom_items (bom_item_id, bom_id, tenant_id, material_item_id, qty) VALUES (UUID(), @bom, @T, @material, 2);
+            """, new { bom, w.T, product, material });
+        var events = new Mock<IEventPublisher>();
+        events.Setup(e => e.PublishAsync(It.IsAny<string>(), It.IsAny<BomAssembledEvent>(), It.IsAny<CancellationToken>())).ThrowsAsync(new InvalidOperationException("알림 오류"));
+        var audit = new Mock<IAuditService>();
+
+        await new BomService(w.Db, events.Object, audit.Object).AssembleAsync(new BomAssembleDto { BomId = bom, ProduceQty = 10m }, w.T, "u");
+
+        events.Verify(e => e.PublishAsync("bom.assembled", It.IsAny<BomAssembledEvent>(), It.IsAny<CancellationToken>()), Times.Once);
+        Assert.Contains(audit.Invocations, i => i.Arguments.Contains("event_failed"));
+        Assert.Equal((80m, 10m), (await w.StockOfAsync(material, w.Main), await w.StockOfAsync(product, w.Main)));
     }
 
     [Theory(DisplayName = "확정이 진행 중인 매입반품을 고치거나 지우면 거절 — 반품 전표와 확정한 수량이 그대로 남음")]

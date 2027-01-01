@@ -210,9 +210,15 @@
                 Reason = _reason
             };
             var (ok, text) = await (_adjustPost ??= new OneTimePost(Http, LinkLog)).SendAsync("api/stock/adjust", payload, ApiErrorText.AdjustUnknownText);
-            if (ok)
+            if (ok && text is not null)
             {
-                Snackbar.Add(text ?? "재고 조정이 완료되었습니다.", Severity.Success);
+                // 앞의 조정이 이미 돼 있어 이번 것은 하지 않았다. 그 사이 재고가 바뀌었을 수 있으니 칸을 비우지 않고 이력을 보인다.
+                Snackbar.Add(text, Severity.Warning);
+                await LoadHistoryAsync();
+            }
+            else if (ok)
+            {
+                Snackbar.Add("재고 조정이 완료되었습니다.", Severity.Success);
                 _selectedItem = null;
                 _itemCache = null; // 0으로 맞춘 삭제된 상품은 품목 칸에서 빠진다
                 _actualQty = 0;

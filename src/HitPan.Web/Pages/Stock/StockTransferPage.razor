@@ -260,7 +260,7 @@
             var error = await (_transferApi ??= new StockTransferApi(Http, LinkLog)).SendAsync(payload);
             if (error is null or ApiErrorText.AlreadyDoneText)
             {
-                Snackbar.Add(error ?? "재고 이송이 완료되었습니다.", Severity.Success);
+                Snackbar.Add(error ?? "재고 이송이 완료되었습니다.", error is null ? Severity.Success : Severity.Warning);
                 _selectedItem = null;
                 _transferQty = 0;
                 _memo = "";

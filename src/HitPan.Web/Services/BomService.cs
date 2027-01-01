@@ -260,5 +260,17 @@ public sealed class BomService(HttpClient http)
         return await _once.SendAsync("api/bom/disassemble", new { bomId, produceQty, memo }, ApiErrorText.DisassembleUnknownText, ct);
     }
 
+    /// <summary>
+    /// 같은 내용의 생산 가운데 답을 못 받은 것이 있으면 그것부터 다시 보낸다(20270101). 자재 재고를 보기 전에 부른다.
+    /// 앞의 생산이 됐다면 자재가 줄어 모자라 보이고, 자동발주로 이어 가면 자재를 한 번 더 산다.
+    /// </summary>
+    /// <returns>그런 생산이 없거나 서버가 거절했으면(앞의 것이 안 됐으면) null — 처음 누른 것처럼 이어 간다.</returns>
+    public async Task<(bool Ok, string? Text)?> ResendAssembleAsync(string bomId, decimal produceQty, string? memo = null, CancellationToken ct = default)
+    {
+        if (!_once.IsUnanswered("api/bom/assemble", new { bomId, produceQty, memo })) return null;
+        var (ok, text) = await AssembleWithErrorAsync(bomId, produceQty, memo, ct);
+        return ok || _once.IsUnanswered("api/bom/assemble", new { bomId, produceQty, memo }) ? (ok, text) : null;
+    }
+
     private readonly OneTimePost _once = new(http);
 }

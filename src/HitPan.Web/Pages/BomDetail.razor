@@ -471,7 +471,7 @@ else
 
         if (ok)
         {
-            Snackbar.Add(err ?? $"조립 해체 완료 — 완제품 {_disassembleQty:#,0.##}개 차감, 자재 복귀됨.", Severity.Success);
+            Snackbar.Add(err ?? $"조립 해체 완료 — 완제품 {_disassembleQty:#,0.##}개 차감, 자재 복귀됨.", err is null ? Severity.Success : Severity.Warning);
             _showDisassembleDialog = false;
         }
         else
@@ -489,6 +489,16 @@ else
         {
             // 사장님 헌법 (2026-04-26): "자재가 들어오기 전에 완제품이 +되는 일은 절대 없어야 함."
             // 1) 생산 시도 전에 재고 사전체크.
+            if (await BomApi.ResendAssembleAsync(Id, _produceQty, _assembleMemo) is { } again)
+            {
+                if (again.Ok)
+                {
+                    Snackbar.Add(again.Text ?? $"조립 실행 완료 — 완제품 {_produceQty:N0}개 생산, 자재 소비 반영됨.", again.Text is null ? Severity.Success : Severity.Warning);
+                    _showAssembleDialog = false;
+                }
+                else Snackbar.Add(ApiErrorText.Notice("조립 실행 실패:", again.Text), Severity.Error);
+                return;
+            }
             var check = await BomApi.CheckAssembleAsync(Id, _produceQty);
             if (check is null)
             {
@@ -502,7 +512,7 @@ else
                 var (ok, err) = await BomApi.AssembleWithErrorAsync(Id, _produceQty, _assembleMemo);
                 if (ok)
                 {
-                    Snackbar.Add(err ?? $"조립 실행 완료 — 완제품 {_produceQty:N0}개 생산, 자재 소비 반영됨.", Severity.Success);
+                    Snackbar.Add(err ?? $"조립 실행 완료 — 완제품 {_produceQty:N0}개 생산, 자재 소비 반영됨.", err is null ? Severity.Success : Severity.Warning);
                     _showAssembleDialog = false;
                 }
                 else
@@ -603,7 +613,7 @@ else
                     var (ok, err) = await BomApi.AssembleWithErrorAsync(Id, _produceQty, _assembleMemo);
                     if (ok)
                     {
-                        Snackbar.Add(err ?? $"자동 사슬 완료 — 발주+매입+생산 한 사슬, 완제품 {_produceQty:N0}개 생산.", Severity.Success);
+                        Snackbar.Add(err ?? $"자동 사슬 완료 — 발주+매입+생산 한 사슬, 완제품 {_produceQty:N0}개 생산.", err is null ? Severity.Success : Severity.Warning);
                         _showAssembleDialog = false;
                     }
                     else

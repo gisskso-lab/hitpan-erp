@@ -857,16 +857,25 @@ public class BomService : IBomService
             await _audit.LogAsync("assemble", "bom", dto.BomId, afterJson: assembleJson, ct: ct);
 
             // 이벤트 발행은 커밋 이후 (롤백 시 외부 알림 없어야 함)
-            await _events.PublishAsync(
-                "bom.assembled",
-                new BomAssembledEvent(
-                    tenantId,
-                    dto.BomId,
-                    bom.ProductItemId,
-                    dto.ProduceQty,
-                    unitProductionCost,
-                    materials),
-                ct).ConfigureAwait(false);
+            try
+            {
+                await _events.PublishAsync(
+                    "bom.assembled",
+                    new BomAssembledEvent(
+                        tenantId,
+                        dto.BomId,
+                        bom.ProductItemId,
+                        dto.ProduceQty,
+                        unitProductionCost,
+                        materials),
+                    ct).ConfigureAwait(false);
+            }
+            catch (Exception evtEx)
+            {
+                // 20270101 — 생산은 이미 끝났다. 부족 알림이 안 됐다고 실패로 답하면 다시 눌러 두 번 생산된다. 판매 · 매입 확정과 같다.
+                _logger.LogWarning(evtEx, "생산 뒤 부족 알림을 만들지 못했습니다. bom={BomId}", dto.BomId);
+                await _audit.LogAsync("event_failed", "bom", dto.BomId, reason: $"bom.assembled: {evtEx.Message}", ct: ct);
+            }
         }
         catch (Exception)
         {

@@ -349,6 +349,17 @@ private async Task ExecuteProduceAsync()
     {
         // 사장님 헌법 (2026-04-26) — BomDetail.ConfirmAssembleAsync 와 동일 분기.
         // 1) 사전 재고 체크 → CanProduce 분기.
+        if (await BomApi.ResendAssembleAsync(_produceBom.BomId, _produceQty, _produceMemo) is { } again)
+        {
+            if (again.Ok)
+            {
+                Snackbar.Add(again.Text ?? $"'{_produceBom.ProductItemName}' {_produceQty}개 생산 완료! 재고에 반영되었습니다.", again.Text is null ? Severity.Success : Severity.Warning);
+                _produceDialogVisible = false;
+                await LoadBoms();
+            }
+            else Snackbar.Add(ApiErrorText.Notice("생산에 실패했습니다.", again.Text), Severity.Error);
+            return;
+        }
         var check = await BomApi.CheckAssembleAsync(_produceBom.BomId, _produceQty);
         if (check is null)
         {
@@ -368,7 +379,7 @@ private async Task ExecuteProduceAsync()
             var (ok, err) = await BomApi.AssembleWithErrorAsync(_produceBom.BomId, _produceQty, _produceMemo);
             if (ok)
             {
-                Snackbar.Add(err ?? $"'{_produceBom.ProductItemName}' {_produceQty}개 생산 완료! 재고에 반영되었습니다.", Severity.Success);
+                Snackbar.Add(err ?? $"'{_produceBom.ProductItemName}' {_produceQty}개 생산 완료! 재고에 반영되었습니다.", err is null ? Severity.Success : Severity.Warning);
                 _produceDialogVisible = false;
                 await LoadBoms();
             }
@@ -467,7 +478,7 @@ private async Task ExecuteProduceAsync()
                 var (ok, err) = await BomApi.AssembleWithErrorAsync(_produceBom.BomId, _produceQty, _produceMemo);
                 if (ok)
                 {
-                    Snackbar.Add(err ?? $"자동 사슬 완료 — 발주+매입+생산 한 사슬, 완제품 {_produceQty:N0}개 생산.", Severity.Success);
+                    Snackbar.Add(err ?? $"자동 사슬 완료 — 발주+매입+생산 한 사슬, 완제품 {_produceQty:N0}개 생산.", err is null ? Severity.Success : Severity.Warning);
                     _produceDialogVisible = false;
                     await LoadBoms();
                 }

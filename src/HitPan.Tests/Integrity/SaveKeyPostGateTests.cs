@@ -80,6 +80,71 @@ public sealed class SaveKeyPostGateTests
         Assert.Equal(4, keys.Distinct().Count());
     }
 
+    [Fact(DisplayName = "답이 끊긴 뒤 다시 보낸 것을 서버가 거절함 — 앞의 것이 안 된 것이므로 번호를 버리고, 다음 누름은 새 번호")]
+    public async Task RefusedAfterBroken_NewKey()
+    {
+        var sent = new Broken();
+        var bom = new BomService(new HttpClient(sent) { BaseAddress = new Uri("http://localhost/") });
+        await bom.AssembleWithErrorAsync("B", 3m);
+        sent.Answer = HttpStatusCode.Conflict;   // 앞의 것을 아직 처리 중 — 번호를 들고 있는다
+        await bom.AssembleWithErrorAsync("B", 3m);
+        sent.Answer = HttpStatusCode.BadRequest;
+        await bom.AssembleWithErrorAsync("B", 3m);
+        await bom.AssembleWithErrorAsync("B", 3m);
+        Assert.Single(sent.Keys.Take(3).Distinct());
+        Assert.NotEqual(sent.Keys[0], sent.Keys[3]);
+    }
+
+    [Fact(DisplayName = "답을 못 받은 생산을 먼저 다시 보냄 — 없으면 안 보냄, 이미 됐으면 그렇게 알림, 거절이면 처음처럼 이어 감, 또 끊기면 모름")]
+    public async Task ResendAssemble_OnlyWhenUnanswered()
+    {
+        var sent = new Broken();
+        var bom = new BomService(new HttpClient(sent) { BaseAddress = new Uri("http://localhost/") });
+        Assert.Null(await bom.ResendAssembleAsync("B", 3m));
+        Assert.Empty(sent.Keys);
+
+        await bom.AssembleWithErrorAsync("B", 3m);
+        Assert.Null(await bom.ResendAssembleAsync("B", 4m));
+        Assert.Equal((false, ApiErrorText.ProduceUnknownText), await bom.ResendAssembleAsync("B", 3m));
+        (sent.Answer, sent.Replayed) = (HttpStatusCode.OK, true);
+        Assert.Equal((true, ApiErrorText.AlreadyDoneText), await bom.ResendAssembleAsync("B", 3m));
+        Assert.Single(sent.Keys.Distinct());
+        Assert.Null(await bom.ResendAssembleAsync("B", 3m));
+
+        (sent.Answer, sent.Replayed) = (null, false);
+        await bom.AssembleWithErrorAsync("B", 3m);
+        sent.Answer = HttpStatusCode.BadRequest;
+        Assert.Null(await bom.ResendAssembleAsync("B", 3m));
+        Assert.Equal(5, sent.Keys.Count);
+    }
+
+    [Theory(DisplayName = "답이 끊긴 뒤 로그인 만료 · 권한 · 요청 많음으로 막힘 — 앞의 것이 됐는지 모르므로 번호를 들고 있는다. 버리면 다시 로그인해 누를 때 두 번 생산된다")]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.RequestTimeout)]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    public async Task BlockedBeforeWork_SameKey(HttpStatusCode blocked)
+    {
+        var sent = new Broken();
+        var bom = new BomService(new HttpClient(sent) { BaseAddress = new Uri("http://localhost/") });
+        await bom.AssembleWithErrorAsync("B", 3m);
+        sent.Answer = blocked;
+        await bom.AssembleWithErrorAsync("B", 3m);
+        await bom.AssembleWithErrorAsync("B", 3m);
+        Assert.Equal(3, sent.Keys.Count);
+        Assert.Single(sent.Keys.Distinct());
+    }
+
+    [Theory(DisplayName = "생산 화면 — 답을 못 받은 생산이 있으면 자재 재고를 보기 전에 그것부터 다시 보낸다. 먼저 보면 쓴 자재가 모자라 보여 또 산다(글자)")]
+    [InlineData("Bom.razor")]
+    [InlineData("BomDetail.razor")]
+    public void ProduceScreen_ResendsBeforeStockCheck(string page)
+    {
+        var code = SourceText.StripComments(TestSource.Read("src", "HitPan.Web", "Pages", page));
+        var resend = code.IndexOf("BomApi.ResendAssembleAsync(", StringComparison.Ordinal);
+        Assert.InRange(resend, 0, code.IndexOf("BomApi.CheckAssembleAsync(", StringComparison.Ordinal));
+    }
+
     /// <summary>보낸 번호를 적고 답을 끊는다. 답을 정해 두면 그 답을 준다.</summary>
     private sealed class Broken : HttpMessageHandler
     {
