@@ -113,8 +113,10 @@ public partial class QuotationGrid : ComponentBase
         line.UnitPrice = item.SalePrice;
         line.RecalculateAmount();   // 안 하면 옛 품목의 금액이 남아 수주까지 넘어간다
 
+        var (asked, filled) = (PartnerId, line.UnitPrice);
         var hint = await HintService.GetAsync(PartnerId, item.ItemId, isPurchase: false);
-        if (hint?.PartnerSpecialPrice is { } sp && line.ItemId == item.ItemId)
+        // 답을 기다리는 사이 품목이나 업체를 바꿨거나 단가를 직접 쳤으면 덮지 않는다(20270101)
+        if (hint?.PartnerSpecialPrice is { } sp && (line.ItemId, line.UnitPrice, PartnerId) == (item.ItemId, filled, asked))
         {
             line.UnitPrice = sp;
             line.RecalculateAmount();

@@ -258,6 +258,7 @@
     <!-- 🔴 20261227 업체 특별단가(DF-E-035-⑵) — [저장]이 보낼 줄을 고르는 일을 **실제로 불러** 잰다(순수 C#). -->
     <Compile Include="..\HitPan.Web\Services\SpecialPriceChanges.cs" Link="Linked\SpecialPriceChanges.cs" />
     <Compile Include="..\HitPan.Web\Services\SpecialPriceBase.cs" Link="Linked\SpecialPriceBase.cs" />
+    <Compile Include="..\HitPan.Web\Services\PriceHintService.cs" Link="Linked\PriceHintService.cs" />
 
     <!-- 🔴 20261013작1 갈래③ (G-W7-6) — 「히트판공지 전송」 화면이 읽는 **그 형**을 게이트가 본다.
          베낀 모양으로 재면 화면이 바뀌어도 게이트는 초록이다(2026-10-12 사고: 게이트는 사전으로 읽어
