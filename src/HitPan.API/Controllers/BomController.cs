@@ -148,13 +148,14 @@ public class BomController : ControllerBase
     // 멱등 보호 (작6, 2026-06-26): 더블클릭·재시도로 같은 생산 1회가 2번 전송돼도 재고 2배 차단.
     //   같은 Idempotency-Key+같은 본문 = 캐시 재응답(재고 무변경). 다른 키 = 정상 반복생산 통과(헌법 #20 보존).
     [HttpPost("assemble")]
-    [IdempotencyKey]
+    [IdempotencyKey(StockSource = StockSources.Assemble)]
     [RequirePermission("BOM", "create")]
     public async Task<IActionResult> Assemble([FromBody] BomAssembleDto dto, CancellationToken ct)
     {
         var tid = HttpContext.Items["TenantId"]?.ToString();
         var uid = HttpContext.User.FindFirst("sub")?.Value ?? "";
         if (string.IsNullOrEmpty(tid)) return Forbid();
+        dto.WorkId = HttpContext.Items[IdempotencyConstants.StockWorkIdItem] as string;   // 20270101 — 키 기록이 없어도 원장이 두 번째를 알아본다
         try
         {
             await _svc.AssembleAsync(dto, tid, uid, ct).ConfigureAwait(false);
@@ -168,13 +169,14 @@ public class BomController : ControllerBase
 
     // 멱등 보호 (작6, 2026-06-26): 생산과 동일 — 중복 해체 차단, 정상 반복해체 보존.
     [HttpPost("disassemble")]
-    [IdempotencyKey]
+    [IdempotencyKey(StockSource = StockSources.Disassemble)]
     [RequirePermission("BOM", "create")]
     public async Task<IActionResult> Disassemble([FromBody] BomAssembleDto dto, CancellationToken ct)
     {
         var tid = HttpContext.Items["TenantId"]?.ToString();
         var uid = HttpContext.User.FindFirst("sub")?.Value ?? "";
         if (string.IsNullOrEmpty(tid)) return Forbid();
+        dto.WorkId = HttpContext.Items[IdempotencyConstants.StockWorkIdItem] as string;   // 20270101 — 키 기록이 없어도 원장이 두 번째를 알아본다
         try
         {
             await _svc.DisassembleAsync(dto, tid, uid, ct).ConfigureAwait(false);

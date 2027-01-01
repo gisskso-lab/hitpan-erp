@@ -1,7 +1,6 @@
 using System.Data;
-using System.Security.Cryptography;
-using System.Text;
 using Dapper;
+using HitPan.Contracts.Idempotency;
 using MySqlConnector;
 
 namespace HitPan.Application.Services;
@@ -31,10 +30,7 @@ internal static class AutoSourceDoc
     internal const string AlreadySavedText = "이미 저장한 전표입니다. 목록에서 확인해 주세요.";
 
     /// <summary>화면이 보낸 저장 키로 명세서의 기본 키를 짓는다(20270101). 키가 없으면 새로 짓는다. 같은 저장이 또 오면 기본 키가 겹쳐 한 장만 남는다.</summary>
-    /// <remarks>키를 그대로 쓰지 않는다. 화면은 확정할 때 명세서 번호를 키로 보내는데, 저장의 키와 같으면 키 표가 「내용이 다른 같은 키」로 보고 확정을 거절한다.</remarks>
-    internal static string DeliveryIdOf(string tenantId, string? saveKey)
-        => string.IsNullOrWhiteSpace(saveKey) ? Guid.NewGuid().ToString()
-         : new Guid(SHA256.HashData(Encoding.UTF8.GetBytes($"sales_delivery|{tenantId}|{saveKey.Trim().ToLowerInvariant()}")).AsSpan(0, 16)).ToString();
+    internal static string DeliveryIdOf(string tenantId, string? saveKey) => KeyedId.Of("sales_delivery", tenantId, saveKey);
 
     /// <summary>기본 키가 겹친 오류인가. EF 가 여러 겹 싸므로 안쪽까지 본다.</summary>
     internal static bool IsSameId(Exception ex)

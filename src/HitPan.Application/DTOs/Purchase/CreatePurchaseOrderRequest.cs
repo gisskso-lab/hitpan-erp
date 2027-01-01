@@ -1,9 +1,14 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 
 namespace HitPan.Application.DTOs.Purchase;
 
 public class CreatePurchaseOrderRequest
 {
+    /// <summary>화면이 헤더로 보낸 저장 키(20270101). 본문으로는 받지 않고 문이 채운다. 비면 번호를 새로 짓는다.</summary>
+    [JsonIgnore]
+    public string? SaveKey { get; set; }
+
     [Required]
     public string PartnerId { get; set; } = string.Empty;
 

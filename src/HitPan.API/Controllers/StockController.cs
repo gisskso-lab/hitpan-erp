@@ -46,7 +46,7 @@ public class StockController : ControllerBase
 
     /// <summary>재고 실사 조정 실행</summary>
     [HttpPost("adjust")]
-    [IdempotencyKey]   // 답이 끊긴 뒤 다시 눌러도 한 번만
+    [IdempotencyKey(StockSource = StockSources.Adjust)]   // 답이 끊긴 뒤 다시 눌러도 한 번만
     [RequirePermission("STOCK", "create")]
     public async Task<IActionResult> AdjustStock([FromBody] StockAdjustRequest request, CancellationToken ct)
     {
@@ -54,6 +54,7 @@ public class StockController : ControllerBase
         var userId = HttpContext.Items["UserId"]?.ToString();
         if (string.IsNullOrEmpty(tenantId) || string.IsNullOrEmpty(userId)) return Forbid();
 
+        request.WorkId = HttpContext.Items[IdempotencyConstants.StockWorkIdItem] as string;   // 20270101 — 키 기록이 없어도 원장이 두 번째를 알아본다
         var result = await _stockService.AdjustStockAsync(tenantId, userId, request, ct);
         return Ok(result);
     }
@@ -74,7 +75,7 @@ public class StockController : ControllerBase
 
     /// <summary>재고 이송 실행</summary>
     [HttpPost("transfer")]
-    [IdempotencyKey]
+    [IdempotencyKey(StockSource = StockSources.Transfer)]
     [RequirePermission("STOCK", "create")]
     public async Task<IActionResult> TransferStock([FromBody] StockTransferRequest request, CancellationToken ct)
     {
@@ -82,6 +83,7 @@ public class StockController : ControllerBase
         var userId = HttpContext.Items["UserId"]?.ToString();
         if (string.IsNullOrEmpty(tenantId) || string.IsNullOrEmpty(userId)) return Forbid();
 
+        request.WorkId = HttpContext.Items[IdempotencyConstants.StockWorkIdItem] as string;   // 20270101 — 키 기록이 없어도 원장이 두 번째를 알아본다
         await _stockService.TransferStockAsync(tenantId, userId, request, ct);
         return Ok(new { message = "이송 완료" });
     }

@@ -1,3 +1,4 @@
+using HitPan.Contracts.Idempotency;
 using System.Data;
 using Dapper;
 using HitPan.Application.Common;
@@ -69,7 +70,7 @@ public class SalesService : ISalesService
         var orderNo = await DocumentNumberHelper.NextNumberAsync(
             _db, _currentTenant.TenantId, "sales_orders", "order_no", prefix, ct);
 
-        var orderId = Guid.NewGuid().ToString();
+        var orderId = KeyedId.Of("sales_order", _currentTenant.TenantId!, request.SaveKey);
         var order = new SalesOrder
         {
             Id = orderId,
@@ -108,7 +109,14 @@ public class SalesService : ISalesService
             });
         }
 
-        await _unitOfWork.SaveChangesAsync(ct);
+        try
+        {
+            await _unitOfWork.SaveChangesAsync(ct);
+        }
+        catch (Exception ex) when (!string.IsNullOrWhiteSpace(request.SaveKey) && AutoSourceDoc.IsSameId(ex))
+        {
+            throw new InvalidOperationException(AutoSourceDoc.AlreadySavedText, ex);   // 20270101 — 같은 저장이 이미 끝나 있다
+        }
 
         // 감사로그 — 수주서 생성
         var soAfterJson = $"{{\"order_no\":\"{orderNo}\",\"partner_id\":\"{request.PartnerId}\",\"item_count\":{request.Items.Count}}}";

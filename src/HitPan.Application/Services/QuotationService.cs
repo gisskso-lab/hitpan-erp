@@ -1,3 +1,4 @@
+using HitPan.Contracts.Idempotency;
 using System.Data;
 using Dapper;
 using HitPan.Application.Common;
@@ -164,7 +165,7 @@ public class QuotationService : IQuotationService
         await NormalizeAmountsAsync(tenantId, request.Items, ct);
 
         var quoteDate = request.QuoteDate == default ? BusinessDate.Today : request.QuoteDate.Date;
-        var quoteId = Guid.NewGuid().ToString();
+        var quoteId = KeyedId.Of("quotation", tenantId, request.SaveKey);
         var quoteNo = await GenerateQuoteNoAsync(tenantId, quoteDate, ct);
         var totalAmount = request.Items.Sum(x => x.Amount);
         var vatAmount = request.Items.Sum(x => x.VatAmount);
@@ -187,7 +188,20 @@ public class QuotationService : IQuotationService
 
         // 머리와 줄은 함께 저장되거나 함께 안 된다. 따로 두면 도중에 끊겼을 때 합계는 온전하고 줄이 모자란 견적이 남는다.
         using var tx = await BeginAsync(ct);
-        await _db.ExecuteAsync(new CommandDefinition(
+        try
+        {
+            await InsertHeaderAsync();
+        }
+        catch (Exception ex) when (!string.IsNullOrWhiteSpace(request.SaveKey) && AutoSourceDoc.IsSameId(ex))
+        {
+            throw new InvalidOperationException(AutoSourceDoc.AlreadySavedText, ex);   // 20270101 — 같은 저장이 이미 끝나 있다
+        }
+
+        await InsertItemsAsync(quoteId, request.Items, tx, ct);
+        tx.Commit();
+        return quoteId;
+
+        Task InsertHeaderAsync() => _db.ExecuteAsync(new CommandDefinition(
             insertHeaderSql,
             new
             {
@@ -207,10 +221,6 @@ public class QuotationService : IQuotationService
                 CreatedBy = _currentTenant.UserId
             },
             transaction: tx, cancellationToken: ct));
-
-        await InsertItemsAsync(quoteId, request.Items, tx, ct);
-        tx.Commit();
-        return quoteId;
     }
 
     /// <inheritdoc />

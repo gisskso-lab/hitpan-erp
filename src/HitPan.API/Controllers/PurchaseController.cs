@@ -43,6 +43,7 @@ public class PurchaseController : ControllerBase
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
         if (string.IsNullOrEmpty(tenantId)) return Forbid();
 
+        request.SaveKey = Request.Headers[IdempotencyConstants.HeaderName].ToString();   // 20270101 — 키 기록이 없어도 같은 저장은 한 장
         var id = await _purchaseService.CreateOrderAsync(request, ct);
         return Created($"/api/purchase/orders/{id}", new { id });
     }

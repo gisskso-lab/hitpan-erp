@@ -100,6 +100,7 @@ public class QuotationController : ControllerBase
 
         try
         {
+            request.SaveKey = Request.Headers[IdempotencyConstants.HeaderName].ToString();   // 20270101 — 키 기록이 없어도 같은 저장은 한 장
             var id = await _quotationService.CreateAsync(tenantId, request, ct);
             return Created($"/api/quotations/{id}", new { id });
         }

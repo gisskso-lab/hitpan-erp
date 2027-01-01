@@ -262,7 +262,7 @@ public class StockService : IStockService
                 }
 
                 // 3. 기록 표 — 차이가 없어도 「세어 봤다」를 남긴다.
-                var adjustId = Guid.NewGuid().ToString();
+                var adjustId = req.WorkId ?? Guid.NewGuid().ToString();
                 const string logInsert = """
                     INSERT INTO stock_adjust_logs
                         (adjust_id, tenant_id, item_id, warehouse_id, before_qty, after_qty, adjust_qty,
@@ -524,7 +524,7 @@ public class StockService : IStockService
                 new { TenantId = tenantId, req.ItemId, WarehouseId = req.ToWarehouseId, req.Qty, Now = now }, transaction: tx, cancellationToken: ct));
 
             // 이송 이벤트 하나의 sourceId 를 쓰고, ledger 2건(out+in)을 같은 id로 묶어 추적성 확보.
-            var transferSourceId = Guid.NewGuid().ToString();
+            var transferSourceId = req.WorkId ?? Guid.NewGuid().ToString();
 
             // stock_ledger: 출고 INSERT (실 스키마: source_id NOT NULL)
             const string outInsert = """

@@ -27,6 +27,9 @@ public class DeliveryBatchController : ControllerBase
         [FromBody] List<CreateDeliveryRequest> requests,
         CancellationToken ct)
     {
+        // 20270101 — 키 기록이 없어도 같은 묶음은 한 번만. 한 키에 여러 장이라 차례를 붙인다.
+        var key = Request.Headers[IdempotencyConstants.HeaderName].ToString();
+        if (key.Length > 0) for (var i = 0; i < requests.Count; i++) requests[i].SaveKey = $"{key.Trim()}#{i}";
         var result = await _batchService.SaveBatchAsync(requests, ct);
         return Ok(result);
     }

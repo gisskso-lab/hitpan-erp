@@ -9,6 +9,9 @@ public static class IdempotencyConstants
     // 20270101 — 앞서 끝난 일의 답을 다시 준 것이라는 표시(답에 붙는다)
     public const string ReplayedHeaderName = "Idempotency-Replayed";
 
+    // 20270101 — 재고를 바꾸는 문이 원장에 적을 번호(HttpContext.Items). 키에서 지은 것이라 같은 키는 늘 같다.
+    public const string StockWorkIdItem = "StockWorkId";
+
     // TTL — 24시간 (사장님 결재 사항 §5.3)
     public static readonly TimeSpan DefaultTtl = TimeSpan.FromHours(24);
 

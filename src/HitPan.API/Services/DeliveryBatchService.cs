@@ -1,3 +1,4 @@
+using HitPan.Contracts.Idempotency;
 using System.Data;
 using Dapper;
 using HitPan.Application.DTOs.Sales;
@@ -22,6 +23,9 @@ public sealed class DeliveryBatchService : IDeliveryBatchService
         _db = db;
         _currentTenant = currentTenant;
     }
+
+    /// <summary>같은 묶음이 이미 저장돼 있을 때의 글. AutoSourceDoc.AlreadySavedText 와 같다.</summary>
+    private const string AlreadySavedText = "이미 저장한 전표입니다. 목록에서 확인해 주세요.";
 
     public async Task<List<BatchSaveResult>> SaveBatchAsync(List<CreateDeliveryRequest> requests, CancellationToken ct = default)
     {
@@ -76,7 +80,7 @@ public sealed class DeliveryBatchService : IDeliveryBatchService
                 var no = $"DN-{dateToken}-{nextSeq:000}";
                 nextSeq++;
 
-                var deliveryId = Guid.NewGuid().ToString();
+                var deliveryId = KeyedId.Of("sales_delivery", tenantId!, request.SaveKey);
                 foreach (var x in request.Items) x.SupplyAmount = LineTax.WonSupply(x.SupplyAmount);   // 20261230 D9 2번 — 공급가도 줄마다 원 단위
                 var supply = request.Items.Sum(x => x.SupplyAmount);
 
@@ -173,20 +177,21 @@ public sealed class DeliveryBatchService : IDeliveryBatchService
         catch (Exception ex)
         {
             tx.Rollback();
+            var reason = ex is MySqlConnector.MySqlException { Number: 1062 } && ex.Message.Contains("'PRIMARY'") ? AlreadySavedText : ex.Message;
 
             if (results.Count == 0)
             {
                 return requests.Select(_ => new BatchSaveResult
                 {
                     Success = false,
-                    ErrorMessage = ex.Message
+                    ErrorMessage = reason
                 }).ToList();
             }
 
             return results.Select(_ => new BatchSaveResult
             {
                 Success = false,
-                ErrorMessage = ex.Message
+                ErrorMessage = reason
             }).ToList();
         }
     }

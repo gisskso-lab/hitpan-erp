@@ -669,7 +669,7 @@ public class BomService : IBomService
             //   단독(36자)으로도 충분히 달성(UNIQUE 키 회피 목적 동일). BomId 역추적은 doc_no(=bom.BomName)
             //   원장 기록 + 회계 기표·감사로그의 dto.BomId 직접 참조로 보존되므로 source_id 에 BomId 불필요.
             //   DDL 무변경(헌법 #36 단일진실원 동기화 불필요), strict 안전.
-            var productionRunId = Guid.NewGuid().ToString();
+            var productionRunId = dto.WorkId ?? Guid.NewGuid().ToString();
 
             // 봉합 (2026-06-22, 12차 1단 교차검증 BOM-DOCNO P1, 선재결함): stock_ledger.doc_no 는 varchar(20)
             //   인데 bom_name 은 varchar(100) → 한글 21자+ BOM명이면 strict ERROR 1406 으로 생산 롤백.
@@ -924,8 +924,9 @@ public class BomService : IBomService
             if (!plan.Warehouses.All(first.Warehouses.Contains) || !plan.ItemsUsed.All(first.ItemsToLock.Contains))
                 throw new InvalidOperationException("조금 전에 다른 사람이 이 BOM을 바꿨습니다. 다시 해 주세요.");
 
-            foreach (var set in plan.Sets)
-                await WriteDisassembleAsync(tx, bom, set, tenantId, userId, workDate, ct).ConfigureAwait(false);
+            // 20270101 — 첫 벌이 이 일의 번호를 쓴다. 벌은 한 거래라 첫 벌이 있으면 모두 있다.
+            foreach (var (set, n) in plan.Sets.Select((s, n) => (s, n)))
+                await WriteDisassembleAsync(tx, bom, set, n == 0 && dto.WorkId is not null ? dto.WorkId : Guid.NewGuid().ToString(), tenantId, userId, workDate, ct).ConfigureAwait(false);
 
             tx.Commit();
 
@@ -1153,11 +1154,10 @@ public class BomService : IBomService
 
     /// <summary>해체 한 벌을 적는다 — 완제품 1줄 · 자재 줄 · 분개 1건. 완제품이 나간 금액은 돌아온 자재 금액의 합이다.</summary>
     private async Task WriteDisassembleAsync(
-        IDbTransaction tx, BomDetailDto bom, DisassembleSet set, string tenantId, string userId, DateTime workDate, CancellationToken ct)
+        IDbTransaction tx, BomDetailDto bom, DisassembleSet set, string disassembleRunId, string tenantId, string userId, DateTime workDate, CancellationToken ct)
     {
-        // 봉합 (2026-06-22, 11차 · 12차 전수조사 BOM-RUN P0): source_id 는 벌마다 새 GUID(36자)다. BOM 번호를 쓰면
+        // 봉합 (2026-06-22, 11차 · 12차 전수조사 BOM-RUN P0): source_id(disassembleRunId)는 벌마다 다른 GUID(36자)다. BOM 번호를 쓰면
         //   두 번째 해체부터 stock_ledger · journal_entries 의 유일 키에 걸린다. BOM 번호는 회계 description 에 남는다.
-        var disassembleRunId = Guid.NewGuid().ToString();
 
         // 봉합 (2026-06-22, 12차 1단 교차검증 BOM-DOCNO P1): AssembleAsync 와 동일 — doc_no varchar(20)
         //   초과(한글 21자+ BOM명) ERROR 1406 방지. 표시용 20자 절단, 전체명·BomId 는 회계 description 보존.

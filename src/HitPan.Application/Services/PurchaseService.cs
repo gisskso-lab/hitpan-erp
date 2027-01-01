@@ -1,3 +1,4 @@
+using HitPan.Contracts.Idempotency;
 using System.Data;
 using Dapper;
 using HitPan.Application.Common;
@@ -55,7 +56,7 @@ public class PurchaseService : IPurchaseService
         var poNo = await DocumentNumberHelper.NextNumberAsync(
             _db, _currentTenant.TenantId, "purchase_orders", "po_no", prefix, ct);
 
-        var poId = Guid.NewGuid().ToString();
+        var poId = KeyedId.Of("purchase_order", _currentTenant.TenantId!, request.SaveKey);
         var po = new PurchaseOrder
         {
             Id = poId,
@@ -97,7 +98,14 @@ public class PurchaseService : IPurchaseService
             await poItemRepo.AddAsync(poItem);
         }
 
-        await _unitOfWork.SaveChangesAsync(ct);
+        try
+        {
+            await _unitOfWork.SaveChangesAsync(ct);
+        }
+        catch (Exception ex) when (!string.IsNullOrWhiteSpace(request.SaveKey) && AutoSourceDoc.IsSameId(ex))
+        {
+            throw new InvalidOperationException(AutoSourceDoc.AlreadySavedText, ex);   // 20270101 — 같은 저장이 이미 끝나 있다
+        }
 
         // 감사로그 — 발주서 생성
         var poAfterJson = $"{{\"po_no\":\"{poNo}\",\"partner_id\":\"{request.PartnerId}\",\"item_count\":{request.Items.Count}}}";
