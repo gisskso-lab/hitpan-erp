@@ -34,7 +34,7 @@
                 @* 결함 91 — 지웠지만 재고가 남은 창고는 여기(보내는 쪽)에만 나온다 *@
                 @foreach (var wh in _warehouses)
                 {
-                    <MudSelectItem Value="@wh.Code">@wh.FromLabel</MudSelectItem>
+                    <MudSelectItem @key="wh.Code" Value="@wh.Code">@wh.FromLabel</MudSelectItem>
                 }
             </MudSelect>
         </MudItem>
@@ -43,9 +43,10 @@
         </MudItem>
         <MudItem xs="12" sm="2">
             <MudSelect T="string" @bind-Value="_toWarehouse" Label="입고창고" Variant="Variant.Outlined" Margin="Margin.Dense">
+                @* 출고창고를 바꾸면 이 목록이 바뀐다. @key 가 없으면 고른 창고는 그대로인데 보이는 이름이 다른 창고로 바뀐다 *@
                 @foreach (var wh in _warehouses.Where(w => w.IsActive && w.Code != _fromWarehouse))
                 {
-                    <MudSelectItem Value="@wh.Code">@wh.Name</MudSelectItem>
+                    <MudSelectItem @key="wh.Code" Value="@wh.Code">@wh.Name</MudSelectItem>
                 }
             </MudSelect>
         </MudItem>
@@ -190,7 +191,14 @@
     private async Task OnFromWarehouseChanged(string value)
     {
         _fromWarehouse = value ?? "";
+        ClearSameToWarehouse();
         await LoadAvailableQtyAsync();
+    }
+
+    /// <summary>출고창고가 입고창고와 같아지면 입고창고를 비워 다시 고르게 한다.</summary>
+    private void ClearSameToWarehouse()
+    {
+        if (_toWarehouse == _fromWarehouse) _toWarehouse = "";
     }
 
     /// <summary>선택된 품목+출고창고 기준 가용 재고를 조회한다.</summary>
@@ -208,7 +216,11 @@
         {
             var rows = await Http.GetFromJsonAsync<List<StockBalanceRow>>("api/stock/balance") ?? new();
             if (!ReferenceEquals(item, _selectedItem)) return; // 읽는 사이 다른 품목을 골랐다
-            if (pickFrom) _fromWarehouse = StockTransferPick.BestFrom(rows, item.ItemId, _warehouses) ?? _fromWarehouse;
+            if (pickFrom)
+            {
+                _fromWarehouse = StockTransferPick.BestFrom(rows, item.ItemId, _warehouses) ?? _fromWarehouse;
+                ClearSameToWarehouse();
+            }
             if (!string.IsNullOrWhiteSpace(_fromWarehouse))
                 _availableQty = StockTransferPick.AvailableQty(rows, item.ItemId, _fromWarehouse);
         }

@@ -117,4 +117,18 @@ public sealed class StockTransferScreenTests
         }
         Assert.Contains("r.DateText, r.ItemName", Web("Pages", "Stock", "StockTransferStatusPage.razor"));   // 엑셀
     }
+
+    [Fact(DisplayName = "89-6 창고 칸 — 목록이 바뀌어도 고른 창고의 이름이 보이고(@key), 출고창고와 같아지면 입고창고를 비움")]
+    public void WarehouseSelect_KeepsLabel()
+    {
+        var page = Web("Pages", "Stock", "StockTransferPage.razor");
+        foreach (var screen in new[] { page, Web("Pages", "Stock", "StockAdjustPage.razor") })
+        {
+            var all = System.Text.RegularExpressions.Regex.Matches(screen, @"<MudSelectItem[^>]*@wh\.Code").Count;
+            Assert.True(all > 0);
+            Assert.Equal(all, System.Text.RegularExpressions.Regex.Matches(screen, @"<MudSelectItem @key=""wh\.Code"" Value=""@wh\.Code"">").Count);
+        }
+        Assert.Contains("if (_toWarehouse == _fromWarehouse) _toWarehouse = \"\";", page);
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(page, @"ClearSameToWarehouse\(\);").Count);   // 손으로 바꿀 때 · 상품이 저절로 고를 때
+    }
 }
