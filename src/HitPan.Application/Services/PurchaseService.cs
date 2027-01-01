@@ -118,6 +118,8 @@ public class PurchaseService : IPurchaseService
         await WarehouseTenantGuard.EnsureOpenForSaveAsync(_db, _currentTenant.TenantId!, request.Items.Select(x => x.WarehouseId), ct);   // 20261231
         await SourceLineGuard.Purchase.EnsureForSaveAsync(   // 20270101 — 줄에 적힌 발주 줄 번호가 이 전표의 발주 것인지
             _db, null, _currentTenant.TenantId, request.PartnerId, request.PoId, request.Items.Select(x => (x.PoItemId, (string?)x.ItemId)), ct);
+        var links = await SourceLineGuard.Purchase.LinksForSaveAsync(_db, null, _currentTenant.TenantId, request.PoId, request.Items.Select(x => (x.PoItemId, (string?)x.ItemId)).ToList(), ct);
+        for (var i = 0; i < links.Count; i++) request.Items[i].PoItemId = links[i];
 
         // 20261229 결함 49 — 화면이 보낸 세금을 품목의 세금 구분에 맞춘다. 전표 합은 아래에서 이 줄들로 셈한다.
         foreach (var x in request.Items) x.SupplyAmount = LineTax.WonSupply(x.SupplyAmount);   // 20261230 D9 2번 — 공급가도 줄마다 원 단위
@@ -2289,6 +2291,12 @@ public class PurchaseService : IPurchaseService
         {
             var conn = _unitOfWork.GetDbConnection();
             var dbTx = tx.DbTransaction;
+
+            // 20270101 — 읽은 뒤에 확정됐으면 지우지 않는다. 판매반품 삭제와 같다.
+            var now = await conn.ExecuteScalarAsync<string?>(new CommandDefinition(
+                "SELECT status FROM purchase_returns WHERE return_id=@Id AND tenant_id=@Tid FOR UPDATE",
+                new { Id = returnId, Tid = tenantId }, transaction: dbTx, cancellationToken: ct));
+            if (now != "draft") throw new InvalidOperationException(DraftTakenMessage);
 
             await conn.ExecuteAsync(new CommandDefinition(
                 "DELETE FROM purchase_return_items WHERE return_id=@Id AND tenant_id=@Tid",

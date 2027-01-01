@@ -1,6 +1,7 @@
 using HitPan.API.Authorization;
 using HitPan.Application.DTOs.Sales;
 using HitPan.Application.Interfaces;
+using HitPan.Contracts.Idempotency;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -87,6 +88,7 @@ public class QuotationController : ControllerBase
     /// <param name="ct">취소 토큰이다.</param>
     /// <returns>생성된 견적서 식별자다.</returns>
     [HttpPost]
+    [IdempotencyKey]   // 20270101 — 답이 끊긴 뒤 다시 누르거나 겹쳐 와도 한 장
     [RequirePermission("QUOTATION", "create")]
     public async Task<IActionResult> Create([FromBody] CreateQuotationRequest request, CancellationToken ct)
     {

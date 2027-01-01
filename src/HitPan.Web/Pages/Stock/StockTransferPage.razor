@@ -220,6 +220,8 @@
         StateHasChanged();
     }
 
+    private StockTransferApi? _transferApi; // 답이 끊긴 이송의 번호를 들고 있다
+
     /// <summary>재고 이송을 실행한다.</summary>
     private async Task TransferAsync()
     {
@@ -255,10 +257,10 @@
                 Qty = _transferQty,
                 Memo = _memo
             };
-            var error = await new StockTransferApi(Http, LinkLog).SendAsync(payload);
-            if (error is null)
+            var error = await (_transferApi ??= new StockTransferApi(Http, LinkLog)).SendAsync(payload);
+            if (error is null or ApiErrorText.AlreadyDoneText)
             {
-                Snackbar.Add("재고 이송이 완료되었습니다.", Severity.Success);
+                Snackbar.Add(error ?? "재고 이송이 완료되었습니다.", Severity.Success);
                 _selectedItem = null;
                 _transferQty = 0;
                 _memo = "";

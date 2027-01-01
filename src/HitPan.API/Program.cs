@@ -477,6 +477,7 @@ builder.Services.AddCors(options =>
         policy.SetIsOriginAllowed(_ => true)
             .AllowAnyHeader()
             .AllowAnyMethod()
+            .WithExposedHeaders(HitPan.Contracts.Idempotency.IdempotencyConstants.ReplayedHeaderName)
             // 정공법 CODE-01 (2026-05-14): SignalR WebSocket/LongPolling은 자격증명 필요 → AllowCredentials.
             .AllowCredentials();
     });

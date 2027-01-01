@@ -6,6 +6,9 @@ public static class IdempotencyConstants
     // 표준 헤더명
     public const string HeaderName = "Idempotency-Key";
 
+    // 20270101 — 앞서 끝난 일의 답을 다시 준 것이라는 표시(답에 붙는다)
+    public const string ReplayedHeaderName = "Idempotency-Replayed";
+
     // TTL — 24시간 (사장님 결재 사항 §5.3)
     public static readonly TimeSpan DefaultTtl = TimeSpan.FromHours(24);
 

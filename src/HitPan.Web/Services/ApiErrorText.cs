@@ -63,6 +63,23 @@ public static class ApiErrorText
     /// <summary>20261231 — <b>재고 이송</b>이 끊겼을 때 쓰는 글. 두 번 옮기지 않도록 이력부터 보게 한다.</summary>
     public const string TransferUnknownText = "재고가 옮겨졌는지 확인하지 못했습니다. 이송 이력을 먼저 본 뒤 없을 때만 다시 눌러 주세요.";
 
+    /// <summary>20270101 — <b>재고 실사</b>가 끊겼을 때 쓰는 글.</summary>
+    public const string AdjustUnknownText = "재고가 조정되었는지 확인하지 못했습니다. 조정 이력을 먼저 본 뒤 없을 때만 다시 눌러 주세요.";
+
+    /// <summary>20270101 — <b>BOM 생산</b>이 끊겼을 때 쓰는 글.</summary>
+    public const string ProduceUnknownText = "생산되었는지 확인하지 못했습니다. 재고를 먼저 본 뒤 그대로일 때만 다시 눌러 주세요.";
+
+    /// <summary>20270101 — <b>BOM 해체</b>가 끊겼을 때 쓰는 글.</summary>
+    public const string DisassembleUnknownText = "해체되었는지 확인하지 못했습니다. 재고를 먼저 본 뒤 그대로일 때만 다시 눌러 주세요.";
+
+    /// <summary>20270101 — 답이 끊긴 뒤 다시 눌렀는데 앞의 것이 이미 돼 있을 때 쓰는 글.</summary>
+    public const string AlreadyDoneText = "앞서 누른 것이 이미 반영돼 있어 다시 하지 않았습니다. 한 번 더 하려면 다시 눌러 주세요.";
+
+    /// <summary>자동 발주 · 매입까지 된 뒤 생산이 안 된 알림 한 줄.</summary>
+    public static string ProduceAfterBuyNotice(string? error) => error == ProduceUnknownText
+        ? $"자재는 들어왔습니다. {error}"
+        : $"자재 입고는 완료됐으나 BOM 생산 단계에서 실패: {error}\n발주·매입 발자국은 남아있으니 BOM 생산을 다시 시도해주세요.";
+
     /// <summary>20261231 — <b>자동발주</b>(알림의 발주 포함)가 끊겼을 때 쓰는 글.</summary>
     public const string AutoOrderUnknownText = "발주서가 만들어졌는지 확인하지 못했습니다. 발주서 목록을 먼저 본 뒤 없을 때만 다시 눌러 주세요.";
 
@@ -191,7 +208,8 @@ public static class ApiErrorText
     public static string Notice(string failedTitle, string? error) =>
         error is NewSaveUnknownText or ConvertUnknownText or ConvertDeliveryUnknownText or ConvertReturnUnknownText
             or ConfirmUnknownText or CancelUnknownText or DeleteUnknownText
-            or TransferUnknownText or AutoOrderUnknownText or SendUnknownText
+            or TransferUnknownText or AdjustUnknownText or ProduceUnknownText or DisassembleUnknownText
+            or AutoOrderUnknownText or SendUnknownText
             ? error
             : $"{failedTitle} {error ?? "알 수 없는 오류"}";
 

@@ -235,6 +235,7 @@ public partial class QuotationPage : ComponentBase
 
         // 기존 내용을 유지하면서 새 문서로 전환
         _draft.Id = null;
+        _draft.SaveKey = Guid.NewGuid().ToString();
         _draft.DocumentNumber = null;
         _draft.Status = "draft";
         _draft.QuoteDate = DateTime.Today;

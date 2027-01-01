@@ -261,6 +261,9 @@ public class SalesService : ISalesService
             }
         }
 
+        var links = await SourceLineGuard.Sales.LinksForSaveAsync(_db, null, _currentTenant.TenantId, request.OrderId, request.Items.Select(x => (x.OrderItemId, (string?)x.ItemId)).ToList(), ct);
+        for (var i = 0; i < links.Count; i++) request.Items[i].OrderItemId = links[i];
+
         // 20261229 결함 49 — 화면이 보낸 세금을 품목의 세금 구분에 맞춘다. 전표 합은 아래에서 이 줄들로 셈한다.
         foreach (var x in request.Items) x.SupplyAmount = LineTax.WonSupply(x.SupplyAmount);   // 20261230 D9 2번 — 공급가도 줄마다 원 단위
         var lineVats = await LineTaxNormalizer.NormalizeVatAsync(
@@ -373,7 +376,7 @@ public class SalesService : ISalesService
             } // else — 재사용할 자동수주서가 없어 새로 만든 경우 (W4)
         }
 
-        var deliveryId = Guid.NewGuid().ToString();
+        var deliveryId = AutoSourceDoc.DeliveryIdOf(_currentTenant.TenantId!, request.SaveKey);
         var delivery = new SalesDelivery
         {
             Id = deliveryId,
@@ -425,7 +428,15 @@ public class SalesService : ISalesService
             });
         }
 
-        await _unitOfWork.SaveChangesAsync(ct);
+        try
+        {
+            await _unitOfWork.SaveChangesAsync(ct);
+        }
+        catch (Exception ex) when (!string.IsNullOrWhiteSpace(request.SaveKey) && AutoSourceDoc.IsSameId(ex))
+        {
+            // 20270101 — 같은 저장이 이미 끝나 있다. 명세서와 자동 수주를 한 번에 적으므로 둘 다 남지 않는다.
+            throw new InvalidOperationException(AutoSourceDoc.AlreadySavedText, ex);
+        }
         if (reuseTx is not null)
         {
             if (reused is not null)
@@ -2482,6 +2493,7 @@ public class SalesService : ISalesService
     {
         var results = new List<AutoOrderResultDto>();
         if (candidates.Count == 0) return results;
+        candidates = await OneLinePerItemAsync(candidates, tenantId, ct);
 
         // 🔴 W-G1-51 후1 §16(외부 판정 P1) — 후보는 요청 본문 값이라 번호 따기 · 첫 쓰기 전에 저장될 줄(공급처 있는 줄)의 품목이 이 회사 것인지 본다(회사 값 = JWT · 하나라도 밖이면 전체 거절).
         await ItemTenantGuard.EnsureItemsBelongToTenantAsync(
@@ -2688,6 +2700,24 @@ public class SalesService : ISalesService
             foreach (var row in filled) row.Reason += " 생산을 다시 눌러 주세요.";
 
         return results;
+    }
+
+    /// <summary>
+    /// 같은 상품의 줄을 하나로 줄인다(20270101). 쓸 수량은 이미 상품마다 합친 값이라 더하지 않는다. 두 줄로 두면 줄마다 모자란 만큼을 다 사서 두 배가 된다.
+    /// 공급처 · 단가 · 쓸 수량이 서로 다르면 어느 쪽이 맞는지 알 수 없으므로, 아무것도 만들기 전에 거절한다.
+    /// </summary>
+    private async Task<IReadOnlyList<AutoOrderCandidateDto>> OneLinePerItemAsync(
+        IReadOnlyList<AutoOrderCandidateDto> candidates, string tenantId, CancellationToken ct)
+    {
+        var byItem = candidates.GroupBy(x => x.ItemId.TrimEnd(' '), StringComparer.OrdinalIgnoreCase).ToList();
+        var odd = byItem.FirstOrDefault(g => g.Select(x => (Partner: x.PartnerId?.Trim().ToUpperInvariant() ?? string.Empty, x.UnitPrice, x.NeedQty)).Distinct().Count() > 1);
+        if (odd is null) return byItem.Select(g => g.First()).ToList();
+
+        var name = await _db.ExecuteScalarAsync<string?>(new CommandDefinition(
+            "SELECT item_name FROM items WHERE tenant_id = @Tid AND item_id = @Id", new { Tid = tenantId, Id = odd.Key }, cancellationToken: ct));
+        throw new InvalidOperationException(name is null
+            ? ItemTenantGuard.NotThisTenantItemMessage
+            : $"「{name}」이(가) 서로 다른 내용으로 두 번 들어 있어 발주하지 않았습니다. 화면을 새로 고친 뒤 다시 발주해 주세요.");
     }
 
     /// <summary>지금도 모자란가 — BOM 생산은 이번에 쓸 수량, 판매는 후보를 고를 때와 같은 기준(20270101).</summary>

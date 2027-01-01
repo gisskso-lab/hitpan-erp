@@ -243,7 +243,7 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         }
 
         /// <summary>Program.cs 와 같은 모양 — 요청 하나에 연결 하나 · 작업 단위 하나.</summary>
-        public Task<IHost> DoorHostAsync(bool sameKey = false) => new HostBuilder().ConfigureWebHost(web =>
+        public Task<IHost> DoorHostAsync(bool sameKey = false, IAuditService? audit = null) => new HostBuilder().ConfigureWebHost(web =>
         {
             web.UseTestServer();
             web.ConfigureServices(s =>
@@ -265,7 +265,7 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
                     sp.GetRequiredService<ICurrentTenant>(), Mock.Of<IEncryptionService>()));
                 s.AddScoped<IUnitOfWork, UnitOfWork>();
                 s.AddScoped<IEventPublisher, SyncEventPublisher>();
-                s.AddSingleton(Mock.Of<IAuditService>());
+                s.AddSingleton(audit ?? Mock.Of<IAuditService>());
                 s.AddSingleton(Mock.Of<IPartnerService>());
                 s.AddScoped<IPermissionService, PermissionService>();
                 s.AddScoped<ISalesService, SalesService>();
@@ -273,6 +273,8 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
                 s.AddScoped<IQuotationService, QuotationService>();
                 s.AddScoped<ITaxInvoiceService, TaxInvoiceService>();
                 s.AddScoped<IBomService, BomService>();
+                s.AddScoped<IStockService, StockService>();
+                s.AddScoped<HitPan.API.Services.IDeliveryBatchService, HitPan.API.Services.DeliveryBatchService>();
             });
             web.Configure(app =>
             {

@@ -318,7 +318,7 @@ public partial class PurchaseOrderPage : ComponentBase
         {
             // 20261229 결함 30 — 불러온 전표는 고쳐 저장(PUT)한다. 늘 새로 저장하면 같은 전표가 두 장이 된다.
             using var resp = _isNew
-                ? await Http.PostAsJsonAsync("api/purchase/orders", request)
+                ? await Http.PostSaveAsync("api/purchase/orders", request, _draft.SaveKey)
                 : await Http.PutAsJsonAsync($"api/purchase/orders/{Uri.EscapeDataString(_draft.Id!)}", request);
             if (resp.IsSuccessStatusCode)
             {

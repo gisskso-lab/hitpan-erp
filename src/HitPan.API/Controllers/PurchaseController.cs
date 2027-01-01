@@ -36,6 +36,7 @@ public class PurchaseController : ControllerBase
     }
 
     [HttpPost("orders")]
+    [IdempotencyKey]   // 20270101 — 답이 끊긴 뒤 다시 누르거나 겹쳐 와도 한 장
     [RequirePermission("PURCHASE_ORDER", "create")]
     public async Task<IActionResult> CreateOrder([FromBody] CreatePurchaseOrderRequest request, CancellationToken ct)
     {

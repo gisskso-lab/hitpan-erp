@@ -105,7 +105,7 @@ public sealed class BrokenAnswerTextGateTests
     {
         var page = Web("Pages/Stock/StockTransferPage.razor");
         var send = page[page.IndexOf("private async Task TransferAsync()", StringComparison.Ordinal)..page.IndexOf("private async Task LoadRecentTransfersAsync()", StringComparison.Ordinal)];
-        Assert.Contains("new StockTransferApi(Http, LinkLog).SendAsync(", send);
+        Assert.Contains("(_transferApi ??= new StockTransferApi(Http, LinkLog)).SendAsync(", send);
         Assert.Matches(@"if \(error == ApiErrorText\.TransferUnknownText\)\s*\{\s*await LoadRecentTransfersAsync\(\);", send);
         Assert.Contains("_historyFailed = true;", page);
         Assert.Contains("_historyFailed ? \"이송 이력을 불러오지 못했습니다.", page);

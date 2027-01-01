@@ -21,6 +21,7 @@ public class SalesController : ControllerBase
     }
 
     [HttpPost("orders")]
+    [IdempotencyKey]   // 20270101 — 답이 끊긴 뒤 다시 누르거나 겹쳐 와도 한 장
     [RequirePermission("SALES_ORDER", "create")]
     public async Task<IActionResult> CreateOrder([FromBody] CreateSalesOrderRequest request, CancellationToken ct)
     {
@@ -162,6 +163,7 @@ public class SalesController : ControllerBase
 
         // 20260825작5: autoCreatedOrderNo 는 수주 없이 들어와 수주서를 자동 생성했을 때만 채워진다.
         // 화면이 진짜 수주번호를 알아야 브레드크럼에 지어낸 번호 대신 실물을 띄울 수 있다.
+        request.SaveKey = Request.Headers[IdempotencyConstants.HeaderName].ToString();   // 20270101 — 키 기록이 없어도 같은 저장은 한 장
         var (id, documentNumber, autoCreatedOrderNo) = await _salesService.CreateDeliveryAsync(request, ct);
         return Created($"/api/sales/deliveries/{id}", new { id, documentNumber, autoCreatedOrderNo });
     }

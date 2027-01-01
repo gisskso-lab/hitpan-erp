@@ -200,7 +200,7 @@ public sealed class DeliveryDraftModel
         return true;
     }
 
-    /// <summary>새 전표의 저장 번호(DC-786). 저장이 안 되면 같은 번호로 다시 보내 두 장이 되지 않게 한다. 새 전표와 복사본은 새 번호다. 지금은 매입만 쓴다.</summary>
+    /// <summary>새 전표의 저장 번호(DC-786). 저장이 안 되면 같은 번호로 다시 보내 두 장이 되지 않게 한다. 새 전표와 복사본은 새 번호다. 매입 · 수주 · 발주가 쓴다(명세서는 Id 를 보낸다).</summary>
     public string SaveKey { get; private set; } = Guid.NewGuid().ToString();
 
     /// <summary>전환과 자동 발주가 메모 맨 앞에 적는 글(QuotationService · SalesService · PurchaseService · BomService). 그 꼴을 바꾸면 여기도 바꾼다.</summary>

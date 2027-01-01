@@ -1,6 +1,7 @@
 using HitPan.API.Authorization;
 using HitPan.Application.DTOs.Stock;
 using HitPan.Application.Interfaces;
+using HitPan.Contracts.Idempotency;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -45,6 +46,7 @@ public class StockController : ControllerBase
 
     /// <summary>재고 실사 조정 실행</summary>
     [HttpPost("adjust")]
+    [IdempotencyKey]   // 답이 끊긴 뒤 다시 눌러도 한 번만
     [RequirePermission("STOCK", "create")]
     public async Task<IActionResult> AdjustStock([FromBody] StockAdjustRequest request, CancellationToken ct)
     {
@@ -72,6 +74,7 @@ public class StockController : ControllerBase
 
     /// <summary>재고 이송 실행</summary>
     [HttpPost("transfer")]
+    [IdempotencyKey]
     [RequirePermission("STOCK", "create")]
     public async Task<IActionResult> TransferStock([FromBody] StockTransferRequest request, CancellationToken ct)
     {

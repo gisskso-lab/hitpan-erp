@@ -92,6 +92,9 @@ public sealed class DeliveryBatchService : IDeliveryBatchService
                     request.Items.Select((x, i) => new LineTaxInput(itemIds[i], x.SupplyAmount, x.VatAmount)).ToList(), ct);
                 var vat = vats.Sum();
 
+                var links = await SourceLineGuard.Sales.LinksForSaveAsync(
+                    _db, tx, tenantId, request.OrderId, request.Items.Select((x, i) => (x.OrderItemId, (string?)itemIds[i])).ToList(), ct);
+
                 const string insertDeliverySql = """
                                                  INSERT INTO sales_deliveries
                                                      (delivery_id, tenant_id, delivery_no, order_id, partner_id, employee_id,
@@ -144,7 +147,7 @@ public sealed class DeliveryBatchService : IDeliveryBatchService
                             DeliveryItemId = Guid.NewGuid().ToString(),
                             DeliveryId = deliveryId,
                             TenantId = tenantId,
-                            item.OrderItemId,
+                            OrderItemId = links[i],
                             ItemId = itemIds[i],
                             WarehouseId = warehouseId,
                             item.Qty,

@@ -112,6 +112,10 @@ public sealed class QuotationLineModel
 /// </summary>
 public sealed class QuotationDraftModel
 {
+    /// <summary>새 견적의 저장 번호(20270101). 답이 끊긴 뒤 다시 눌러도 두 장이 되지 않게 같은 번호를 보낸다. 복사하면 새로 짓는다.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string SaveKey { get; set; } = Guid.NewGuid().ToString();
+
     /// <summary>문서 식별자다.</summary>
     public string? Id { get; set; }
 

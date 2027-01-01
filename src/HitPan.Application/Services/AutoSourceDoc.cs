@@ -1,4 +1,6 @@
 using System.Data;
+using System.Security.Cryptography;
+using System.Text;
 using Dapper;
 using MySqlConnector;
 
@@ -25,6 +27,19 @@ internal static class AutoSourceDoc
          : Guid.TryParse(saveKey, out var key) ? key.ToString("D")
          : throw new InvalidOperationException("저장 번호가 올바르지 않습니다. 화면을 새로 고친 뒤 다시 저장해 주세요.");
 
+    /// <summary>같은 저장이 이미 끝나 있을 때의 글. 화면의 ApiErrorText.AlreadySavedText 와 같아야 한다.</summary>
+    internal const string AlreadySavedText = "이미 저장한 전표입니다. 목록에서 확인해 주세요.";
+
+    /// <summary>화면이 보낸 저장 키로 명세서의 기본 키를 짓는다(20270101). 키가 없으면 새로 짓는다. 같은 저장이 또 오면 기본 키가 겹쳐 한 장만 남는다.</summary>
+    /// <remarks>키를 그대로 쓰지 않는다. 화면은 확정할 때 명세서 번호를 키로 보내는데, 저장의 키와 같으면 키 표가 「내용이 다른 같은 키」로 보고 확정을 거절한다.</remarks>
+    internal static string DeliveryIdOf(string tenantId, string? saveKey)
+        => string.IsNullOrWhiteSpace(saveKey) ? Guid.NewGuid().ToString()
+         : new Guid(SHA256.HashData(Encoding.UTF8.GetBytes($"sales_delivery|{tenantId}|{saveKey.Trim().ToLowerInvariant()}")).AsSpan(0, 16)).ToString();
+
+    /// <summary>기본 키가 겹친 오류인가. EF 가 여러 겹 싸므로 안쪽까지 본다.</summary>
+    internal static bool IsSameId(Exception ex)
+        => ex.GetBaseException() is MySqlException { Number: 1062 } dup && dup.Message.Contains("'PRIMARY'");
+
     /// <summary>바로 매입의 발주서 머리를 넣는다. 업체 · 합계 · 메모 · 줄은 매입을 적은 뒤 <see cref="SyncAsync"/> 가 채운다.</summary>
     /// <remarks>EF 에는 <c>ordered</c> 값이 없어 바로 넣는다. 매입 머리보다 먼저 넣어야 겹친 저장이 여기서 막혀 매입까지 함께 되돌아간다.</remarks>
     /// <param name="poId"><see cref="KeyOf"/> 가 준 번호. 이미 쓴 번호면 같은 저장이 두 번 온 것이라 거절한다.</param>
@@ -44,7 +59,7 @@ internal static class AutoSourceDoc
         catch (MySqlException ex) when (ex.Number is 1062 or 1213)
         {
             // 1062 = 번호가 겹침. 1213 = 같은 번호로 앞서 저장하던 사람이 되돌아가면서 기다리던 쪽이 교착으로 끝남. 둘 다 아무것도 안 남았다.
-            throw new InvalidOperationException(ex.Message.Contains("'PRIMARY'") ? "이미 저장한 전표입니다. 목록에서 확인해 주세요." : "같은 순간에 다른 전표가 저장됐습니다. 다시 저장해 주세요.", ex);
+            throw new InvalidOperationException(ex.Message.Contains("'PRIMARY'") ? AlreadySavedText : "같은 순간에 다른 전표가 저장됐습니다. 다시 저장해 주세요.", ex);
         }
     }
 

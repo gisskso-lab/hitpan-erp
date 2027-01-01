@@ -1769,6 +1769,7 @@ public class BomService : IBomService
             """
             SELECT DISTINCT bi.bom_id
               FROM bom_items bi
+              JOIN bom_headers bh ON bh.bom_id = bi.bom_id AND bh.tenant_id = bi.tenant_id AND bh.is_active = 1   -- 20270101 지운 BOM 이 원가를 덮지 않게
              WHERE bi.material_item_id = @ProductItemId
                AND bi.tenant_id        = @TenantId
              ORDER BY bi.bom_id
@@ -1799,6 +1800,7 @@ public class BomService : IBomService
             """
             SELECT DISTINCT bi.bom_id
               FROM bom_items bi
+              JOIN bom_headers bh ON bh.bom_id = bi.bom_id AND bh.tenant_id = bi.tenant_id AND bh.is_active = 1   -- 20270101 지운 BOM 이 원가를 덮지 않게
              WHERE bi.material_item_id = @ItemId
                AND bi.tenant_id        = @Tid
             """,

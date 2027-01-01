@@ -176,6 +176,8 @@
         _selectedItem = value;
     }
 
+    private OneTimePost? _adjustPost; // 답이 끊긴 실사의 번호를 들고 있다
+
     /// <summary>재고 조정을 실행한다.</summary>
     private async Task AdjustAsync()
     {
@@ -207,10 +209,10 @@
                 ActualQty = _actualQty,
                 Reason = _reason
             };
-            var resp = await Http.PostAsJsonAsync("api/stock/adjust", payload);
-            if (resp.IsSuccessStatusCode)
+            var (ok, text) = await (_adjustPost ??= new OneTimePost(Http, LinkLog)).SendAsync("api/stock/adjust", payload, ApiErrorText.AdjustUnknownText);
+            if (ok)
             {
-                Snackbar.Add("재고 조정이 완료되었습니다.", Severity.Success);
+                Snackbar.Add(text ?? "재고 조정이 완료되었습니다.", Severity.Success);
                 _selectedItem = null;
                 _itemCache = null; // 0으로 맞춘 삭제된 상품은 품목 칸에서 빠진다
                 _actualQty = 0;
@@ -222,8 +224,8 @@
             else
             {
                 // 서버가 알려 준 까닭을 그대로 보여 준다(마감한 달 · 음수 수량 등).
-                var body = await resp.Content.ReadAsStringAsync();
-                Snackbar.Add($"조정하지 못했습니다. {ApiErrorText.Extract(body, (int)resp.StatusCode)}", Severity.Error);
+                Snackbar.Add(ApiErrorText.Notice("조정하지 못했습니다.", text), Severity.Error);
+                if (text == ApiErrorText.AdjustUnknownText) await LoadHistoryAsync(); // 됐는지 바로 볼 수 있게
             }
         }
         catch (Exception ex)

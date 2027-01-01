@@ -9,7 +9,7 @@ namespace HitPan.Application.Services;
 /// </summary>
 /// <remarks>
 /// 어긋나면 확정이 엉뚱한 수주의 나간 수량(발주의 받은 수량)을 올려 다음 출고 · 입고가 틀린다.
-/// 이음이 빈 줄은 보지 않는다. 직접 낸 전표, 고치며 더한 줄, 대체 품목이다. 수주 · 발주가 붙은 전표든 없는 전표든 같은 규칙이다.
+/// 이음이 빈 줄은 보지 않는다. 직접 낸 전표, 고치며 더한 줄, 대체 품목이다. 다만 새로 저장할 때 수주 · 발주에 있는 상품이면 <see cref="LinksForSaveAsync"/> 가 이어 준다. 수주 · 발주가 붙은 전표든 없는 전표든 같은 규칙이다.
 /// 견주기는 SQL 이 한다. 대소문자와 끝 빈칸을 저장된 값과 같은 셈으로 보게 하려는 것이다. 표와 칸 이름은 아래 둘뿐이고 요청 값은 섞이지 않는다.
 /// </remarks>
 public sealed class SourceLineGuard
@@ -75,6 +75,26 @@ public sealed class SourceLineGuard
                 continue;
             throw new InvalidOperationException(_mismatched);
         }
+    }
+
+    /// <summary>
+    /// 새로 저장할 줄마다 적을 이음(20270101). 수주 · 발주 번호가 있는데 줄 번호가 비면 같은 상품의 줄에 잇는다.
+    /// 비운 채 두면 확정이 넘침을 못 보아, 같은 수주로 낸 초안 둘을 모두 확정해 수주보다 더 나간다. 같은 상품 줄이 여럿이면 어느 줄인지 모르므로 거절한다.
+    /// </summary>
+    public async Task<List<string?>> LinksForSaveAsync(
+        IDbConnection db, IDbTransaction? tx, string? tenantId, string? sourceId, IReadOnlyCollection<(string? Link, string? ItemId)> lines, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(sourceId) || lines.All(x => !string.IsNullOrWhiteSpace(x.Link))) return lines.Select(x => x.Link).ToList();
+
+        var source = (await db.QueryAsync<(string Link, string ItemId)>(new CommandDefinition(
+            $"SELECT {_link}, item_id FROM {_sourceLines} WHERE {_sourceKey} = @SourceId AND tenant_id = @TenantId",
+            new { SourceId = sourceId, TenantId = tenantId }, transaction: tx, cancellationToken: ct))).ToList();
+        return lines.Select(line =>
+        {
+            if (!string.IsNullOrWhiteSpace(line.Link)) return line.Link;
+            var same = source.Where(s => SameId(s.ItemId, line.ItemId)).ToList();
+            return same.Count switch { 0 => null, 1 => same[0].Link, _ => throw new InvalidOperationException(_mismatched) };
+        }).ToList();
     }
 
     /// <summary>수주 · 발주 머리를 잠그고 읽는다. 전표를 고치는 거래의 첫 문장이어야 한다 — 확정이 「수주 · 발주 → 전표」 차례로 잠그므로 같은 차례를 지킨다. 번호가 비었거나 없는 것이면 null.</summary>

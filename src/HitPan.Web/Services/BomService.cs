@@ -245,32 +245,11 @@ public sealed class BomService(HttpClient http)
         return ok;
     }
 
-    /// <summary>조립 실행. 실패 시 서버 응답 본문을 함께 반환.</summary>
+    /// <summary>조립 실행. 안 됐으면 화면에 보일 글을 함께 준다. 됐는데 글이 있으면 앞서 누른 것이 이미 반영돼 있던 것이다.</summary>
     public async Task<(bool Ok, string? Error)> AssembleWithErrorAsync(string bomId, decimal produceQty, string? memo = null, CancellationToken ct = default)
     {
-        try
-        {
-            // 멱등 헤더 필수 (작6, 2026-06-26): assemble 엔드포인트가 [IdempotencyKey] 라 헤더 없으면 400.
-            //   메서드 1회 호출 = 키 1개 → 같은 요청 재전송(타임아웃 재시도)은 같은 키 유지 → 중복 차단.
-            //   새 생산 클릭 = 새 호출 = 새 키 → 정상 반복생산 보존(헌법 #20). TaxInvoiceApiService 패턴.
-            using var req = new HttpRequestMessage(HttpMethod.Post, "api/bom/assemble")
-            {
-                Content = JsonContent.Create(new { bomId, produceQty, memo })
-            };
-            req.Headers.Add(IdempotencyConstants.HeaderName, Guid.NewGuid().ToString("N"));
-            using var res = await http.SendAsync(req, ct).ConfigureAwait(false);
-            if (!res.IsSuccessStatusCode)
-            {
-                var body = await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-                // ⬛ [낡은 줄 · 20261227] return (false, string.IsNullOrWhiteSpace(body) ? $"HTTP {(int)res.StatusCode}" : body);
-                return (false, ApiErrorText.Extract(body, (int)res.StatusCode));
-            }
-            return (true, null);
-        }
-        catch (Exception ex)
-        {
-            return (false, ex.Message);
-        }
+        // 20270101 — 번호를 누를 때마다 새로 만들면, 답이 끊긴 뒤 다시 누를 때 한 번 더 생산된다. 답을 받을 때까지 같은 번호를 쓴다.
+        return await _once.SendAsync("api/bom/assemble", new { bomId, produceQty, memo }, ApiErrorText.ProduceUnknownText, ct);
     }
 
     /// <summary>
@@ -278,26 +257,8 @@ public sealed class BomService(HttpClient http)
     /// </summary>
     public async Task<(bool Ok, string? Error)> DisassembleWithErrorAsync(string bomId, decimal produceQty, string? memo = null, CancellationToken ct = default)
     {
-        try
-        {
-            // 멱등 헤더 필수 (작6, 2026-06-26): disassemble 도 [IdempotencyKey]. 생산과 동일 패턴.
-            using var req = new HttpRequestMessage(HttpMethod.Post, "api/bom/disassemble")
-            {
-                Content = JsonContent.Create(new { bomId, produceQty, memo })
-            };
-            req.Headers.Add(IdempotencyConstants.HeaderName, Guid.NewGuid().ToString("N"));
-            using var res = await http.SendAsync(req, ct).ConfigureAwait(false);
-            if (!res.IsSuccessStatusCode)
-            {
-                var body = await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-                // ⬛ [낡은 줄 · 20261227] return (false, string.IsNullOrWhiteSpace(body) ? $"HTTP {(int)res.StatusCode}" : body);
-                return (false, ApiErrorText.Extract(body, (int)res.StatusCode));
-            }
-            return (true, null);
-        }
-        catch (Exception ex)
-        {
-            return (false, ex.Message);
-        }
+        return await _once.SendAsync("api/bom/disassemble", new { bomId, produceQty, memo }, ApiErrorText.DisassembleUnknownText, ct);
     }
+
+    private readonly OneTimePost _once = new(http);
 }

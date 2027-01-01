@@ -38,12 +38,12 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         Assert.Equal((2L, 2L), await w.SalePapersAsync());
     }
 
-    private static async Task<(int Status, string Body)> SaveAsync(IHost host, string staff, string key, CreateDeliveryRequest body)
+    private static async Task<(int Status, string Body)> SaveAsync(IHost host, string staff, string key, CreateDeliveryRequest body, System.Threading.CancellationToken ct = default)
     {
         using var client = host.GetTestClient();
         client.DefaultRequestHeaders.Add("X-Staff", staff);
         client.DefaultRequestHeaders.Add(IdempotencyConstants.HeaderName, key);
-        using var res = await client.PostAsync("/api/sales/deliveries", JsonContent.Create(body));
+        using var res = await client.PostAsync("/api/sales/deliveries", JsonContent.Create(body), ct).WaitAsync(System.TimeSpan.FromSeconds(60));   // 멈추면 어느 시험인지 보이게 끝낸다
         return ((int)res.StatusCode, await res.Content.ReadAsStringAsync());
     }
 

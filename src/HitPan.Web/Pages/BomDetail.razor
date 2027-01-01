@@ -471,12 +471,12 @@ else
 
         if (ok)
         {
-            Snackbar.Add($"조립 해체 완료 — 완제품 {_disassembleQty:#,0.##}개 차감, 자재 복귀됨.", Severity.Success);
+            Snackbar.Add(err ?? $"조립 해체 완료 — 완제품 {_disassembleQty:#,0.##}개 차감, 자재 복귀됨.", Severity.Success);
             _showDisassembleDialog = false;
         }
         else
         {
-            Snackbar.Add($"조립 해체 실패: {err ?? "알 수 없는 오류"}", Severity.Error);
+            Snackbar.Add(ApiErrorText.Notice("조립 해체 실패:", err), Severity.Error);
         }
     }
 
@@ -502,12 +502,12 @@ else
                 var (ok, err) = await BomApi.AssembleWithErrorAsync(Id, _produceQty, _assembleMemo);
                 if (ok)
                 {
-                    Snackbar.Add($"조립 실행 완료 — 완제품 {_produceQty:N0}개 생산, 자재 소비 반영됨.", Severity.Success);
+                    Snackbar.Add(err ?? $"조립 실행 완료 — 완제품 {_produceQty:N0}개 생산, 자재 소비 반영됨.", Severity.Success);
                     _showAssembleDialog = false;
                 }
                 else
                 {
-                    Snackbar.Add($"조립 실행 실패: {err ?? "알 수 없는 오류"}", Severity.Error);
+                    Snackbar.Add(ApiErrorText.Notice("조립 실행 실패:", err), Severity.Error);
                 }
                 return;
             }
@@ -603,12 +603,12 @@ else
                     var (ok, err) = await BomApi.AssembleWithErrorAsync(Id, _produceQty, _assembleMemo);
                     if (ok)
                     {
-                        Snackbar.Add($"자동 사슬 완료 — 발주+매입+생산 한 사슬, 완제품 {_produceQty:N0}개 생산.", Severity.Success);
+                        Snackbar.Add(err ?? $"자동 사슬 완료 — 발주+매입+생산 한 사슬, 완제품 {_produceQty:N0}개 생산.", Severity.Success);
                         _showAssembleDialog = false;
                     }
                     else
                     {
-                        Snackbar.Add($"자재 입고는 완료됐으나 BOM 생산 단계에서 실패: {err}\n발주·매입 발자국은 남아있으니 BOM 생산을 다시 시도해주세요.", Severity.Warning);
+                        Snackbar.Add(ApiErrorText.ProduceAfterBuyNotice(err), Severity.Warning);
                     }
                 }
                 else

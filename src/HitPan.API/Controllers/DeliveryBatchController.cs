@@ -1,6 +1,7 @@
 using HitPan.API.Authorization;
 using HitPan.API.Services;
 using HitPan.Application.DTOs.Sales;
+using HitPan.Contracts.Idempotency;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -20,6 +21,7 @@ public class DeliveryBatchController : ControllerBase
     }
 
     [HttpPost("batch")]
+    [IdempotencyKey]   // 20270101 — 답이 끊긴 뒤 다시 누르거나 겹쳐 와도 한 장
     [RequirePermission("DELIVERY", "create")]
     public async Task<ActionResult<List<BatchSaveResult>>> BatchSave(
         [FromBody] List<CreateDeliveryRequest> requests,

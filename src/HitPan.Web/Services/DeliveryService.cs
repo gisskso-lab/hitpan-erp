@@ -153,7 +153,7 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
                 }).ToList()
         };
 
-        using var resp = await TrySendSaveAsync(() => http.PostAsJsonAsync("api/sales/orders", payload, PostJsonOptions, ct), nameof(CreateOrderAsync));
+        using var resp = await TrySendSaveAsync(() => http.PostSaveAsync("api/sales/orders", payload, draft.SaveKey, PostJsonOptions, ct), nameof(CreateOrderAsync));
         if (resp is null) return new DeliverySaveResult(false, null, ApiErrorText.NewSaveUnknownText);
         if (resp.IsSuccessStatusCode)
         {

@@ -368,14 +368,14 @@ private async Task ExecuteProduceAsync()
             var (ok, err) = await BomApi.AssembleWithErrorAsync(_produceBom.BomId, _produceQty, _produceMemo);
             if (ok)
             {
-                Snackbar.Add($"'{_produceBom.ProductItemName}' {_produceQty}개 생산 완료! 재고에 반영되었습니다.", Severity.Success);
+                Snackbar.Add(err ?? $"'{_produceBom.ProductItemName}' {_produceQty}개 생산 완료! 재고에 반영되었습니다.", Severity.Success);
                 _produceDialogVisible = false;
                 await LoadBoms();
             }
             else
             {
                 // ⬛ [낡은 줄 · 20261227] Snackbar.Add("생산에 실패했습니다. 자재 재고를 확인해주세요.", Severity.Error);
-                Snackbar.Add($"생산에 실패했습니다. {err ?? "잠시 후 다시 시도해주세요."}", Severity.Error);
+                Snackbar.Add(ApiErrorText.Notice("생산에 실패했습니다.", err), Severity.Error);
             }
             return;
         }
@@ -467,13 +467,13 @@ private async Task ExecuteProduceAsync()
                 var (ok, err) = await BomApi.AssembleWithErrorAsync(_produceBom.BomId, _produceQty, _produceMemo);
                 if (ok)
                 {
-                    Snackbar.Add($"자동 사슬 완료 — 발주+매입+생산 한 사슬, 완제품 {_produceQty:N0}개 생산.", Severity.Success);
+                    Snackbar.Add(err ?? $"자동 사슬 완료 — 발주+매입+생산 한 사슬, 완제품 {_produceQty:N0}개 생산.", Severity.Success);
                     _produceDialogVisible = false;
                     await LoadBoms();
                 }
                 else
                 {
-                    Snackbar.Add($"자재 입고는 완료됐으나 BOM 생산 단계에서 실패: {err}\n발주·매입 발자국은 남아있으니 BOM 생산을 다시 시도해주세요.", Severity.Warning);
+                    Snackbar.Add(ApiErrorText.ProduceAfterBuyNotice(err), Severity.Warning);
                 }
             }
             else

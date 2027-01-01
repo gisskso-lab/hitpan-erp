@@ -155,7 +155,7 @@ public sealed class QuotationService(HttpClient http, ILogger<QuotationService> 
         HttpResponseMessage sent;
         try
         {
-            sent = await http.PostAsJsonAsync("api/quotations", request, PostJsonOptions, ct);
+            sent = await http.PostSaveAsync("api/quotations", request, draft.SaveKey, PostJsonOptions, ct);
         }
         catch (Exception ex)
         {

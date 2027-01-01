@@ -104,7 +104,7 @@ public sealed class DocumentLineLinkGateTests
     public void PurchasePages_LoadedDocument_IsPut(string file, string url, string lineId)
     {
         var code = SourceText.StripComments(File.ReadAllText(RepoFile("src", "HitPan.Web", "Pages", "Purchase", file)));
-        Assert.Matches($@"_isNew\s*\?\s*await Http\.PostAsJsonAsync\(""{url}"", request\)\s*:\s*await Http\.PutAsJsonAsync\(\$""{url}/\{{Uri\.EscapeDataString\(_draft\.Id!\)\}}"", request\)", code);
+        Assert.Matches($@"_isNew\s*\?\s*await Http\.(PostAsJsonAsync\(""{url}"", request|PostSaveAsync\(""{url}"", request, _draft\.SaveKey)\)\s*:\s*await Http\.PutAsJsonAsync\(\$""{url}/\{{Uri\.EscapeDataString\(_draft\.Id!\)\}}"", request\)", code);
         Assert.DoesNotContain("-API", code);
         Assert.Contains($"DeliveryItemId = it.{lineId}", code);
         Assert.Contains($"{lineId} = x.DeliveryItemId", code);
