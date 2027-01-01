@@ -198,10 +198,11 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
 
         protected override Task<AuthenticateResult> HandleAuthenticateAsync()
         {
-            var (tenant, user) = (Request.Headers["X-Staff"].ToString().Split('|')[0], Request.Headers["X-Staff"].ToString().Split('|')[1]);
+            var who = Request.Headers["X-Staff"].ToString().Split('|');
+            var (tenant, user) = (who[0], who[1]);
             var id = new ClaimsIdentity(new[]
             {
-                new Claim("account_type", "tenant_user"), new Claim("tenant_id", tenant), new Claim("user_id", user),
+                new Claim("account_type", who.Length > 2 ? "tenant_admin" : "tenant_user"), new Claim("tenant_id", tenant), new Claim("user_id", user),
                 new Claim(ClaimTypes.NameIdentifier, user), new Claim(ClaimTypes.Role, "User"),
             }, Scheme.Name);
             return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(id), Scheme.Name)));
@@ -211,6 +212,9 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
     private sealed partial class World
     {
         public async Task<string> OneAsync(string sql) => (await Db.ExecuteScalarAsync<string>(sql, new { T }))!;
+
+        /// <summary>대표 계정.</summary>
+        public string Owner() => $"{T}|{Guid.NewGuid()}|owner";
 
         /// <summary>칸 글 = "DELIVERY:view+create". 돌려주는 값을 그대로 요청에 싣는다.</summary>
         public async Task<string> StaffAsync(params string[] slots)
@@ -243,7 +247,7 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         }
 
         /// <summary>Program.cs 와 같은 모양 — 요청 하나에 연결 하나 · 작업 단위 하나.</summary>
-        public Task<IHost> DoorHostAsync(bool sameKey = false, IAuditService? audit = null) => new HostBuilder().ConfigureWebHost(web =>
+        public Task<IHost> DoorHostAsync(bool sameKey = false, IAuditService? audit = null, Action<IServiceCollection>? more = null) => new HostBuilder().ConfigureWebHost(web =>
         {
             web.UseTestServer();
             web.ConfigureServices(s =>
@@ -274,7 +278,9 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
                 s.AddScoped<ITaxInvoiceService, TaxInvoiceService>();
                 s.AddScoped<IBomService, BomService>();
                 s.AddScoped<IStockService, StockService>();
+                s.AddScoped<ICollectionService, CollectionService>();
                 s.AddScoped<HitPan.API.Services.IDeliveryBatchService, HitPan.API.Services.DeliveryBatchService>();
+                more?.Invoke(s);
             });
             web.Configure(app =>
             {

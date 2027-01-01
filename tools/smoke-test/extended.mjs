@@ -119,7 +119,7 @@ async function createCollections() {
       amount: 100000 + i * 50000,
       collectionMethod: ['cash', 'bank', 'card', 'cash', 'bank'][i],
       memo: `스모크 수금 #${i + 1}`,
-    });
+    }, { 'Idempotency-Key': idem() });
     log(`수금 #${i + 1}`, r.ok, r.ok ? `id=${(r.body.collectionId ?? r.body.id)?.slice(0, 8)}...` : `HTTP ${r.status} — ${r.raw.slice(0, 150)}`);
   }
 }
@@ -140,7 +140,7 @@ async function createPayments() {
       paymentMethod: ['cash', 'bank', 'card', 'cash', 'bank'][i],
       paymentType: 'purchase',
       memo: `스모크 지급 #${i + 1}`,
-    });
+    }, { 'Idempotency-Key': idem() });
     log(`지급 #${i + 1}`, r.ok, r.ok ? `id=${(r.body.paymentId ?? r.body.id)?.slice(0, 8)}...` : `HTTP ${r.status} — ${r.raw.slice(0, 150)}`);
   }
 }

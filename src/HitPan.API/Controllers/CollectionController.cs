@@ -2,6 +2,7 @@ using HitPan.API.Authorization;
 using HitPan.Application.Common;
 using HitPan.Application.DTOs.Approval;
 using HitPan.Application.Interfaces;
+using HitPan.Contracts.Idempotency;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -59,12 +60,14 @@ public class CollectionController : ControllerBase
 
     /// <summary>수금 등록</summary>
     [HttpPost("collections")]
+    [IdempotencyKey(StockSource = StockSources.Collection)]   // 20270101 DF-E-228-⑷ — 답이 끊긴 뒤 다시 누르거나 겹쳐 와도 한 번만
     [RequirePermission("COLLECTION", "create")]
     public async Task<IActionResult> CreateCollection([FromBody] CreateCollectionRequest request, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
         var userId = HttpContext.Items["UserId"]?.ToString();
         if (string.IsNullOrEmpty(tenantId) || string.IsNullOrEmpty(userId)) return Forbid();
+        request.WorkId = HttpContext.Items[IdempotencyConstants.StockWorkIdItem] as string;   // 키 기록이 없어도 장부가 두 번째를 알아본다
         var id = await _collectionService.CreateCollectionAsync(request, tenantId, userId, ct);
         return Created($"/api/collections/{id}", new { id });
     }
@@ -95,12 +98,14 @@ public class CollectionController : ControllerBase
 
     /// <summary>지급 등록</summary>
     [HttpPost("payments")]
+    [IdempotencyKey(StockSource = StockSources.Payment)]   // 20270101 DF-E-228-⑷ — 수금과 같다
     [RequirePermission("PAYMENT", "create")]
     public async Task<IActionResult> CreatePayment([FromBody] CreatePaymentRequest request, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
         var userId = HttpContext.Items["UserId"]?.ToString();
         if (string.IsNullOrEmpty(tenantId) || string.IsNullOrEmpty(userId)) return Forbid();
+        request.WorkId = HttpContext.Items[IdempotencyConstants.StockWorkIdItem] as string;   // 키 기록이 없어도 장부가 두 번째를 알아본다
         var id = await _collectionService.CreatePaymentAsync(request, tenantId, userId, ct);
         return Created($"/api/payments/{id}", new { id });
     }

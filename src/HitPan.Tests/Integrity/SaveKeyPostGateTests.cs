@@ -145,6 +145,73 @@ public sealed class SaveKeyPostGateTests
         Assert.InRange(resend, 0, code.IndexOf("BomApi.CheckAssembleAsync(", StringComparison.Ordinal));
     }
 
+    // ── DF-E-228-⑷ 수금 · 지급 등록 ──
+
+    private static Func<decimal, Task<SaveResultModel>> MoneyPress(string what, Broken sent)
+    {
+        var svc = new CollectionPaymentService(new HttpClient(sent) { BaseAddress = new Uri("http://localhost/") }, NullLogger<CollectionPaymentService>.Instance);
+        return won => what == "수금"
+            ? svc.CreateCollectionWithMessageAsync(new CreateCollectionModel { PartnerId = "P", CollectionDate = new DateTime(2026, 11, 10), Amount = won })
+            : svc.CreatePaymentWithMessageAsync(new CreatePaymentModel { PartnerId = "P", PaymentDate = new DateTime(2026, 11, 10), Amount = won });
+    }
+
+    [Theory(DisplayName = "DF-E-228-⑷ 수금 · 지급 — 답이 끊긴 뒤 같은 내용이면 같은 번호, 금액이 다르면 다른 번호. 이미 돼 있으면 그렇게 알리고 그 뒤에는 새 번호")]
+    [InlineData("수금")]
+    [InlineData("지급")]
+    public async Task Money_ResendSame_SameKey(string what)
+    {
+        var sent = new Broken();
+        var press = MoneyPress(what, sent);
+        Assert.Equal(new SaveResultModel(false, CollectionPaymentService.CreateUnknownError), await press(300m));
+        await press(400m);
+        (sent.Answer, sent.Replayed) = (HttpStatusCode.OK, true);
+        Assert.Equal(new SaveResultModel(true, ApiErrorText.AlreadyDoneText), await press(300m));
+        sent.Replayed = false;
+        Assert.Equal(new SaveResultModel(true, null), await press(300m));
+
+        Assert.All(sent.Keys, k => Assert.DoesNotContain("없음", k));
+        Assert.Equal(sent.Keys[0], sent.Keys[2]);
+        Assert.Equal(3, sent.Keys.Distinct().Count());
+    }
+
+    [Theory(DisplayName = "DF-E-228-⑷ 수금 · 지급 — 거절(400)이면 번호를 버리고, 됐는지 모르는 답이면 들고 있음")]
+    [InlineData("수금", HttpStatusCode.BadRequest, false)]
+    [InlineData("지급", HttpStatusCode.BadRequest, false)]
+    [InlineData("수금", HttpStatusCode.InternalServerError, true)]
+    [InlineData("지급", HttpStatusCode.InternalServerError, true)]
+    [InlineData("수금", HttpStatusCode.ServiceUnavailable, true)]
+    [InlineData("지급", HttpStatusCode.ServiceUnavailable, true)]
+    [InlineData("수금", HttpStatusCode.Conflict, true)]
+    [InlineData("지급", HttpStatusCode.Conflict, true)]
+    public async Task Money_KeyKeptUntilAnswered(string what, HttpStatusCode answer, bool kept)
+    {
+        var sent = new Broken { Answer = answer };
+        var press = MoneyPress(what, sent);
+        Assert.False((await press(300m)).Ok);
+        Assert.False((await press(300m)).Ok);
+        Assert.Equal(kept ? 1 : 2, sent.Keys.Distinct().Count());
+        Assert.All(sent.Keys, k => Assert.DoesNotContain("없음", k));
+    }
+
+    [Fact(DisplayName = "DF-E-228-⑷ 일괄 등록 알림 — 이미 반영돼 있던 것은 성공 · 실패와 따로 세고 전표 번호를 모두 적음")]
+    public void Money_BulkNotice_AlreadyDone()
+    {
+        Assert.Equal("1건 성공, 2건 이미 반영. 명-2, 명-3: " + ApiErrorText.AlreadyDoneText,
+            CollectionPaymentService.BulkNotice(1, new[] { ("명-2", (string?)ApiErrorText.AlreadyDoneText), ("명-3", ApiErrorText.AlreadyDoneText) }));
+        Assert.Equal($"0건 성공, 1건 실패, 1건 이미 반영, 1건 확인 필요. 명-1: 마감된 달입니다. 명-2: {ApiErrorText.AlreadyDoneText} 명-3: {CollectionPaymentService.CreateUnknownError}",
+            CollectionPaymentService.BulkNotice(0, new[] { ("명-1", (string?)"마감된 달입니다."), ("명-2", ApiErrorText.AlreadyDoneText), ("명-3", CollectionPaymentService.CreateUnknownError) }));
+    }
+
+    [Theory(DisplayName = "DF-E-228-⑷ 수금 · 지급 화면 — 이미 반영돼 있었으면 「처리되었습니다」 대신 그 글을 보임(글자)")]
+    [InlineData("CollectionPage.razor")]
+    [InlineData("PaymentPage.razor")]
+    public void MoneyScreen_ShowsAlreadyDone(string page)
+    {
+        var code = SourceText.StripComments(TestSource.Read("src", "HitPan.Web", "Pages", "Finance", page));
+        Assert.Equal(2, code.Split("Snackbar.Add(result.ErrorMessage ?? $\"").Length - 1);
+        Assert.Contains("if (result is { Ok: true, ErrorMessage: null }) success++;", code, StringComparison.Ordinal);
+    }
+
     /// <summary>보낸 번호를 적고 답을 끊는다. 답을 정해 두면 그 답을 준다.</summary>
     private sealed class Broken : HttpMessageHandler
     {

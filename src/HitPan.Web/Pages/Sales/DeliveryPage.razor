@@ -1761,7 +1761,7 @@
 
         var supply = lines.Where(x => !x.IsPlaceholder).Sum(x => x.Amount);
         var vat = lines.Where(x => !x.IsPlaceholder).Sum(x => x.VatAmount);
-        _summary.PrevReceivable = detail.PrevReceivable;
+        _summary.PrevReceivable = detail.PrevReceivable ?? 0m;   // 지금 이 칸을 그리는 화면은 없다
         _summary.TodaySales = detail.TodaySales;
         _summary.TodayReceipt = detail.TodayReceipt;
         _summary.CashAmount = detail.CashAmount;

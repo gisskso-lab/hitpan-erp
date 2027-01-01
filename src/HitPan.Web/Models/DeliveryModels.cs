@@ -330,7 +330,7 @@ public sealed class DeliveryDetailDto : DeliveryListDto
     public string? SourcePartnerName { get; set; }
 
     public List<DeliveryItemDto> Items { get; set; } = new();
-    public decimal PrevReceivable { get; set; }
+    public decimal? PrevReceivable { get; set; }   // 답에 칸이 없으면 null(0원과 다르다)
     public decimal TodaySales { get; set; }
     public decimal TodayReceipt { get; set; }
 }

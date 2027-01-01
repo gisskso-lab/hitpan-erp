@@ -130,7 +130,7 @@ public class CollectionService : ICollectionService
         await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tenantId, request.CollectionDate, ct);
         // 🔴 R1b PM 후속 2 (병렬이슈44) — READ COMMITTED: 거래처 잠금 뒤 R·명세서 남은 금액을 최신 커밋으로 판정 · 다른 거래처와 틈 잠금 교착 없음.
         using var tx = _db.BeginTransaction(LegacyBalanceMatching.MatchIsolation);
-        var id = Guid.NewGuid().ToString();
+        var id = request.WorkId ?? Guid.NewGuid().ToString();   // 20270101 DF-E-228-⑷ — 같은 키는 늘 같은 번호
         try
         {
             // 🔴 20260915작1 3판 R1 (설계 §22 · P2 · P3) — 맞출 대상 검사. 같은 트랜잭션 · INSERT 앞 · 실패 = 400 고객 문구.
@@ -316,7 +316,7 @@ public class CollectionService : ICollectionService
         await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tenantId, request.PaymentDate, ct);
         // 🔴 R1b PM 후속 2 (병렬이슈44) — 수금과 같다.
         using var tx = _db.BeginTransaction(LegacyBalanceMatching.MatchIsolation);
-        var id = Guid.NewGuid().ToString();
+        var id = request.WorkId ?? Guid.NewGuid().ToString();   // 20270101 DF-E-228-⑷ — 같은 키는 늘 같은 번호
         try
         {
             // 🔴 20260915작1 3판 R1 (설계 §21·§22 · P2 · P3) — 맞출 대상 검사. 수금과 대칭.

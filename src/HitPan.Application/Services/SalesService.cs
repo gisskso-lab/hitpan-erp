@@ -783,7 +783,7 @@ public class SalesService : ISalesService
         }
     }
 
-    public async Task<DeliveryDetailDto?> GetDeliveryAsync(string deliveryId, string tenantId, CancellationToken ct = default)
+    public async Task<DeliveryDetailDto?> GetDeliveryAsync(string deliveryId, string tenantId, bool canSeeReceivable, CancellationToken ct = default)
     {
         const string sql = """
                            SELECT
@@ -871,9 +871,12 @@ public class SalesService : ISalesService
         delivery.Items = items;
 
         // 20261230 결함 55 — 전미수금은 수금 화면 · 대시보드와 같은 식이다. 종전에는 이월잔액이 없는 회사만 수주 금액을 바닥으로 셈했다.
-        delivery.PrevReceivable = await _db.ExecuteScalarAsync<decimal>(new CommandDefinition(
-            $"SELECT t.amount FROM ({PartnerMoneyFormula.ReceivableByPartnerSql(PartnerMoneyFormula.OnePartner)}) t",
-            new { delivery.PartnerId, TenantId = tenantId }, cancellationToken: ct));
+        if (canSeeReceivable)
+        {
+            delivery.PrevReceivable = await _db.ExecuteScalarAsync<decimal>(new CommandDefinition(
+                $"SELECT t.amount FROM ({PartnerMoneyFormula.ReceivableByPartnerSql(PartnerMoneyFormula.OnePartner)}) t",
+                new { delivery.PartnerId, TenantId = tenantId }, cancellationToken: ct));
+        }
 
         const string todaySql = """
                                 SELECT COALESCE(SUM(d.total_amount + d.vat_amount), 0)

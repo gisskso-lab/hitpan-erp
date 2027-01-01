@@ -658,7 +658,7 @@ else
                 };
                 // 20260915작1 3판 R4 — 실패 이유(서버 문구)를 버리지 않는다.
                 var result = await CollSvc.CreatePaymentWithMessageAsync(model);
-                if (result.Ok) success++;
+                if (result is { Ok: true, ErrorMessage: null }) success++;   // 글이 있으면 앞서 누른 것이 이미 반영돼 있던 것(DF-E-228-⑷)
                 else notDone.Add((doc.ReceiptNo, result.ErrorMessage));
             }
 
@@ -737,7 +737,7 @@ else
             var result = await CollSvc.CreatePaymentWithMessageAsync(model);
             if (result.Ok)
             {
-                Snackbar.Add($"{amount:N0}원 지급 처리되었습니다 ({CollectionPaymentLabels.LegacyBalanceLabel}).", Severity.Success);
+                Snackbar.Add(result.ErrorMessage ?? $"{amount:N0}원 지급 처리되었습니다 ({CollectionPaymentLabels.LegacyBalanceLabel}).", result.ErrorMessage is null ? Severity.Success : Severity.Warning);
                 ClosePayDialog();
                 CloseDocsDialog();
                 await ReloadAsync();
@@ -777,7 +777,7 @@ else
             var result = await CollSvc.CreatePaymentWithMessageAsync(model);
             if (result.Ok)
             {
-                Snackbar.Add($"{_payAmount:N0}원 지급 처리되었습니다.", Severity.Success);
+                Snackbar.Add(result.ErrorMessage ?? $"{_payAmount:N0}원 지급 처리되었습니다.", result.ErrorMessage is null ? Severity.Success : Severity.Warning);
                 ClosePayDialog();
                 CloseDocsDialog();
                 await ReloadAsync();
