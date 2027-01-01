@@ -2489,8 +2489,8 @@ public class PurchaseService : IPurchaseService
         if (blockingReceipts.Count > 0)
         {
             throw new InvalidOperationException(
-                $"매입명세서({string.Join(", ", blockingReceipts)})로 입고된 발주서라 삭제할 수 없습니다. " +
-                "매입명세서를 먼저 취소하거나 반품하세요.");
+                $"매입명세서({string.Join(", ", blockingReceipts)})로 이어진 발주서라 삭제할 수 없습니다. " +
+                "확정 전 매입이면 그 매입을 먼저 [삭제]하고, 확정한 매입이면 [반품전환]으로 되돌리세요. 확정한 매입의 발주서는 기록으로 남습니다.");
         }
 
         // 사슬이 깨끗할 때에만 상태를 따진다 (위 주석 — 순서가 뒤바뀌면 전표번호가 가려진다).
