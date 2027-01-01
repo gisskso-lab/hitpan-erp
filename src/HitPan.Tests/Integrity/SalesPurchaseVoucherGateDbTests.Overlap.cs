@@ -318,7 +318,7 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
             return tx;
         }
 
-        private async Task<MySqlConnection> SideAsync()
+        internal async Task<MySqlConnection> SideAsync()
         {
             var side = new MySqlConnection(_connString);
             await side.OpenAsync();

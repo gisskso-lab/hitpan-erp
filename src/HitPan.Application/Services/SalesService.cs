@@ -3629,13 +3629,10 @@ public class SalesService : ISalesService
                 new { Tid = tenantId }, transaction: dbTx, cancellationToken: ct));
             if (returnGroups.Count > 0 && negativeStock != "true")
             {
-                var have = (await conn.QueryAsync<(string ItemId, decimal Qty)>(new CommandDefinition(
-                    "SELECT item_id, current_qty FROM item_stock WHERE tenant_id=@Tid AND item_id IN @Ids ORDER BY item_id, warehouse_id FOR UPDATE",
-                    new { Tid = tenantId, Ids = returnGroups.Select(g => g.ItemId).Distinct().ToList() }, transaction: dbTx, cancellationToken: ct)))
-                    .ToLookup(x => x.ItemId, x => x.Qty, StringComparer.OrdinalIgnoreCase);
+                var have = await StockRowLock.LockAndSumAsync(_db, conn, dbTx, tenantId, returnGroups.Select(g => g.ItemId).ToList(), ct);
                 foreach (var g in returnGroups.GroupBy(g => g.ItemId, StringComparer.OrdinalIgnoreCase))
                 {
-                    var (current, back) = (have[g.Key].Sum(), g.Sum(x => x.Qty));
+                    var (current, back) = (have.GetValueOrDefault(g.Key), g.Sum(x => x.Qty));
                     if (current >= back) continue;
                     var name = await conn.ExecuteScalarAsync<string?>(new CommandDefinition(
                         "SELECT item_name FROM items WHERE tenant_id=@Tid AND item_id=@ItemId",

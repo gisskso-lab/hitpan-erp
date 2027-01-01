@@ -1939,6 +1939,8 @@ public class PurchaseService : IPurchaseService
 
             if (!negativeStockAllow)
             {
+                // 20270101 — 창고만 보면, 다른 창고가 이미 0 아래일 때 이 반품으로 회사 합산까지 0 아래로 간다. 판매 확정과 같은 잣대(회사 합산)도 본다.
+                var companyStock = await StockRowLock.LockAndSumAsync(_db, conn, dbTx, tenantId, returnGroups.Select(g => g.ItemId).ToList(), ct);
                 foreach (var g in returnGroups)
                 {
                     var arg = new { Tid = tenantId, g.ItemId, g.Wh };
@@ -1955,6 +1957,16 @@ public class PurchaseService : IPurchaseService
                         throw new InvalidOperationException(
                             $"「{whName ?? "창고"}」의 「{itemName ?? "품목"}」은(는) {current:#,0.###}개뿐이라 {g.Qty:#,0.###}개를 반품할 수 없습니다.");
                     }
+                }
+                foreach (var g in returnGroups.GroupBy(g => g.ItemId, StringComparer.OrdinalIgnoreCase))
+                {
+                    var (have, want) = (companyStock.GetValueOrDefault(g.Key), g.Sum(x => x.Qty));
+                    if (have >= want) continue;
+                    var name = await conn.ExecuteScalarAsync<string?>(new CommandDefinition(
+                        "SELECT item_name FROM items WHERE tenant_id=@Tid AND item_id=@ItemId",
+                        new { Tid = tenantId, ItemId = g.Key }, transaction: dbTx, cancellationToken: ct));
+                    throw new InvalidOperationException(
+                        $"모든 창고를 더한 재고가 부족해 반품할 수 없습니다. 「{name ?? "품목"}」 있는 수량 {have:#,0.###}, 필요한 수량 {want:#,0.###}");
                 }
             }
 

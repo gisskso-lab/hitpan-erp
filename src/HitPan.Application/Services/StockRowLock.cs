@@ -37,15 +37,34 @@ internal static class StockRowLock
             new { TenantId = tenantId, Ids = ids }, transaction: readerTx, cancellationToken: ct))).ToList();
     }
 
-    /// <summary>읽어 둔 줄을 상품 → 창고 차례로 하나씩 잠근다.</summary>
-    public static async Task LockRowsAsync(
+    /// <summary>20270101 — 그 상품의 모든 창고 줄을 잠그고 회사 합산 수량을 돌려준다(상품마다 하나, 줄이 없으면 안 들어 있다).</summary>
+    /// <remarks>기다리는 사이 다른 창고에 줄이 새로 생겼을 수 있어, 잠근 뒤 목록을 한 번 더 읽는다. 그래서 <paramref name="reader"/> 는 거래 밖의 연결이다.</remarks>
+    public static async Task<Dictionary<string, decimal>> LockAndSumAsync(
+        IDbConnection reader, IDbConnection conn, IDbTransaction tx, string tenantId, IReadOnlyCollection<string> itemIds, CancellationToken ct)
+    {
+        var rows = await ReadRowsAsync(reader, null, tenantId, itemIds, ct);
+        var locked = (await LockRowsAsync(conn, tx, tenantId, rows, ct)).ToList();
+        var late = (await ReadRowsAsync(reader, null, tenantId, itemIds, ct)).Except(rows).ToList();
+        locked.AddRange(await LockRowsAsync(conn, tx, tenantId, late, ct));
+        return SumByItem(locked);
+    }
+
+    /// <summary>잠그며 읽은 줄을 상품마다 더한다.</summary>
+    public static Dictionary<string, decimal> SumByItem(IEnumerable<(string ItemId, string WarehouseId, decimal Qty)> rows)
+        => rows.GroupBy(x => x.ItemId, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Sum(x => x.Qty), StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>읽어 둔 줄을 상품 → 창고 차례로 하나씩 잠그고, 잠근 때의 수량을 돌려준다.</summary>
+    public static async Task<IReadOnlyList<(string ItemId, string WarehouseId, decimal Qty)>> LockRowsAsync(
         IDbConnection conn, IDbTransaction tx, string tenantId, IReadOnlyList<(string ItemId, string WarehouseId)> rows, CancellationToken ct)
     {
+        var locked = new List<(string ItemId, string WarehouseId, decimal Qty)>();
         foreach (var (itemId, warehouseId) in rows.OrderBy(x => x.ItemId, StringComparer.Ordinal).ThenBy(x => x.WarehouseId, StringComparer.Ordinal))
         {
-            await conn.ExecuteScalarAsync<string?>(new CommandDefinition(
-                "SELECT stock_id FROM item_stock WHERE tenant_id = @TenantId AND item_id = @ItemId AND warehouse_id = @WarehouseId FOR UPDATE",
+            var qty = await conn.ExecuteScalarAsync<decimal?>(new CommandDefinition(
+                "SELECT current_qty FROM item_stock WHERE tenant_id = @TenantId AND item_id = @ItemId AND warehouse_id = @WarehouseId FOR UPDATE",
                 new { TenantId = tenantId, ItemId = itemId, WarehouseId = warehouseId }, transaction: tx, cancellationToken: ct));
+            if (qty is not null) locked.Add((itemId, warehouseId, qty.Value));
         }
+        return locked;
     }
 }

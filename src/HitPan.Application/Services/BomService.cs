@@ -645,7 +645,15 @@ public class BomService : IBomService
             if (!usedWarehouses.All(openWarehouses.Contains))
                 throw new InvalidOperationException("조금 전에 지운 창고가 있습니다. 다시 해 주세요.");
             await EnsureNotDeletedForAssembleAsync(tx, tenantId, bom.BomId, ct).ConfigureAwait(false);
-            await StockRowLock.LockRowsAsync(_db, tx, tenantId, stockRows, ct).ConfigureAwait(false);
+            // 20270101 — 회사 합산은 거래 앞에서만 봤다. 그 사이 다른 창고에서 팔렸으면 자재가 회사 전체로 0 아래가 되므로, 잠근 뒤의 수량으로 한 번 더 본다.
+            var companyStock = StockRowLock.SumByItem(await StockRowLock.LockRowsAsync(_db, tx, tenantId, stockRows, ct).ConfigureAwait(false));
+            foreach (var need in check.Materials.GroupBy(m => m.ItemId, StringComparer.OrdinalIgnoreCase))
+            {
+                var (have, want) = (companyStock.GetValueOrDefault(need.Key), need.Sum(m => m.RequiredQty));
+                if (have < want)
+                    throw new InvalidOperationException(
+                        $"자재 재고 부족: 「{need.First().ItemName}」 있는 수량 {have:#,0.###}, 필요한 수량 {want:#,0.###}. BOM 생산을 중단합니다.");
+            }
 
             // 봉합 (2026-06-22, 11차 전수조사 BOM-RUN P0): stock_ledger UNIQUE 키
             //   (tenant, source_type='bom_production', source_id, item_id, move_type) 에서 종전엔 source_id 로
