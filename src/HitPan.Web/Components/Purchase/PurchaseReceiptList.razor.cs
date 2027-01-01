@@ -187,7 +187,8 @@ public partial class PurchaseReceiptList : ComponentBase
             to: _endDate,
             status: _status,
             ct: ct,
-            includeReturns: _includeReturns);
+            includeReturns: _includeReturns,
+            partnerId: _partner?.PartnerId);
 
         foreach (var row in _rows)
         {
@@ -341,6 +342,13 @@ public partial class PurchaseReceiptList : ComponentBase
             return;
         }
 
+        // 20270101 — 확정은 되돌리는 단추가 없다. 누구 것을 몇 건 · 얼마나 확정하는지 먼저 묻는다(확정 전인 것만 센다).
+        var confirm = await DialogService.ShowMessageBoxAsync(
+            "매입 확정",
+            BulkConfirmQuestion(drafts),
+            yesText: "확정", cancelText: "취소");
+        if (confirm != true || _isBulkConfirming || _confirmingId is not null) return;
+
         // 단건 confirm 엔드포인트를 순차 호출. 성공/실패 분리 집계 — 헌법 §20에 따라
         // 실패를 성공 Snackbar로 위장하지 않는다(거래명세서 bulk-confirm과 동일 정책).
         var success = new List<string>();
@@ -385,6 +393,16 @@ public partial class PurchaseReceiptList : ComponentBase
         }
 
         await InvokeAsync(StateHasChanged);
+    }
+
+    /// <summary>일괄 확정 앞에 묻는 글 — 같은 업체는 한 번만, 여섯째 업체부터는 「외 N곳」.</summary>
+    private static string BulkConfirmQuestion(List<PurchaseReceiptListItem> drafts)
+    {
+        const int shown = 5;
+        var partners = drafts.DistinctBy(x => x.PartnerId)
+            .Select(x => string.IsNullOrWhiteSpace(x.PartnerName) ? "이름 없는 업체" : x.PartnerName).ToList();
+        var names = string.Join(", ", partners.Take(shown)) + (partners.Count > shown ? $" 외 {partners.Count - shown}곳" : "");
+        return $"고른 매입 {drafts.Count}건을 확정하시겠습니까? 업체: {names}. 합계: {drafts.Sum(x => x.TotalAmount):N0}원. 재고가 늘고 미지급금이 잡힙니다.";
     }
 
     /// <summary>

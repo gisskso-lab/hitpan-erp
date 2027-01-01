@@ -152,13 +152,15 @@ public class PurchaseController : ControllerBase
         CancellationToken ct,
         // 🔴 20260827작1 §8-B (사장님 결재) — 「반품포함」 조회.
         //   기본 false ⇒ 이 파라미터를 안 보내는 기존 호출은 종전과 완전히 같다.
-        [FromQuery] bool includeReturns = false)
+        [FromQuery] bool includeReturns = false,
+        // 20270101 — 업체 거르기. 안 보내면 모든 업체로 전과 같다.
+        [FromQuery] string? partnerId = null)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
         if (string.IsNullOrEmpty(tenantId)) return Forbid();
 
         var result = await _purchaseService.GetReceiptsAsync(
-            tenantId, from, to, status, ct, includeReturns);
+            tenantId, from, to, status, ct, includeReturns, partnerId);
         return Ok(result);
     }
 

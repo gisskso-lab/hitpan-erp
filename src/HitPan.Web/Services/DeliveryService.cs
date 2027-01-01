@@ -554,7 +554,7 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
     /// <summary>매입명세서 목록 조회 (매입명세 전용 API 호출). 못 읽은 것 · 볼 권한 없음 · 0건을 가른다(20261231).</summary>
     public async Task<(List<PurchaseReceiptListItem> Items, bool Denied, bool Failed)> GetPurchaseReceiptListAsync(
         DateTime? from = null, DateTime? to = null, string? status = null, CancellationToken ct = default,
-        bool includeReturns = false)
+        bool includeReturns = false, string? partnerId = null)
     {
         var qs = new List<string>();
         if (from.HasValue) qs.Add($"from={from:yyyy-MM-dd}");
@@ -562,6 +562,7 @@ public sealed class DeliveryService(HttpClient http, ILogger<DeliveryService> lo
         if (!string.IsNullOrEmpty(status)) qs.Add($"status={Uri.EscapeDataString(status)}");
         // 🔴 20260827작1 §8-B — 켰을 때만 보낸다. 안 보내면 서버 기본값(false)이라 종전과 같다.
         if (includeReturns) qs.Add("includeReturns=true");
+        if (!string.IsNullOrEmpty(partnerId)) qs.Add($"partnerId={Uri.EscapeDataString(partnerId)}");
         var path = "api/purchase/receipts" + (qs.Count > 0 ? "?" + string.Join("&", qs) : "");
         return await DeniedAwareList.GetAsync<PurchaseReceiptListItem>(http, path, "DeliveryService.GetPurchaseReceiptListAsync", ct, logger).ConfigureAwait(false);
     }
