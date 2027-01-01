@@ -51,7 +51,8 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         Assert.Equal(2 - done, errors.Count);
         if (errors.Count > 0) Assert.Contains("자재 재고 부족", Assert.IsType<InvalidOperationException>(errors[0]).Message);
 
-        await w.AssertStockAsync(material, main: 10m - each * done, second: 0m);
+        var used = (decimal)each * done;
+        await w.AssertStockAsync(material, main: 10m - used, second: 0m);
         var products = sameBom ? new[] { one } : new[] { one, two };
         var made = 0m;
         foreach (var product in products)
@@ -62,7 +63,7 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         }
         Assert.Equal((decimal)done, made);
         // 진 쪽은 원장도 분개도 남기지 않는다. 자재 단가 100원 × 쓴 수량.
-        Assert.Equal(((long)done, (decimal)(each * done * 100), (decimal)(each * done * 100)), await w.JournalOfAsync("bom_production"));
+        Assert.Equal(((long)done, used * 100m, used * 100m), await w.JournalOfAsync("bom_production"));
     }
 
     // ── 겹침 2. 매입반품 확정과 판매 확정이 같은 상품을 ─────────────────
