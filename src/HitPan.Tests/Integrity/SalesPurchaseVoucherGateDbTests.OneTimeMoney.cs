@@ -184,7 +184,7 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
                 // 등록 줄은 이미 넣었고 업체 잔액에서 기다리는 때에 끊는다
                 await w.Db.ExecuteAsync("SELECT 1 FROM partner_balance WHERE tenant_id = @T FOR UPDATE", new { w.T }, hold);
                 first = SendKeyAsync(host, money.Staff, money.Url, key, money.Body());
-                for (var i = 0; i < 100 && await w.Db.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM information_schema.innodb_trx WHERE trx_state = 'LOCK WAIT'", transaction: hold) == 0; i++) await Task.Delay(100);
+                await WaitOtherLockedAsync(w, hold, first);
                 await CutOthersAsync(w, hold);
                 hold.Rollback();
             }
