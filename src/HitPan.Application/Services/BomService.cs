@@ -646,7 +646,7 @@ public class BomService : IBomService
                 throw new InvalidOperationException("조금 전에 지운 창고가 있습니다. 다시 해 주세요.");
             await EnsureNotDeletedForAssembleAsync(tx, tenantId, bom.BomId, ct).ConfigureAwait(false);
             // 20270101 — 회사 합산은 거래 앞에서만 봤다. 그 사이 다른 창고에서 팔렸으면 자재가 회사 전체로 0 아래가 되므로, 잠근 뒤의 수량으로 한 번 더 본다.
-            var companyStock = StockRowLock.SumByItem(await StockRowLock.LockRowsAsync(_db, tx, tenantId, stockRows, ct).ConfigureAwait(false));
+            var companyStock = await StockRowLock.LockAndSumAsync(stockRows, _db, tx, _db, tx, tenantId, warehouseItemIds, ct).ConfigureAwait(false);
             foreach (var need in check.Materials.GroupBy(m => m.ItemId, StringComparer.OrdinalIgnoreCase))
             {
                 var (have, want) = (companyStock.GetValueOrDefault(need.Key), need.Sum(m => m.RequiredQty));
@@ -1110,6 +1110,12 @@ public class BomService : IBomService
             }
             sets.Add(new(null, warehouse, rest, materials));
         }
+
+        // 20270101 — 창고만 보면, 다른 창고가 0 아래일 때 이미 판 몫까지 풀어 회사 합산이 0 아래로 가고 없는 자재가 생긴다. 판매 확정과 같은 잣대(회사 합산)도 본다.
+        if (stock.Values.Sum() < qty)
+            throw new InvalidOperationException(
+                (tx is null ? "완제품 재고가 부족합니다." : "완제품 재고 부족:")
+                + $" 모든 창고를 더하면 {stock.Values.Sum():#,0.##}개라 {qty:#,0.##}개를 풀 수 없습니다. 0 아래인 창고를 먼저 맞춰 주세요.");
 
         return new(sets, itemsToLock);
 

@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Dapper;
 using HitPan.Application.DTOs.Bom;
 using HitPan.Application.DTOs.Purchase;
+using MySqlConnector;
 using Xunit;
 
 namespace HitPan.Tests.Integrity;
@@ -121,25 +122,61 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
     }
 
     [Theory(DisplayName = "다른 창고 겹침 — 본사 10에서 본사 10개(매입반품 · 조립)와 둘째 창고 6개 판매가 겹치면 먼저 온 것만 되고 회사 합산이 0 아래로 안 감")]
-    [InlineData("return", true)]
-    [InlineData("return", false)]
-    [InlineData("assemble", true)]
-    [InlineData("assemble", false)]
-    public async Task OutFromOtherWarehouse_Overlap_CompanyTotalStays(string other, bool saleFirst)
+    [InlineData("return", true, true)]
+    [InlineData("return", false, true)]
+    [InlineData("assemble", true, true)]
+    [InlineData("assemble", false, true)]
+    [InlineData("return", true, false)]     // 둘째 창고의 재고 줄을 겹친 판매가 처음 만든다
+    [InlineData("assemble", true, false)]
+    public async Task OutFromOtherWarehouse_Overlap_CompanyTotalStays(string other, bool saleFirst, bool secondHasRow)
     {
         await using var w = await World.OpenAsync(_fx, nameof(OutFromOtherWarehouse_Overlap_CompanyTotalStays));
         if (w is null) return;
         var item = await w.ItemAsync(stock: 10m);
-        await w.StockAsync(item, w.Second, 0m);
+        if (secondHasRow) await w.StockAsync(item, w.Second, 0m);
         var ret = other == "return" ? await w.CreateReturnAsync(await w.ConfirmedReceiptAsync(item, 10m, w.Main), (item, 10m, w.Main)) : "";
         var take = other == "return" ? await w.WithPurchaseAsync(p => p.ConfirmPurchaseReturnAsync(ret, w.T, "u")) : await w.ProduceLaterAsync(item, 10m);
         var sell = await w.ConfirmLaterAsync(purchase: false, await w.LinesAsync(purchase: false, (item, 6m, w.Second)));
 
         var (first, second) = await w.OverlapAsync(w.HoldStock(item), saleFirst ? sell : take, saleFirst ? take : sell);
 
+        if (!secondHasRow)
+        {
+            // 새 재고 줄을 넣는 자리의 빈틈 때문에 때로는 DB가 한쪽을 되돌린다(DF-E-051-⑼). 화면은 「다시 눌러 주세요」라고 한다. 다시 누르면 아래와 같아야 한다.
+            static bool Undone(Exception? e) => e is MySqlException { Number: 1213 };
+            Assert.False(Undone(first) && Undone(second));
+            if (Undone(first)) first = await Record.ExceptionAsync(sell);
+            if (Undone(second)) second = await Record.ExceptionAsync(take);
+            Assert.Single(new[] { first, second }, e => e is null);
+            saleFirst = first is null;
+            (first, second) = (null, first ?? second);
+        }
+
         Assert.Null(first);
         Assert.Contains("재고", Assert.IsType<InvalidOperationException>(second).Message);
         await w.AssertStockAsync(item, main: saleFirst ? 10m : 0m, second: saleFirst ? -6m : 0m);
+    }
+
+    [Theory(DisplayName = "명세서 수량 — 고쳐 저장에서 0 이하 수량은 거절. 이미 그렇게 저장된 초안은 확정에서 거절하고 재고는 그대로")]
+    [InlineData(-5)]
+    [InlineData(0)]
+    public async Task DeliveryQty_ZeroOrLess_Refused(int qty)
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(DeliveryQty_ZeroOrLess_Refused));
+        if (w is null) return;
+        var (sold, odd) = (await w.ItemAsync(stock: 10m), await w.ItemAsync(stock: 10m));
+        var doc = await w.LinesAsync(purchase: false, (sold, 10m, w.Main), (odd, 1m, w.Main));
+        var line = await w.Db.ExecuteScalarAsync<string>("SELECT delivery_item_id FROM sales_delivery_items WHERE delivery_id = @doc AND item_id = @odd", new { doc, odd });
+
+        var save = await Record.ExceptionAsync(() => w.Sales.UpdateDeliveryAsync(doc, w.UpdateBody((line!, odd, qty, w.Main)), w.T, "u"));
+        Assert.Equal("수량은 0보다 커야 합니다.", Assert.IsType<InvalidOperationException>(save).Message);
+
+        await w.Db.ExecuteAsync("UPDATE sales_delivery_items SET qty = @qty WHERE delivery_item_id = @line", new { qty, line });
+        var confirm = await Record.ExceptionAsync(() => w.ConfirmDeliveryAsync(doc));
+        Assert.StartsWith("수량이 0 이하인 줄이 있어", Assert.IsType<InvalidOperationException>(confirm).Message);
+        Assert.Equal(("draft", 0), (await w.DeliveryStatusAsync(doc), await w.LedgerCountAsync(doc)));
+        await w.AssertStockAsync(sold, main: 10m, second: 0m);
+        await w.AssertStockAsync(odd, main: 10m, second: 0m);
     }
 
     // ── 겹침 3. 실사 반영이 판매 · 이송과 ───────────────────────────────

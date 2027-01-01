@@ -377,13 +377,36 @@ public sealed partial class BomDisassembleGateTests
         }
         else
         {
-            await MoveAsync(db, P, WhMain, 10m);
+            await MoveAsync(db, P, WhMain, 15m);   // 20270101 — 회사 합산 10. 합산이 모자란 것은 아래 해체-30 이 본다
             await MoveAsync(db, P, WhA, -5m);
         }
 
         await svc.DisassembleAsync(Qty(10m), T, Uid);
 
-        Assert.Equal(0m, await StockAsync(db, P, WhMain));
+        Assert.Equal(soldAndBought ? 0m : 5m, await StockAsync(db, P, WhMain));
+    }
+
+    [Theory(DisplayName = "해체-30 본사 10 · 다른 창고 −6이면 회사 합산 4. 10개 해체는 거절하고 아무것도 안 바뀌며, 4개는 된다")]
+    [InlineData(10, false)]
+    [InlineData(4, true)]
+    public async Task CompanyTotalShort_Refused(int qty, bool ok)
+    {
+        if (Skip(nameof(CompanyTotalShort_Refused))) return;
+        await using var db = await OpenAsync();
+        await SeedOneMaterialAsync(db);
+        var svc = NewService(db);
+        await svc.AssembleAsync(Qty(10m), T, Uid);
+        await MoveAsync(db, P, WhA, -6m);
+        var material = await db.ExecuteScalarAsync<decimal>("SELECT SUM(current_qty) FROM item_stock WHERE item_id=@X", new { X });
+
+        var error = await Record.ExceptionAsync(() => svc.DisassembleAsync(Qty(qty), T, Uid));
+
+        if (ok) Assert.Null(error);
+        else Assert.Contains("모든 창고를 더하면 4개라 10개를 풀 수 없습니다", Assert.IsType<InvalidOperationException>(error).Message);
+        Assert.Equal(ok ? 10m - qty : 10m, await StockAsync(db, P, WhMain));
+        var now = await db.ExecuteScalarAsync<decimal>("SELECT SUM(current_qty) FROM item_stock WHERE item_id=@X", new { X });
+        Assert.Equal(ok, now > material);
+        Assert.Equal(0, await StockLedgerMismatchAsync(db));
     }
 
     // ── 25 ────────────────────────────────────────────────────────────────

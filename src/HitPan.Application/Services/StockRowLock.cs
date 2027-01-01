@@ -43,15 +43,20 @@ internal static class StockRowLock
         IDbConnection reader, IDbConnection conn, IDbTransaction tx, string tenantId, IReadOnlyCollection<string> itemIds, CancellationToken ct)
     {
         var rows = await ReadRowsAsync(reader, null, tenantId, itemIds, ct);
-        var locked = (await LockRowsAsync(conn, tx, tenantId, rows, ct)).ToList();
-        var late = (await ReadRowsAsync(reader, null, tenantId, itemIds, ct)).Except(rows).ToList();
-        locked.AddRange(await LockRowsAsync(conn, tx, tenantId, late, ct));
-        return SumByItem(locked);
+        return await LockAndSumAsync(rows, reader, null, conn, tx, tenantId, itemIds, ct);
     }
 
-    /// <summary>잠그며 읽은 줄을 상품마다 더한다.</summary>
-    public static Dictionary<string, decimal> SumByItem(IEnumerable<(string ItemId, string WarehouseId, decimal Qty)> rows)
-        => rows.GroupBy(x => x.ItemId, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Sum(x => x.Qty), StringComparer.OrdinalIgnoreCase);
+    /// <summary>위와 같되 첫 목록은 부르는 쪽이 거래 앞에서 읽어 넘긴다. 연결이 하나뿐인 곳(조립)이 쓴다.</summary>
+    /// <remarks>이때는 잠그기 전에 그 거래로 보통 읽기를 하지 않아야 한다. 하면 「읽은 때」가 굳어 둘째 목록도 옛것이다.</remarks>
+    public static async Task<Dictionary<string, decimal>> LockAndSumAsync(
+        IReadOnlyList<(string ItemId, string WarehouseId)> rows, IDbConnection reader, IDbTransaction? readerTx,
+        IDbConnection conn, IDbTransaction tx, string tenantId, IReadOnlyCollection<string> itemIds, CancellationToken ct)
+    {
+        var locked = (await LockRowsAsync(conn, tx, tenantId, rows, ct)).ToList();
+        var late = (await ReadRowsAsync(reader, readerTx, tenantId, itemIds, ct)).Except(rows).ToList();
+        locked.AddRange(await LockRowsAsync(conn, tx, tenantId, late, ct));
+        return locked.GroupBy(x => x.ItemId, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Sum(x => x.Qty), StringComparer.OrdinalIgnoreCase);
+    }
 
     /// <summary>읽어 둔 줄을 상품 → 창고 차례로 하나씩 잠그고, 잠근 때의 수량을 돌려준다.</summary>
     public static async Task<IReadOnlyList<(string ItemId, string WarehouseId, decimal Qty)>> LockRowsAsync(

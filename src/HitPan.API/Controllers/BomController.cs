@@ -162,7 +162,7 @@ public class BomController : ControllerBase
         }
         catch (Exception ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return BadRequest(new { message = BusyDocument.IsDeadlock(ex) ? BusyDocument.Message : ex.Message });
         }
     }
 
@@ -182,7 +182,7 @@ public class BomController : ControllerBase
         }
         catch (Exception ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return BadRequest(new { message = BusyDocument.IsDeadlock(ex) ? BusyDocument.Message : ex.Message });
         }
     }
 

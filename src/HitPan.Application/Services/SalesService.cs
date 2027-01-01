@@ -513,6 +513,8 @@ public class SalesService : ISalesService
         }
 
         var lines = await deliveryItemRepo.FindAsync(x => x.DeliveryId == deliveryId);
+        // 20270101 — 0 이하 수량은 반품 기록 없이 재고를 늘리고, 뒤의 매출취소가 그만큼 다시 뺀다. 고치기 전에 저장된 초안이 있을 수 있어 확정에서도 본다.
+        if (lines.Any(x => x.Qty <= 0m)) throw new InvalidOperationException("수량이 0 이하인 줄이 있어 확정할 수 없습니다. 수량을 고쳐 주세요. 돌려받은 물건은 판매반품으로 적어 주세요.");
         // 20270101 — 저장과 겹쳐 지워진 상품 · 업체면 여기서 멈춘다. 「중지」는 막지 않는다. 되돌리는 문(취소 · 반품)에는 넣지 않는다.
         await ItemTenantGuard.EnsureItemsNotDeletedAsync(conn, delivery.TenantId, lines.Select(x => x.ItemId), dbTx, ct);
         await PartnerTenantGuard.EnsurePartnersNotDeletedAsync(conn, delivery.TenantId, [delivery.PartnerId], dbTx, ct);
@@ -966,6 +968,7 @@ public class SalesService : ISalesService
         {
             throw new InvalidOperationException("품목이 한 줄 이상 필요합니다.");
         }
+        if (dto.Items.Any(x => x.Qty <= 0m)) throw new InvalidOperationException("수량은 0보다 커야 합니다.");   // 20270101 — 새 명세서와 같은 잣대
 
         // 🔴 W-G1-51 후1 E6 — 트랜잭션 · 머리 UPDATE 전에 본다(회사 값 = JWT 에서 온 인자).
         await ItemTenantGuard.EnsureItemsNotDeletedAsync(

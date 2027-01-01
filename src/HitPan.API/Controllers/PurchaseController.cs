@@ -184,6 +184,10 @@ public class PurchaseController : ControllerBase
             await _purchaseService.ConfirmPurchaseReturnAsync(id, tenantId, employeeId, ct);
             return Ok();
         }
+        catch (Exception ex) when (BusyDocument.IsDeadlock(ex))   // 20270101
+        {
+            return BadRequest(new { message = BusyDocument.Message });
+        }
         catch (InvalidOperationException ex)
         {
             return BadRequest(new { message = ex.Message });
