@@ -6,13 +6,14 @@
 @page "/hr/attendance-calendar"
 @namespace HitPan.Web.Pages.HrUi
 @attribute [Authorize]
+@using HitPan.Web.Helpers
 @using HitPan.Web.Models
 @using HitPan.Web.Services
 @inject HrClientService HrSvc
 @inject ISnackbar Snackbar
 @inject NavigationManager Nav
-@inject PermissionService PermSvc
-@inject EmployeeService EmpSvc
+@inject HttpClient Http
+@inject ILogger<AccountLinkApi> LinkLog
 @inject AuthenticationStateProvider AuthStateProvider
 
 <PageTitle>근태 관리</PageTitle>
@@ -49,14 +50,23 @@
             <MudItem xs="12" md="3">
                 <MudTextField @bind-Value="_proxyMemo" Label="메모 (선택)" Variant="Variant.Outlined" Margin="Margin.Dense" />
             </MudItem>
+            @* 결함 13 — 단추마다 서버와 같은 동작을 본다(출근 = 등록 · 퇴근 = 수정). *@
             <MudItem xs="12" md="3" Class="d-flex gap-2">
-                <MudButton Variant="Variant.Filled" Color="Color.Success" Size="Size.Small"
-                           StartIcon="@Icons.Material.Filled.PersonAdd"
-                           Disabled="@(_proxyBusy || string.IsNullOrEmpty(_proxyEmployeeId))"
-                           OnClick="ProxyCheckInAsync">대신 출근</MudButton>
-                <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small"
-                           Disabled="@(_proxyBusy || string.IsNullOrEmpty(_proxyEmployeeId))"
-                           OnClick="ProxyCheckOutAsync">대신 퇴근</MudButton>
+                @if (_proxyActions.Create)
+                {
+                    <MudButton Variant="Variant.Filled" Color="Color.Success" Size="Size.Small"
+                               StartIcon="@Icons.Material.Filled.PersonAdd"
+                               Disabled="@(_proxyBusy || string.IsNullOrEmpty(_proxyEmployeeId))"
+                               OnClick="ProxyCheckInAsync">대신 출근</MudButton>
+                }
+                @if (_proxyActions.Create && _proxyActions.Update)
+                {
+                    <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small"
+                               Disabled="@(_proxyBusy || string.IsNullOrEmpty(_proxyEmployeeId))"
+                               OnClick="ProxyCheckOutAsync">대신 퇴근</MudButton>
+                    <MudButton Variant="Variant.Outlined" Color="Color.Warning" Size="Size.Small"
+                               Disabled="@_proxyBusy" OnClick="@(() => OpenMarkDialogAsync(null))">지각 · 결근 표시</MudButton>
+                }
             </MudItem>
             <MudItem xs="12" md="3" Class="d-flex justify-end">
                 <MudSwitch T="bool" @bind-Value="_onlyNoAccount" Color="Color.Primary" Size="Size.Small"
@@ -64,8 +74,55 @@
             </MudItem>
         </MudGrid>
         <MudText Typo="Typo.caption" Class="mt-1" Style="color:var(--hitpan-text-faint)">
-            대신 넣은 기록에는 처리한 사람이 함께 남습니다.
+            대신 넣은 기록에는 처리한 사람이 함께 남습니다. 다른 직원의 목록까지 보려면 인사 조회도 필요합니다.
         </MudText>
+        @if (_proxyNotice is not null)
+        {
+            <MudText Typo="Typo.caption" Style="color:var(--mud-palette-error)">@_proxyNotice</MudText>
+        }
+    </MudPaper>
+}
+
+@* 20261230 결함 69 — 근태 월마감. 근태 대리의 「수정」 권한이 있는 분과 대표님에게만 보인다. *@
+@if (_canEditCheckOut)
+{
+    <MudPaper Class="pa-3 mb-3" Elevation="0" Style="border:1px solid var(--mud-palette-lines-default);border-radius:12px">
+        <MudGrid Spacing="2" Class="align-center">
+            <MudItem xs="12" md="2">
+                <MudSelect T="string" Value="_closingMonth" ValueChanged="LoadClosingAsync" Label="근태 마감" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    @foreach (var (month, label) in _closingMonths)
+                    {
+                        <MudSelectItem Value="@month">@label</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            @if (_closing is null)
+            {
+                <MudItem xs="12" md="10"><MudText Typo="Typo.body2">마감 상태를 불러오지 못했습니다. 달을 다시 골라 주세요.</MudText></MudItem>
+            }
+            else
+            {
+                <MudItem xs="12" md="5">
+                    <MudText Typo="Typo.body2"><b>@_closing.StatusLabel</b> · 지각 @(_closing.LateCount)건 · 결근 @(_closing.AbsentCount)건</MudText>
+                    <MudText Typo="Typo.caption" Style="color:var(--hitpan-text-faint)">@_closing.Detail</MudText>
+                </MudItem>
+                <MudItem xs="12" md="5" Class="d-flex justify-end gap-2">
+                    @if (_closing.CanSubmit)
+                    {
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" Disabled="@_closingBusy"
+                                   OnClick="@(() => RunClosingAsync(HrSvc.SubmitAttendanceClosingAsync(_closingMonth)))">마감 올리기</MudButton>
+                    }
+                    @if (_closing.CanProcess)
+                    {
+                        <MudTextField @bind-Value="_closingReason" Label="반려 사유 (선택)" Variant="Variant.Outlined" Margin="Margin.Dense" MaxLength="500" />
+                        <MudButton Variant="Variant.Filled" Color="Color.Success" Size="Size.Small" Disabled="@_closingBusy"
+                                   OnClick="@(() => RunClosingAsync(HrSvc.DecideAttendanceClosingAsync(_closingMonth, "approved", null)))">승인</MudButton>
+                        <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" Disabled="@_closingBusy"
+                                   OnClick="@(() => RunClosingAsync(HrSvc.DecideAttendanceClosingAsync(_closingMonth, "rejected", _closingReason)))">반려</MudButton>
+                    }
+                </MudItem>
+            }
+        </MudGrid>
     </MudPaper>
 }
 
@@ -108,19 +165,37 @@
                     var row = context;
                     <span @onmouseenter="@(() => PreloadHistoryAsync(row))">
                         <MudTooltip Text="@SourceTooltip(row)">
+                            @if (_canViewHistory || _canEditCheckOut)
+                            {
                             <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined"
                                      Color="@(row.CheckOutSource == CooltimeScreenRules.SourceEdited ? Color.Info : Color.Warning)"
                                      OnClick="@(() => OpenCheckOutDialogAsync(row))">@sourceLabel</MudChip>
+                            }
+                            else
+                            {
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined"
+                                     Color="@(row.CheckOutSource == CooltimeScreenRules.SourceEdited ? Color.Info : Color.Warning)">@sourceLabel</MudChip>
+                            }
                         </MudTooltip>
                     </span>
                 }
             </MudTd>
-            <MudTd Style="text-align:right">@(context.WorkHours?.ToString("N1") ?? "-")h</MudTd>
+            <MudTd Style="text-align:right">@(context.WorkHours is { } worked ? worked.ToString("N1") + "h" : "-")</MudTd>
             <MudTd>
-                <MudChip T="string" Size="Size.Small" Variant="Variant.Text"
-                    Color="@(context.Status == "normal" ? Color.Success : Color.Warning)">
-                    @(context.Status == "normal" ? "정상" : context.Status)
-                </MudChip>
+                @* 20261230 결함 70 — 표시는 사람이 바꾼다. 권한이 있는 분에게만 누를 수 있게 그린다. *@
+                @if (_canEditCheckOut)
+                {
+                    var marked = context;
+                    <MudTooltip Text="누르면 지각 · 결근 · 정상으로 바꿀 수 있습니다.">
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="@StatusColor(marked.Status)"
+                                 OnClick="@(() => OpenMarkDialogAsync(marked))">@AttendanceStatusText.Label(marked.Status)</MudChip>
+                    </MudTooltip>
+                }
+                else
+                {
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Text"
+                             Color="@StatusColor(context.Status)">@AttendanceStatusText.Label(context.Status)</MudChip>
+                }
             </MudTd>
             <MudTd>@context.Memo</MudTd>
         </RowTemplate>
@@ -170,7 +245,11 @@
             }
 
             <MudText Typo="Typo.subtitle2" Class="mt-4">고친 기록</MudText>
-            @if (_historyLoading)
+            @if (!_canViewHistory)
+            {
+                <MudText Typo="Typo.body2" Style="color:var(--hitpan-text-faint)">고친 기록은 「인사」 조회 권한이 있어야 볼 수 있습니다. 대표님께 요청해 주세요.</MudText>
+            }
+            else if (_historyLoading)
             {
                 <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mt-1" />
             }
@@ -200,8 +279,159 @@
     </DialogActions>
 </MudDialog>
 
+@* 20261230 결함 70 — 지각 · 결근 표시. 출퇴근을 안 찍은 날을 저절로 결근으로 만들지 않는다. *@
+<MudDialog @bind-Visible="_markOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6">지각 · 결근 표시</MudText></TitleContent>
+    <DialogContent>
+        @if (_markTarget is not null)
+        {
+            <MudText>@_markTarget.EmployeeName · @_markTarget.WorkDate.ToString("yyyy-MM-dd") · 지금 「@AttendanceStatusText.Label(_markTarget.Status)」</MudText>
+        }
+        else
+        {
+            <MudGrid Spacing="2">
+                <MudItem xs="6">
+                    <MudSelect T="string" @bind-Value="_markEmployeeId" Label="직원" Variant="Variant.Outlined" Margin="Margin.Dense" Placeholder="직원을 고르세요">
+                        @foreach (var e in _employees)
+                        {
+                            <MudSelectItem Value="@e.EmployeeId">@e.EmpName@(string.IsNullOrWhiteSpace(e.DeptName) ? "" : $" · {e.DeptName}")</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="6">
+                    <MudDatePicker Label="날짜" @bind-Date="_markDate" MaxDate="@DateTime.Today" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                </MudItem>
+            </MudGrid>
+        }
+        <MudRadioGroup T="string" @bind-Value="_markStatus" Class="mt-2">
+            @foreach (var (status, label) in AttendanceStatusText.Choices)
+            {
+                <MudRadio Value="@status" Color="Color.Primary">@label</MudRadio>
+            }
+        </MudRadioGroup>
+        <MudTextField @bind-Value="_markReason" Label="사유 (꼭 적어 주세요)" Variant="Variant.Outlined" Margin="Margin.Dense"
+                      MaxLength="500" Placeholder="예: 연락 없이 나오지 않음" />
+        <MudText Typo="Typo.caption" Style="color:var(--hitpan-text-faint)">
+            결근으로 표시한 날에 직원이 출근을 누르면 출근 시각이 채워집니다. 표시는 그대로 남으니 필요하면 바꿔 주세요. 급여는 바뀌지 않습니다.
+        </MudText>
+
+        @if (_markTarget is not null && _canViewHistory)
+        {
+            <MudText Typo="Typo.subtitle2" Class="mt-4">고친 기록</MudText>
+            @if (_historyLoading)
+            {
+                <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mt-1" />
+            }
+            else if (_historyFailed)
+            {
+                <MudText Typo="Typo.body2" Style="color:var(--mud-palette-error)">고친 기록을 불러오지 못했습니다.</MudText>
+            }
+            else if (_history.Count == 0)
+            {
+                <MudText Typo="Typo.body2" Style="color:var(--hitpan-text-faint)">아직 고친 기록이 없습니다.</MudText>
+            }
+            else
+            {
+                @foreach (var h in _history)
+                {
+                    <MudText Typo="Typo.body2">@FormatHistoryLine(h)</MudText>
+                }
+            }
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _markOpen = false)">닫기</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@_editBusy" OnClick="SaveMarkAsync">저장</MudButton>
+    </DialogActions>
+</MudDialog>
+
 @code {
     private List<AttendanceModel> _items = new();
+
+    // ── 20261230 결함 70 — 지각 · 결근 표시 ──
+    private bool _markOpen;
+    private AttendanceModel? _markTarget;   // 표에서 누른 줄. null 이면 직원과 날짜를 고른다(출퇴근 기록이 없는 날)
+    private string _markEmployeeId = string.Empty;
+    private DateTime? _markDate = DateTime.Today;
+    private string _markStatus = "late";
+    private string? _markReason;
+
+    // ── 20261230 결함 69 — 근태 월마감 ──
+    private readonly IReadOnlyList<(string Month, string Label)> _closingMonths = AttendanceClosingModel.Months(DateTime.Today);
+    private string _closingMonth = string.Empty;
+    private AttendanceClosingModel? _closing;
+    private string? _closingReason;
+    private bool _closingBusy;
+
+    private async Task LoadClosingAsync(string month)
+    {
+        _closingMonth = month;
+        _closing = await HrSvc.GetAttendanceClosingAsync(month);
+    }
+
+    private async Task RunClosingAsync(Task<(bool Ok, string Message)> work)
+    {
+        _closingBusy = true;
+        try
+        {
+            var (ok, msg) = await work;
+            Snackbar.Add(msg, ok ? Severity.Success : Severity.Error);
+            if (ok) _closingReason = null;
+            await LoadClosingAsync(_closingMonth);
+        }
+        finally
+        {
+            _closingBusy = false;
+        }
+    }
+
+    private static Color StatusColor(string status) => status switch
+    {
+        "normal" => Color.Success,
+        "absent" => Color.Error,
+        _ => Color.Warning
+    };
+
+    private async Task OpenMarkDialogAsync(AttendanceModel? row)
+    {
+        _markTarget = row;
+        _markEmployeeId = row?.EmployeeId ?? _proxyEmployeeId;
+        _markDate = row?.WorkDate ?? DateTime.Today;
+        _markStatus = row is null ? "absent" : row.Status == "late" ? "normal" : "late";
+        _markReason = null;
+        _history = new();
+        _markOpen = true;
+        if (row is not null && _canViewHistory) await LoadHistoryAsync(row);
+    }
+
+    private async Task SaveMarkAsync()
+    {
+        if (string.IsNullOrEmpty(_markEmployeeId) || _markDate is null)
+        {
+            Snackbar.Add("직원과 날짜를 골라 주세요.", Severity.Warning);
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_markReason))
+        {
+            Snackbar.Add("사유를 적어 주세요.", Severity.Warning);
+            return;
+        }
+
+        _editBusy = true;
+        try
+        {
+            var (ok, msg) = await HrSvc.MarkAttendanceAsync(_markEmployeeId, _markDate.Value, _markStatus, _markReason.Trim());
+            Snackbar.Add(msg, ok ? Severity.Success : Severity.Error);
+            if (!ok) return;
+            _markOpen = false;
+            await LoadAsync();
+            if (_closingMonth.Length > 0) await LoadClosingAsync(_closingMonth);   // 지각 · 결근 건수가 바뀐다
+        }
+        finally
+        {
+            _editBusy = false;
+        }
+    }
     private DateTime? _from = DateTime.Today.AddDays(-7);
     private DateTime? _to = DateTime.Today;
 
@@ -222,6 +452,7 @@
         }
         await LoadProxyStateAsync();
         await LoadAsync();
+        if (_canEditCheckOut) await LoadClosingAsync(_closingMonths[0].Month);
     }
 
     private async Task LoadAsync() { _items = await HrSvc.GetAttendanceAsync(_from, _to); }
@@ -236,7 +467,9 @@
     private bool _onlyNoAccount = true;
     private string _proxyEmployeeId = string.Empty;
     private string? _proxyMemo;
-    private List<EmployeeListItemModel> _employees = new();
+    private List<AttendanceProxyCandidateModel> _employees = new();
+    private MenuActionsModel _proxyActions = new();
+    private string? _proxyNotice;
 
     /// <summary>
     /// 대상 후보. 기본은 <b>계정 없는 직원만</b> — 이 기능이 있는 이유가 그 사람들이다.
@@ -245,7 +478,7 @@
     /// 실측(그룹웨어 흐름설계서): <b>사원 12명 중 계정 보유 1명.</b>
     /// 스위치를 끄면 전원이 보인다 — 계정이 있어도 깜빡한 사람을 대신 넣어야 할 때가 있다.
     /// </remarks>
-    private IEnumerable<EmployeeListItemModel> ProxyCandidates
+    private IEnumerable<AttendanceProxyCandidateModel> ProxyCandidates
         => _onlyNoAccount ? _employees.Where(e => !e.HasUserAccount) : _employees;
 
     /// <summary>
@@ -261,13 +494,12 @@
         try
         {
             var auth = await AuthStateProvider.GetAuthenticationStateAsync();
-            var userId = auth.User.FindFirst("user_id")?.Value;
-            if (string.IsNullOrEmpty(userId)) return;
-
-            var perm = await PermSvc.GetAsync(userId);
-            _canProxy = perm?.Permissions?.Any(p =>
-                string.Equals(p.MenuCode, "HR_PROXY", StringComparison.Ordinal)
-                && (p.CanCreate || p.CanUpdate)) == true;
+            // 결함 4 — 고친 기록은 「인사」 조회가 있어야 서버가 준다. 못 읽으면 안 부른다.
+            _canViewHistory = HitPan.Web.Helpers.AccountTypeHelper.IsTenantAdmin(auth.User)
+                || UsersLevelModel.CanViewOrUnknown(await new AccountLinkApi(Http, LinkLog).GetMyLevelAsync(), "HR") == true;
+            // 결함 13 — 한 사람 권한 읽기는 대표만 부를 수 있어, 누구나 부르는 my-level 의 동작 표로 판정한다(대표는 늘 참).
+            _proxyActions = await new AccountLinkApi(Http, LinkLog).GetMenuActionsAsync(AuthStateProvider, "HR_PROXY");
+            _canProxy = _proxyActions.Create || _proxyActions.Update;
             // 🆕 20260928작4 쿨타임 C-5 ㉮ — 퇴근 고치기 = HR_PROXY 「수정」 만(서버 [RequirePermission("HR_PROXY","update")] 와 같다).
             // ⬛ [낡은 줄 · 11/28 CT3 이전] _canEditCheckOut = perm?.Permissions?.Any(p =>
             //     string.Equals(p.MenuCode, "HR_PROXY", StringComparison.Ordinal) && p.CanUpdate) == true;
@@ -275,16 +507,25 @@
             //   (PermissionService Layer 0 · 락아웃 방지). 그런데 위 권한 읽기(/api/permissions/{user_id})에는 그 우회가 없어
             //   대표 화면엔 고치기 칸 대신 「관리자에게 권한을 요청해 주세요」 가 떴다(CI 런 46074001780 CT3 실측).
             //   대표 = 서버와 같게 고칠 수 있음. 자식 계정은 그대로 HR_PROXY 「수정」 만. 진짜 문지기는 여전히 서버다.
-            _canEditCheckOut = HitPan.Web.Helpers.AccountTypeHelper.IsTenantAdmin(auth.User)
-                || perm?.Permissions?.Any(p =>
-                    string.Equals(p.MenuCode, "HR_PROXY", StringComparison.Ordinal) && p.CanUpdate) == true;
+            _canEditCheckOut = HitPan.Web.Helpers.AccountTypeHelper.IsTenantAdmin(auth.User) || _proxyActions.Update;
 
-            if (_canProxy) _employees = await EmpSvc.GetListAsync();
+            if (!_canProxy) return;
+            if (!_proxyActions.Create)
+            {
+                // 직원 명단은 「등록」 권한으로 받는다 — 「수정」만 켠 분은 퇴근 고치기만 한다.
+                _proxyNotice = "직원을 골라 대신 넣으려면 [근태 대리입력] 등록 권한도 필요합니다. 자동으로 적힌 퇴근은 아래 표에서 고칠 수 있습니다.";
+                return;
+            }
+            var candidates = await HrSvc.GetProxyCandidatesAsync();
+            if (candidates is null) _proxyNotice = "직원 명단을 불러오지 못했습니다. 잠시 뒤 화면을 다시 열어 주세요.";
+            _employees = candidates ?? new();
         }
         catch (Exception ex)
         {
             _canProxy = false;
             _canEditCheckOut = false;
+            _canViewHistory = false;
+            _proxyActions = new();
             Console.Error.WriteLine($"[HrAttendancePage] 대리입력 권한 확인 실패: {ex.Message}");
         }
     }
@@ -321,6 +562,7 @@
     //
     // ⚠️ 화면 판정(_canEditCheckOut · IsEditableSource)은 ★표시용★ — 서버가 권한과 대상(WHERE)을 다시 본다.
     private bool _canEditCheckOut;
+    private bool _canViewHistory;
     private bool _editOpen;
     private bool _editBusy;
     private bool _historyLoading;
@@ -340,10 +582,8 @@
     private static string FormatHistoryLine(AttendanceEditHistoryModel h)
     {
         var who = string.IsNullOrWhiteSpace(h.ChangedByName) ? "-" : h.ChangedByName;
-        var before = h.BeforeCheckOut?.ToString("HH:mm") ?? "빈칸";
-        var after = h.AfterCheckOut?.ToString("HH:mm") ?? "-";
         var reason = string.IsNullOrWhiteSpace(h.Reason) ? "" : $" · {h.Reason}";
-        return $"{who} · {h.ChangedAt:M/d HH:mm} · {before} → {after}{reason}";
+        return $"{who} · {h.ChangedAt:M/d HH:mm} · {AttendanceStatusText.Change(h)}{reason}";
     }
 
     private string SourceTooltip(AttendanceModel a) => a.CheckOutSource switch
@@ -352,7 +592,7 @@
         // 🆕 11/27 고침 차례(§273 V3) — 「고침」 행도 다시 고칠 수 있다(작은 창에 고치기 칸 · 매번 기록이 쌓임).
         CooltimeScreenRules.SourceEdited => _historyTip.TryGetValue(a.AttendanceId, out var tip)
             ? tip
-            : "인사담당이 고친 퇴근입니다. 누르면 고친 기록을 볼 수 있습니다."
+            : "인사담당이 고친 퇴근입니다." + (_canViewHistory ? " 누르면 고친 기록을 볼 수 있습니다." : "")
               + (_canEditCheckOut ? " 잘못 고쳤으면 다시 고칠 수 있습니다." : ""),
         CooltimeScreenRules.SourceCooltime => "자동 로그아웃되어 정시 퇴근 시각으로 적혔습니다."
             + (_canEditCheckOut ? " 누르면 고칠 수 있습니다." : ""),
@@ -369,7 +609,7 @@
         _editTime = a.CheckOut is { } co ? new TimeSpan(co.Hour, co.Minute, 0) : null;
         _history = new();
         _editOpen = true;
-        await LoadHistoryAsync(a);
+        if (_canViewHistory) await LoadHistoryAsync(a);
     }
 
     private void CloseCheckOutDialog() => _editOpen = false;
@@ -383,18 +623,21 @@
         _history = items;
         _historyFailed = !ok;
         _historyLoading = false;
-        if (ok && items.Count > 0) _historyTip[a.AttendanceId] = FormatHistoryLine(items[0]);
+        SetHistoryTip(a, items);
     }
 
     private async Task PreloadHistoryAsync(AttendanceModel a)
     {
-        if (a.CheckOutSource != CooltimeScreenRules.SourceEdited || _historyTip.ContainsKey(a.AttendanceId)) return;
+        if (!_canViewHistory || a.CheckOutSource != CooltimeScreenRules.SourceEdited || _historyTip.ContainsKey(a.AttendanceId)) return;
         var (ok, items) = await HrSvc.GetCheckOutHistoryAsync(a.AttendanceId);
-        if (ok && items.Count > 0)
-        {
-            _historyTip[a.AttendanceId] = FormatHistoryLine(items[0]);
-            StateHasChanged();
-        }
+        SetHistoryTip(a, items);
+        StateHasChanged();
+    }
+
+    // 「고침」 표시의 말풍선은 마지막으로 퇴근을 고친 줄이다(지각 · 결근 표시를 바꾼 줄은 뺀다).
+    private void SetHistoryTip(AttendanceModel a, List<AttendanceEditHistoryModel> items)
+    {
+        if (items.FirstOrDefault(h => h.AfterStatus is null) is { } last) _historyTip[a.AttendanceId] = FormatHistoryLine(last);
     }
 
     private async Task SaveCheckOutAsync()
@@ -464,15 +707,15 @@
 
     private async Task CheckInAsync()
     {
-        var ok = await HrSvc.CheckInAsync();
+        var (ok, msg) = await HrSvc.CheckInWithReasonAsync();
         if (ok) { Snackbar.Add("출근 완료", Severity.Success); await LoadAsync(); StateHasChanged(); }
-        else Snackbar.Add("출근 실패 — 이미 출근했거나 권한이 없습니다.", Severity.Error);
+        else Snackbar.Add(msg, Severity.Error);   // 서버가 준 까닭 그대로(결함 4)
     }
 
     private async Task CheckOutAsync()
     {
-        var ok = await HrSvc.CheckOutAsync();
+        var (ok, msg) = await HrSvc.CheckOutWithReasonAsync();
         if (ok) { Snackbar.Add("퇴근 완료", Severity.Success); await LoadAsync(); StateHasChanged(); }
-        else Snackbar.Add("퇴근 실패 — 출근 기록이 없습니다.", Severity.Error);
+        else Snackbar.Add(msg, Severity.Error);
     }
 }

@@ -1,3 +1,6 @@
+using System.Text.RegularExpressions;
+using HitPan.Contracts;
+
 namespace HitPan.Web.Models;
 
 public enum DeliveryGridDensity
@@ -30,8 +33,23 @@ public sealed class DeliveryLineModel
     }
 
     public decimal UnitPrice { get; set; }
-    public decimal Amount => decimal.Round(Quantity * UnitPrice, 2, MidpointRounding.AwayFromZero);
-    public decimal VatAmount => decimal.Round(Amount * 0.1m, 2, MidpointRounding.AwayFromZero);
+    private SavedLineAmount? _saved;
+
+    /// <summary>서버에 저장된 공급가와 세금을 담는다. 품목 · 수량 · 단가를 고치면 다시 셈한다.</summary>
+    public DeliveryLineModel WithSaved(decimal supply, decimal vat)
+    {
+        _saved = new SavedLineAmount(ItemId, Quantity, UnitPrice, 0m, supply, vat);
+        return this;
+    }
+
+    private SavedLineAmount? SavedNow => _saved is { } s && s.Fits(ItemId, Quantity, UnitPrice) ? s : null;
+
+    public decimal Amount => SavedNow?.Supply ?? LineTax.SupplyOf(Quantity, UnitPrice);
+    /// <summary>품목의 세금 구분. 비어 있으면 과세로 셈한다(20261229 결함 49). 채우는 곳은 품목 고르기와 <c>LineTaxType</c>.</summary>
+    public string? TaxType { get; set; }
+
+    public decimal VatAmount => SavedNow?.VatFor(TaxType, HitPan.Web.Services.VatRounding.Current)
+                                ?? LineTax.VatOf(Amount, TaxType, HitPan.Web.Services.VatRounding.Current);
     public decimal Total => Amount + VatAmount;
     public string Note { get; set; } = string.Empty;
 
@@ -64,6 +82,56 @@ public sealed class DeliveryLineModel
         // Computed fields are derived from quantity and unit price.
     }
 
+    /// <summary>품목을 고른다. 다른 품목으로 바뀌면 옛 줄 번호와 창고를 비운다(20261229 결함 33).</summary>
+    /// <remarks>줄 번호가 남으면 새 품목이 옛 품목의 수주 줄에 붙고, 창고가 남으면 새 품목이 옛 품목의 창고에서 나간다.</remarks>
+    public void ChangeItem(string itemId)
+    {
+        if (!string.IsNullOrEmpty(ItemId) && !string.Equals(ItemId, itemId, StringComparison.OrdinalIgnoreCase))
+        {
+            DeliveryItemId = null;
+            Warehouse = string.Empty;
+            TaxType = null;
+        }
+
+        ItemId = itemId;
+    }
+
+    /// <summary>서버가 준 거래명세서 줄을 화면 줄로 옮긴다. 줄 번호와 창고도 담는다(20261229 결함 33).</summary>
+    /// <param name="status">전표 상태. 확정된 전표는 저장된 세금대로 보인다(결함 49).</param>
+    public static DeliveryLineModel FromDetail(DeliveryItemDto x, int no, string? status = null) => new DeliveryLineModel
+    {
+        ItemId = x.ItemId,
+        DeliveryItemId = x.DeliveryItemId,
+        No = no,
+        IsPlaceholder = false,
+        ItemName = x.ItemName,
+        Spec = x.Spec ?? "",
+        Unit = string.IsNullOrEmpty(x.Unit) ? "EA" : x.Unit!,
+        Quantity = x.Qty,
+        UnitPrice = x.UnitPrice,
+        TaxType = HitPan.Web.Services.LineTaxType.OfVoucher(status, x.VatAmount),
+        Note = x.Memo ?? "",
+        Warehouse = x.WarehouseId ?? "",
+        LineAssignee = ""
+    }.WithSaved(x.Amount, x.VatAmount);
+
+    /// <summary>「고쳐 저장」에 실을 줄. 줄 번호와 창고를 되돌려 보내야 수주 이음과 창고가 지켜진다(20261229 결함 33).</summary>
+    public DeliveryItemDto ToUpdateItem() => new()
+    {
+        DeliveryItemId = DeliveryItemId,
+        ItemId = ItemId,
+        ItemName = ItemName,
+        Spec = Spec,
+        Unit = Unit,
+        Qty = Qty,
+        UnitPrice = UnitPrice,
+        Amount = Amount,
+        VatAmount = VatAmount,
+        WarehouseId = string.IsNullOrWhiteSpace(Warehouse) ? null : Warehouse,
+        Memo = Note,
+        RowNo = RowNo
+    };
+
     public DeliveryLineModel CloneForRow()
     {
         return new DeliveryLineModel
@@ -73,6 +141,7 @@ public sealed class DeliveryLineModel
             Unit = Unit,
             Quantity = Quantity,
             UnitPrice = UnitPrice,
+            TaxType = TaxType,
             Note = Note,
             Warehouse = Warehouse,
             LineAssignee = LineAssignee,
@@ -111,6 +180,56 @@ public sealed class DeliveryDraftModel
 
     /// <summary>이전 단계 연결 문서 (예: 발주)</summary>
     public string? LinkedPurchaseOrderDocumentNo { get; set; }
+
+    /// <summary>앞 전표에서 넘어온 전표라 업체 칸을 잠근다(DC-786). 잠글지는 서버만 정한다.</summary>
+    public bool PartnerLocked { get; set; }
+
+    /// <summary>앞 전표의 번호 · 업체.</summary>
+    public string? SourceDocNo { get; set; }
+    public string? SourcePartnerId { get; set; }
+
+    /// <summary>
+    /// 잠근 초안의 업체가 앞 전표와 다르면 앞 전표의 업체로 맞춘다(DC-786). 맞췄으면 참 — 화면은 단가를 확인하고 저장하라고 알린다.
+    /// 전에 업체만 바꿔 저장한 초안이 여기에 걸린다. 그대로 두면 서버가 저장도 확정도 거절한다.
+    /// </summary>
+    public bool AlignPartnerToSource(string? sourcePartnerName)
+    {
+        if (!PartnerLocked || Status != "draft" || string.IsNullOrWhiteSpace(SourcePartnerId) || SourcePartnerId == PartnerId) return false;
+        PartnerId = SourcePartnerId;
+        SalesCompany = sourcePartnerName ?? string.Empty;
+        return true;
+    }
+
+    /// <summary>새 전표의 저장 번호(DC-786). 저장이 안 되면 같은 번호로 다시 보내 두 장이 되지 않게 한다. 새 전표와 복사본은 새 번호다. 매입 · 수주 · 발주가 쓴다(명세서는 Id 를 보낸다).</summary>
+    public string SaveKey { get; private set; } = Guid.NewGuid().ToString();
+
+    /// <summary>전환과 자동 발주가 메모 맨 앞에 적는 글(QuotationService · SalesService · PurchaseService · BomService). 그 꼴을 바꾸면 여기도 바꾼다.</summary>
+    private static readonly Regex AutoMemoHead = new(
+        @"^\s*(?:견적서 전환: (?:견-\d{8}-\d+|[^\s,;·]*\d[^\s,;·]*)|[수발]주 \S*\d\S* 에서 전환|자동발주서 — (?:BOM 자재부족|안전재고 미달\(판매확정\)|재고 부족|바로 매입))"
+        + @"(?: · 지워진 창고 「.*?」 대신 「.*?」로 넣음)*\s*(?:·\s*)?",
+        RegexOptions.CultureInvariant);
+
+    /// <summary>복사본을 새 전표로 만든다(DC-786). 번호 · 앞 전표 이음 · 줄 번호 · 잠금 · 메모 맨 앞의 자동 글을 비우고 저장 번호를 새로 지으며 내용은 남긴다. 네 화면의 [복사]가 함께 쓴다.</summary>
+    public void ResetForCopy()
+    {
+        Id = Guid.NewGuid().ToString();
+        SaveKey = Guid.NewGuid().ToString();
+        DocumentNumber = null;
+        LinkedQuoteDocumentNo = null;
+        LinkedSalesOrderDocumentNo = null;
+        LinkedPurchaseOrderDocumentNo = null;
+        PartnerLocked = false;
+        SourceDocNo = null;
+        SourcePartnerId = null;
+        Status = "draft";
+        foreach (var line in Lines) line.DeliveryItemId = null;
+
+        if (Memo is not null && AutoMemoHead.Match(Memo) is { Success: true } head)
+        {
+            var written = Memo[head.Length..];
+            Memo = written.Length == 0 ? null : written;
+        }
+    }
 }
 
 public sealed class DeliverySummaryModel
@@ -201,6 +320,14 @@ public sealed class DeliveryDetailDto : DeliveryListDto
 
     /// <summary>연결된 수주서 번호 (20260825작5). 화면이 지어내던 가짜 번호를 대체한다.</summary>
     public string? LinkedOrderNo { get; set; }
+
+    /// <summary>앞 전표에서 넘어온 전표라 업체를 못 바꾼다(DC-786). 서버가 정하고 화면은 그대로 쓴다.</summary>
+    public bool PartnerLocked { get; set; }
+
+    /// <summary>앞 전표의 번호 · 업체.</summary>
+    public string? SourceDocNo { get; set; }
+    public string? SourcePartnerId { get; set; }
+    public string? SourcePartnerName { get; set; }
 
     public List<DeliveryItemDto> Items { get; set; } = new();
     public decimal PrevReceivable { get; set; }
@@ -417,6 +544,14 @@ public sealed class BulkConfirmApiResponse
 {
     public List<string> Success { get; set; } = new();
     public List<BulkConfirmFailedItem> Failed { get; set; } = new();
+    /// <summary>확정은 됐지만 창고에서 모자라게 된 품목의 알림 글(20261229 결함 42).</summary>
+    public List<string> Warnings { get; set; } = new();
+}
+
+/// <summary>거래명세서 한 장을 확정한 응답.</summary>
+public sealed class ConfirmDeliveryResponse
+{
+    public List<string>? Warnings { get; set; }
 }
 
 public sealed class BulkConfirmFailedItem
@@ -511,6 +646,15 @@ public sealed class PurchaseReceiptDetailModel
     public decimal VatAmount { get; set; }
     public string Status { get; set; } = string.Empty;
     public string? Memo { get; set; }
+
+    /// <summary>앞 전표에서 넘어온 전표라 업체를 못 바꾼다(DC-786). 서버가 정하고 화면은 그대로 쓴다.</summary>
+    public bool PartnerLocked { get; set; }
+
+    /// <summary>앞 전표의 번호 · 업체.</summary>
+    public string? SourceDocNo { get; set; }
+    public string? SourcePartnerId { get; set; }
+    public string? SourcePartnerName { get; set; }
+
     public List<PurchaseReceiptDetailItem> Items { get; set; } = new();
 }
 
@@ -552,6 +696,8 @@ public sealed class AutoOrderCandidateModel
     public decimal UnitPrice { get; set; }
     /// <summary>"out_of_stock" | "below_safety"</summary>
     public string Reason { get; set; } = string.Empty;
+    /// <summary>이번 생산에 쓸 수량(BOM 만). 받은 그대로 돌려보낸다 — 없으면 서버가 안전재고와 견준다.</summary>
+    public decimal? NeedQty { get; set; }
 }
 
 public sealed class AutoOrderResultModel
@@ -609,6 +755,15 @@ public sealed class SalesOrderDetailModel
     public decimal VatAmount { get; set; }
     public string Status { get; set; } = string.Empty;
     public string? Memo { get; set; }
+
+    /// <summary>앞 전표에서 넘어온 전표라 업체를 못 바꾼다(DC-786). 서버가 정하고 화면은 그대로 쓴다.</summary>
+    public bool PartnerLocked { get; set; }
+
+    /// <summary>앞 전표의 번호 · 업체.</summary>
+    public string? SourceDocNo { get; set; }
+    public string? SourcePartnerId { get; set; }
+    public string? SourcePartnerName { get; set; }
+
     public List<SalesOrderDetailItem> Items { get; set; } = new();
 }
 
@@ -638,6 +793,9 @@ public sealed class PurchaseReturnDetailModel
     public decimal VatAmount { get; set; }
     public string Status { get; set; } = string.Empty;
     public string? Memo { get; set; }
+    // 20261229 결함 39 · 29 — 안 받으면 고쳐 저장할 때 적어 둔 사유가 지워진다.
+    public string? ReturnReason { get; set; }
+    public string? ReturnReasonMemo { get; set; }
     public List<PurchaseReturnDetailItem> Items { get; set; } = new();
 }
 
@@ -676,6 +834,10 @@ public sealed class SalesReturnDetailModel
     public string? Memo { get; set; }
     public string? ReturnReason { get; set; }
     public string? ReturnReasonMemo { get; set; }
+    /// <summary>이 반품에 살아 있는 마이너스 계산서 번호(20261229 결함 34). 없으면 null.</summary>
+    public string? CreditNoteNo { get; set; }
+    /// <summary>원 거래명세서에 살아 있는 계산서 번호. 없으면 null.</summary>
+    public string? SourceInvoiceNo { get; set; }
     public List<SalesReturnDetailItem> Items { get; set; } = new();
 }
 

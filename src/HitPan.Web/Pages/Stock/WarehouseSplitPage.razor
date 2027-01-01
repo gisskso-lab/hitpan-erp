@@ -4,6 +4,15 @@
 @using System.Net.Http.Json
 @inject HttpClient Http
 @inject ISnackbar Snackbar
+@inject AuthenticationStateProvider AuthState
+@inject ILogger<AccountLinkApi> LinkLog
+
+@if (!_canView)
+{
+    @* 20261230 결함 97 — 볼 권한이 없으면 부르지 않고 켤 칸을 알리는 안내 한 장만 보인다. *@
+    <HitPan.Web.Components.Common.NoPermissionView Text="@(HitPan.Web.Helpers.MenuDenied.View("STOCK"))" />
+    return;
+}
 
 <PageTitle>창고분리 (자사/위탁)</PageTitle>
 <MudText Typo="Typo.h6" Class="mb-3">창고분리 (자사/위탁)</MudText>
@@ -13,25 +22,25 @@
     <MudItem xs="12" sm="3">
         <MudPaper Class="pa-3 text-center" Elevation="0" Style="border:0.5px solid var(--mud-palette-lines-default);border-radius:12px">
             <MudText Typo="Typo.caption" Style="color:#6B7280">자사창고 수</MudText>
-            <MudText Typo="Typo.h5" Style="color:#0F6E56;font-weight:700">@_kpi.OwnCount.ToString("N0")</MudText>
+            <MudText Typo="Typo.h5" Style="color:#0F6E56;font-weight:700">@(_denied || _failed ? "-" : _kpi.OwnCount.ToString("N0"))</MudText>
         </MudPaper>
     </MudItem>
     <MudItem xs="12" sm="3">
         <MudPaper Class="pa-3 text-center" Elevation="0" Style="border:0.5px solid var(--mud-palette-lines-default);border-radius:12px">
             <MudText Typo="Typo.caption" Style="color:#6B7280">위탁창고 수</MudText>
-            <MudText Typo="Typo.h5" Style="color:#2563EB;font-weight:700">@_kpi.ConsignCount.ToString("N0")</MudText>
+            <MudText Typo="Typo.h5" Style="color:#2563EB;font-weight:700">@(_denied || _failed ? "-" : _kpi.ConsignCount.ToString("N0"))</MudText>
         </MudPaper>
     </MudItem>
     <MudItem xs="12" sm="3">
         <MudPaper Class="pa-3 text-center" Elevation="0" Style="border:0.5px solid var(--mud-palette-lines-default);border-radius:12px">
             <MudText Typo="Typo.caption" Style="color:#6B7280">총 품목수</MudText>
-            <MudText Typo="Typo.h5" Style="font-weight:700">@_kpi.TotalItems.ToString("N0")</MudText>
+            <MudText Typo="Typo.h5" Style="font-weight:700">@(_denied || _failed ? "-" : _kpi.TotalItems.ToString("N0"))</MudText>
         </MudPaper>
     </MudItem>
     <MudItem xs="12" sm="3">
         <MudPaper Class="pa-3 text-center" Elevation="0" Style="border:0.5px solid var(--mud-palette-lines-default);border-radius:12px">
-            <MudText Typo="Typo.caption" Style="color:#6B7280">총 재고금액</MudText>
-            <MudText Typo="Typo.h5" Style="font-weight:700">@_kpi.TotalAmount.ToString("N0")</MudText>
+            <MudText Typo="Typo.caption" Style="color:#6B7280">총 재고금액(판매단가)</MudText>
+            <MudText Typo="Typo.h5" Style="font-weight:700">@(_denied || _failed ? "-" : _kpi.TotalAmount.ToString("N0"))</MudText>
         </MudPaper>
     </MudItem>
 </MudGrid>
@@ -52,7 +61,7 @@
             <MudTh>위치</MudTh>
             <MudTh Style="text-align:right">품목수</MudTh>
             <MudTh Style="text-align:right">재고수량</MudTh>
-            <MudTh Style="text-align:right">재고금액</MudTh>
+            <MudTh Style="text-align:right">재고금액(판매단가)</MudTh>
         </HeaderContent>
         <RowTemplate>
             <MudTd>@context.WhCode</MudTd>
@@ -67,7 +76,20 @@
             <MudTd Style="text-align:right">@context.TotalQty.ToString("N1")</MudTd>
             <MudTd Style="text-align:right;font-weight:500">@context.TotalValue.ToString("N0")</MudTd>
         </RowTemplate>
-        <NoRecordsContent><MudText Class="pa-4" Style="color:#9CA3AF">등록된 창고가 없습니다.</MudText></NoRecordsContent>
+        <NoRecordsContent>
+            @if (_denied)
+            {
+                <NoPermissionView Text="@(HitPan.Web.Helpers.MenuDenied.View("STOCK"))" InDialog="true" />
+            }
+            else if (_failed)
+            {
+                <LoadFailedState Title="자료를 불러오지 못했습니다" Subtitle="없다는 뜻이 아닙니다. 잠시 뒤 다시 시도해 주세요." OnRetry="LoadDataAsync" />
+            }
+            else
+            {
+                <MudText Class="pa-4" Style="color:#9CA3AF">등록된 창고가 없습니다.</MudText>
+            }
+        </NoRecordsContent>
     </MudTable>
 </MudPaper>
 
@@ -75,8 +97,17 @@
     private bool _isLoading;
     private List<WarehouseSplitRow> _rows = new();
     private KpiData _kpi = new();
+    private bool _denied;   // 볼 권한이 없어 못 받았나
+    private bool _failed;   // 고장이나 끊김으로 못 받았나
 
-    protected override async Task OnInitializedAsync() => await LoadDataAsync();
+    private bool _canView = true; // 결함 97 — 조회가 없으면 자료를 부르지 않는다
+
+    protected override async Task OnInitializedAsync()
+    {
+        _canView = await new AccountLinkApi(Http, LinkLog).CanViewMenuAsync(AuthState, "STOCK");
+        if (!_canView) return;
+        await LoadDataAsync();
+    }
 
     /// <summary>창고 분리 현황을 조회한다.</summary>
     private async Task LoadDataAsync()
@@ -100,15 +131,19 @@
             //     ⇒ 유형이 비었으면 자사로 센다(창고관리 기본 생성이 자사다).
             _kpi = new KpiData
             {
-                OwnCount = _rows.Count(r => IsOwnWarehouse(r.WhType)),
-                ConsignCount = _rows.Count(r => string.Equals(r.WhType, "consign", StringComparison.OrdinalIgnoreCase)),
+                OwnCount = _rows.Count(r => !r.IsDeleted && IsOwnWarehouse(r.WhType)),
+                // 결함 90: 저장되는 값은 3PL · 한글이라 영문만 견주면 늘 0 이었다. 지운 창고는 창고 수에 안 넣는다.
+                ConsignCount = _rows.Count(r => !r.IsDeleted && NormalizeType(r.WhType) == "consign"),
                 TotalItems = _rows.Sum(r => r.ItemCount),
                 TotalAmount = _rows.Sum(r => r.TotalValue)
             };
+            (_denied, _failed) = (false, false);
         }
         catch (Exception _hp15Ex)
         {
-            Console.Error.WriteLine($"[HP15] " + _hp15Ex.GetType().Name + ": " + _hp15Ex.Message);
+            _denied = _hp15Ex is HttpRequestException { StatusCode: System.Net.HttpStatusCode.Forbidden };
+            _failed = !_denied;
+            if (_failed) Console.Error.WriteLine($"[HP15] " + _hp15Ex.GetType().Name + ": " + _hp15Ex.Message);   // 거절은 공통 처리기가 이미 남겼다
             _rows = new();
             _kpi = new();
         }
@@ -202,5 +237,6 @@
         public int ItemCount { get; set; }
         public decimal TotalQty { get; set; }
         public decimal TotalValue { get; set; }
+        public bool IsDeleted { get; set; }
     }
 }

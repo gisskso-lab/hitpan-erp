@@ -113,6 +113,14 @@ else
                 <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">@FinalApproverWarning</MudAlert>
             }
 
+            @* ── 결함 24 순서가 1번부터가 아니면 새 문서가 아무에게도 안 뜬다 ── *@
+            @if (ApprovalLineItemModel.OrderBroken(_lines))
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">
+                    결재 순서가 1번부터 이어지지 않아, 새로 올린 문서가 아무에게도 안 보일 수 있습니다. [라인 저장]을 누르면 1번부터 다시 매깁니다.
+                </MudAlert>
+            }
+
             @* ── 작20260822작1 G1-[C] 권한 잃은 결재자가 결재선에 남아 있다 ── *@
             @* 🔴 막지 않고 알린다(작업지시서 §7) — 갑자기 막으면 지금 도는 결재가 선다. *@
             @if (_permissionLostNames.Count > 0)
@@ -150,7 +158,7 @@ else
                     <MudTd>
                         <MudAutocomplete T="EmployeeListItemModel" Label="위임자"
                             Value="GetEmployee(context.DelegateId)"
-                            ValueChanged="@(e => OnDelegateChanged(context, e))"
+                            ValueChanged="@(e => OnDelegateChanged(context, e))" Clearable="true"
                             SearchFunc="SearchEmployee" ToStringFunc="@(e => e?.EmpName ?? "")"
                             Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" />
                     </MudTd>
@@ -403,8 +411,7 @@ else
     {
         if (emp is null)
         {
-            line.DelegateId = null;
-            line.DelegateName = null;
+            line.ClearDelegate();
             RecomputePermissionLost();   // 지웠으면 그 경고도 사라져야 한다
             return;
         }
@@ -416,13 +423,16 @@ else
     private async Task SaveLinesAsync()
     {
         if (_editingDocType is null) return;
-        var ok = await ApprovalSvc.SaveLinesAsync(new SaveApprovalLinesModel
+        // 결함 28 — 위임결재자 없이 날짜만 고른 줄은 날짜도 비운다. 화면과 저장된 값이 같아야 한다.
+        foreach (var line in _lines.Where(l => string.IsNullOrEmpty(l.DelegateId))) line.ClearDelegate();
+        ApprovalLineItemModel.Renumber(_lines);   // 결함 24
+        var error = await ApprovalSvc.SaveLinesAsync(new SaveApprovalLinesModel
         {
             DocType = _editingDocType,
             Lines = _lines
         });
-        if (ok) Snackbar.Add("결재라인 저장됨", Severity.Success);
-        else Snackbar.Add("저장 실패", Severity.Error);
+        if (error is null) Snackbar.Add("결재라인 저장됨", Severity.Success);
+        else Snackbar.Add(error, Severity.Error);   // 결함 19 — 왜 안 됐는지 그대로 보인다
     }
 
     private EmployeeListItemModel? GetEmployee(string? id)
@@ -450,16 +460,15 @@ else
 
             var last = _lines[_lines.Count - 1];
             if (string.IsNullOrEmpty(last.ApproverId))
-                return "마지막 결재자가 비어 있습니다. 최종 결재는 대표이사여야 합니다.";
+                return "마지막 결재자가 비어 있습니다. 결재자를 골라 주세요.";
 
             var emp = _employeeLookup.GetValueOrDefault(last.ApproverId);
 
             // 누군지 모르면 경고하지 않는다. 모르는 것과 틀린 것은 다르다.
             if (emp is null) return null;
 
-            if (emp.CanBeFinalApprover) return null;
-
-            return $"마지막 결재자가 대표이사가 아닙니다(현재: {emp.EmpName}). 최종 결재는 대표이사여야 합니다.";
+            // 대표가 결재선 마지막을 다른 분으로 저장하면 전결이다. 막지 않고 알리기만 한다.
+            return emp.FinalApproverNotice;
         }
     }
 

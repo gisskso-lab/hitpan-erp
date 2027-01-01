@@ -619,6 +619,16 @@ public sealed class UserService : IUserService
             new { UserId = userId, TenantId = tenantId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
         if (affected == 0) throw new InvalidOperationException("사용자를 찾을 수 없습니다.");
 
+        // 결함 12 — 계정이 있는 동안 사원번호로 남아 있던 줄은 권한 화면에 안 보인다. 연결을 끊기 전에 같은 거래에서 지워, 새 계정으로 따라가지 않게 한다.
+        await _db.ExecuteAsync(new CommandDefinition(
+            """
+            DELETE FROM user_permissions
+            WHERE tenant_id = @TenantId
+              AND user_id IN (SELECT e.employee_id FROM employees e
+                               WHERE e.tenant_id = @TenantId AND e.user_id = @UserId)
+            """,
+            new { UserId = userId, TenantId = tenantId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+
         // ⬛ [20261005작5 전] "UPDATE employees SET user_id = NULL, updated_at = NOW(6) WHERE tenant_id = @TenantId AND user_id = @UserId"
         //   사원계정 칸(login_id · DB-137)도 같은 UPDATE 에서 비운다(설계 §2-2).
         await _db.ExecuteAsync(new CommandDefinition(
@@ -824,6 +834,20 @@ public sealed class UserService : IUserService
             throw new AccountLinkConflictException("employee_link_race",
                 "다른 화면에서 이 사원에 먼저 계정을 연결했습니다. 목록을 새로 보고 확인하세요.");
         }
+
+        // ⑤ 결함 12 — 계정이 없을 때 켜 둔 권한(사원번호로 저장됨)의 주인을 새 계정으로 바꾼다. 같은 거래라 연결과 함께 되거나 함께 되돌아간다.
+        //   복사가 아니라 옮김이다 — 계정을 없앴다 다시 만들 때 옛 권한이 되살아나지 않는다. 새 번호라 겹치는 줄은 없다.
+        //   죽은 연결(deadId)이면 옮기지 않는다 — 그때 권한 화면은 사원번호로 저장된 줄을 보여 주지 않으므로 대표가 본 것과 다르게 켜진다.
+        if (deadId is null)
+            await _db.ExecuteAsync(new CommandDefinition(
+                """
+                UPDATE user_permissions
+                SET user_id = @UserId, updated_at = NOW(6)
+                WHERE tenant_id = @TenantId
+                  AND user_id = @EmployeeId
+                """,
+                new { UserId = userId, TenantId = tenantId, dto.EmployeeId },
+                transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
 
         tx.Commit();
 

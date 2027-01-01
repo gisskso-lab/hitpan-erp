@@ -58,6 +58,13 @@
     </MudGrid>
 </MudPaper>
 
+@if (_agingFailed)
+{
+    <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">
+        미수금과 연체를 불러오지 못했습니다. 미수금이 없다는 뜻이 아닙니다. [조회]를 다시 눌러 주세요.
+    </MudAlert>
+}
+
 <MudTable T="PartnerListRow"
           ServerData="LoadServerDataAsync"
           @ref="_table"
@@ -93,7 +100,7 @@
             @* ⬛ [낡은 줄 · 20261225 DF-E-030-⑵] @context.Balance.ToString("N0") — 못 보는 직원에게 0원으로 보이지 않게 *@
             <MudTd DataLabel="잔액" Style="text-align:right">@(context.Balance?.ToString("N0") ?? PartnerListRow.BalanceHiddenText)</MudTd>
             <MudTd DataLabel="미수금" Style="text-align:right">
-                @(GetAging(context.PartnerId) is { } ua ? ua.TotalUnpaid.ToString("N0") : "-")
+                @UnpaidText(context.PartnerId)
             </MudTd>
             <MudTd DataLabel="연체">
                 @{
@@ -116,7 +123,7 @@
             </MudTd>
         </RowTemplate>
     <PagerContent>
-        <MudTablePager PageSizeOptions="new[]{25,50,100,200}" />
+        <MudTablePager RowsPerPageString="@HitPan.Web.Helpers.PagerText.RowsPerPage" InfoFormat="@HitPan.Web.Helpers.PagerText.Info" PageSizeOptions="new[]{25,50,100,200}" />
     </PagerContent>
     <NoRecordsContent>
         <MudText Align="Align.Center" Class="pa-4">조회된 업체가 없습니다.</MudText>
@@ -126,21 +133,36 @@
 @code {
     private MudTable<PartnerListRow>? _table;
     private List<PartnerAgingRow> _aging = new();
+    private bool _agingDenied;   // 「수금」을 볼 권한이 없나
+    private bool _agingFailed;   // 고장이나 끊김으로 연체를 못 받았나
     private string _search = "";
     private string _type = "";
     private bool _loading = false;
     private int _totalCount;
+    private List<PartnerListRow>? _printRows;   // 인쇄하는 동안만 — 받아 둔 모든 줄
 
     protected override async Task OnInitializedAsync()
     {
         // aging 데이터만 별도 로드 (페이지네이션 무관, 작은 데이터)
         // ⬛ [낡은 줄 · 20261225 갈래 B §3-3] _aging = await PartnersApi.GetAgingAsync();
         //   이 주소의 문은 「수금」 조회다. 권한이 없는 직원이 부르면 업체 화면을 열 때마다 권한 없음 알림이 뜬다 → 부르기 전에 거른다.
+        await LoadAgingAsync();
+    }
+
+    private async Task LoadAgingAsync()
+    {
         if (await CanSeeAgingAsync())
         {
-            _aging = await PartnersApi.GetAgingAsync();
+            (_aging, _agingDenied, _agingFailed) = await PartnersApi.GetAgingAsync();
         }
+        else _agingDenied = true;
     }
+
+    /// <summary>미수금 칸. 연체 자료에 없는 업체는 받을 돈이 없는 것이라 「-」, 못 읽었거나 볼 권한이 없으면 그렇게 적는다.</summary>
+    private string UnpaidText(string? partnerId) =>
+        _agingFailed ? "확인 못 함"
+        : _agingDenied ? PartnerListRow.BalanceHiddenText
+        : GetAging(partnerId)?.TotalUnpaid.ToString("N0") ?? "-";
 
     /// <summary>「수금」 조회를 볼 수 있나. 대표는 늘 참 · 못 읽으면 참(부르고 서버가 판정).</summary>
     private async Task<bool> CanSeeAgingAsync()
@@ -164,6 +186,7 @@
     /// </summary>
     private async Task<TableData<PartnerListRow>> LoadServerDataAsync(TableState state, CancellationToken ct)
     {
+        if (_printRows is { } held) return new TableData<PartnerListRow> { Items = held, TotalItems = held.Count };
         _loading = true;
         try
         {
@@ -184,6 +207,7 @@
 
     private async Task ReloadAsync()
     {
+        if (_agingFailed) await LoadAgingAsync();
         if (_table is not null)
             await _table.ReloadServerData();
     }
@@ -214,6 +238,7 @@
     /// </remarks>
     private async Task ExportExcelAsync()
     {
+        if (DeniedAwareList.ExportStop(false, _agingFailed) is { } stop) { Snackbar.Add(stop, Severity.Warning); return; }
         // 🔴 이 표는 ServerData 방식이라 화면에는 **현재 페이지만** 있다.
         //   화면에 보이는 것만 내보내면 1페이지(예: 20건)만 나가고 고객은 그게 전부인 줄 안다.
         //   ⇒ 같은 조회 조건으로 **전체를 다시 받아** 내보낸다.
@@ -247,8 +272,8 @@
                     p.PriceGrade,
                     p.CreditLimit,
                     p.Balance is { } balance ? balance : PartnerListRow.BalanceHiddenText, // 20261225 DF-E-030-⑵ — 못 보면 0이 아니라 글자
-                    aging?.TotalUnpaid,
-                    overdue,
+                    _agingDenied ? PartnerListRow.BalanceHiddenText : aging?.TotalUnpaid,
+                    _agingDenied ? PartnerListRow.BalanceHiddenText : overdue,
                     p.IsActive ? "사용" : "미사용"
                 };
             }).ToList();
@@ -281,10 +306,18 @@
     /// <summary>화면을 인쇄한다.</summary>
     /// <remarks>
     /// 제목·조건을 같이 넘긴다 — 안 넘기면 종이에 표만 나온다 (사장님 지시 2026-08-12).
-    /// ⚠️ 이 화면은 페이징이라 <b>지금 보고 있는 쪽만</b> 인쇄된다. 전부 뽑으려면 엑셀을 쓴다.
     /// </remarks>
     private async Task PrintAsync()
-        => await GridExport.PrintAsync("업체 마스터", BuildExportSubtitle(_totalCount));
+    {
+        if (DeniedAwareList.ExportStop(false, _agingFailed) is { } stop) { Snackbar.Add(stop, Severity.Warning); return; }
+        if (_table is null) return;
+        // 엑셀과 같은 조회로 지금 조건의 줄을 모두 받는다.
+        var search = string.IsNullOrWhiteSpace(_search) ? null : _search;
+        var type = string.IsNullOrWhiteSpace(_type) ? null : _type;
+        await GridExport.PrintFetchedRowsAsync(_table, _totalCount,
+            () => PagedFetchAll.GetAsync((page, size) => PartnersApi.LoadListPagedAsync(page, size, search, type), p => p.PartnerId),
+            rows => _printRows = rows, "업체 마스터", n => BuildExportSubtitle(n, search, type));
+    }
 
     private void OpenDetail(string? partnerId)
     {

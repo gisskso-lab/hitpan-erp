@@ -1,4 +1,6 @@
 using HitPan.API.Authorization;
+using HitPan.API.Security;
+using HitPan.API.Services;
 using HitPan.Application.DTOs.Employee;
 using HitPan.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
@@ -36,25 +38,10 @@ public sealed class LeaveRequestController : ControllerBase
             return Forbid();
         }
 
-        // 20261225 DC-753 · DF-E-291-⑵ — 보이는 줄 수는 그대로, 남의 반려 사유만 「인사」 보기 권한자(대표는 늘 참)에게.
-        //   본인 확인 = 신청 함수와 같은 employee_id 클레임. 판정이 던지면 남의 것은 안 보임 · 응답은 200(#15).
-        var canSeeAllRejectReasons = false;
-        var userId = HttpContext.Items["UserId"]?.ToString();
-        if (!string.IsNullOrEmpty(userId))
-        {
-            try
-            {
-                canSeeAllRejectReasons = await _permission.HasPermissionAsync(userId, tenantId, "HR", "view", ct).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                _logger.LogWarning(ex, "[LeaveRequest.GetList] 인사 보기 판정 실패 — 남의 반려 사유를 가린다 tenant={TenantId}", tenantId);
-            }
-        }
-
-        // ⬛ 이전: var list = await _leaveRequestService.GetListAsync(tenantId, employeeId, ct).ConfigureAwait(false);
+        // 20261229 DC-773 결함 2 — 권한 확인
+        var scope = await StaffScope.ResolveAsync(HttpContext, _permission, "HR", _logger, ct).ConfigureAwait(false);
         var list = await _leaveRequestService.GetListAsync(
-            tenantId, employeeId, canSeeAllRejectReasons, User.FindFirst("employee_id")?.Value, ct).ConfigureAwait(false);
+            tenantId, scope.SeesAll ? employeeId : null, scope.SeesAll, scope.EmployeeId, ct, UserId()).ConfigureAwait(false);
         return Ok(list);
     }
 
@@ -107,13 +94,24 @@ public sealed class LeaveRequestController : ControllerBase
             request.EmployeeId = myEmployeeId; // 일반 사용자는 본인 신청만 — 서버가 강제
         }
 
-        var requestId = await _leaveRequestService.CreateAsync(tenantId, request, ct).ConfigureAwait(false);
-        return Ok(new { requestId });
+        try
+        {
+            var requestId = await _leaveRequestService.CreateAsync(tenantId, request, ct).ConfigureAwait(false);
+            // 20261230 결함 72 — 남은 일수를 넘어도 신청은 된다. 넘었다는 알림만 함께 준다.
+            var notice = await _leaveRequestService.GetOverRemainingNoticeAsync(
+                tenantId, request.EmployeeId, request.LeaveType, request.LeaveDays, ct).ConfigureAwait(false);
+            return Ok(new { requestId, notice });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
     }
 
     [HttpPost("{id}/approve")]
     [Authorize(Policy = "TenantAdminOnly")]
-    public async Task<IActionResult> Approve(string id, [FromBody] ApproveLeaveRequest request, CancellationToken ct)
+    public async Task<IActionResult> Approve(string id, [FromBody] ApproveLeaveRequest request,
+        [FromServices] ApprovalResultNotifier resultNotifier, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
         if (string.IsNullOrEmpty(tenantId))
@@ -121,22 +119,25 @@ public sealed class LeaveRequestController : ControllerBase
             return Forbid();
         }
 
-        // P1-3 봉합: 실제 승인자 = JWT 의 UserId. 누가 승인했는지 추적 가능하게 기록한다.
-        var approverId = HttpContext.Items["UserId"]?.ToString() ?? string.Empty;
+        // P1-3 봉합: 실제 승인자를 로그인 정보에서 얻어 기록한다.
+        //   20261229 결함 21 — 결재관리와 같은 사원 번호로 적는다. 20261231 — 사원에 안 이어진 계정이면 비우고, 계정 번호는 따로 넘긴다.
+        var approverId = ActorId();
         request.RequestId = id;
         request.Approved = true;
         // LV-01 봉합(2026-06-20): 처리 대상이 없으면(미존재/이미 처리) 무음 Ok 대신 409로 정직하게 알린다.
-        var done = await _leaveRequestService.ApproveAsync(tenantId, approverId, request, ct).ConfigureAwait(false);
+        var done = await _leaveRequestService.ApproveAsync(tenantId, approverId, request, ct, UserId()).ConfigureAwait(false);
         if (!done)
         {
             return Conflict(new { error = "이미 처리되었거나 존재하지 않는 연차 신청입니다." });
         }
+        await resultNotifier.NotifyAsync(tenantId, "leave", id, approverId, approved: true).ConfigureAwait(false);   // 결함 22
         return Ok();
     }
 
     [HttpPost("{id}/reject")]
     [Authorize(Policy = "TenantAdminOnly")]
-    public async Task<IActionResult> Reject(string id, [FromBody] ApproveLeaveRequest request, CancellationToken ct)
+    public async Task<IActionResult> Reject(string id, [FromBody] ApproveLeaveRequest request,
+        [FromServices] ApprovalResultNotifier resultNotifier, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
         if (string.IsNullOrEmpty(tenantId))
@@ -144,16 +145,27 @@ public sealed class LeaveRequestController : ControllerBase
             return Forbid();
         }
 
-        // P1-3 봉합: 실제 반려자 = JWT 의 UserId.
-        var approverId = HttpContext.Items["UserId"]?.ToString() ?? string.Empty;
+        // P1-3 봉합: 실제 반려자. 승인과 같은 번호를 적는다.
+        var approverId = ActorId();
         request.RequestId = id;
         request.Approved = false;
         // LV-01 봉합(2026-06-20): 처리 대상이 없으면 409로 정직하게 알린다.
-        var done = await _leaveRequestService.RejectAsync(tenantId, approverId, request, ct).ConfigureAwait(false);
+        var done = await _leaveRequestService.RejectAsync(tenantId, approverId, request, ct, UserId()).ConfigureAwait(false);
         if (!done)
         {
             return Conflict(new { error = "이미 처리되었거나 존재하지 않는 연차 신청입니다." });
         }
+        await resultNotifier.NotifyAsync(tenantId, "leave", id, approverId, approved: false).ConfigureAwait(false);   // 결함 22
         return Ok();
     }
+
+    /// <summary>처리한 사람의 사원 번호. 사원에 안 이어진 계정이면 비운다.</summary>
+    private string? ActorId()
+    {
+        var employeeId = HttpContext.Items["EmployeeId"]?.ToString();
+        return string.IsNullOrEmpty(employeeId) ? null : employeeId;
+    }
+
+    /// <summary>누른 계정 번호(로그인 정보).</summary>
+    private string? UserId() => HttpContext.Items["UserId"]?.ToString();
 }

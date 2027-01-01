@@ -5,11 +5,20 @@
 @using System.Text.Json.Serialization
 @inject ISnackbar Snackbar
 @inject HttpClient Http
+@inject AuthenticationStateProvider AuthState
+@inject ILogger<AccountLinkApi> LinkLog
 @inject IDialogService DialogService
+
+@if (!_invoice.CanView)
+{
+    @* 20261230 결함 97 — 볼 권한이 없으면 부르지 않고 켤 칸을 알리는 안내 한 장만 보인다. *@
+    <HitPan.Web.Components.Common.NoPermissionView Text="@(HitPan.Web.Helpers.MenuDenied.View("TAX_INVOICE"))" />
+    return;
+}
 
 <PageTitle>전자세금계산서 발행 이력</PageTitle>
 
-<PageHeader Title="전자세금계산서 발행 이력" Subtitle="다이렉트 발행·반송·취소·수정 통합 이력 (방식 A 정합)">
+<PageHeader Title="전자세금계산서 발행 이력" Subtitle="발행하거나 취소한 세금계산서를 한자리에서 봅니다">
     <Actions>
         <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Refresh"
                    OnClick="RefreshAsync" Disabled="@_busy">새로고침</MudButton>
@@ -46,40 +55,44 @@
 <SectionCard Title="발행 이력">
     <MudTable Items="@_items" Hover="true" Dense="true" Loading="@_busy" Striped="true">
         <HeaderContent>
+            <MudTh>작성일</MudTh>
             <MudTh>발행일</MudTh>
-            <MudTh>승인번호</MudTh>
-            <MudTh>공급자</MudTh>
+            <MudTh>계산서번호</MudTh>
             <MudTh>공급받는자</MudTh>
-            <MudTh Style="text-align:right">금액</MudTh>
+            <MudTh Style="text-align:right">공급가</MudTh>
+            <MudTh Style="text-align:right">부가세</MudTh>
+            <MudTh Style="text-align:right">합계</MudTh>
+            <MudTh>비고</MudTh>
             <MudTh>상태</MudTh>
             <MudTh>관리</MudTh>
         </HeaderContent>
         <RowTemplate>
+            <MudTd>@context.WrittenDate.ToString("yyyy-MM-dd")</MudTd>
             <MudTd>@context.IssuedAt.ToString("yyyy-MM-dd HH:mm")</MudTd>
             <MudTd Style="font-family: monospace; font-size: 12px;">@context.ApprovalNumber</MudTd>
-            <MudTd>@context.SupplierName</MudTd>
             <MudTd>@context.ReceiverName</MudTd>
+            <MudTd Style="text-align:right">@context.SupplyAmount.ToString("N0")원</MudTd>
+            <MudTd Style="text-align:right">@context.VatAmount.ToString("N0")원</MudTd>
             <MudTd Style="text-align:right">@context.TotalAmount.ToString("N0")원</MudTd>
+            <MudTd>@context.Remark</MudTd>
             <MudTd>
                 <MudChip T="string" Size="Size.Small" Color="@GetStatusColor(context.Status)">
                     @GetStatusName(context.Status)
                 </MudChip>
             </MudTd>
             <MudTd>
-                @* 봉합 (2026-06-22, 10차 P1-2): 서버 status(소문자) 정합 — 발행됨(issued)일 때만 취소 버튼 노출 *@
-                @if (string.Equals(context.Status, "issued", StringComparison.OrdinalIgnoreCase)
-                  || string.Equals(context.Status, "approved", StringComparison.OrdinalIgnoreCase))
+                @* 봉합 (2026-06-22, 10차 P1-2): 서버 status(소문자) 정합 — 발행됨(issued)일 때만 취소 버튼 노출.
+                   20261230 결함 44 — 국세청에 보낸 계산서는 취소할 수 없으므로 단추를 안 보인다(마이너스 계산서로 되돌린다). *@
+                @if (_invoice.Actions.Delete
+                  && (string.Equals(context.Status, "issued", StringComparison.OrdinalIgnoreCase)
+                   || string.Equals(context.Status, "approved", StringComparison.OrdinalIgnoreCase))
+                  && !context.Sent)
                 {
                     <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error"
                                OnClick="@(() => OnCancelClick(context))">취소</MudButton>
                 }
-                @if (string.Equals(context.Status, "bounced", StringComparison.OrdinalIgnoreCase))
-                {
-                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Warning"
-                               OnClick="@(() => OnResendClick(context))">재발행</MudButton>
-                }
                 <MudButton Size="Size.Small" Variant="Variant.Text"
-                           OnClick="@(() => OnViewDetail(context))">상세</MudButton>
+                           OnClick="@(() => ShowDetailAsync(context))">상세</MudButton>
             </MudTd>
         </RowTemplate>
         <NoRecordsContent>
@@ -93,8 +106,12 @@
     private HistoryStatsDto _stats = new();
     private bool _busy;
 
+    private MenuAccessModel _invoice = new(); // 결함 97 — 「세금계산서」 칸. 취소 단추 = 삭제
+
     protected override async Task OnInitializedAsync()
     {
+        _invoice = (await new AccountLinkApi(Http, LinkLog).GetMenuAccessAsync(AuthState, "TAX_INVOICE"))[0];
+        if (!_invoice.CanView) return;
         await RefreshAsync();
     }
 
@@ -110,15 +127,21 @@
             //   서버 키 = invoiceNo / issuedAt / partnerName / amountTotal / vatTotal / status.
             //   계산서에는 공급자(우리 회사)·공급받는자(거래처)가 있으나 목록 API는 거래처(partnerName)만 내려준다.
             //   따라서 공급받는자 = partnerName, 공급자는 자사이므로 목록에서는 표기 생략.
-            //   금액은 공급가액(amountTotal) + 부가세(vatTotal) = 합계로 표시한다.
+            //   공급가(amountTotal) · 부가세(vatTotal) · 둘의 합을 따로 보인다(20261230 결함 44).
             _items = list.Select(r => new HistoryItemDto(
                 r.IssuedAt ?? DateTime.MinValue,
                 r.InvoiceNo ?? string.Empty,
-                string.Empty,
                 r.PartnerName ?? string.Empty,
-                r.AmountTotal + r.VatTotal,
+                r.AmountTotal,
+                r.VatTotal,
                 r.Status ?? "pending",
-                r.InvoiceId
+                r.InvoiceId,
+                r.WrittenDate ?? DateTime.MinValue,
+                string.Equals(r.SourceType, "sales_return", StringComparison.OrdinalIgnoreCase),
+                r.DeliveryNo ?? string.Empty,
+                r.Remark ?? string.Empty,
+                r.OriginalInvoiceNo ?? string.Empty,
+                r.Sent != 0
             )).ToList();
 
             // 서버 status 값은 소문자(issued / canceled). etax_status 는 pending/issued/failed.
@@ -133,7 +156,8 @@
         }
         catch (Exception ex)
         {
-            Snackbar.Add($"이력 조회 실패: {ex.Message}", Severity.Warning);
+            LinkLog.LogWarning(ex, "세금계산서 발행이력을 읽지 못했습니다");
+            Snackbar.Add("발행이력을 불러오지 못했습니다. 인터넷 연결을 확인한 뒤 [새로고침]을 눌러 주세요.", Severity.Warning);
             _items = new();
             _stats = new();
         }
@@ -156,6 +180,12 @@
         [JsonPropertyName("vatTotal")] public decimal VatTotal { get; set; }
         [JsonPropertyName("status")] public string? Status { get; set; }
         [JsonPropertyName("etaxStatus")] public string? EtaxStatus { get; set; }
+        [JsonPropertyName("writtenDate")] public DateTime? WrittenDate { get; set; }
+        [JsonPropertyName("sourceType")] public string? SourceType { get; set; }
+        [JsonPropertyName("deliveryNo")] public string? DeliveryNo { get; set; }
+        [JsonPropertyName("remark")] public string? Remark { get; set; }
+        [JsonPropertyName("originalInvoiceNo")] public string? OriginalInvoiceNo { get; set; }
+        [JsonPropertyName("sent")] public int Sent { get; set; }
     }
 
     // 봉합 (2026-06-23, 19차): 종전엔 Snackbar 안내만(백엔드 미연결)이라 취소 버튼이 동작 안 했다.
@@ -170,7 +200,7 @@
 
         var confirm = await DialogService.ShowMessageBoxAsync(
             "세금계산서 취소",
-            $"{item.ApprovalNumber} 계산서를 취소하시겠습니까? 취소 후에는 되돌릴 수 없습니다.",
+            HitPan.Web.Services.TaxInvoiceCancelText.Confirm(item.ApprovalNumber, item.IsCreditNote),
             yesText: "취소 처리", cancelText: "닫기");
         if (confirm != true) return;
 
@@ -193,12 +223,13 @@
             else
             {
                 var msg = await resp.Content.ReadAsStringAsync();
-                Snackbar.Add($"취소 실패: {msg}", Severity.Error);
+                Snackbar.Add($"취소 실패: {ApiErrorText.Extract(msg, (int)resp.StatusCode)}", Severity.Error);
             }
         }
         catch (Exception ex)
         {
-            Snackbar.Add($"취소 중 오류: {ex.Message}", Severity.Error);
+            LinkLog.LogWarning(ex, "계산서 취소의 답을 받지 못했습니다");
+            Snackbar.Add("취소되었는지 확인하지 못했습니다. [새로고침]을 눌러 상태를 먼저 확인해 주세요.", Severity.Error);
         }
         finally
         {
@@ -206,14 +237,29 @@
         }
     }
 
-    private void OnResendClick(HistoryItemDto item)
+    /// <summary>목록이 이미 받은 줄을 작은 창으로 보인다(20261230 결함 44). 값이 없는 줄은 뺀다.</summary>
+    private Task ShowDetailAsync(HistoryItemDto item)
     {
-        Snackbar.Add($"재발행 요청: {item.ApprovalNumber} (W3 가도 시 백엔드 연결)", Severity.Info);
-    }
-
-    private void OnViewDetail(HistoryItemDto item)
-    {
-        Snackbar.Add($"상세: {item.ApprovalNumber} (W3 가도 시 다이얼로그 연결)", Severity.Info);
+        var rows = new List<(string Name, string Value)>
+        {
+            ("계산서번호", item.ApprovalNumber),
+            ("작성일", item.WrittenDate.ToString("yyyy-MM-dd")),
+            ("발행일", item.IssuedAt.ToString("yyyy-MM-dd HH:mm")),
+            ("공급받는자", item.ReceiverName),
+            ("거래명세서", item.DeliveryNo),
+            ("공급가", $"{item.SupplyAmount:N0}원"),
+            ("부가세", $"{item.VatAmount:N0}원"),
+            ("합계", $"{item.TotalAmount:N0}원"),
+            ("상태", GetStatusName(item.Status)),
+            ("비고", item.Remark),
+            ("원 계산서", item.OriginalInvoiceNo)
+        };
+        var parameters = new DialogParameters
+        {
+            ["Rows"] = rows.Where(x => !string.IsNullOrWhiteSpace(x.Value)).ToList()
+        };
+        return DialogService.ShowAsync<HitPan.Web.Components.Sales.TaxInvoiceDetailDialog>(
+            "세금계산서 상세", parameters, new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true, CloseButton = true });
     }
 
     // 봉합 (2026-06-22, 10차 P1-2): 서버 status 값(소문자 issued/canceled)에 맞춰 대소문자 무시 매핑.
@@ -242,11 +288,20 @@
     public record HistoryItemDto(
         DateTime IssuedAt,
         string ApprovalNumber,
-        string SupplierName,
         string ReceiverName,
-        decimal TotalAmount,
+        decimal SupplyAmount,
+        decimal VatAmount,
         string Status,
-        string InvoiceId);  // 봉합 (2026-06-23, 19차): 취소 API 호출용 — 종전엔 매핑 시 버려 취소 불가였다.
+        string InvoiceId,   // 봉합 (2026-06-23, 19차): 취소 API 호출용 — 종전엔 매핑 시 버려 취소 불가였다.
+        DateTime WrittenDate,   // D9 1번 — 작성일 = 거래명세서(반품) 날짜
+        bool IsCreditNote,
+        string DeliveryNo,
+        string Remark,
+        string OriginalInvoiceNo,
+        bool Sent)
+    {
+        public decimal TotalAmount => SupplyAmount + VatAmount;
+    }
 
     public record HistoryStatsDto
     {

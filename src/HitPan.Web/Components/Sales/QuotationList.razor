@@ -1,3 +1,4 @@
+@using HitPan.Web.Helpers
 @using HitPan.Web.Models
 @namespace HitPan.Web.Components.Sales
 
@@ -12,17 +13,21 @@
                 <MudDatePicker Label="종료일" Date="_endDate" DateChanged="OnEndDateChangedAsync" />
                 <MudTextField T="string" Label="거래처명" Value="_partnerName" ValueChanged="OnPartnerNameChangedAsync" Margin="Margin.Dense" />
                 <MudSelect T="string" Label="상태" Value="_status" ValueChanged="OnStatusChangedAsync" Dense="true" Style="min-width:180px">
-                    <MudSelectItem T="string" Value="@("draft")">Draft</MudSelectItem>
-                    <MudSelectItem T="string" Value="@("submitted")">Submitted</MudSelectItem>
-                    <MudSelectItem T="string" Value="@("accepted")">Accepted</MudSelectItem>
-                    <MudSelectItem T="string" Value="@("rejected")">Rejected</MudSelectItem>
-                    <MudSelectItem T="string" Value="@("expired")">Expired</MudSelectItem>
-                    <MudSelectItem T="string" Value="@("converted")">Converted</MudSelectItem>
+                    @foreach (var status in new[] { "draft", "submitted", "accepted", "rejected", "expired", "converted" })
+                    {
+                        <MudSelectItem T="string" Value="@status">@StatusLabel.Quotation(status)</MudSelectItem>
+                    }
                 </MudSelect>
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@(() => LoadAsync())">조회</MudButton>
             </MudStack>
         </MudPaper>
 
+        @if (!_canView)
+        {
+            <HitPan.Web.Components.Common.NoPermissionView Text="@(HitPan.Web.Helpers.MenuDenied.View("QUOTATION"))" InDialog="true" />
+        }
+        else
+        {
         <MudTable T="QuotationListItem" Items="_rows" Dense="true" Hover="true" Striped="true" FixedHeader="true" Height="420px">
             <HeaderContent>
                 <MudTh Style="width:48px">
@@ -58,11 +63,15 @@
                 <MudText Typo="Typo.body2" Class="pa-4">조회된 견적서가 없습니다.</MudText>
             </NoRecordsContent>
         </MudTable>
+        }
     </DialogContent>
     <DialogActions>
+        @if (_canConvertToOrder)
+        {
         <MudButton Variant="Variant.Outlined" Color="Color.Tertiary" StartIcon="@Icons.Material.Filled.SwapHoriz" OnClick="BulkConvertToOrderAsync" Disabled="@(!_selectedRows.Any())">
             수주로 전환
         </MudButton>
+        }
         <MudSpacer />
         <MudButton Variant="Variant.Outlined" OnClick="Close">닫기</MudButton>
     </DialogActions>

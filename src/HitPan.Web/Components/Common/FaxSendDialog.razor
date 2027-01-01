@@ -148,7 +148,7 @@
             }
             else
             {
-                Snackbar.Add($"팩스 발송 실패: {result.Error}", Severity.Error, cfg => cfg.VisibleStateDuration = 6000);
+                Snackbar.Add(ApiErrorText.Notice("팩스 발송 실패:", result.Error), Severity.Error, cfg => cfg.VisibleStateDuration = 6000);
             }
         }
         finally

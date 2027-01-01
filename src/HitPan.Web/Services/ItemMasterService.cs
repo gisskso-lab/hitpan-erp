@@ -16,32 +16,11 @@ public sealed class ItemMasterService(HttpClient http)
         string? group = null,
         string? type = null,
         bool excludeBom = false,
-        CancellationToken ct = default)
+        CancellationToken ct = default, bool includeDeletedStocked = false)
     {
         try
         {
-            var qs = new List<string>();
-            if (!string.IsNullOrWhiteSpace(search))
-            {
-                qs.Add("search=" + Uri.EscapeDataString(search.Trim()));
-            }
-
-            if (!string.IsNullOrWhiteSpace(group))
-            {
-                qs.Add("group=" + Uri.EscapeDataString(group.Trim()));
-            }
-
-            if (!string.IsNullOrWhiteSpace(type))
-            {
-                qs.Add("type=" + Uri.EscapeDataString(type.Trim()));
-            }
-
-            if (excludeBom)
-            {
-                qs.Add("excludeBom=true");
-            }
-
-            var path = "api/items" + (qs.Count > 0 ? "?" + string.Join("&", qs) : "");
+            var path = ListPath(search, group, type, excludeBom, includeDeletedStocked);
             return await http.GetFromJsonAsync<List<ItemListModel>>(path, JsonOptions, ct);
         }
         catch (Exception ex)
@@ -49,6 +28,42 @@ public sealed class ItemMasterService(HttpClient http)
             Console.WriteLine($"[ItemMasterService.GetListAsync] Error: {ex.Message}");
             return null;
         }
+    }
+
+    /// <summary>상품 목록 화면용 — 못 읽은 까닭까지 돌려준다. 못 읽었으면 빈 목록이어도 「없다」는 뜻이 아니다(20261231).</summary>
+    /// <param name="log">넘기면 못 읽은 것을 경고로만 남긴다(화면 아래 오류 띠를 켜지 않는다).</param>
+    public Task<(List<ItemListModel> Items, bool Denied, bool Failed)> GetListWithReasonAsync(string? search, string? type, ILogger? log = null, CancellationToken ct = default)
+        => DeniedAwareList.GetAsync<ItemListModel>(http, ListPath(search, null, type, false, false), "ItemMasterService.GetListWithReasonAsync", ct, log);
+
+    private static string ListPath(string? search, string? group, string? type, bool excludeBom, bool includeDeletedStocked)
+    {
+        var qs = new List<string>();
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            qs.Add("search=" + Uri.EscapeDataString(search.Trim()));
+        }
+
+        if (!string.IsNullOrWhiteSpace(group))
+        {
+            qs.Add("group=" + Uri.EscapeDataString(group.Trim()));
+        }
+
+        if (!string.IsNullOrWhiteSpace(type))
+        {
+            qs.Add("type=" + Uri.EscapeDataString(type.Trim()));
+        }
+
+        if (excludeBom)
+        {
+            qs.Add("excludeBom=true");
+        }
+
+        if (includeDeletedStocked)
+        {
+            qs.Add("includeDeletedStocked=true");
+        }
+
+        return "api/items" + (qs.Count > 0 ? "?" + string.Join("&", qs) : "");
     }
 
     public async Task<ItemDetailModel?> GetAsync(string id, CancellationToken ct = default)

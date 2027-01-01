@@ -71,15 +71,23 @@ public sealed class PartnerService : IPartnerService
                                   p.spec,
                                   p.unit,
                                   p.special_price AS SpecialPrice,
-                                  p.std_price AS StdPrice,
+                                  -- D9 4번: 매출처 · 겸용의 완제품 할인은 판매단가가 밑값이다. 판매단가가 0이어도 저장한 표준단가(원가)로 내려가지 않는다.
+                                  CASE WHEN IFNULL(p.price_type, 'fixed') <> 'discount' THEN IFNULL(p.std_price, 0)
+                                       WHEN LOWER(IFNULL(pt.partner_type, '')) <> 'supplier'
+                                        AND EXISTS (SELECT 1 FROM bom_headers bh
+                                                     WHERE bh.tenant_id = p.tenant_id AND bh.product_item_id = p.item_id)
+                                       THEN IFNULL(i.sale_price, 0)
+                                       ELSE COALESCE(NULLIF(i.std_price, 0), p.std_price, 0) END AS StdPrice,
+                                  EXISTS (SELECT 1 FROM bom_headers bh
+                                           WHERE bh.tenant_id = p.tenant_id AND bh.product_item_id = p.item_id) AS IsBomProduct,
                                   IFNULL(p.price_type, 'fixed') AS PriceType,
                                   p.discount_rate AS DiscountRate,
                                   p.vs_ratio AS VsRatio,
                                   p.last_supply_date AS LastSupplyDate,
                                   p.is_active AS IsActive
                            FROM partner_special_prices p
-                           LEFT JOIN partners pt ON pt.partner_id = p.partner_id
-                           LEFT JOIN items i ON i.item_id = p.item_id
+                           LEFT JOIN partners pt ON pt.partner_id = p.partner_id AND pt.tenant_id = p.tenant_id
+                           LEFT JOIN items i ON i.item_id = p.item_id AND i.tenant_id = p.tenant_id
                            WHERE p.partner_id = @PartnerId
                              AND p.tenant_id = @TenantId
                              AND p.is_active = 1
@@ -111,6 +119,10 @@ public sealed class PartnerService : IPartnerService
             throw new InvalidOperationException("할인율은 0~100% 범위여야 합니다.");
         }
 
+        // 20261231 — 첫 쓰기 전에 이 회사의 업체 · 상품인지 본다. 아래 tenant_id 한 줄은 이 확인과 함께 있어야 한다.
+        await PartnerTenantGuard.EnsurePartnerBelongsToTenantAsync(_db, tenantId, partnerId, null, ct).ConfigureAwait(false);
+        await EnsureOwnItemAsync(tenantId, dto.ItemId, ct).ConfigureAwait(false);
+
         // 20261227 (DF-E-035-—) — 지운 단가(is_active = 0)를 다시 넣으면 다시 켠다. 종전에는 값만 바뀌고 꺼진 채 남아 목록에 안 보였다.
         //   켜질 때만 기간을 비운다(새로 넣을 때와 같게). 켜져 있던 줄의 기간은 그대로 둔다.
         //   is_active = 1 은 맨 뒤여야 한다. 앞에 두면 기간 두 칸이 이미 켜진 값을 본다.
@@ -128,6 +140,7 @@ public sealed class PartnerService : IPartnerService
                               @PriceType, @UnitPrice, @DiscountRate, NULL, NULL,
                               1, @UserId, @UserId, NOW(6), NOW(6))
                            ON DUPLICATE KEY UPDATE
+                             tenant_id        = @TenantId,
                              special_price    = @SpecialPrice,
                              price_type       = @PriceType,
                              unit_price       = @UnitPrice,
@@ -222,7 +235,8 @@ public sealed class PartnerService : IPartnerService
         return rows.ToList();
     }
 
-    // 20261225 DC-753 · DF-E-030-⑵ — 아래 세 조회의 잔액은 canSeeBalance 일 때만 읽는다(조회문의 CASE · 아니면 NULL). 줄 수와 다른 칸은 그대로.
+    // 20261225 DC-753 · DF-E-030-⑵ — 아래 세 조회의 잔액은 canSeeBalance 일 때만 읽는다(아니면 NULL). 줄 수와 다른 칸은 그대로.
+    // 20261230 결함 55 — 잔액은 저장값이 아니라 공용 식으로 읽는다(ReadBalancesAsync).
     public async Task<List<PartnerListDto>> GetPartnerListAsync(string tenantId, bool canSeeBalance, string? search = null, string? type = null, CancellationToken ct = default)
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
@@ -240,16 +254,9 @@ public sealed class PartnerService : IPartnerService
                              p.manager_name AS ManagerName,
                              IFNULL(p.price_grade, 'A') AS PriceGrade,
                              IFNULL(p.credit_limit, 0) AS CreditLimit,
-                             CASE WHEN @CanSeeBalance = 1 THEN COALESCE(pb.balance, 0) + GREATEST(COALESCE(plb.balance_amount, 0), 0) END AS Balance, -- 20260915작1 갈래 E: + 이전 프로그램 이월 미수(partner_balance 는 이관분을 안 담는다)
                              p.is_active AS IsActive,
                              p.created_at AS CreatedAt
                            FROM partners p
-                           LEFT JOIN partner_balance pb
-                             ON pb.tenant_id = p.tenant_id
-                            AND pb.partner_id = p.partner_id
-                           LEFT JOIN partner_legacy_balances plb
-                             ON plb.tenant_id = p.tenant_id
-                            AND plb.partner_id = p.partner_id
                            WHERE p.tenant_id = @TenantId
                              AND (p.is_deleted = 0 OR p.is_deleted IS NULL)
                              AND (@Search IS NULL OR @Search = '' OR
@@ -264,10 +271,28 @@ public sealed class PartnerService : IPartnerService
 
         var rows = await _db.QueryAsync<PartnerListDto>(new CommandDefinition(
             sql,
-            new { TenantId = tenantId, CanSeeBalance = canSeeBalance ? 1 : 0, Search = search?.Trim(), Type = type?.Trim() },
+            new { TenantId = tenantId, Search = search?.Trim(), Type = type?.Trim() },
             cancellationToken: ct)).ConfigureAwait(false);
 
-        return rows.ToList();
+        var list = rows.ToList();
+        if (canSeeBalance) await FillBalancesAsync(list, tenantId, ct).ConfigureAwait(false);
+        return list;
+    }
+
+    private async Task FillBalancesAsync(List<PartnerListDto> list, string tenantId, CancellationToken ct)
+    {
+        var balances = await ReadBalancesAsync(list.Select(x => x.PartnerId).ToArray(), tenantId, ct).ConfigureAwait(false);
+        foreach (var row in list) row.Balance = balances.GetValueOrDefault(row.PartnerId);
+    }
+
+    /// <summary>보이는 업체들의 받을 돈을 한 번에 읽는다. 거래가 없는 업체는 줄이 없다(= 0).</summary>
+    private async Task<Dictionary<string, decimal>> ReadBalancesAsync(string[] partnerIds, string tenantId, CancellationToken ct)
+    {
+        if (partnerIds.Length == 0) return new Dictionary<string, decimal>();
+        return (await _db.QueryAsync<(string PartnerId, decimal Amount)>(new CommandDefinition(
+            $"SELECT t.partner_id, t.amount FROM ({PartnerMoneyFormula.ReceivableByPartnerSql(PartnerMoneyFormula.ManyPartners)}) t",
+            new { TenantId = tenantId, PartnerIds = partnerIds },
+            cancellationToken: ct)).ConfigureAwait(false)).ToDictionary(x => x.PartnerId, x => x.Amount, StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -282,12 +307,6 @@ public sealed class PartnerService : IPartnerService
 
         const string whereSql = """
                                 FROM partners p
-                                LEFT JOIN partner_balance pb
-                                  ON pb.tenant_id = p.tenant_id
-                                 AND pb.partner_id = p.partner_id
-                                LEFT JOIN partner_legacy_balances plb
-                                  ON plb.tenant_id = p.tenant_id
-                                 AND plb.partner_id = p.partner_id
                                 WHERE p.tenant_id = @TenantId
                                   AND (p.is_deleted = 0 OR p.is_deleted IS NULL)
                                   AND (@Search IS NULL OR @Search = '' OR
@@ -313,7 +332,6 @@ public sealed class PartnerService : IPartnerService
                          p.manager_name AS ManagerName,
                          IFNULL(p.price_grade, 'A') AS PriceGrade,
                          IFNULL(p.credit_limit, 0) AS CreditLimit,
-                         CASE WHEN @CanSeeBalance = 1 THEN COALESCE(pb.balance, 0) + GREATEST(COALESCE(plb.balance_amount, 0), 0) END AS Balance, -- 20260915작1 갈래 E: + 이전 프로그램 이월 미수(partner_balance 는 이관분을 안 담는다)
                          p.is_active AS IsActive,
                          p.created_at AS CreatedAt
                        {whereSql}
@@ -324,7 +342,6 @@ public sealed class PartnerService : IPartnerService
         var parameters = new
         {
             TenantId = tenantId,
-            CanSeeBalance = canSeeBalance ? 1 : 0,
             Search = req.Search?.Trim(),
             Type = type?.Trim(),
             req.Skip,
@@ -338,6 +355,7 @@ public sealed class PartnerService : IPartnerService
             ? new List<PartnerListDto>()
             : (await _db.QueryAsync<PartnerListDto>(new CommandDefinition(
                 listSql, parameters, cancellationToken: ct)).ConfigureAwait(false)).ToList();
+        if (canSeeBalance) await FillBalancesAsync(items, tenantId, ct).ConfigureAwait(false);
 
         return new PagedResult<PartnerListDto>
         {
@@ -378,25 +396,21 @@ public sealed class PartnerService : IPartnerService
                              IFNULL(p.payment_terms, 30) AS PaymentTerms,
                              p.memo AS Memo,
                              IFNULL(p.row_version, 0) AS RowVersion,
-                             CASE WHEN @CanSeeBalance = 1 THEN COALESCE(pb.balance, 0) + GREATEST(COALESCE(plb.balance_amount, 0), 0) END AS Balance, -- 20260915작1 갈래 E: + 이전 프로그램 이월 미수(partner_balance 는 이관분을 안 담는다)
                              p.is_active AS IsActive,
                              p.created_at AS CreatedAt
                            FROM partners p
-                           LEFT JOIN partner_balance pb
-                             ON pb.tenant_id = p.tenant_id
-                            AND pb.partner_id = p.partner_id
-                           LEFT JOIN partner_legacy_balances plb
-                             ON plb.tenant_id = p.tenant_id
-                            AND plb.partner_id = p.partner_id
                            WHERE p.partner_id = @PartnerId
                              AND p.tenant_id = @TenantId
                              AND (p.is_deleted = 0 OR p.is_deleted IS NULL)
                            """;
 
-        return await _db.QueryFirstOrDefaultAsync<PartnerDetailDto>(new CommandDefinition(
+        var detail = await _db.QueryFirstOrDefaultAsync<PartnerDetailDto>(new CommandDefinition(
             sql,
-            new { PartnerId = partnerId, TenantId = tenantId, CanSeeBalance = canSeeBalance ? 1 : 0 },
+            new { PartnerId = partnerId, TenantId = tenantId },
             cancellationToken: ct)).ConfigureAwait(false);
+        if (detail is not null && canSeeBalance)
+            detail.Balance = (await ReadBalancesAsync(new[] { partnerId }, tenantId, ct).ConfigureAwait(false)).Values.SingleOrDefault();
+        return detail;
     }
 
     public async Task<string> CreatePartnerAsync(CreatePartnerDto dto, string tenantId, CancellationToken ct = default)
@@ -656,6 +670,12 @@ public sealed class PartnerService : IPartnerService
         return rows.ToList();
     }
 
+    /// <summary>특별단가를 걸 상품이 이 회사 상품인지 본다. 상품 번호가 비어 있어도 저장하지 않는다.</summary>
+    private Task EnsureOwnItemAsync(string tenantId, string? itemId, CancellationToken ct)
+        => string.IsNullOrWhiteSpace(itemId)
+            ? throw new InvalidOperationException(ItemTenantGuard.NotThisTenantItemMessage)
+            : ItemTenantGuard.EnsureItemsBelongToTenantAsync(_db, tenantId, [itemId], null, ct);
+
     public async Task UpsertPartnerSpecialPriceAsync(string partnerId, PartnerSpecialPriceDto dto, string tenantId, CancellationToken ct = default)
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
@@ -673,8 +693,11 @@ public sealed class PartnerService : IPartnerService
             throw new InvalidOperationException("할인율은 0~100% 범위여야 합니다.");
         }
 
+        // 20261231 — 첫 쓰기 전에 이 회사의 업체 · 상품인지 본다. 있는 줄 고치기는 상품을 바꾸지 않으므로 상품은 새로 넣을 때만 본다.
+        await PartnerTenantGuard.EnsurePartnerBelongsToTenantAsync(_db, tenantId, partnerId, null, ct).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(dto.PriceId))
         {
+            await EnsureOwnItemAsync(tenantId, dto.ItemId, ct).ConfigureAwait(false);
             await _db.ExecuteAsync(new CommandDefinition(
                 """
                 INSERT INTO partner_special_prices
@@ -688,6 +711,7 @@ public sealed class PartnerService : IPartnerService
                    @PriceType, @UnitPrice, @DiscountRate, @StartDate, @EndDate, @IsActive,
                    NOW(6), NOW(6))
                 ON DUPLICATE KEY UPDATE
+                   tenant_id = @TenantId,
                    price_type = @PriceType,
                    unit_price = @UnitPrice,
                    discount_rate = @DiscountRate,
@@ -815,7 +839,8 @@ public sealed class PartnerService : IPartnerService
     /// 🔴 <b>할인율 모드</b>: <c>partner_special_prices.price_type='discount'</c> 면
     /// <c>special_price</c> 가 0 이고 할인율만 있다(<c>PartnerService.UpsertSpecialPriceAsync</c> 참고).
     /// 그대로 주면 화면에 <b>0원</b>이 뜨므로 여기서 <b>표준단가 × (1 - 할인율/100)</b> 로 환산한다.
-    /// ⚠️ 표준단가가 없으면 환산할 밑값이 없다 ⇒ <c>NULL</c> 로 둔다(0 으로 만들지 않는다).
+    /// D9 4번: 판매 화면의 완제품(BOM 이 있는 품목)은 표준단가 칸이 BOM 원가라 <b>판매단가</b>를 밑값으로 쓴다.
+    /// ⚠️ 밑값이 없으면(0 포함) <c>NULL</c> 로 둔다. 다른 단가로 내려가지 않는다.
     /// </para>
     /// </remarks>
     public async Task<PriceHintDto?> GetPriceHintAsync(
@@ -855,12 +880,21 @@ public sealed class PartnerService : IPartnerService
                LIMIT 1)
               """;
 
+        // D9 4번 — 할인의 밑값. 업체 특별단가와 상품 특별단가가 같이 쓴다.
+        //   BOM 을 지워도 줄은 꺼지기만 하고 상품에 적힌 원가는 남으므로 is_active 는 보지 않는다.
+        string DiscountBase(string item) => isPurchase
+            ? $"NULLIF({item}.std_price, 0)"
+            : $"""
+               NULLIF(CASE WHEN EXISTS (SELECT 1 FROM bom_headers bh
+                                         WHERE bh.tenant_id = {item}.tenant_id AND bh.product_item_id = {item}.item_id)
+                           THEN {item}.sale_price ELSE {item}.std_price END, 0)
+               """;
+
         var sql = $"""
                    (SELECT 'partner' AS Kind,
                            CASE
                              WHEN IFNULL(psp.price_type, 'fixed') = 'discount'
-                               THEN CASE WHEN i.std_price IS NULL OR i.std_price = 0 THEN NULL
-                                         ELSE i.std_price * (1 - IFNULL(psp.discount_rate, 0) / 100) END
+                               THEN {DiscountBase("i")} * (1 - IFNULL(psp.discount_rate, 0) / 100)
                              ELSE psp.special_price
                            END AS Price,
                            NULL AS PriceDate
@@ -882,8 +916,7 @@ public sealed class PartnerService : IPartnerService
                    (SELECT 'item' AS Kind,
                            CASE
                              WHEN IFNULL(isp.price_type, 'fixed') = 'discount'
-                               THEN CASE WHEN i2.std_price IS NULL OR i2.std_price = 0 THEN NULL
-                                         ELSE i2.std_price * (1 - IFNULL(isp.discount_rate, 0) / 100) END
+                               THEN {DiscountBase("i2")} * (1 - IFNULL(isp.discount_rate, 0) / 100)
                              ELSE isp.unit_price
                            END AS Price,
                            NULL AS PriceDate

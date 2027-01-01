@@ -17,6 +17,9 @@ public interface IEmployeeService
     // 봉합 (2026-06-22, 10차 P1-1): 부서 드롭다운용 목록 조회 (departments 마스터, 읽기 전용).
     Task<List<DepartmentDto>> GetDepartmentsAsync(string tenantId, CancellationToken ct = default);
 
+    // 20261229 DC-773 결함 5 — 내 연차 한 줄(직원 누구나 · 본인 것만). 없으면 null.
+    Task<MyLeaveSummaryDto?> GetMyLeaveSummaryAsync(string tenantId, string employeeId, CancellationToken ct = default);
+
     Task<EmployeeDetailDto?> GetAsync(string tenantId, string employeeId, CancellationToken ct = default);
     Task<string> CreateAsync(string tenantId, CreateEmployeeRequest request, CancellationToken ct = default);
     Task UpdateAsync(string tenantId, string employeeId, UpdateEmployeeRequest request, CancellationToken ct = default);

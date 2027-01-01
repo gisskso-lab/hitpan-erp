@@ -5,6 +5,9 @@
 @inject DeliveryService DeliveryService
 @inject ISnackbar Snackbar
 @inject NavigationManager Nav
+@inject HttpClient Http
+@inject AuthenticationStateProvider AuthState
+@inject ILogger<AccountLinkApi> LinkLog
 
 <MudDialog Style="min-width:900px;max-width:1100px">
     <TitleContent>
@@ -44,6 +47,12 @@
             </MudItem>
         </MudGrid>
 
+        @if (!_delivery.CanView)
+        {
+            <HitPan.Web.Components.Common.NoPermissionView Text="@(HitPan.Web.Helpers.MenuDenied.View("DELIVERY"))" InDialog="true" />
+        }
+        else
+        {
         <MudTable T="SalesListItem" Items="Items" Dense="true" Hover="true" Striped="true" FixedHeader="true" Height="400px">
             <HeaderContent>
                 <MudTh Style="width:48px"><MudCheckBox T="bool" Value="AllChecked" ValueChanged="ToggleAll" Size="Size.Small" /></MudTh>
@@ -88,6 +97,7 @@
             </RowTemplate>
             <NoRecordsContent><MudText Class="pa-4" Style="color:#9CA3AF">조회된 거래명세서가 없습니다.</MudText></NoRecordsContent>
         </MudTable>
+        }
 
         <MudText Typo="Typo.caption"
                  Class="pa-1"
@@ -117,16 +127,22 @@
            🔴 종전 이름이 실제 동작과 달랐다 — 「계산서 발행」 버튼이 부르는 것은
               BulkConfirmAsync(판매확정)이지 계산서 발행이 아니었다.
               담당자는 계산서가 나가는 줄 알고 눌렀을 것이다. 이름이 거짓말을 하고 있었다. *@
+        @if (_delivery.Actions.Update)
+        {
         <MudButton OnClick="IssueInvoiceAsync"
                    Variant="Variant.Outlined"
                    Size="Size.Small"
                    Style="font-size:12px"
                    Disabled="!HasDraftChecked">판매확정</MudButton>
+        }
+        @if (_invoice.Actions.Create)
+        {
         <MudButton OnClick="IssueElectronic"
                    Variant="Variant.Outlined"
                    Size="Size.Small"
                    Style="font-size:12px"
                    Disabled="!HasConfirmedChecked">계산서 발행</MudButton>
+        }
         @* 전자발행 — 계산서발행(invoiced) 건만. 국세청에 나가면 되돌릴 수 없다. *@
         <MudButton OnClick="IssueElectronicTaxAsync"
                    Variant="Variant.Outlined"
@@ -135,8 +151,9 @@
                    Disabled="!HasInvoicedChecked">전자발행</MudButton>
         @* AuthorizeView 는 MudDialog 캐스케이드 밖에서 Task<AuthenticationState>를 못 받아
            "Authorization requires a cascading parameter" 오류 발생.
-           권한 검증은 백엔드 [Authorize(Policy = "SalesManager")] 가 강제하고
-           UI 는 항상 노출 → 권한 없으면 서버가 403 반환, 사용자에게 안내. *@
+           20261230 결함 97 — 그래서 값만 읽어 가른다: 판매확정 = 「거래명세서」 수정 · 선택 삭제 = 「거래명세서」 삭제 · 계산서 발행 = 「세금계산서」 등록. *@
+        @if (_delivery.Actions.Delete)
+        {
         <MudButton OnClick="BulkDeleteAsync"
                    Variant="Variant.Outlined"
                    Color="Color.Error"
@@ -144,6 +161,7 @@
                    Style="font-size:12px"
                    StartIcon="@Icons.Material.Filled.Delete"
                    Disabled="!HasDeletableChecked">선택 삭제</MudButton>
+        }
         <MudSpacer />
         <MudButton OnClick="Close"
                    Variant="Variant.Outlined"
@@ -173,20 +191,28 @@
 
     /// <summary>전자발행 대상 = 계산서발행(invoiced) 건. 국세청에 나가면 되돌릴 수 없다.</summary>
     private bool HasInvoicedChecked => Items.Any(x => x.IsChecked && !x.IsReturn && x.Status == "invoiced");
-    /// <summary>삭제 가능 = 선택됨 AND 계산서 발행 전(invoiced 아님). 권한은 AuthorizeView에서.</summary>
+    /// <summary>삭제 가능 = 선택됨 AND 계산서 발행 전(invoiced 아님). 권한은 단추를 그릴 때 본다.</summary>
     private bool HasDeletableChecked => Items.Any(x => x.IsChecked && !x.IsReturn && x.Status != "invoiced");
 
     // 🔴 20260825작15 — CanCreateReturn 제거 (사장님 결재: 반품확인 메뉴 전부 제거).
     //   판매목록에서 반품으로 전환하는 경로 자체를 없앤다.
     //   대체: 거래명세서 확정취소(재고·회계 역행 원장 자동 발행) 또는 마이너스 전표.
 
+    // 결함 97 — 「거래명세서」 · 「세금계산서」 · 「발주서」 칸
+    private MenuAccessModel _delivery = new();
+    private MenuAccessModel _invoice = new();
+    private bool _canOrder;
+
     protected override async Task OnInitializedAsync()
     {
+        var access = await new AccountLinkApi(Http, LinkLog).GetMenuAccessAsync(AuthState, "DELIVERY", "TAX_INVOICE", "PURCHASE_ORDER");
+        (_delivery, _invoice, _canOrder) = (access[0], access[1], access[2].Actions.Create);
         await Search();
     }
 
     private async Task Search()
     {
+        if (!_delivery.CanView) return;
         var fromStr = FilterFrom?.ToString("yyyy-MM-dd") ?? "";
         var toStr = FilterTo?.ToString("yyyy-MM-dd") ?? "";
         var list = await DeliveryService.GetListAsync(fromStr, toStr, FilterPartner, "", CancellationToken.None);
@@ -240,7 +266,8 @@
             PartnerName = r.PartnerName,
             // 🔴 화면에는 (−)로 보인다. 저장은 양수다(원장이 음수를 안 받는다) —
             //   부호를 여기 표시 계층에서 붙이는 것이 20260831 아키텍처 판정이다.
-            TotalAmount = -Math.Abs(r.TotalAmount),
+            // 결함 87 — 서버는 반품의 공급가를 준다. 판매 줄은 부가세를 더한 값이라 여기서도 더한다.
+            TotalAmount = VoucherSheets.ReturnRowTotal(r.TotalAmount, r.VatAmount),
             VatAmount = -Math.Abs(r.VatAmount),
             Status = r.Status,
             CreatedByName = r.CreatedByName,
@@ -389,37 +416,34 @@
                 Snackbar.Add($"{successSet.Count}건 확정 완료", Severity.Success);
             }
 
+            // 20261229 결함 42 — 확정은 됐지만 창고에서 모자라게 된 품목을 알린다. 눌러 닫을 때까지 남는다.
+            if (resp.Warnings.Count > 0)
+            {
+                Snackbar.Add(WarehouseShortageText.Build(resp.Warnings), Severity.Warning, o => o.RequireInteraction = true);
+            }
+
             if (resp.Failed.Count > 0)
             {
                 var first = resp.Failed[0];
                 Snackbar.Add($"{resp.Failed.Count}건 확정 실패 — {first.Reason ?? "알 수 없는 오류"}", Severity.Error);
-
-                // 사장님 지시 (2026-04-26): 재고 부족으로 확정 실패한 건이 있으면
-                // 자동발주 후보를 모아 한 번에 다이얼로그로 묻고 OK 시 발주서 생성.
-                var stockShortageIds = resp.Failed
-                    .Where(f => (f.Reason ?? string.Empty).Contains("재고")
-                                && (f.Reason ?? string.Empty).Contains("부족"))
-                    .Select(f => f.Id)
-                    .Where(id => !string.IsNullOrWhiteSpace(id))
-                    .Select(id => id!)
-                    .ToList();
-                if (stockShortageIds.Count > 0)
-                {
-                    await PromptAutoOrderForFailedAsync(stockShortageIds);
-                }
             }
+
+            // 사장님 지시 (2026-04-26): 재고 부족으로 확정 실패한 건이 있으면 자동발주 후보를 모아 한 번에 묻는다.
+            // 20261229 결함 41 — 확정돼서 안전재고 밑으로 내려간 건도 함께 묻는다. 창은 한 번만 뜬다.
+            await PromptAutoOrderAsync(AutoOrderPrompt.TargetIds(resp), AutoOrderPrompt.StockShortageIds(resp).Count);
 
             StateHasChanged();
         }
         catch (Exception ex)
         {
-            Snackbar.Add($"확정 처리 중 오류: {ex.Message}", Severity.Error);
+            LinkLog.LogWarning(ex, "판매확정의 답을 받지 못했습니다");
+            Snackbar.Add(ApiErrorText.ConfirmUnknownText, Severity.Error);
         }
     }
 
     /// <summary>
     /// 선택 삭제 — 사장님 지시 (2026-04-26): 판매확정 되더라도 전자계산서 발행 전엔
-    /// 삭제 가능. 권한은 AuthorizeView 로 tenant_admin / sales_manager 등에 제한.
+    /// 삭제 가능. 권한은 「거래명세서」 삭제(결함 97).
     /// 서버 DELETE /api/sales/deliveries/{id} 가 자체적으로:
     ///   - tax_invoices 발행 레코드 있으면 거부
     ///   - draft → cancelled 표시
@@ -436,7 +460,7 @@
             "거래명세서 삭제",
             $"선택한 {targets.Count}건을 삭제하시겠습니까?\n\n" +
             "해당 목록을 삭제하시면, 해당 거래목록도 취소로 반영됩니다.\n" +
-            "(계산서 발행된 거래는 자동으로 제외됩니다.)",
+            "(수금이나 반품이 있거나 국세청에 보낸 계산서가 있는 거래는 지워지지 않습니다.)",
             yesText: "삭제", cancelText: "취소");
         if (ok != true) return;
 
@@ -444,9 +468,9 @@
         var failed = new List<(string No, string Reason)>();
         foreach (var t in targets)
         {
-            var r = await DeliveryService.DeleteAsync(t.OrderId);
-            if (r) success++;
-            else failed.Add((t.OrderNo, "서버 거부"));
+            var r = await DeliveryService.DeleteWithMessageAsync(t.OrderId);
+            if (r.Success) success++;
+            else failed.Add((t.OrderNo, r.Error ?? "서버 거부"));
         }
 
         if (success > 0) Snackbar.Add($"{success}건 삭제 완료.", Severity.Success);
@@ -459,47 +483,28 @@
     }
 
     /// <summary>
-    /// 일괄 확정 실패한 거래명세서들의 자동발주 후보를 합쳐 다이얼로그로 묻고,
+    /// 일괄 확정한 거래명세서들(재고가 모자라 실패한 건 포함)의 자동발주 후보를 합쳐 다이얼로그로 묻고,
     /// OK 시 발주서를 한 번에 생성한다 (§20 워크플로우 끊김 금지).
     /// </summary>
-    private async Task PromptAutoOrderForFailedAsync(List<string> deliveryIds)
+    private async Task PromptAutoOrderAsync(List<string> deliveryIds, int shortageFailedCount)
     {
-        var allCandidates = new List<HitPan.Web.Models.AutoOrderCandidateModel>();
+        var lists = new List<List<HitPan.Web.Models.AutoOrderCandidateModel>>();
         foreach (var id in deliveryIds)
         {
-            var list = await DeliveryService.GetAutoOrderCandidatesAsync(id);
-            foreach (var c in list)
-            {
-                if (!allCandidates.Any(x => x.ItemId == c.ItemId))
-                {
-                    allCandidates.Add(c);
-                }
-            }
+            lists.Add(await DeliveryService.GetAutoOrderCandidatesAsync(id));
         }
+        var allCandidates = AutoOrderPrompt.Merge(lists);
         if (allCandidates.Count == 0) return;
-
-        var outOfStock = allCandidates.Count(c => c.Reason == "out_of_stock");
-        var belowSafety = allCandidates.Count - outOfStock;
-
-        var msg = new System.Text.StringBuilder();
-        msg.AppendLine($"재고 부족으로 확정 실패한 거래명세서 {deliveryIds.Count}건이 있습니다.");
-        msg.AppendLine();
-        if (outOfStock > 0) msg.AppendLine($"재고가 없는 품목: {outOfStock}건");
-        if (belowSafety > 0) msg.AppendLine($"안전재고 이하 품목: {belowSafety}건");
-        msg.AppendLine();
-        foreach (var c in allCandidates.Take(5))
+        if (!_canOrder)
         {
-            msg.AppendLine($"• {c.ItemName}: 현재고 {c.CurrentQty:N0} / 안전재고 {c.SafetyQty:N0}"
-                + (string.IsNullOrWhiteSpace(c.PartnerName) ? " (공급처 미설정)" : $" → {c.PartnerName}"));
+            await DialogService.ShowMessageBoxAsync(shortageFailedCount > 0 ? "⚠ 재고 부족" : "⚠ 안전재고 부족",
+                AutoOrderPrompt.BuildNoticeText(allCandidates, shortageFailedCount), yesText: "확인");
+            return;
         }
-        if (allCandidates.Count > 5) msg.AppendLine($"... 외 {allCandidates.Count - 5}건");
-        msg.AppendLine();
-        msg.AppendLine("[자동발주+매입처리] 발주서 생성 후 매입확정까지 진행 (재고 즉시 +반영)");
-        msg.AppendLine("[발주서만] 발주서만 생성, 매입은 수동");
 
         var choice = await DialogService.ShowMessageBoxAsync(
-            "⚠ 재고부족 자동발주",
-            msg.ToString(),
+            shortageFailedCount > 0 ? "⚠ 재고부족 자동발주" : "⚠ 안전재고 자동발주",
+            AutoOrderPrompt.BuildText(allCandidates, shortageFailedCount),
             yesText: "자동발주+매입처리",
             noText: "발주서만",
             cancelText: "취소");
@@ -507,19 +512,8 @@
 
         var autoReceive = choice == true;
         var results = await DeliveryService.CreateAutoOrdersAsync(allCandidates, autoReceive);
-        var success = results.Where(r => r.Success).ToList();
-        var failed = results.Where(r => !r.Success).ToList();
-
-        if (success.Count > 0)
-        {
-            var noList = string.Join(", ", success.Select(r => r.PoNo));
-            Snackbar.Add($"자동발주서 {success.Count}건 생성 완료: {noList}", Severity.Success);
-        }
-        if (failed.Count > 0)
-        {
-            var firstReason = failed[0].Reason ?? "사유 미상";
-            Snackbar.Add($"{failed.Count}건 자동발주 실패: {firstReason[..Math.Min(150, firstReason.Length)]}", Severity.Warning);
-        }
+        foreach (var (text, isOk) in AutoOrderPrompt.ResultNotices(results, autoReceive))
+            Snackbar.Add(text, isOk ? Severity.Success : Severity.Warning);
     }
 
     /// <summary>

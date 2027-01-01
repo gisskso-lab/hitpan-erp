@@ -523,6 +523,9 @@ public sealed class CompanyBootstrapProvisioner
     ///   종전 프로비저너는 8개인데 DB-32 는 6개(14600·16900 없음)라, 마이그 경로 테넌트는
     ///   BOM 생산 확정이 죽는 상태였다. DB-111 이 그 둘도 같이 심어 일치시켰다.
     ///
+    ///   20261229 D4 공통 — 넷(제품 · 가지급금 · 가수금 · 재고자산감모손실)을 더해 31개. 기존 회사는 DB-151 이 채운다.
+    ///   20261230 결함 65 — 퇴직급여를 더해 32개. 기존 회사는 DB-153 이 채운다.
+    ///
     /// 🔴 현금(10100)은 **수기 입력** — 사장님 지시("현금은 수기로"). 자동 시재계산 없음.
     ///   복식부기 차·대 짝을 맞추기 위한 그릇으로만 존재한다.
     /// </remarks>
@@ -535,7 +538,9 @@ public sealed class CompanyBootstrapProvisioner
                 ("10100", "현금", "asset"),
                 ("10300", "보통예금", "asset"),
                 ("10800", "외상매출금", "asset"),
+                ("13400", "가지급금", "asset"),
                 ("14600", "원재료", "asset"),
+                ("15000", "제품", "asset"),
                 ("16900", "재공품", "asset"),
                 ("17600", "부가세대급금", "asset"),
                 // 부채
@@ -543,12 +548,14 @@ public sealed class CompanyBootstrapProvisioner
                 ("25300", "미지급금", "liability"),
                 ("25400", "예수금", "liability"),
                 ("25500", "부가세예수금", "liability"),
+                ("25700", "가수금", "liability"),
                 // 수익
                 ("40100", "상품매출", "revenue"),
                 // 비용 — 매출원가
                 ("50100", "상품매입", "expense"),
                 // 비용 — 판매비와관리비
                 ("80100", "급여", "expense"),
+                ("80600", "퇴직급여", "expense"),
                 ("81100", "복리후생비", "expense"),
                 ("81200", "여비교통비", "expense"),
                 ("81300", "접대비", "expense"),
@@ -563,6 +570,8 @@ public sealed class CompanyBootstrapProvisioner
                 ("82700", "광고선전비", "expense"),
                 ("83100", "지급임차료", "expense"),
                 ("84100", "잡비", "expense"),
+                // 비용 — 재고 (실사에서 모자란 재고)
+                ("95900", "재고자산감모손실", "expense"),
             };
             foreach (var (code, name, type) in stdAccounts)
             {
@@ -829,7 +838,7 @@ internal sealed class ParentAccountRow
 /// </summary>
 public sealed class CompanySkeletonReseedResult
 {
-    /// <summary>표준 계정과목 (신규 설치 기준 27).</summary>
+    /// <summary>표준 계정과목 (신규 설치 기준 31).</summary>
     public int Accounts { get; set; }
     /// <summary>사원 (재시드 직후 = 대표 1명).</summary>
     public int Employees { get; set; }

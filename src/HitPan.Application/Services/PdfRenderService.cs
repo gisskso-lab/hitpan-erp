@@ -5,6 +5,7 @@ using Dapper;
 using HitPan.Application.Interfaces;
 using HitPan.Application.DTOs.Documents;
 using HitPan.Application.DTOs.Settings;
+using HitPan.Contracts;
 using HitPan.Contracts.Forms;
 using Microsoft.Extensions.Logging;
 using QuestPDF.Fluent;
@@ -1241,6 +1242,7 @@ public sealed class PdfRenderService : IPdfRenderService
                    t.remark1 AS Remark1
             FROM tax_invoices t
             WHERE t.tenant_id = @TenantId AND t.delivery_id = @Id AND t.status = 'issued'
+              AND COALESCE(t.source_type, '') <> 'sales_return'   -- 결함 34: 반품의 마이너스 계산서 번호로 찍히지 않게
             ORDER BY t.issued_at DESC
             LIMIT 1
             """;
@@ -1255,7 +1257,7 @@ public sealed class PdfRenderService : IPdfRenderService
             if (inv is not null)
             {
                 if (!string.IsNullOrWhiteSpace(inv.InvoiceNo)) snap.DocNo = inv.InvoiceNo;
-                snap.DocDate = inv.IssuedAt;
+                // D9 1번 — 작성일은 거래명세서 날짜 그대로 둔다. 발행한 날로 덮지 않는다.
                 snap.AmendmentReason = inv.AmendmentReason;
                 snap.HometaxApprovalNo = inv.HometaxApprovalNo;
                 if (!string.IsNullOrWhiteSpace(inv.Remark1)) snap.Remark = inv.Remark1;
@@ -1269,6 +1271,7 @@ public sealed class PdfRenderService : IPdfRenderService
                 const string canceledSql = """
                     SELECT 1 FROM tax_invoices
                     WHERE tenant_id = @TenantId AND delivery_id = @Id AND status = 'canceled'
+                      AND COALESCE(source_type, '') <> 'sales_return'
                     LIMIT 1
                     """;
                 var canceled = await _db.QueryFirstOrDefaultAsync<int?>(
@@ -4098,7 +4101,7 @@ public sealed class PdfRenderService : IPdfRenderService
             var qty = (decimal)(i % 5 + 1);
             var unit = 10000m + (i % 7) * 1500m;
             var supply = qty * unit;
-            var vat = Math.Round(supply * 0.1m, 0, MidpointRounding.AwayFromZero);
+            var vat = LineTax.VatOf(supply, taxType: null, LineTax.Round);   // 예시 품목은 과세로 본다
             lines.Add(new DocumentLine
             {
                 ItemName = $"예시품목 {i}",

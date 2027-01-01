@@ -95,7 +95,7 @@
     </MudPaper>
 }
 @* ⬛ [낡은 줄 · 20261225 갈래 B §3-3] @if (_canSeeSalesFinance == true) — 한 묶음을 카드마다의 권한으로 나눈다:
-     세금계산서 바로가기 = 역할 명단 그대로(이번 범위 밖) · 미수금 알림 = 「수금」 조회 · 숫자 네 장 = 「회계」 조회 *@
+     세금계산서 바로가기 = 「세금계산서」 · 「거래명세서」 조회 · 미수금 알림 = 「수금」 조회 · 숫자 네 장 = 「회계」 조회 *@
 @if (_canSeeTaxInvoice || _canSeeAging == true)
 {
 @* ─── Quick Action 2카드 (조회성 메뉴 제거 — 세금계산서·미수금만 유지) ─── *@
@@ -119,7 +119,7 @@
             <MudIcon Icon="@Icons.Material.Filled.NotificationsActive" Size="Size.Medium" />
         </div>
         <div class="hp-quick-title">미수금 알림</div>
-        <div class="hp-quick-desc">@(_aging.Any() ? $"{_aging.Count}건이 30일 경과했어요" : "30일 경과 거래처를 확인해요")</div>
+        <div class="hp-quick-desc">@(_agingFailed ? "연체를 불러오지 못했어요" : _overdue.Count > 0 ? $"{_overdue.Count}곳이 30일 경과했어요" : "30일 경과 거래처를 확인해요")</div>
         <MudIcon Icon="@Icons.Material.Filled.ArrowForward" Class="hp-quick-arrow" />
     </div>
     }
@@ -144,7 +144,11 @@
     <div class="hp-kpi-card" @onclick="@(() => Nav.NavigateTo("/stock"))">
         <div class="hp-kpi-label">재고 자산</div>
         <div class="hp-kpi-value">@(_data.LowStockCount > 0 ? $"⚠️ {_data.LowStockCount}건 부족" : "정상")</div>
+        @* 20261230 결함 94 — 모자란 것이 있는데 「위」라고 하지 않는다. *@
+        @if (_data.LowStockCount == 0)
+        {
         <span class="hp-kpi-delta hp-up">▲ 안전재고 위</span>
+        }
     </div>
 
     @* 작7 (2026-06-26) D-4: 이번달매입 카드 신설 → 당월 매입현황 목록(기간 프리필터). KPI 3→4장 *@
@@ -159,9 +163,14 @@
         <div class="hp-kpi-label">미수금</div>
         <div class="hp-kpi-value">@FormatAmount(_data.UnpaidReceivable)</div>
         @* 20261225 갈래 B §3-3 — 연체 건수는 「수금」 조회로 받는 값이다. 못 받는 직원에게 「0건」으로 보이지 않게 그 줄만 뺀다. *@
-        @if (_canSeeAging == true)
+        @* 20261230 결함 59 — 30일 넘게 남은 돈이 있는 업체만 센다. 없으면 이 줄을 안 띄운다. *@
+        @if (_canSeeAging == true && _overdue.Count > 0)
         {
-        <span class="hp-kpi-delta hp-down">▲ @(_aging.Count)건 30일 경과</span>
+        <span class="hp-kpi-delta hp-down">▲ @(_overdue.Count)곳 30일 경과</span>
+        }
+        else if (_canSeeAging == true && _agingFailed)
+        {
+        <span class="hp-kpi-delta">30일 경과 확인하지 못함</span>
         }
     </div>
 </div>
@@ -242,10 +251,18 @@ else if (_vizMode == "aging")
 {
     <MudPaper Elevation="0" Class="pa-4 hitpan-card">
         <MudText Typo="Typo.subtitle2" Class="mb-2" Style="font-weight:600">외상 연체 순위 (미수금 잔액)</MudText>
-        @if (_aging.Count > 0)
+        @if (_agingDenied)
+        {
+            <NoPermissionView Text="@(MenuDenied.View(AgingMenu))" InDialog="true" />
+        }
+        else if (_agingFailed)
+        {
+            <LoadFailedState Title="연체를 불러오지 못했습니다" Subtitle="없다는 뜻이 아닙니다. 잠시 뒤 다시 시도해 주세요." OnRetry="LoadAgingAsync" />
+        }
+        else if (_overdue.Count > 0)
         {
             <ApexChart TItem="PartnerAgingRow" Options="@_agingChartOptions" Height="320">
-                <ApexPointSeries TItem="PartnerAgingRow" Items="_aging" Name="미수금"
+                <ApexPointSeries TItem="PartnerAgingRow" Items="_overdue" Name="미수금"
                                  SeriesType="SeriesType.Bar" XValue="@(e => e.PartnerName)" YValue="@(e => e.TotalUnpaid)" />
             </ApexChart>
         }
@@ -278,6 +295,10 @@ else if (_vizMode == "aging")
     // ─── 데이터 모델 ───
     private DashboardData _data = new();
     private List<PartnerAgingRow> _aging = new();
+    private bool _agingDenied;   // 볼 권한이 없어 연체를 못 받았나
+    private bool _agingFailed;   // 고장이나 끊김으로 연체를 못 받았나
+    // 20261230 결함 59 — 위 가운데 31일 이상 지난 돈이 남은 업체. 「30일 경과」 알림과 연체 순위가 쓴다.
+    private List<PartnerAgingRow> _overdue = new();
 
     // 5/26 사장님 결재: 통합 캘린더 카드 모달 상태.
     private bool _modalOpen;
@@ -475,9 +496,9 @@ else if (_vizMode == "aging")
     // 20261225 고침 — 판정을 못 받은(null) 채로 부른 값은 받았을 때만 true 로 바꿔 그린다. 못 받으면 비워 둔다(「₩0」과 구별).
     private bool? _canSeeFinance;
     private bool? _canSeeAging;
-    // 세금계산서 바로가기 — 아래 역할 명단 그대로(이번 범위 밖 · 손 0).
+    // 세금계산서 바로가기 — 「세금계산서」 조회와 「거래명세서」 조회가 다 있을 때.
     private bool _canSeeTaxInvoice;
-    // 볼 수 있는 메뉴가 하나도 없고 세금계산서 카드도 없을 때만 안내 한 장.
+    // 켜진 칸이 하나도 없을 때만 안내 한 장.
     private bool _noViewableWork;
 
     private async Task ResolveCardAccessAsync()
@@ -494,13 +515,14 @@ else if (_vizMode == "aging")
                 return;
             }
 
-            _canSeeTaxInvoice = SalesFinanceRoles.Any(r => user.IsInRole(r));
             // 칸이 없는 옛 서버 = 옛 동작(부르고 서버가 판정). 판정을 못 받으면 null = 부르되 받은 값만 그림.
             var me = await new AccountLinkApi(Http, LinkLog).GetMyLevelAsync();
             // ⬛ [낡은 줄 · 20261225 고침] _canSeeFinance = UsersLevelModel.CanView(me, FinanceMenu); _canSeeAging = UsersLevelModel.CanView(me, AgingMenu);
             _canSeeFinance = UsersLevelModel.CanViewOrUnknown(me, FinanceMenu);
             _canSeeAging = UsersLevelModel.CanViewOrUnknown(me, AgingMenu);
-            _noViewableWork = !_canSeeTaxInvoice && me?.ViewMenus is { Count: 0 };
+            // 20261230 결함 97 — 역할 명단 대신 칸으로: 카드 = 「세금계산서」 조회 그리고 「거래명세서」 조회.
+            _canSeeTaxInvoice = UsersLevelModel.ShowTaxInvoiceCard(me);
+            _noViewableWork = UsersLevelModel.NoViewableWork(me);
         }
         catch (Exception ex)
         {
@@ -511,35 +533,7 @@ else if (_vizMode == "aging")
         }
     }
 
-    // ─── 20261128 로그인경합·첫화면403띠 갈래 B3 — 판매·재무 카드를 볼 역할 ───
-    //   ⬛ [낡은 설명 · 20261225 갈래 B §3-3] 아래 여섯 줄은 판매·재무 카드 전부가 역할로 열리던 때의 글이다.
-    //      지금 이 명단은 「세금계산서」 바로가기 카드 하나에만 쓴다.
-    //   두 주소(/api/finance/dashboard · /api/partners/aging)의 서버 문은 메뉴 권한표가 아니라 역할 정책 SalesOnly 다
-    //   (API Program.cs AddPolicy("SalesOnly") · FinanceController · PartnerController.GetAging). 화면도 같은 목록으로
-    //   부르기 전에 거른다 → 권한 0 직원 첫 화면에서 403 · 알림이 안 생김(설계 §7-1-3 · 대표 결재 D5 (A)).
-    //   🔴 이 거름은 화면 편의일 뿐이다 — 판정은 서버 403 그대로(서버 손 0). 서버 목록이 바뀌면 여기도 같이 바꾼다:
-    //      화면이 넓으면 403 이 돌아오고(G7 · G10 빨강) · 좁으면 판매 직원 카드가 숨는다(G12 빨강).
-    //   역할 = 화면 출입증의 ClaimTypes.Role(HitPanAuthStateProvider.CreatePrincipal 이 JWT role 을 옮김) — 새 부름 0.
-    private static readonly string[] SalesFinanceRoles =
-        { "system_admin", "sales_manager", "sales_user", "TenantAdmin", "tenant_admin" };
-
-    // ⬛ [낡은 몸 · 20261225 갈래 B §3-3 → ResolveCardAccessAsync] null = 아직 못 읽음 · true = 카드 그림 · false = 안내 한 장.
-    // ⬛ private bool? _canSeeSalesFinance;
-    // ⬛ private async Task ResolveSalesFinanceAccessAsync()
-    // ⬛ {
-    // ⬛     try
-    // ⬛     {
-    // ⬛         var state = await AuthState.GetAuthenticationStateAsync();
-    // ⬛         var user = state.User;
-    // ⬛         _canSeeSalesFinance = SalesFinanceRoles.Any(r => user.IsInRole(r));
-    // ⬛     }
-    // ⬛     catch (Exception ex)
-    // ⬛     {
-    // ⬛         // 역할을 못 읽으면 옛 동작(부르고 서버가 판정)으로 — 대표 화면이 안내 한 장으로 가려지는 것보다 낫다.
-    // ⬛         Logger.LogWarning(ex, "[Dashboard.ResolveSalesFinanceAccessAsync] 역할 읽기 실패 — 옛 동작으로 부름");
-    // ⬛         _canSeeSalesFinance = true;
-    // ⬛     }
-    // ⬛ }
+    // 20261230 결함 97 — 첫 화면은 역할 이름을 보지 않는다. 카드마다 「권한 설정」의 칸을 본다(위 ResolveCardAccessAsync).
 
     // ─── 초기 로드 ───
     protected override async Task OnInitializedAsync()
@@ -587,14 +581,14 @@ else if (_vizMode == "aging")
     private void GoTodaySales()
     {
         var d = DateTime.Today.ToString("yyyy-MM-dd");
-        Nav.NavigateTo($"/sales/summary?from={d}&to={d}");
+        Nav.NavigateTo($"/sales/summary?from={d}&to={d}&view={HitPan.Web.Services.ReturnNotes.DashboardSalesView}");
     }
 
     private void GoMonthSales()
     {
         var from = MonthStart().ToString("yyyy-MM-dd");
         var to = DateTime.Today.ToString("yyyy-MM-dd");
-        Nav.NavigateTo($"/sales/summary?from={from}&to={to}");
+        Nav.NavigateTo($"/sales/summary?from={from}&to={to}&view={HitPan.Web.Services.ReturnNotes.DashboardSalesView}");
     }
 
     private void GoMonthPurchase()
@@ -623,20 +617,24 @@ else if (_vizMode == "aging")
     {
         try
         {
-            var rows = await PartnerSvc.GetAgingAsync();
+            (var rows, _agingDenied, _agingFailed) = await PartnerSvc.GetAgingAsync();
             _aging = rows
                 .Where(x => x.TotalUnpaid > 0)
                 .OrderByDescending(x => x.Bucket90Plus)
                 .ThenByDescending(x => x.TotalUnpaid)
                 .ToList();
-            // 20261225 고침 — PartnerSvc 는 실패해도 빈 목록을 준다. 판정을 못 받았을 때 빈 목록은 「0건」인지 「못 받음」인지 몰라 비워 둔다.
-            if (_aging.Count > 0) _canSeeAging ??= true;
+            _overdue = _aging.Where(x => x.IsOver30Days).ToList();
+            // 20261231 — 서버가 거절했으면 카드를 감추고, 제대로 받았으면(0건 포함) 그린다. 권한 판정도 연체도 못 받았으면 비워 둔다.
+            if (_agingDenied) _canSeeAging = false;
+            else if (_agingFailed) Snackbar.Add("미수금 정보를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.", Severity.Warning);
+            else _canSeeAging ??= true;
         }
         // ⬛ catch (Exception ex) { _aging = new(); Snackbar.Add($"미수금 연체 조회 실패: {ex.Message}", Severity.Warning); }
         //    ← 20261128 갈래 B5(D6): 날 예외 글을 화면에 안 냄 · 쉬운 한 줄 · 원문은 기록으로(B2 꼴).
         catch (Exception ex)
         {
             _aging = new();
+            _overdue = new();
             Snackbar.Add("미수금 정보를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.", Severity.Warning);
             Logger.LogWarning(ex, "[Dashboard.LoadAgingAsync] 미수금 연체 조회 실패");
         }

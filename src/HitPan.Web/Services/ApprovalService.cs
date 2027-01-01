@@ -44,10 +44,19 @@ public sealed class ApprovalService(HttpClient http, ILogger<ApprovalService> lo
         catch (Exception ex) { logger.LogWarning(ex, "GetLinesAsync failed docType={DocType}", docType); return new(); }
     }
 
-    public async Task<bool> SaveLinesAsync(SaveApprovalLinesModel model, CancellationToken ct = default)
+    /// <summary>결재선을 저장한다. 성공이면 null, 실패면 화면에 그대로 보일 까닭을 돌려준다(20261230 결함 19).</summary>
+    public async Task<string?> SaveLinesAsync(SaveApprovalLinesModel model, CancellationToken ct = default)
     {
-        try { using var r = await http.PostAsJsonAsync("api/approval/lines", model, ct); return r.IsSuccessStatusCode; }
-        catch (Exception ex) { logger.LogWarning(ex, "SaveLinesAsync failed"); return false; }
+        try
+        {
+            using var r = await http.PostAsJsonAsync("api/approval/lines", model, ct);
+            return r.IsSuccessStatusCode ? null : ApiErrorText.Extract(await r.Content.ReadAsStringAsync(ct), (int)r.StatusCode);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "결재선 저장 실패 docType={DocType}", model.DocType);
+            return ApiErrorText.SaveConnectionText;
+        }
     }
 
     // ── 결재 문서 ──
@@ -112,6 +121,21 @@ public sealed class ApprovalService(HttpClient http, ILogger<ApprovalService> lo
         catch (Exception ex) { logger.LogWarning(ex, "GetDetailAsync failed approvalId={ApprovalId}", approvalId); return null; }
     }
 
+    /// <summary>취소된 결재를 다시 올린다. 성공이면 null, 실패면 까닭을 돌려준다(20261229 결함 18).</summary>
+    public async Task<string?> ResubmitAsync(string approvalId, CancellationToken ct = default)
+    {
+        try
+        {
+            using var r = await http.PostAsync($"api/approval/documents/{Uri.EscapeDataString(approvalId)}/resubmit", null, ct);
+            return r.IsSuccessStatusCode ? null : ApiErrorText.Extract(await r.Content.ReadAsStringAsync(ct), (int)r.StatusCode);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "결재 다시 올리기 실패 approvalId={ApprovalId}", approvalId);
+            return ApiErrorText.ServerUnreachableText;
+        }
+    }
+
     public async Task<bool> ProcessAsync(string approvalId, string action, string? comment = null, CancellationToken ct = default)
     {
         try
@@ -141,14 +165,16 @@ public sealed class ApprovalService(HttpClient http, ILogger<ApprovalService> lo
     /// 여기서 <c>Ok=false</c> 로 만들면 <b>승인됐는데 "처리 실패" 라고 뜬다</b>.
     /// </para>
     /// </remarks>
-    public async Task<ProcessApprovalResultModel> ProcessDetailedAsync(string approvalId, string action, string? comment = null, CancellationToken ct = default)
+    public async Task<ProcessApprovalResultModel> ProcessDetailedAsync(string approvalId, string action, string? comment = null, CancellationToken ct = default,
+        bool byOverride = false, int? expectedSeq = null, DateTime? expectedRequestedAt = null)
     {
         try
         {
-            using var r = await http.PostAsJsonAsync($"api/approval/documents/{Uri.EscapeDataString(approvalId)}/process",
-                new { action, comment }, ct);
+            using var r = await http.PostAsJsonAsync($"api/approval/documents/{Uri.EscapeDataString(approvalId)}/{(byOverride ? "override" : "process")}",
+                new { action, comment, expectedSeq, expectedRequestedAt }, ct);
 
-            if (!r.IsSuccessStatusCode) return new ProcessApprovalResultModel { Ok = false };
+            if (!r.IsSuccessStatusCode)
+                return new ProcessApprovalResultModel { Ok = false, Error = ApiErrorText.Extract(await r.Content.ReadAsStringAsync(ct), (int)r.StatusCode) };
 
             try
             {

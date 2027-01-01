@@ -36,15 +36,24 @@
 
             @* LoadAsync 가 CancellationToken 을 받으면 메서드 그룹을 OnClick 에 직접 넘길 수 없다. *@
             <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@(() => LoadAsync())">조회</MudButton>
-            <MudButton Variant="Variant.Outlined" Color="Color.Success" OnClick="BulkConfirmAsync" Disabled="@(!_selectedRows.Any())">
+            @if (_purchase.Actions.Update)
+            {
+            <MudButton Variant="Variant.Outlined" Color="Color.Success" OnClick="BulkConfirmAsync" Disabled="@(!_selectedRows.Any() || _isBulkConfirming)">
                 선택 일괄 확정
             </MudButton>
+            }
+            @if (_purchase.Actions.Create)
+            {
             <MudButton Variant="Variant.Outlined" Color="Color.Warning" StartIcon="@Icons.Material.Filled.SwapHoriz" OnClick="BulkConvertToReturnAsync" Disabled="@(!_selectedRows.Any())">
                 반품으로 전환
             </MudButton>
+            }
+            @if (_purchase.Actions.Delete)
+            {
             <MudButton Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.Delete" OnClick="BulkDeleteAsync" Disabled="@(!_selectedRows.Any())">
                 선택 삭제
             </MudButton>
+            }
             <MudSpacer />
             <MudText Typo="Typo.caption" Style="color:#888">행을 <b>더블클릭</b>하면 작성창에 불러옵니다</MudText>
         </MudStack>
@@ -141,17 +150,23 @@
                        ⚠️ 권한은 서버(403)에 맡긴다 — 이 목록은 다이얼로그로도 열리는데
                          MudDialogProvider 가 CascadingAuthenticationState 밖이라
                          AuthorizeView 를 쓰면 목록이 통째로 죽는다(작11 에서 겪었다). *@
+                    @if (_purchase.Actions.Update)
+                    {
                     <MudIconButton Icon="@Icons.Material.Filled.CheckCircle"
                                    Color="Color.Success"
                                    Size="Size.Small"
                                    Title="매입확정"
-                                   Disabled="@(!string.Equals(context.Status, "draft", StringComparison.OrdinalIgnoreCase) || _confirmingId == context.ReceiptId)"
+                                   Disabled="@(!string.Equals(context.Status, "draft", StringComparison.OrdinalIgnoreCase) || _isBulkConfirming || _confirmingId == context.ReceiptId)"
                                    OnClick="@(() => ConfirmOneAsync(context))" />
+                    }
+                    @if (_purchase.Actions.Delete)
+                    {
                     <MudIconButton Icon="@Icons.Material.Filled.Delete"
                                    Color="Color.Error"
                                    Size="Size.Small"
                                    Disabled="@(!string.Equals(context.Status, "draft", StringComparison.OrdinalIgnoreCase))"
                                    OnClick="@(() => DeleteOneAsync(context))" />
+                    }
                 </div>
             </MudTd>
         </RowTemplate>

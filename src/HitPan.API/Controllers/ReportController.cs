@@ -1,3 +1,4 @@
+using HitPan.API.Authorization;
 using HitPan.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -10,10 +11,12 @@ namespace HitPan.API.Controllers;
 public class ReportController : ControllerBase
 {
     private readonly IReportService _reportService;
+    private readonly IStockStatusQuery _stockStatus;
 
-    public ReportController(IReportService reportService)
+    public ReportController(IReportService reportService, IStockStatusQuery stockStatus)
     {
         _reportService = reportService;
+        _stockStatus = stockStatus;
     }
 
     /// <summary>
@@ -21,6 +24,7 @@ public class ReportController : ControllerBase
     /// </summary>
     [HttpGet("quotations")]
     [Authorize(Policy = "TenantOnly")]
+    [RequirePermission("QUOTATION", "view")] // 20261230 결함 97
     public async Task<IActionResult> GetQuotationReport(
         [FromQuery] string view = "period",
         [FromQuery] DateTime? from = null,
@@ -44,6 +48,7 @@ public class ReportController : ControllerBase
     /// </summary>
     [HttpGet("sales-orders")]
     [Authorize(Policy = "TenantOnly")]
+    [RequirePermission("SALES_ORDER", "view")] // 20261230 결함 97
     public async Task<IActionResult> GetSalesOrderReport(
         [FromQuery] string view = "period",
         [FromQuery] DateTime? from = null,
@@ -67,6 +72,7 @@ public class ReportController : ControllerBase
     /// </summary>
     [HttpGet("sales")]
     [Authorize(Policy = "TenantOnly")]
+    [RequirePermission("DELIVERY", "view")] // 20261230 결함 97
     public async Task<IActionResult> GetSalesReport(
         [FromQuery] string view = "period",
         [FromQuery] DateTime? from = null,
@@ -90,6 +96,7 @@ public class ReportController : ControllerBase
     /// </summary>
     [HttpGet("purchase-orders")]
     [Authorize(Policy = "TenantOnly")]
+    [RequirePermission("PURCHASE_ORDER", "view")] // 20261229 결함 3
     public async Task<IActionResult> GetPurchaseOrderReport(
         [FromQuery] string view = "period",
         [FromQuery] DateTime? from = null,
@@ -113,6 +120,7 @@ public class ReportController : ControllerBase
     /// </summary>
     [HttpGet("purchases")]
     [Authorize(Policy = "TenantOnly")]
+    [RequirePermission("PURCHASE", "view")] // 20261229 결함 3
     public async Task<IActionResult> GetPurchaseReport(
         [FromQuery] string view = "period",
         [FromQuery] DateTime? from = null,
@@ -136,6 +144,7 @@ public class ReportController : ControllerBase
     /// </summary>
     [HttpGet("returns")]
     [Authorize(Policy = "TenantOnly")]
+    [RequirePermission("PURCHASE", "view")] // 20261229 결함 3
     public async Task<IActionResult> GetReturnReport(
         [FromQuery] string view = "period",
         [FromQuery] DateTime? from = null,
@@ -164,6 +173,7 @@ public class ReportController : ControllerBase
     /// </remarks>
     [HttpGet("sales-returns")]
     [Authorize(Policy = "TenantOnly")]
+    [RequirePermission("DELIVERY", "view")] // 20261230 결함 97
     public async Task<IActionResult> GetSalesReturnReport(
         [FromQuery] string view = "period",
         [FromQuery] DateTime? from = null,
@@ -186,6 +196,7 @@ public class ReportController : ControllerBase
     /// </summary>
     [HttpGet("sales-ranking")]
     [Authorize(Policy = "TenantOnly")]
+    [RequirePermission("DELIVERY", "view")] // 20261230 결함 97
     public async Task<IActionResult> GetSalesRanking(
         [FromQuery] string view = "partner",
         [FromQuery] DateTime? from = null,
@@ -214,6 +225,8 @@ public class ReportController : ControllerBase
     [NonAction]
     [HttpGet("sales-profitability")]
     [Authorize(Policy = "TenantOnly")]
+    [RequirePermission("DELIVERY", "view")] // 20261230 결함 97 — 둘 다 있어야 한다(다시 열 때를 위해 붙여 둔다)
+    [RequirePermission("PURCHASE", "view")]
     public async Task<IActionResult> GetSalesProfitability(
         [FromQuery] string view = "partner",
         [FromQuery] DateTime? from = null,
@@ -237,6 +250,7 @@ public class ReportController : ControllerBase
     /// </summary>
     [HttpGet("sales-statistics")]
     [Authorize(Policy = "TenantOnly")]
+    [RequirePermission("DELIVERY", "view")] // 20261230 결함 97
     public async Task<IActionResult> GetSalesStatistics(
         [FromQuery] string view = "item-monthly",
         [FromQuery] DateTime? from = null,
@@ -260,6 +274,7 @@ public class ReportController : ControllerBase
     /// </summary>
     [HttpGet("purchase-ranking")]
     [Authorize(Policy = "TenantOnly")]
+    [RequirePermission("PURCHASE", "view")] // 20261229 결함 3
     public async Task<IActionResult> GetPurchaseRanking(
         [FromQuery] string view = "item",
         [FromQuery] DateTime? from = null,
@@ -283,6 +298,7 @@ public class ReportController : ControllerBase
     /// </summary>
     [HttpGet("purchase-statistics")]
     [Authorize(Policy = "TenantOnly")]
+    [RequirePermission("PURCHASE", "view")] // 20261229 결함 3
     public async Task<IActionResult> GetPurchaseStatistics(
         [FromQuery] string view = "item-monthly",
         [FromQuery] DateTime? from = null,
@@ -306,12 +322,15 @@ public class ReportController : ControllerBase
     /// </summary>
     [HttpGet("stock-ledger")]
     [Authorize(Policy = "TenantOnly")]
+    [RequirePermission("STOCK", "view")] // 20261230 결함 97
     public async Task<IActionResult> GetStockLedger(
         [FromQuery] string view = "item",
         [FromQuery] DateTime? from = null,
         [FromQuery] DateTime? to = null,
         [FromQuery] string? partner = null,
         [FromQuery] string? item = null,
+        [FromQuery] string? itemId = null,
+        [FromQuery] string? partnerId = null,
         CancellationToken ct = default)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -321,19 +340,23 @@ public class ReportController : ControllerBase
         }
 
         // 봉합 (2026-06-23, 19차): 상품별 수불부는 item= 로 분리 — 종전엔 품목명을 partner= 로 보내 0건이었다.
-        var rows = await _reportService.GetStockLedgerAsync(view, tenantId, from, to, partner, ct, item)
+        var rows = await _reportService.GetStockLedgerAsync(view, tenantId, from, to, partner, ct, item, itemId, partnerId)
             .ConfigureAwait(false);
         return Ok(rows);
     }
 
     /// <summary>
-    /// 재고현황을 조회한다. (전체 현재고 / 안전재고 미달 / 창고별)
+    /// 재고현황 7종을 조회한다. 기간(from · to)은 기간별에서만, 해(year)는 년간월별에서만 쓴다.
     /// </summary>
     [HttpGet("stock-status")]
     [Authorize(Policy = "TenantOnly")]
+    [RequirePermission("STOCK", "view")] // 20261230 결함 97
     public async Task<IActionResult> GetStockStatus(
         [FromQuery] string view = "current",
         [FromQuery] string? keyword = null,
+        [FromQuery] DateTime? from = null,
+        [FromQuery] DateTime? to = null,
+        [FromQuery] int? year = null,
         CancellationToken ct = default)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -342,10 +365,8 @@ public class ReportController : ControllerBase
             return Forbid();
         }
 
-        // P1-8 봉합(2026-06-20): 재고현황은 '현재 시점 스냅샷'이라 기간/거래처 필터는 개념상
-        // 성립하지 않는다(현재고에 과거 기간을 거는 건 무의미). 대신 다른 현황과 일관되게
-        // 품목 키워드 필터를 더해 실제 사용성을 높인다.
-        var rows = await _reportService.GetStockStatusAsync(view, tenantId, keyword, ct)
+        // 결함 88: 유형마다 제 칸을 가진 새 조회를 부른다. 옛 GetStockStatusAsync 는 남겨 두되 여기서 안 부른다.
+        var rows = await _stockStatus.GetAsync(view, tenantId, keyword, from, to, year, ct)
             .ConfigureAwait(false);
         return Ok(rows);
     }

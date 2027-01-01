@@ -19,6 +19,40 @@ public sealed class LinkableEmployeeModel
     public string? Role { get; set; }
 }
 
+/// <summary>20261229 결함 3 — 한 메뉴의 「조회」와 단추 판정. 새로 만든 값 = 아직 못 읽음(조회 참 · 동작 거짓).</summary>
+public sealed class MenuAccessModel
+{
+    public bool CanView { get; init; } = true;
+    public MenuActionsModel Actions { get; init; } = new();
+
+    /// <summary>작성 화면을 열까 — 볼 수 있거나, 등록만 켠 직원이 새 전표를 쓰는 경우.</summary>
+    public bool CanOpen => CanView || Actions.Create;
+
+    /// <summary>[저장] — 새 전표는 「등록」, 이미 저장한 전표는 「수정」. 서버의 두 입구와 같다.</summary>
+    public bool CanSave(bool isNew) => isNew ? Actions.Create : Actions.Update;
+
+    /// <summary>[삭제] — 아직 저장하지 않은 전표는 화면만 비우므로 누구나, 저장한 전표는 「삭제」.</summary>
+    public bool CanDelete(bool isNew) => isNew || Actions.Delete;
+
+    /// <summary>결함 98 — [인쇄] · [엑셀] · [PDF] · [이메일]. 「조회」와 「출력」이 둘 다 있을 때만 그린다. 서버의 문과 같다.</summary>
+    public bool CanSendOut => CanView && Actions.Export;
+
+    public static MenuAccessModel Of(UsersLevelModel? me, bool isOwner, string menuCode) => new()
+    {
+        CanView = isOwner || UsersLevelModel.CanView(me, menuCode),
+        Actions = UsersLevelModel.ActionsOf(me, isOwner, menuCode)
+    };
+}
+
+/// <summary>20261229 결함 13 · 15 — 한 메뉴에서 내가 할 수 있는 동작(my-level 의 menuActions 한 줄). 서버 MenuActionsDto 와 짝(#12).</summary>
+public sealed class MenuActionsModel
+{
+    public bool Create { get; set; }
+    public bool Update { get; set; }
+    public bool Delete { get; set; }
+    public bool Export { get; set; }
+}
+
 /// <summary>내 「직원 계정 관리」 단계(GET api/users/my-level). 0 없음 · 1 조회 · 2 계정설정 · 3 구독계정추가.</summary>
 public sealed class UsersLevelModel
 {
@@ -53,12 +87,38 @@ public sealed class UsersLevelModel
     // 서버가 칸을 보냈는데 값이 null = 판정을 못 했다. 칸이 아예 없으면(옛 서버) 위 set 이 안 불려 false 그대로다.
     private bool _viewMenusFailed;
 
+    /// <summary>메뉴 코드 → 내가 할 수 있는 동작. <c>null</c>(못 읽음 · 옛 서버)이면 단추를 감춘다.</summary>
+    public Dictionary<string, MenuActionsModel>? MenuActions { get; set; }
+
+    /// <summary>
+    /// 20261229 결함 13 · 15 — 이 메뉴의 단추를 그릴 판정. 대표는 모두 참, 못 읽었거나 줄이 없으면 모두 거짓.
+    /// 화면 편의일 뿐 막는 것은 서버다.
+    /// </summary>
+    public static MenuActionsModel ActionsOf(UsersLevelModel? me, bool isOwner, string menuCode) =>
+        isOwner ? new MenuActionsModel { Create = true, Update = true, Delete = true, Export = true }
+        : me?.MenuActions?.GetValueOrDefault(menuCode) ?? new MenuActionsModel();
+
     /// <summary>
     /// 20261225 — 금액을 그리는 화면용. 참 = 볼 수 있음(칸이 없는 옛 서버 포함 = 옛 동작) · 거짓 = 못 봄 ·
     /// <c>null</c> = <b>판정을 못 받음</b>(응답 실패 또는 서버 판정 실패) → 부르되, 값을 받은 뒤에만 그린다.
     /// </summary>
     public static bool? CanViewOrUnknown(UsersLevelModel? me, string menuCode) =>
         me is null || me._viewMenusFailed ? null : CanView(me, menuCode);
+
+    /// <summary>
+    /// 20261230 결함 97 — 첫 화면의 「세금계산서」 카드. 누르면 발행 화면이 열리므로 그 화면처럼
+    /// 「세금계산서」 조회와 「거래명세서」 조회가 다 있어야 그린다. 판정을 못 받았으면 안 그린다.
+    /// </summary>
+    public static bool ShowTaxInvoiceCard(UsersLevelModel? me) =>
+        me is not null && CanViewOrUnknown(me, "TAX_INVOICE") == true && CanViewOrUnknown(me, "DELIVERY") == true;
+
+    /// <summary>
+    /// 첫 화면의 「볼 수 있는 업무가 없습니다」. 조회가 하나도 없어도 다른 칸(업체마스터 수정 등)이 하나라도 켜졌으면 할 일이 있다.
+    /// 결함 14 — 둘 가운데 하나라도 판정을 못 받았으면 없다고 하지 않는다.
+    /// </summary>
+    public static bool NoViewableWork(UsersLevelModel? me) =>
+        me?.ViewMenus is { Count: 0 }
+        && me.MenuActions?.Values.Any(a => a.Create || a.Update || a.Delete || a.Export) == false;
 
     /// <summary>
     /// 이 메뉴를 부르기 전에 거를까 — 볼 수 있으면 참. 못 읽었으면(<paramref name="me"/> 또는 목록이 <c>null</c>) 참(부르고 서버가 판정).
@@ -230,6 +290,8 @@ public sealed class AccountLinkApi(HttpClient http, ILogger logger)
 
     /// <summary>「BOM 자재명세서」 조회가 없는 직원에게 보이는 글.</summary>
     public const string NoBomViewText = "BOM을 볼 권한이 없습니다. 대표님께 권한을 요청하세요.";
+    /// <summary>「매입명세서」 조회가 없는 직원에게 보이는 글(결함 3).</summary>
+    public const string NoPurchaseViewText = "매입 자료를 볼 권한이 없습니다. 대표님께 권한을 요청하세요.";
     /// <summary>「상품마스터」 조회가 없는 직원에게 보이는 글.</summary>
     public const string NoItemViewText = "상품 정보를 볼 권한이 없습니다. 대표님께 권한을 요청하세요.";
 
@@ -249,6 +311,42 @@ public sealed class AccountLinkApi(HttpClient http, ILogger logger)
         {
             logger.LogWarning(ex, "메뉴 조회 권한 읽기 실패({Menu}) — 부르고 서버가 판정", menuCode);
             return true;
+        }
+    }
+
+    /// <summary>20261229 결함 13 · 15 — 이 메뉴에서 내가 할 수 있는 동작. 대표는 부르지 않고 모두 참 · 못 읽으면 모두 거짓.</summary>
+    public async Task<MenuActionsModel> GetMenuActionsAsync(AuthenticationStateProvider authState, string menuCode, CancellationToken ct = default)
+    {
+        try
+        {
+            var auth = await authState.GetAuthenticationStateAsync().ConfigureAwait(false);
+            var isOwner = HitPan.Web.Helpers.AccountTypeHelper.IsTenantAdmin(auth.User);
+            return UsersLevelModel.ActionsOf(isOwner ? null : await GetMyLevelAsync(ct).ConfigureAwait(false), isOwner, menuCode);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "메뉴 동작 권한 읽기 실패({Menu}) — 단추를 감춘다", menuCode);
+            return new MenuActionsModel();
+        }
+    }
+
+    /// <summary>
+    /// 20261229 결함 3 — 여러 메뉴의 「조회」와 동작을 한 번에 읽는다(부른 차례대로). 대표는 부르지 않고 모두 참 ·
+    /// 못 읽으면 조회는 참(부르고 서버가 판정), 동작은 거짓(단추를 감춘다).
+    /// </summary>
+    public async Task<MenuAccessModel[]> GetMenuAccessAsync(AuthenticationStateProvider authState, params string[] menuCodes)
+    {
+        try
+        {
+            var auth = await authState.GetAuthenticationStateAsync().ConfigureAwait(false);
+            var isOwner = HitPan.Web.Helpers.AccountTypeHelper.IsTenantAdmin(auth.User);
+            var me = isOwner ? null : await GetMyLevelAsync().ConfigureAwait(false);
+            return menuCodes.Select(code => MenuAccessModel.Of(me, isOwner, code)).ToArray();
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "메뉴 권한 읽기 실패({Menus}) — 부르고 서버가 판정", string.Join(",", menuCodes));
+            return menuCodes.Select(_ => new MenuAccessModel()).ToArray();
         }
     }
 

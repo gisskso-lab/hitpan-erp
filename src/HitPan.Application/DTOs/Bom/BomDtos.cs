@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 
 namespace HitPan.Application.DTOs.Bom;
 
@@ -104,6 +105,10 @@ public class CreateBomItemDto
 
 public class BomAssembleDto
 {
+    /// <summary>원장에 적을 이 일의 번호(20270101). 본문으로는 받지 않고 문이 채운다. 비면 새로 짓는다.</summary>
+    [JsonIgnore]
+    public string? WorkId { get; set; }
+
     public string BomId { get; set; } = "";
 
     [Range(0.0001, double.MaxValue, ErrorMessage = "생산 수량은 0보다 커야 합니다.")]

@@ -54,6 +54,17 @@ public class ApprovalLineItemModel
     public string? DelegateName { get; set; }
     public DateTime? DelegateStart { get; set; }
     public DateTime? DelegateEnd { get; set; }
+
+    /// <summary>위임결재자를 비운다. 기간도 함께 비워야 다음 위임에 옛 날짜가 따라가지 않는다(20261230 결함 28).</summary>
+    public void ClearDelegate() => (DelegateId, DelegateName, DelegateStart, DelegateEnd) = (null, null, null, null);
+
+    /// <summary>결재 순서가 1번부터 이어지지 않는가(결함 24). 예전에 결재자가 퇴사한 회사에 남아 있을 수 있다.</summary>
+    public static bool OrderBroken(IReadOnlyList<ApprovalLineItemModel> lines) => lines.Where((line, i) => line.SeqNo != i + 1).Any();
+
+    public static void Renumber(IReadOnlyList<ApprovalLineItemModel> lines)
+    {
+        for (var i = 0; i < lines.Count; i++) lines[i].SeqNo = i + 1;
+    }
 }
 
 // ── 결재 문서 ──
@@ -77,6 +88,23 @@ public class ApprovalDocumentModel
     public DateTime? CompletedAt { get; set; }
     public string? Memo { get; set; }
     public string? CurrentApproverName { get; set; }
+
+    // 20261230 결함 23 — 이 칸의 수는 문서마다 뜻이 다르다. 연차는 날수, 초과근무는 시간, 경비와 급여는 돈이다.
+    /// <summary>상세 창에서 그 수를 부르는 이름.</summary>
+    public string AmountName => DocType switch { "leave" => "일수", "overtime" => "시간", _ => "금액" };
+    /// <summary>단위를 붙인 글. 수를 쓰지 않는 문서는 「-」.</summary>
+    public string AmountText => DocType switch
+    {
+        "leave" => $"{Amount:0.##}일",
+        "overtime" => $"{Amount:0.##}시간",
+        "expense" or "payslip" => $"{Amount:N0}원",
+        _ => "-",
+    };
+
+    // 20261229 결함 20 — 「대기」 목록에서만 온다.
+    public bool IsMyTurn { get; set; }
+    public bool CanOverride { get; set; }
+    public bool OverrideFinishes { get; set; }
 }
 
 public class ApprovalHistoryModel
@@ -98,6 +126,20 @@ public class ApprovalDetailModel
     public ApprovalDocumentModel Document { get; set; } = new();
     public List<ApprovalHistoryModel> History { get; set; } = new();
     public List<ApprovalLineModel> Lines { get; set; } = new();
+
+    /// <summary>업무 문서의 내용(20261229 결함 18).</summary>
+    public List<ApprovalContentModel> Contents { get; set; } = new();
+    /// <summary>업무 문서가 이미 처리됐을 때의 안내.</summary>
+    public string? Notice { get; set; }
+    public bool CanResubmit { get; set; }
+    /// <summary>볼 수 있는 영수증이 있으면 어느 경비 표의 것인지. 없으면 null.</summary>
+    public string? ReceiptSource { get; set; }
+}
+
+public class ApprovalContentModel
+{
+    public string Name { get; set; } = string.Empty;
+    public string Value { get; set; } = string.Empty;
 }
 
 // ── 월마감 ──
@@ -182,6 +224,8 @@ public class ReceivableSummaryModel
     public string PartnerId { get; set; } = string.Empty;
     public string PartnerName { get; set; } = string.Empty;
     public decimal Outstanding { get; set; }
+    /// <summary>전표를 안 정한 몫(0이거나 음수) — <see cref="Outstanding"/> 에 이미 들어 있다.</summary>
+    public decimal Unassigned { get; set; }
     public decimal Aging0_30 { get; set; }
     public decimal Aging31_60 { get; set; }
     public decimal Aging61_90 { get; set; }
@@ -197,6 +241,8 @@ public class ReceivableDocumentModel
     public string DeliveryNo { get; set; } = string.Empty;
     public DateTime DeliveryDate { get; set; }
     public decimal TotalWithVat { get; set; }
+    /// <summary>20261230 결함 55 — 확정한 반품. 금액 − 반품 − 기수금 = 잔액.</summary>
+    public decimal Returned { get; set; }
     public decimal Collected { get; set; }
     public decimal Outstanding { get; set; }
     public string AgingBucket { get; set; } = string.Empty;
@@ -288,6 +334,8 @@ public class PayableSummaryModel
     public string PartnerId { get; set; } = string.Empty;
     public string PartnerName { get; set; } = string.Empty;
     public decimal Outstanding { get; set; }
+    /// <summary>전표를 안 정한 몫(0이거나 음수) — <see cref="Outstanding"/> 에 이미 들어 있다.</summary>
+    public decimal Unassigned { get; set; }
     public decimal Aging0_30 { get; set; }
     public decimal Aging31_60 { get; set; }
     public decimal Aging61_90 { get; set; }
@@ -303,6 +351,8 @@ public class PayableDocumentModel
     public string ReceiptNo { get; set; } = string.Empty;
     public DateTime ReceiptDate { get; set; }
     public decimal TotalWithVat { get; set; }
+    /// <summary>20261230 결함 55 — 확정한 반품. 금액 − 반품 − 기지급 = 잔액.</summary>
+    public decimal Returned { get; set; }
     public decimal Paid { get; set; }
     public decimal Outstanding { get; set; }
     public string AgingBucket { get; set; } = string.Empty;
@@ -335,6 +385,8 @@ public class ApprovalDocTypeModel
 public class ProcessApprovalResultModel
 {
     public bool Ok { get; set; }
+    /// <summary>실패했을 때 서버가 알려 준 까닭(20261229 결함 18).</summary>
+    public string? Error { get; set; }
     public bool IsFinalApproved { get; set; }
     public string DocType { get; set; } = string.Empty;
     public string RefId { get; set; } = string.Empty;

@@ -1,0 +1,105 @@
+@namespace HitPan.Web.Components.Common
+@using HitPan.Web.Services
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.JSInterop
+@inject ExpenseReceiptClient Receipts
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+
+@* 20261230 결함 71 — 경비 한 건의 영수증. 파일이 실제로 있을 때만 [영수증 보기]가 나온다. *@
+<div class="d-flex align-center gap-1">
+    @if (HasReceipt)
+    {
+        <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" Disabled="@_busy" OnClick="ViewAsync">영수증 보기</MudButton>
+    }
+    else
+    {
+        <span>@(OldMark ? "파일 없음" : "X")</span>
+    }
+    @if (CanChange && Locked)
+    {
+        <MudText Typo="Typo.caption" Color="Color.Secondary">승인한 결재자가 있어 영수증을 바꿀 수 없습니다</MudText>
+    }
+    else if (CanChange)
+    {
+        <MudFileUpload T="IBrowserFile" FilesChanged="ReplaceAsync" Accept=".jpg,.jpeg,.png,.pdf" MaximumFileCount="1">
+            <ActivatorContent>
+                <MudTooltip Text="@((HasReceipt ? "영수증 바꾸기" : "영수증 올리기") + " (jpg · png · pdf, 3MB까지)")">
+                    <MudIconButton Icon="@Icons.Material.Filled.AttachFile" Size="Size.Small" Disabled="@_busy" aria-label="@(HasReceipt ? "영수증 바꾸기" : "영수증 올리기")" />
+                </MudTooltip>
+            </ActivatorContent>
+        </MudFileUpload>
+        @if (HasReceipt)
+        {
+            <MudTooltip Text="영수증 지우기">
+                <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Disabled="@_busy" OnClick="DeleteAsync" aria-label="영수증 지우기" />
+            </MudTooltip>
+        }
+    }
+</div>
+
+@if (_image is not null)
+{
+    <MudDialog Visible="true" VisibleChanged="@(open => { if (!open) _image = null; })" Options="@(new DialogOptions { MaxWidth = MaxWidth.Medium, CloseButton = true })">
+        <TitleContent><MudText Typo="Typo.h6">@_name</MudText></TitleContent>
+        <DialogContent><img src="@_image" alt="영수증" style="max-width:100%" /></DialogContent>
+    </MudDialog>
+}
+
+@code {
+    /// <summary>hr = 직원 경비 신청, acc = 회계 경비.</summary>
+    [Parameter, EditorRequired] public string Source { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public string ExpenseId { get; set; } = string.Empty;
+    [Parameter] public bool HasReceipt { get; set; }
+    /// <summary>옛 「영수증 있음」 표시만 있고 파일이 없는 경비.</summary>
+    [Parameter] public bool OldMark { get; set; }
+    /// <summary>올리고 지우는 단추를 보일지. 막는 것은 서버다.</summary>
+    [Parameter] public bool CanChange { get; set; }
+    /// <summary>한 단계라도 승인됐나(서버가 내려준다). 바꾸는 단추 대신 까닭을 보인다.</summary>
+    [Parameter] public bool Locked { get; set; }
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private bool _busy;
+    private string? _image;
+    private string _name = string.Empty;
+
+    private async Task ViewAsync()
+    {
+        _busy = true;
+        try
+        {
+            var (content, type, name, error) = await Receipts.DownloadAsync(Source, ExpenseId);
+            if (content is null) { Snackbar.Add(error ?? "영수증을 받지 못했습니다.", Severity.Error); return; }
+            var base64 = Convert.ToBase64String(content);
+            if (type is "image/jpeg" or "image/png") { _name = name; _image = $"data:{type};base64,{base64}"; }
+            else await JS.InvokeVoidAsync("downloadFileFromBytes", name, type, base64);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task ReplaceAsync(IBrowserFile? file)
+    {
+        if (file is null) return;
+        _busy = true;
+        try
+        {
+            var (ready, error) = await Receipts.PrepareAsync(file);
+            if (ready is null) { Snackbar.Add(error ?? "파일을 읽지 못했습니다.", Severity.Warning); return; }
+            await FinishAsync(await Receipts.UploadAsync(Source, ExpenseId, ready));
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task DeleteAsync()
+    {
+        _busy = true;
+        try { await FinishAsync(await Receipts.DeleteAsync(Source, ExpenseId)); }
+        finally { _busy = false; }
+    }
+
+    private async Task FinishAsync((bool Ok, string Message) result)
+    {
+        Snackbar.Add(result.Message, result.Ok ? Severity.Success : Severity.Error);
+        if (result.Ok) await OnChanged.InvokeAsync();
+    }
+}

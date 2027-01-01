@@ -35,6 +35,26 @@ public sealed class EmployeeService(HttpClient http, ILogger<EmployeeService> lo
     }
 
     /// <summary>
+    /// 내 연차 한 줄(20261229 결함 5). <c>NotLinked</c> 가 참이면 연결된 사원이 정말 없는 것이고,
+    /// 둘 다 비었으면(<c>null</c> · 거짓) 못 불러온 것이다 — 화면이 해야 할 말이 다르다.
+    /// </summary>
+    public async Task<(MyLeaveSummaryModel? Me, bool NotLinked)> GetMyLeaveSummaryAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            using var res = await http.GetAsync("api/employees/me", ct).ConfigureAwait(false);
+            if (res.StatusCode == System.Net.HttpStatusCode.NotFound) return (null, true);
+            res.EnsureSuccessStatusCode();
+            return (await res.Content.ReadFromJsonAsync<MyLeaveSummaryModel>(cancellationToken: ct).ConfigureAwait(false), false);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "내 연차 조회 실패");
+            return (null, false);
+        }
+    }
+
+    /// <summary>
     /// 사원 목록을 조회한다. 실패 시 <c>null</c> 을 돌려준다.
     /// </summary>
     /// <remarks>

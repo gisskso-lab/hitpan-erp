@@ -4,6 +4,7 @@ using System.Text.Json;
 using HitPan.Application.DTOs.Chatbot;
 using HitPan.Application.DTOs.Sales;
 using HitPan.Application.Interfaces;
+using HitPan.Contracts;
 using Microsoft.Extensions.Logging;
 
 namespace HitPan.Application.Services.Ai.Tools;
@@ -37,7 +38,8 @@ public sealed class CreateDeliveryDraftTool : IHitpanTool
     public bool IsWrite => true;
 
     // 봉합 (2026-06-20, 3차 전수조사 AICHAT-SEC-01-F1): 거래명세서 작성은 판매 직무 기능 →
-    //   정식 SalesController(SalesOnly) 와 동일 권한 요구. 엔진이 ctx.Policies 로 게이트.
+    //   정식 명세서 저장과 동일 권한 요구. 엔진이 ctx.Policies 로 게이트.
+    //   20261230 결함 97 — 이 이름은 이제 역할이 아니라 「거래명세서」 등록이 있을 때 담긴다(ChatbotController.BuildPolicySetAsync).
     public string? RequiredPolicy => "SalesOnly";
 
     public JsonElement InputSchema => JsonSerializer.SerializeToElement(new
@@ -88,8 +90,6 @@ public sealed class CreateDeliveryDraftTool : IHitpanTool
         var memo = GetString(input, "memo");
 
         var items = new List<CreateDeliveryItemRequest>();
-        decimal total = 0;
-        var summary = new StringBuilder();
         foreach (var it in itemsEl.EnumerateArray())
         {
             var itemName = GetString(it, "itemName") ?? "";
@@ -99,9 +99,9 @@ public sealed class CreateDeliveryDraftTool : IHitpanTool
             {
                 return ToolResult.Fail("각 품목은 이름·수량(>0)·단가(>0)가 필요합니다.");
             }
-            var supply = Math.Round(qty * unitPrice, 0);
-            var vat = Math.Round(supply * 0.1m, 0);
-            total += supply + vat;
+            var supply = LineTax.SupplyOf(qty, unitPrice);
+            // 이름만 알고 면세인지는 모른다. 과세로 셈해 넘기면 저장할 때 면세 · 영세 품목의 세금은 0으로, 1원 미만은 회사의 끝전 설정대로 바로잡힌다(결함 49).
+            var vat = LineTax.VatOf(supply, taxType: null, LineTax.Round);
             items.Add(new CreateDeliveryItemRequest
             {
                 ItemName = itemName,    // ItemId 비우면 서비스가 이름으로 매칭.
@@ -110,7 +110,6 @@ public sealed class CreateDeliveryDraftTool : IHitpanTool
                 SupplyAmount = supply,
                 VatAmount = vat
             });
-            summary.AppendLine($"• {itemName} — {qty:0.##}개 × {unitPrice:N0}원 = 공급 {supply:N0}원 (부가세 {vat:N0}원)");
         }
 
         var request = new CreateDeliveryRequest
@@ -123,6 +122,16 @@ public sealed class CreateDeliveryDraftTool : IHitpanTool
 
         // 초안 생성 — 서비스는 draft 상태로 만든다(확정은 별도 confirm 엔드포인트).
         var (id, documentNumber, autoCreatedOrderNo) = await _sales.CreateDeliveryAsync(request, ct).ConfigureAwait(false);
+
+        // 승인하는 사람에게는 저장된 값을 보인다 — 면세 · 영세 품목은 저장할 때 세금이 0으로 바뀐다.
+        var saved = await _sales.GetDeliveryAsync(id, ctx.TenantId, ct).ConfigureAwait(false);
+        var shown = saved is { Items.Count: > 0 }
+            ? saved.Items.Select(x => (x.ItemName, x.Qty, x.UnitPrice, Supply: x.Amount, Vat: x.VatAmount)).ToList()
+            : items.Select(x => (ItemName: x.ItemName ?? "", x.Qty, x.UnitPrice, Supply: x.SupplyAmount, Vat: x.VatAmount)).ToList();
+        var total = shown.Sum(x => x.Supply + x.Vat);
+        var summary = new StringBuilder();
+        foreach (var x in shown)
+            summary.AppendLine($"• {x.ItemName} — {x.Qty:0.##}개 × {x.UnitPrice:N0}원 = 공급 {x.Supply:N0}원 (부가세 {x.Vat:N0}원)");
 
         var summaryText =
             $"거래처: {partnerName}\n납품일: {deliveryDate:yyyy-MM-dd}\n" +

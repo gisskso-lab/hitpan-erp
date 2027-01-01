@@ -27,6 +27,14 @@
 @* 사장님 헌법 (2026-04-27): 안전재고 미달 자재가 평소에도 사장님 눈에 띄어야 함.
    상품마스터가 평소 안전망. stock_alerts 'pending' 을 읽어서 배너로 노출.
    배너 클릭 → 자동발주 다이얼로그 → 발주서/매입확정/원클릭 사슬 *@
+@if (_alertsFailed)
+{
+    @* 20261231 — 못 읽은 것을 「부족 0건」으로 보이지 않는다 *@
+    <MudAlert Severity="Severity.Warning" Class="mb-4">
+        재고 부족 알림을 불러오지 못했습니다. 모자란 상품이 없다는 뜻이 아닙니다.
+        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary" OnClick="LoadSafetyAlerts">다시 읽기</MudButton>
+    </MudAlert>
+}
 @if (_safetyAlerts.Count > 0)
 {
     <MudPaper Elevation="0" Class="pa-3 mb-4"
@@ -134,8 +142,8 @@ else
     <MudPaper Elevation="0" Class="hitpan-card" Style="overflow:hidden">
 @*  헌법 #19·#25 정합 — 5/27 P1-5 봉합 (audit: rows=338 × buttons 5개 = 1,701개 DOM 폭탄)
     RowsPerPage 50 default + Pager로 페이지당 행 제한. 검색은 _items 전체에서 작동. *@
-        <MudTable Items="_items" Dense="true" Hover="true" Striped="true" T="ItemListModel"
-                  RowsPerPage="50" Breakpoint="Breakpoint.Sm">
+        <MudTable @ref="_table" Items="_items" Dense="true" Hover="true" Striped="true" T="ItemListModel"
+                  @bind-RowsPerPage="_pageSize" Breakpoint="Breakpoint.Sm">
             <HeaderContent>
                 <MudTh>코드</MudTh>
                 <MudTh>상품명</MudTh>
@@ -199,23 +207,42 @@ else
                 </MudTd>
             </RowTemplate>
             <NoRecordsContent>
-                <MudText Style="padding:24px;color:var(--mud-palette-text-secondary)">
-                    등록된 상품이 없습니다
-                </MudText>
+                @if (_denied)
+                {
+                    <NoPermissionView Text="@(HitPan.Web.Helpers.MenuDenied.View("ITEM"))" InDialog="true" />
+                }
+                else if (_failed)
+                {
+                    <LoadFailedState Title="자료를 불러오지 못했습니다" Subtitle="없다는 뜻이 아닙니다. 잠시 뒤 다시 시도해 주세요." OnRetry="LoadList" />
+                }
+                else
+                {
+                    <MudText Style="padding:24px;color:var(--mud-palette-text-secondary)">
+                        등록된 상품이 없습니다
+                    </MudText>
+                }
             </NoRecordsContent>
             <PagerContent>
-                <MudTablePager PageSizeOptions="new int[] { 25, 50, 100, 200 }" />
+                @if (!_denied && !_failed)
+                {
+                    <MudTablePager RowsPerPageString="@HitPan.Web.Helpers.PagerText.RowsPerPage" InfoFormat="@HitPan.Web.Helpers.PagerText.Info" PageSizeOptions="new int[] { 25, 50, 100, 200 }" />
+                }
             </PagerContent>
         </MudTable>
     </MudPaper>
     <MudText Style="font-size:12px;color:var(--mud-palette-text-secondary);margin-top:8px">
-        총 @_items.Count 개
+        총 @(_denied || _failed ? "-" : _items.Count.ToString()) 개
     </MudText>
 }
 
 @code {
     private List<ItemListModel> _items = new();
+    private MudTable<ItemListModel>? _table;
+    // 고정값이면 화면이 다시 그려질 때 처음 값으로 돌아가, 인쇄하려고 펼친 줄이 도로 접힌다.
+    private int _pageSize = 50;
     private bool _loading = true;
+    private bool _denied;   // 볼 권한이 없어 못 받았나
+    private bool _failed;   // 고장이나 끊김으로 못 받았나
     private string _search = "";
     private string _typeFilter = "";
 
@@ -245,12 +272,15 @@ else
     //                매입확정하면 서버가 'received' 로 닫으므로 저절로 사라진다.
     //   ③ received = "매입처리까지 완료되어 재고에 반영되었습니다" — 🔴 30분간(서버가 잘라서 준다)
     //   🔴 스낵바로는 ②를 못 한다 — 몇 초 뒤 사라져서 "매입처리 될 때까지" 가 안 된다.
+    private bool _alertsFailed; // 20261231 — 알림을 못 읽었다
     private List<StockAlertModel> _orderedAlerts = new();
     private List<StockAlertModel> _chainedAlerts = new();
 
     private async Task LoadSafetyAlerts()
     {
-        var alerts = await BomApi.GetAlertsAsync() ?? new List<StockAlertModel>();
+        var alerts = await BomApi.GetAlertsAsync();
+        _alertsFailed = alerts is null;
+        alerts ??= new List<StockAlertModel>();
 
         _safetyAlerts = alerts
             .Where(a => string.Equals(a.Status, "pending", StringComparison.OrdinalIgnoreCase))
@@ -309,7 +339,13 @@ else
                 if (string.IsNullOrWhiteSpace(a.AlertId)) continue;
                 var r = await BomApi.OrderAlertAsync(a.AlertId, autoChain);
                 if (r is { Denied: true }) break; // 권한 알림은 이미 한 번 떴다 — 건수만큼 되풀이하지 않는다(20261227)
-                if (r is null || !r.OrderCreated) { failed++; continue; }
+                if (r is null || !r.OrderCreated)
+                {
+                    // 결함 94 — 서버가 까닭을 말해 주면 그 글을, 못 들은 것만 아래 안내로 센다.
+                    if (string.IsNullOrWhiteSpace(r?.FailReason)) failed++;
+                    else reasons.Add($"{a.ItemName}: {r.FailReason}");
+                    continue;
+                }
 
                 if (r.ReceiptConfirmed) chained++; else ordered++;
                 if (!string.IsNullOrWhiteSpace(r.ChainSkippedReason)) reasons.Add(r.ChainSkippedReason!);
@@ -351,11 +387,10 @@ else
         // 버튼으로 BOM 매핑 있으면 BOM 화면 이동, 없으면 등록 다이얼로그 안내.
         // 자동생성 BOM- 코드 중복 행 회귀는 RegisterBomAsItemAsync 수정으로 차단됨
         // (cb2a9b5) — 따라서 excludeBom 옵션은 자재 콤비박스(순환 차단)에만 사용.
-        var result = await ItemsApi.GetListAsync(
+        (_items, _denied, _failed) = await ItemsApi.GetListWithReasonAsync(
             string.IsNullOrWhiteSpace(_search) ? null : _search,
-            null,
-            string.IsNullOrWhiteSpace(_typeFilter) ? null : _typeFilter);
-        _items = result ?? new List<ItemListModel>();
+            string.IsNullOrWhiteSpace(_typeFilter) ? null : _typeFilter,
+            LinkLog);
         _loading = false;
         StateHasChanged();
     }
@@ -396,6 +431,7 @@ else
     /// </remarks>
     private async Task ExportExcelAsync()
     {
+        if (DeniedAwareList.ExportStop(_denied, _failed) is { } stop) { Snackbar.Add(stop, Severity.Warning); return; }
         var headers = new[] { "코드", "상품명", "유형", "규격", "단위", "판매단가", "현재고", "상태" };
 
         var rows = _items.Select(i => (IReadOnlyList<object?>)new object?[]
@@ -422,16 +458,16 @@ else
     /// <summary>화면을 인쇄한다. 인쇄창에서 "PDF로 저장" 을 고르면 PDF 가 된다.</summary>
     /// <remarks>
     /// 제목·조건을 같이 넘긴다 — 안 넘기면 종이에 표만 나온다 (사장님 지시 2026-08-12).
-    /// ⚠️ 이 화면은 페이징이라 <b>지금 보고 있는 쪽만</b> 인쇄된다. 전부 뽑으려면 엑셀을 쓴다.
     /// </remarks>
     private async Task PrintAsync()
     {
+        if (DeniedAwareList.ExportStop(_denied, _failed) is { } stop) { Snackbar.Add(stop, Severity.Warning); return; }
         var parts = new List<string>();
         if (!string.IsNullOrWhiteSpace(_search)) parts.Add($"검색: {_search}");
         if (!string.IsNullOrWhiteSpace(_typeFilter)) parts.Add($"유형: {_typeFilter}");
         parts.Add($"총 {_items.Count:N0}건");
 
-        await GridExport.PrintAsync("상품 마스터", string.Join(" · ", parts));
+        if (_table is not null) await GridExport.PrintAllRowsAsync(_table, _items.Count, "상품 마스터", string.Join(" · ", parts));
     }
 
     private static string GetTypeLabel(string type) => type switch

@@ -1,3 +1,4 @@
+using HitPan.API.Authorization;
 using HitPan.Application.DTOs.Sales;
 using HitPan.Application.Interfaces;
 using HitPan.Contracts.Idempotency;
@@ -8,7 +9,8 @@ namespace HitPan.API.Controllers;
 
 [ApiController]
 [Route("api/sales")]
-[Authorize(Policy = "SalesOnly")]
+// 20261230 결함 97 — 권한 확인은 함수마다 붙인 표식이 한다. 새 함수에도 반드시 붙인다(전수표 시험이 본다).
+[Authorize(Policy = "TenantOnly")]
 public class SalesController : ControllerBase
 {
     private readonly ISalesService _salesService;
@@ -19,16 +21,20 @@ public class SalesController : ControllerBase
     }
 
     [HttpPost("orders")]
+    [IdempotencyKey]   // 20270101 — 답이 끊긴 뒤 다시 누르거나 겹쳐 와도 한 장
+    [RequirePermission("SALES_ORDER", "create")]
     public async Task<IActionResult> CreateOrder([FromBody] CreateSalesOrderRequest request, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
         if (string.IsNullOrEmpty(tenantId)) return Forbid();
 
+        request.SaveKey = Request.Headers[IdempotencyConstants.HeaderName].ToString();   // 20270101 — 키 기록이 없어도 같은 저장은 한 장
         var id = await _salesService.CreateOrderAsync(request, ct);
         return Created($"/api/sales/orders/{id}", new { id });
     }
 
     [HttpGet("orders")]
+    [RequirePermission("SALES_ORDER", "view")]
     public async Task<IActionResult> GetOrders(
         [FromQuery] DateTime? from,
         [FromQuery] DateTime? to,
@@ -43,6 +49,7 @@ public class SalesController : ControllerBase
     }
 
     [HttpGet("deliveries/{id}/auto-order-candidates")]
+    [RequirePermission("DELIVERY", "view")]
     public async Task<IActionResult> GetAutoOrderCandidates(string id, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -53,19 +60,28 @@ public class SalesController : ControllerBase
     }
 
     [HttpPost("auto-orders")]
+    [RequirePermission("PURCHASE_ORDER", "create")]
     public async Task<IActionResult> CreateAutoOrders(
         [FromBody] List<AutoOrderCandidateDto> candidates,
         [FromQuery] bool autoReceive,
+        [FromServices] IPermissionService permission,
         CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
         if (string.IsNullOrEmpty(tenantId)) return Forbid();
 
-        var results = await _salesService.CreateAutoOrdersAsync(candidates ?? new(), tenantId, autoReceive, ct);
+        // 20261230 결함 97 — 매입까지 이어 하려면 매입 권한도 있어야 한다. 없으면 발주서까지만 만들고 까닭을 적는다.
+        var skipReceive = autoReceive && !await PermissionDenied.CanAutoReceiveAsync(permission, HttpContext.Items["UserId"]?.ToString(), tenantId, ct);
+        var results = await _salesService.CreateAutoOrdersAsync(candidates ?? new(), tenantId, autoReceive && !skipReceive, ct);
+        if (skipReceive)
+        {
+            foreach (var r in results.Where(r => r.Success && string.IsNullOrWhiteSpace(r.Reason))) r.Reason = PermissionDenied.AutoReceiveSkipped;
+        }
         return Ok(results);
     }
 
     [HttpGet("orders/{id}")]
+    [RequirePermission("SALES_ORDER", "view")]
     public async Task<IActionResult> GetOrder(string id, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -80,6 +96,7 @@ public class SalesController : ControllerBase
     //   부재 시 프론트가 PUT api/sales/deliveries로 잘못 흘러 거래명세서 조회 실패
     //   → "거래명세서를 찾을 수 없습니다" 발생. CreateOrder/GetOrder 패턴 동일.
     [HttpPut("orders/{id}")]
+    [RequirePermission("SALES_ORDER", "update")]
     public async Task<IActionResult> UpdateOrder(string id, [FromBody] UpdateSalesOrderRequest request, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -88,6 +105,10 @@ public class SalesController : ControllerBase
         {
             await _salesService.UpdateOrderAsync(id, request, tenantId, ct);
             return NoContent();
+        }
+        catch (Exception ex) when (BusyDocument.IsDeadlock(ex))
+        {
+            return BadRequest(new { message = BusyDocument.Message });
         }
         catch (InvalidOperationException ex)
         {
@@ -101,6 +122,7 @@ public class SalesController : ControllerBase
     }
 
     [HttpDelete("orders/{id}")]
+    [RequirePermission("SALES_ORDER", "delete")]
     public async Task<IActionResult> DeleteOrder(string id, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -117,6 +139,7 @@ public class SalesController : ControllerBase
     }
 
     [HttpPost("orders/{id}/convert-to-delivery")]
+    [RequirePermission("DELIVERY", "create")]
     public async Task<IActionResult> ConvertOrderToDelivery(string id, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -133,6 +156,7 @@ public class SalesController : ControllerBase
     //   미들웨어 하나만으로는 막히지 않는다.
     [HttpPost("deliveries")]
     [IdempotencyKey]
+    [RequirePermission("DELIVERY", "create")]
     public async Task<IActionResult> CreateDelivery([FromBody] CreateDeliveryRequest request, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -140,32 +164,51 @@ public class SalesController : ControllerBase
 
         // 20260825작5: autoCreatedOrderNo 는 수주 없이 들어와 수주서를 자동 생성했을 때만 채워진다.
         // 화면이 진짜 수주번호를 알아야 브레드크럼에 지어낸 번호 대신 실물을 띄울 수 있다.
+        request.SaveKey = Request.Headers[IdempotencyConstants.HeaderName].ToString();   // 20270101 — 키 기록이 없어도 같은 저장은 한 장
         var (id, documentNumber, autoCreatedOrderNo) = await _salesService.CreateDeliveryAsync(request, ct);
         return Created($"/api/sales/deliveries/{id}", new { id, documentNumber, autoCreatedOrderNo });
     }
 
-    // ⚠️ 20260828작14 W7 실측 기록 — 이 엔드포인트에는 개별 권한 검사가 없다.
-    //   클래스 정책 SalesOnly 는 *판매 모듈에 들어올 수 있나* 를 가르는 부서 칸막이지
-    //   *확정할 수 있나* 를 가르지 않는다(8/21 실측 결론 그대로 살아 있음).
-    //   삭제·취소에는 [Authorize(Policy="SalesManager")] 가 있는데 확정에는 없다 — 비대칭이다.
-    //
-    //   🔴 이번 작업 범위(작14)는 「확정된 건을 되돌릴 때의 2단 통제」이지 「확정 권한」이 아니다.
-    //      사장님 오더에 없는 것을 여기서 조용히 바꾸면 월권이다(#33).
-    //      ⇒ 고치지 않고 **적어 둔다**. 착수하려면 별도 결재가 필요하다.
+    // 20261230 결함 97 — 확정은 「거래명세서」 수정, 되돌리기(매출취소 · 판매반품 취소)는 「거래명세서」 삭제.
     [HttpPost("deliveries/{id}/confirm")]
     [IdempotencyKey]
+    [RequirePermission("DELIVERY", "update")]
     public async Task<IActionResult> ConfirmDelivery(string id, [FromBody] ConfirmDeliveryRequest request, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
         if (string.IsNullOrEmpty(tenantId)) return Forbid();
 
-        await _salesService.ConfirmDeliveryAsync(id, request, ct);
-        return Ok(new { id, status = "confirmed" });
+        try
+        {
+            var warnings = await ReadWarehouseShortagesAsync(id, tenantId, ct);
+            await _salesService.ConfirmDeliveryAsync(id, request, ct);
+            return Ok(new { id, status = "confirmed", warnings });
+        }
+        catch (Exception ex) when (BusyDocument.IsDeadlock(ex))
+        {
+            return BadRequest(new { message = BusyDocument.Message });
+        }
+    }
+
+    /// <summary>확정하면 창고에서 모자라게 되는 품목의 알림 글(20261229 결함 42). 읽지 못해도 확정은 그대로 간다.</summary>
+    private async Task<List<string>> ReadWarehouseShortagesAsync(string deliveryId, string tenantId, CancellationToken ct)
+    {
+        try
+        {
+            var shortages = await _salesService.GetWarehouseShortagesAsync(deliveryId, tenantId, ct);
+            return (shortages ?? new()).Select(x => x.Message).ToList();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            System.Diagnostics.Trace.TraceWarning($"[SalesController] 창고 모자람을 읽지 못했습니다. 확정은 계속합니다. 전표={deliveryId} {ex}");
+            return new List<string>();
+        }
     }
 
     /// <summary>거래명세서 일괄 확정 — 프론트 SalesListDialog "계산서 발행" 버튼의 백엔드 엔드포인트.</summary>
     /// 성공/실패를 건별로 분리 반환해 UI가 정직하게 집계한다 (헌법 #20).
     [HttpPost("deliveries/bulk-confirm")]
+    [RequirePermission("DELIVERY", "update")]
     public async Task<IActionResult> BulkConfirmDeliveries([FromBody] BulkConfirmDeliveriesRequest request, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -173,25 +216,29 @@ public class SalesController : ControllerBase
 
         var success = new List<string>();
         var failed = new List<BulkConfirmFailureItem>();
+        var warnings = new List<string>();
         var ids = request?.DeliveryIds ?? new List<string>();
 
         foreach (var id in ids)
         {
             try
             {
+                var shortages = await ReadWarehouseShortagesAsync(id, tenantId, ct);
                 await _salesService.ConfirmDeliveryAsync(id, new ConfirmDeliveryRequest(), ct);
                 success.Add(id);
+                warnings.AddRange(shortages);
             }
             catch (Exception ex)
             {
-                failed.Add(new BulkConfirmFailureItem { Id = id, Reason = ex.Message });
+                failed.Add(new BulkConfirmFailureItem { Id = id, Reason = BusyDocument.IsDeadlock(ex) ? BusyDocument.Message : ex.Message });
             }
         }
 
-        return Ok(new { success, failed });
+        return Ok(new { success, failed, warnings });
     }
 
     [HttpGet("deliveries")]
+    [RequirePermission("DELIVERY", "view")]
     public async Task<IActionResult> GetDeliveries(
         [FromQuery] DateTime? from,
         [FromQuery] DateTime? to,
@@ -210,6 +257,7 @@ public class SalesController : ControllerBase
     }
 
     [HttpGet("deliveries/{id}")]
+    [RequirePermission("DELIVERY", "view")]
     public async Task<IActionResult> GetDelivery(string id, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -228,7 +276,7 @@ public class SalesController : ControllerBase
     }
 
     [HttpPut("deliveries/{id}")]
-    [Authorize(Policy = "SalesManager")]
+    [RequirePermission("DELIVERY", "update")]
     public async Task<IActionResult> UpdateDelivery(string id, [FromBody] UpdateDeliveryDto dto, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -243,7 +291,7 @@ public class SalesController : ControllerBase
     }
 
     [HttpDelete("deliveries/{id}")]
-    [Authorize(Policy = "SalesManager")]
+    [RequirePermission("DELIVERY", "delete")]
     public async Task<IActionResult> DeleteDelivery(string id, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -252,8 +300,20 @@ public class SalesController : ControllerBase
             return Forbid();
         }
 
-        await _salesService.DeleteDeliveryAsync(id, tenantId, ct);
-        return Ok();
+        // 20261229 결함 32 — 지울 수 없는 까닭(수금 · 반품 · 계산서 · 마감)을 화면에 돌려준다.
+        try
+        {
+            await _salesService.DeleteDeliveryAsync(id, tenantId, ct);
+            return Ok();
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+        catch (MySqlConnector.MySqlException ex) when (ex.Number == BusyDocument.DeadlockNumber)
+        {
+            return BadRequest(new { message = BusyDocument.Message });
+        }
     }
 
     /// <summary>
@@ -261,7 +321,7 @@ public class SalesController : ControllerBase
     /// draft는 DELETE 엔드포인트 사용.
     /// </summary>
     [HttpPost("deliveries/{id}/cancel")]
-    [Authorize(Policy = "SalesManager")]
+    [RequirePermission("DELIVERY", "delete")]
     public async Task<IActionResult> CancelConfirmedDelivery(string id, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -279,6 +339,10 @@ public class SalesController : ControllerBase
         {
             return BadRequest(new { message = ex.Message });
         }
+        catch (MySqlConnector.MySqlException ex) when (ex.Number == BusyDocument.DeadlockNumber)
+        {
+            return BadRequest(new { message = BusyDocument.Message });
+        }
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -287,6 +351,7 @@ public class SalesController : ControllerBase
     // ─────────────────────────────────────────────────────────────────────
 
     [HttpGet("returns")]
+    [RequirePermission("DELIVERY", "view")]
     public async Task<IActionResult> GetSalesReturns(
         [FromQuery] DateTime? from, [FromQuery] DateTime? to, [FromQuery] string? status, CancellationToken ct)
     {
@@ -301,6 +366,7 @@ public class SalesController : ControllerBase
     /// 지금까지 쓰인 매출반품 사유 목록을 조회한다 — 자율 입력값의 재사용 (20260825작6).
     /// </summary>
     [HttpGet("returns/reasons")]
+    [RequirePermission("DELIVERY", "view")]
     public async Task<IActionResult> GetSalesReturnReasons(CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -310,6 +376,7 @@ public class SalesController : ControllerBase
         return Ok(reasons);
     }
     [HttpGet("returns/{id}")]
+    [RequirePermission("DELIVERY", "view")]
     public async Task<IActionResult> GetSalesReturnDetail(string id, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -335,7 +402,7 @@ public class SalesController : ControllerBase
     }
 
     [HttpPost("returns")]
-    [Authorize(Policy = "SalesManager")]
+    [RequirePermission("DELIVERY", "create")]
     public async Task<IActionResult> CreateSalesReturn([FromBody] CreateSalesReturnRequest request, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -344,6 +411,10 @@ public class SalesController : ControllerBase
         {
             var (returnId, returnNo) = await _salesService.CreateSalesReturnAsync(request, tenantId, ct);
             return Ok(new { returnId, returnNo });
+        }
+        catch (Exception ex) when (BusyDocument.IsDeadlock(ex))
+        {
+            return BadRequest(new { message = BusyDocument.Message });
         }
         catch (InvalidOperationException ex)
         {
@@ -361,7 +432,7 @@ public class SalesController : ControllerBase
     }
 
     [HttpPut("returns/{id}")]
-    [Authorize(Policy = "SalesManager")]
+    [RequirePermission("DELIVERY", "update")]
     public async Task<IActionResult> UpdateSalesReturn(string id, [FromBody] UpdateSalesReturnRequest request, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -370,6 +441,10 @@ public class SalesController : ControllerBase
         {
             await _salesService.UpdateSalesReturnAsync(id, request, tenantId, ct);
             return Ok();
+        }
+        catch (Exception ex) when (BusyDocument.IsDeadlock(ex))
+        {
+            return BadRequest(new { message = BusyDocument.Message });
         }
         // 20260825작12 — 생성과 대칭. 한쪽만 달면 "새로 만들면 되는데 고치면 500" 이 된다.
         catch (MySqlConnector.MySqlException ex) when (ex.Number is 1054 or 1146)
@@ -387,7 +462,7 @@ public class SalesController : ControllerBase
     }
 
     [HttpPost("returns/{id}/confirm")]
-    [Authorize(Policy = "SalesManager")]
+    [RequirePermission("DELIVERY", "update")]
     public async Task<IActionResult> ConfirmSalesReturn(string id, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -397,6 +472,10 @@ public class SalesController : ControllerBase
         {
             await _salesService.ConfirmSalesReturnAsync(id, tenantId, employeeId, ct);
             return Ok();
+        }
+        catch (Exception ex) when (BusyDocument.IsDeadlock(ex))
+        {
+            return BadRequest(new { message = BusyDocument.Message });
         }
         catch (InvalidOperationException ex)
         {
@@ -432,7 +511,7 @@ public class SalesController : ControllerBase
 
     // 매출반품 취소 — confirmed → canceled (15차 적대검증 15-P1 봉합). confirm 대칭.
     [HttpPost("returns/{id}/cancel")]
-    [Authorize(Policy = "SalesManager")]
+    [RequirePermission("DELIVERY", "delete")]
     public async Task<IActionResult> CancelSalesReturn(string id, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -446,6 +525,10 @@ public class SalesController : ControllerBase
         catch (InvalidOperationException ex)
         {
             return BadRequest(new { message = ex.Message });
+        }
+        catch (MySqlConnector.MySqlException ex) when (ex.Number == BusyDocument.DeadlockNumber)
+        {
+            return BadRequest(new { message = BusyDocument.Message });
         }
         // 20260825작10: 확정과 대칭 — 한쪽만 고치면 되돌릴 때 또 "서버 오류"만 뜬다.
         catch (MySqlConnector.MySqlException ex) when (ex.Number is 1054 or 1146)
@@ -467,7 +550,7 @@ public class SalesController : ControllerBase
     }
 
     [HttpDelete("returns/{id}")]
-    [Authorize(Policy = "SalesManager")]
+    [RequirePermission("DELIVERY", "delete")]
     public async Task<IActionResult> DeleteSalesReturn(string id, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();

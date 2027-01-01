@@ -4,12 +4,18 @@
 @using HitPan.Web.Models
 @using HitPan.Web.Services
 @inject FinanceClientService FinSvc
+@inject ExpenseReceiptClient Receipts
 @inject ISnackbar Snackbar
+@inject HttpClient Http
+@inject ILogger<AccountLinkApi> LinkLog
+@inject AuthenticationStateProvider AuthState
 
 <PageTitle>경비 처리</PageTitle>
 <PageHeader Title="경비 처리" Subtitle="현장영업·외근 경비 등록 · 결재 연동" />
 
-@* 입력 폼 *@
+@* 입력 폼 — 결함 15: 「회계」 등록이 있는 분에게만 그린다(서버와 같은 권한) *@
+@if (_actions.Create)
+{
 <MudPaper Elevation="0" Class="pa-4 mb-3 hitpan-card">
     <MudGrid Spacing="2">
         <MudItem xs="12" md="2">
@@ -36,16 +42,20 @@
         </MudItem>
         <MudItem xs="12" md="2">
             <MudSelect T="string" Label="결제수단" @bind-Value="_edit.PaymentMethod" Variant="Variant.Outlined" Margin="Margin.Dense">
-                <MudSelectItem Value="@("card")">법인카드</MudSelectItem>
+                <MudSelectItem Value="@("card")">법인 신용카드</MudSelectItem>
+                <MudSelectItem Value="@("bank_transfer")">계좌이체 · 체크카드</MudSelectItem>
                 <MudSelectItem Value="@("cash")">현금</MudSelectItem>
                 <MudSelectItem Value="@("personal")">개인카드</MudSelectItem>
             </MudSelect>
         </MudItem>
+        @* 결함 71 — 회계 경비의 영수증은 등록하는 본인이 함께 올린다(서버와 같은 판정) *@
+        <MudItem xs="12" md="2"><HitPan.Web.Components.Common.ReceiptPicker @bind-Value="_receipt" Visible="@_actions.Create" /></MudItem>
         <MudItem xs="12" md="2">
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Class="mt-1" FullWidth="true">등록</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Disabled="@_saving" Class="mt-1" FullWidth="true">등록</MudButton>
         </MudItem>
     </MudGrid>
 </MudPaper>
+}
 
 @* 목록 — 필터 영역 (헌법 #19·#25 정합, 4MB→8KB DOM 축소) *@
 <MudPaper Elevation="0" Class="pa-2 mb-2 hitpan-card">
@@ -60,7 +70,7 @@
         </MudItem>
         <MudItem xs="12" md="2">
             <MudText Typo="Typo.body2" Class="mt-2" Style="color:var(--hitpan-text-faint)">
-                표시: @FilteredItems.Count / 전체: @_items.Count
+                표시: @(_denied || _failed ? "-" : FilteredItems.Count.ToString()) / 전체: @(_denied || _failed ? "-" : _items.Count.ToString())
             </MudText>
         </MudItem>
     </MudGrid>
@@ -82,10 +92,25 @@
             <MudTd>@context.EmployeeName</MudTd>
             <MudTd Style="text-align:right">@context.Amount.ToString("N0")</MudTd>
             <MudTd Style="text-align:right">@context.VatAmount.ToString("N0")</MudTd>
-            <MudTd>@context.PaymentMethod</MudTd>
-            <MudTd>@(context.ReceiptYn ? "O" : "X")</MudTd>
+            <MudTd>@context.PaymentMethodText</MudTd>
             <MudTd>
-                @if (context.ApprovalStatus == "pending")
+                <HitPan.Web.Components.Common.ReceiptCell Source="@context.Source" ExpenseId="@context.ExpenseId" HasReceipt="@context.HasReceipt" OldMark="@context.ReceiptYn" Locked="@context.ReceiptLocked"
+                             CanChange="@(context.Source == "acc" && context.ApprovalStatus == "pending" && (_actions.Update || context.IsRegistrant))" OnChanged="ReloadAsync" />
+            </MudTd>
+            <MudTd>
+                @* 결함 15 — 승인 · 반려는 「회계」 수정이 있는 분에게만. 없으면 상태만 보인다. *@
+                @if (context.ApprovalStatus == "pending" && !_actions.Update)
+                {
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@(context.InApproval ? "결재 중" : "대기")</MudChip>
+                }
+                else if (context.ShowInApproval(context.CanProcess))
+                {
+                    @* 결재 순서 — 결재가 진행 중이면 결재관리에서 결재선대로 처리한다. 대표에게는 단추를 그대로 보인다. *@
+                    <MudTooltip Text="결재관리에서 결재선대로 처리합니다">
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Info">결재 중</MudChip>
+                    </MudTooltip>
+                }
+                else if (context.ApprovalStatus == "pending")
                 {
                     <MudButtonGroup Variant="Variant.Outlined" Size="Size.Small">
                         <MudButton Color="Color.Success" OnClick="@(() => ProcessAsync(context.ExpenseId, "approved"))">승인</MudButton>
@@ -101,39 +126,124 @@
                 }
             </MudTd>
         </RowTemplate>
-        <NoRecordsContent><MudText Class="pa-4" Style="color:var(--hitpan-text-faint)">등록된 경비가 없습니다.</MudText></NoRecordsContent>
+        <NoRecordsContent>
+            @* 결함 16 — 못 본 것을 「없습니다」로만 보이지 않는다. *@
+            @if (_denied)
+            {
+                <NoPermissionView Text="@(HitPan.Web.Helpers.MenuDenied.View("ACCOUNTING"))" InDialog="true" />
+            }
+            else if (_failed)
+            {
+                <LoadFailedState Title="목록을 불러오지 못했습니다" Subtitle="없다는 뜻이 아닙니다. 잠시 뒤 다시 시도해 주세요." OnRetry="ReloadAsync" />
+            }
+            else
+            {
+                <MudText Class="pa-4" Style="color:var(--hitpan-text-faint)">등록된 경비가 없습니다.</MudText>
+            }
+        </NoRecordsContent>
         <PagerContent>
-            <MudTablePager PageSizeOptions="new int[] { 25, 50, 100, 200 }" />
+            <MudTablePager RowsPerPageString="@HitPan.Web.Helpers.PagerText.RowsPerPage" InfoFormat="@HitPan.Web.Helpers.PagerText.Info" PageSizeOptions="new int[] { 25, 50, 100, 200 }" />
         </PagerContent>
     </MudTable>
 </MudPaper>
 
+@* 20261230 결함 26 — 반려할 때는 까닭을 적는다. 직원이 올린 경비면 그 직원의 경비 화면에 보인다. *@
+<MudDialog @bind-Visible="_showReject" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6">경비 반려</MudText></TitleContent>
+    <DialogContent>
+        <MudTextField T="string" @bind-Value="_rejectReason" Label="반려 사유" Variant="Variant.Outlined"
+            Lines="3" MaxLength="200" Placeholder="예: 영수증이 없습니다. 영수증을 붙여 다시 올려 주세요." />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _showReject = false)">취소</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Error" OnClick="ConfirmRejectAsync">반려</MudButton>
+    </DialogActions>
+</MudDialog>
+
 @code {
     private List<ExpenseModel> _items = new();
+    private bool _denied;   // 볼 권한이 없어 목록을 못 받았나
+    private bool _failed;   // 고장이나 끊김으로 목록을 못 받았나
     private CreateExpenseModel _edit = new();
     private DateTime? _editDate = DateTime.Today;
+    private PreparedReceipt? _receipt;   // 새 경비에 붙일 영수증
     private string _filterStatus = "pending"; // 헌법 #19·#25 정합 — 기본 미결재만 표시
 
     // 결재 상태 필터 (DOM 4MB → 50행 영역, 27,640행 폭탄 봉합)
     private List<ExpenseModel> FilteredItems
         => _filterStatus == "all" ? _items : _items.Where(i => i.ApprovalStatus == _filterStatus).ToList();
 
-    protected override async Task OnInitializedAsync() { _items = await FinSvc.GetExpensesAsync(); }
+    // 결함 15 — 등록 · 승인 · 반려 단추를 그릴지(「회계」 등록 · 수정). 못 읽으면 감춘다.
+    private MenuActionsModel _actions = new();
 
-    private async Task ProcessAsync(string id, string action)
+    protected override async Task OnInitializedAsync()
     {
-        var ok = await FinSvc.ProcessExpenseAsync(id, action);
-        if (ok) { Snackbar.Add(action == "approved" ? "승인됨" : "반려됨", Severity.Success); _items = await FinSvc.GetExpensesAsync(); StateHasChanged(); }
-        else Snackbar.Add("처리 실패", Severity.Error);
+        _actions = await new AccountLinkApi(Http, LinkLog).GetMenuActionsAsync(AuthState, "ACCOUNTING");
+        (_items, _denied, _failed) = await FinSvc.GetExpensesAsync();
+    }
+
+    private async Task ReloadAsync() => (_items, _denied, _failed) = await FinSvc.GetExpensesAsync();
+
+    // 결함 26 — 반려 사유 창
+    private bool _showReject;
+    private string _rejectId = "";
+    private string _rejectReason = "";
+
+    private async Task ConfirmRejectAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_rejectReason)) { Snackbar.Add("반려 사유를 입력해주세요.", Severity.Warning); return; }
+        _showReject = false;
+        await ProcessAsync(_rejectId, "rejected", _rejectReason.Trim());
+    }
+
+    private async Task ProcessAsync(string id, string action, string? reason = null)
+    {
+        // 반려는 까닭을 먼저 묻는다. 적고 나면 ConfirmRejectAsync 가 다시 부른다.
+        if (action == "rejected" && string.IsNullOrWhiteSpace(reason))
+        {
+            (_rejectId, _rejectReason, _showReject) = (id, "", true);
+            return;
+        }
+        var (ok, message) = await FinSvc.ProcessExpenseDetailedAsync(id, action, reason);
+        if (ok) { Snackbar.Add(action == "approved" ? "승인됨" : "반려됨", Severity.Success); (_items, _denied, _failed) = await FinSvc.GetExpensesAsync(); StateHasChanged(); }
+        else Snackbar.Add(message ?? "처리 실패", Severity.Error);
     }
 
     private async Task SaveAsync()
     {
+        // 답을 기다리는 동안 다시 누르면 두 건이 된다.
+        if (_saving) return;
+        _saving = true;
+        try { await SaveOnceAsync(); }
+        finally { _saving = false; }
+    }
+
+    private bool _saving;
+
+    private async Task SaveOnceAsync()
+    {
         if (string.IsNullOrWhiteSpace(_edit.Description)) { Snackbar.Add("내용을 입력해주세요.", Severity.Warning); return; }
         if (_edit.Amount <= 0) { Snackbar.Add("금액을 입력해주세요.", Severity.Warning); return; }
         _edit.ExpenseDate = _editDate ?? DateTime.Today;
-        var ok = await FinSvc.CreateExpenseAsync(_edit);
-        if (ok) { Snackbar.Add("등록됨", Severity.Success); _edit = new(); _editDate = DateTime.Today; _items = await FinSvc.GetExpensesAsync(); }
-        else Snackbar.Add("등록 실패", Severity.Error);
+        var (id, message) = await FinSvc.CreateExpenseReturningIdAsync(_edit);
+        if (id is null)
+        {
+            // 등록됐는지 모를 때는 영수증을 잇지 않는다. 목록을 다시 읽어 있는지 보게 하고, 적던 것은 남긴다.
+            Snackbar.Add(ApiErrorText.Notice("등록하지 못했습니다.", message), Severity.Error);
+            if (message == ApiErrorText.NewSaveUnknownText) await ReloadAsync();
+            return;
+        }
+        Snackbar.Add("등록됨", Severity.Success);
+
+        // 저장과 올리기는 두 걸음이다. 올리기만 실패하면 경비는 남고, 목록에서 다시 올릴 수 있다.
+        if (_receipt is not null)
+        {
+            var (uploaded, why) = await Receipts.UploadAsync("acc", id, _receipt);
+            if (!uploaded) Snackbar.Add($"경비는 저장했습니다. 목록에서 영수증을 다시 올려 주세요. ({why})", Severity.Warning);
+        }
+        _receipt = null;
+        _edit = new();
+        _editDate = DateTime.Today;
+        await ReloadAsync();
     }
 }

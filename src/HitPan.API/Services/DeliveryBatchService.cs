@@ -1,8 +1,10 @@
+using HitPan.Contracts.Idempotency;
 using System.Data;
 using Dapper;
 using HitPan.Application.DTOs.Sales;
 using HitPan.Application.Interfaces;
 using HitPan.Application.Services;
+using HitPan.Contracts;
 
 namespace HitPan.API.Services;
 
@@ -22,6 +24,9 @@ public sealed class DeliveryBatchService : IDeliveryBatchService
         _currentTenant = currentTenant;
     }
 
+    /// <summary>같은 묶음이 이미 저장돼 있을 때의 글. AutoSourceDoc.AlreadySavedText 와 같다.</summary>
+    private const string AlreadySavedText = "이미 저장한 전표입니다. 목록에서 확인해 주세요.";
+
     public async Task<List<BatchSaveResult>> SaveBatchAsync(List<CreateDeliveryRequest> requests, CancellationToken ct = default)
     {
         if (requests.Count == 0)
@@ -39,12 +44,22 @@ public sealed class DeliveryBatchService : IDeliveryBatchService
             // 🔴 W-G1-51 후1 E7 — 묶음의 모든 요청 품목 id 를 한 번에 본다(첫 쓰기 전 · 같은 tx).
             //   거절되면 아래 catch 가 종전대로 롤백하고 건별 실패 문구로 돌려준다.
             //   id 가 빈 줄(이름으로 찾기 · 이미 이 회사 안에서만 찾음)은 함수가 뺀다.
-            await ItemTenantGuard.EnsureItemsBelongToTenantAsync(
+            await ItemTenantGuard.EnsureItemsNotDeletedAsync(
                 _db, tenantId, requests.SelectMany(r => r.Items).Select(x => x.ItemId?.Trim()), tx, ct);
+            await PartnerTenantGuard.EnsurePartnersNotDeletedAsync(_db, tenantId, requests.Select(r => r.PartnerId), tx, ct);   // 20261231
+            await WarehouseTenantGuard.EnsureOpenForSaveAsync(_db, tx, tenantId, requests.SelectMany(r => r.Items).Select(x => x.WarehouseId), ct);   // 20261231
+            foreach (var r in requests)   // 20270101 — 줄에 적힌 수주 줄 번호가 그 전표의 수주 것인지
+                await SourceLineGuard.Sales.EnsureForSaveAsync(_db, tx, tenantId, r.PartnerId, r.OrderId, r.Items.Select(x => (x.OrderItemId, x.ItemId?.Trim())), ct);
 
             var now = DateTime.Now;
             var dateToken = now.ToString("yyyyMMdd");
             var deliveryDate = now.Date;
+
+            // 20261229 결함 60 — 마감한 달의 전표가 한 장이라도 있으면 묶음 전체를 저장하지 않는다. 첫 쓰기 전에 본다.
+            foreach (var date in requests.Select(r => r.DeliveryDate == default ? deliveryDate : r.DeliveryDate.Date).Distinct().Order())
+            {
+                await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tx, tenantId, date, ct);
+            }
 
             var nextSeq = await GetNextSequenceAsync(tenantId, dateToken, tx, ct);
             var defaultWarehouseId = await GetDefaultWarehouseIdAsync(tenantId, tx, ct);
@@ -65,9 +80,24 @@ public sealed class DeliveryBatchService : IDeliveryBatchService
                 var no = $"DN-{dateToken}-{nextSeq:000}";
                 nextSeq++;
 
-                var deliveryId = Guid.NewGuid().ToString();
+                var deliveryId = KeyedId.Of("sales_delivery", tenantId!, request.SaveKey);
+                foreach (var x in request.Items) x.SupplyAmount = LineTax.WonSupply(x.SupplyAmount);   // 20261230 D9 2번 — 공급가도 줄마다 원 단위
                 var supply = request.Items.Sum(x => x.SupplyAmount);
-                var vat = request.Items.Sum(x => x.VatAmount);
+
+                // 20261229 결함 49 — 면세 · 영세 품목의 세금을 0으로 바로잡아 줄과 전표 합에 같이 쓴다.
+                // 품명만 온 줄은 품목 번호를 먼저 찾아야 면세인지 안다.
+                var itemIds = new List<string>(request.Items.Count);
+                foreach (var item in request.Items)
+                {
+                    var itemId = item.ItemId?.Trim() ?? string.Empty;
+                    itemIds.Add(string.IsNullOrWhiteSpace(itemId) ? await ResolveItemIdAsync(tenantId, item.ItemName, tx, ct) : itemId);
+                }
+                var vats = await LineTaxNormalizer.NormalizeVatAsync(_db, tx, tenantId,
+                    request.Items.Select((x, i) => new LineTaxInput(itemIds[i], x.SupplyAmount, x.VatAmount)).ToList(), ct);
+                var vat = vats.Sum();
+
+                var links = await SourceLineGuard.Sales.LinksForSaveAsync(
+                    _db, tx, tenantId, request.OrderId, request.Items.Select((x, i) => (x.OrderItemId, (string?)itemIds[i])).ToList(), ct);
 
                 const string insertDeliverySql = """
                                                  INSERT INTO sales_deliveries
@@ -100,14 +130,9 @@ public sealed class DeliveryBatchService : IDeliveryBatchService
                     tx,
                     cancellationToken: ct));
 
-                foreach (var item in request.Items)
+                for (var i = 0; i < request.Items.Count; i++)
                 {
-                    var itemId = item.ItemId?.Trim() ?? string.Empty;
-                    if (string.IsNullOrWhiteSpace(itemId))
-                    {
-                        itemId = await ResolveItemIdAsync(tenantId, item.ItemName, tx, ct);
-                    }
-
+                    var item = request.Items[i];
                     var warehouseId = string.IsNullOrWhiteSpace(item.WarehouseId) ? defaultWarehouseId : item.WarehouseId;
 
                     const string insertItemSql = """
@@ -126,13 +151,13 @@ public sealed class DeliveryBatchService : IDeliveryBatchService
                             DeliveryItemId = Guid.NewGuid().ToString(),
                             DeliveryId = deliveryId,
                             TenantId = tenantId,
-                            item.OrderItemId,
-                            ItemId = itemId,
+                            OrderItemId = links[i],
+                            ItemId = itemIds[i],
                             WarehouseId = warehouseId,
                             item.Qty,
                             item.UnitPrice,
                             item.SupplyAmount,
-                            item.VatAmount
+                            VatAmount = vats[i]
                         },
                         tx,
                         cancellationToken: ct));
@@ -152,20 +177,21 @@ public sealed class DeliveryBatchService : IDeliveryBatchService
         catch (Exception ex)
         {
             tx.Rollback();
+            var reason = ex is MySqlConnector.MySqlException { Number: 1062 } && ex.Message.Contains("'PRIMARY'") ? AlreadySavedText : ex.Message;
 
             if (results.Count == 0)
             {
                 return requests.Select(_ => new BatchSaveResult
                 {
                     Success = false,
-                    ErrorMessage = ex.Message
+                    ErrorMessage = reason
                 }).ToList();
             }
 
             return results.Select(_ => new BatchSaveResult
             {
                 Success = false,
-                ErrorMessage = ex.Message
+                ErrorMessage = reason
             }).ToList();
         }
     }

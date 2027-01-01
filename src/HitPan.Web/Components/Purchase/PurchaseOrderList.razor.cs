@@ -1,6 +1,8 @@
 using HitPan.Web.Models;
 using HitPan.Web.Services;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.Extensions.Logging;
 using MudBlazor;
 
 namespace HitPan.Web.Components.Purchase;
@@ -56,6 +58,13 @@ public partial class PurchaseOrderList : ComponentBase
     [Inject]
     private IDialogService DialogService { get; set; } = default!;
 
+    // 20261229 결함 3 — 단추를 그릴 판정(막는 것은 서버). 이 목록은 창으로 열려 AuthorizeView 를 쓸 수 없어 값만 읽는다.
+    [Inject] private AuthenticationStateProvider AuthState { get; set; } = default!;
+    [Inject] private ILogger<AccountLinkApi> LinkLog { get; set; } = default!;
+    [Inject] private HttpClient Http { get; set; } = default!;
+    private MenuAccessModel _order = new();
+    private MenuAccessModel _purchase = new();
+
     /// <summary>
     /// 다이얼로그 호스트. 행 클릭 시 선택 ID를 결과로 Close한다.
     /// 페이지에 직접 임베드될 때는 null이므로 OnOrderSelected 병행.
@@ -81,6 +90,8 @@ public partial class PurchaseOrderList : ComponentBase
     /// <returns>비동기 초기화</returns>
     protected override async Task OnInitializedAsync()
     {
+        var access = await new AccountLinkApi(Http, LinkLog).GetMenuAccessAsync(AuthState, "PURCHASE_ORDER", "PURCHASE");
+        (_order, _purchase) = (access[0], access[1]);
         await LoadAsync(CancellationToken.None);
     }
 
@@ -225,12 +236,8 @@ public partial class PurchaseOrderList : ComponentBase
     /// </summary>
     private async Task BulkConvertToReceiptAsync()
     {
-        var ids = _selectedRows
-            .Where(x => !string.IsNullOrWhiteSpace(x.PoId))
-            .Select(x => x.PoId)
-            .ToList();
-
-        if (ids.Count == 0)
+        var orders = _selectedRows.Where(x => !string.IsNullOrWhiteSpace(x.PoId)).ToList();
+        if (orders.Count == 0)
         {
             return;
         }
@@ -238,16 +245,16 @@ public partial class PurchaseOrderList : ComponentBase
         var successCount = 0;
         var failures = new List<string>();
 
-        foreach (var poId in ids)
+        foreach (var order in orders)
         {
-            var (result, err) = await DeliveryService.ConvertOrderToReceiptWithErrorAsync(poId);
+            var (result, err) = await DeliveryService.ConvertOrderToReceiptWithErrorAsync(order.PoId);
             if (result is not null)
             {
                 successCount++;
             }
             else
             {
-                failures.Add($"{poId}: {err ?? "알 수 없는 오류"}");
+                failures.Add($"발주 {order.PoNo}: {err ?? "알 수 없는 오류"}");   // 20261230 — 사람이 아는 번호로
             }
         }
 
@@ -258,7 +265,7 @@ public partial class PurchaseOrderList : ComponentBase
 
         if (failures.Count > 0)
         {
-            Snackbar.Add($"{failures.Count}건 매입전환 실패 — {failures[0]}", Severity.Error);
+            Snackbar.Add($"{failures.Count}건을 매입명세서로 전환하지 못했습니다. {ApiErrorText.Few(failures)}", Severity.Error);
         }
 
         // 목록 새로고침
@@ -272,12 +279,6 @@ public partial class PurchaseOrderList : ComponentBase
     {
         _selectedTotal = _selectedRows.Sum(x => x.TotalAmount);
         _selectedVat = _selectedRows.Sum(x => x.VatAmount);
-
-        // 부가세가 모두 0이면 합계에서 10% 역산한다.
-        if (_selectedTotal > 0m && _selectedVat == 0m)
-        {
-            _selectedVat = Math.Round(_selectedTotal / 11m, 0);
-        }
 
         _selectedSupply = _selectedTotal - _selectedVat;
     }

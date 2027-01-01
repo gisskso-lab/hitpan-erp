@@ -27,16 +27,22 @@
                 <MudSelectItem Value="@("holiday")">공휴일</MudSelectItem>
             </MudSelect>
         </MudItem>
-        <MudItem xs="12" md="2"><MudTextField T="string" Label="사유" @bind-Value="_edit.Reason" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+        <MudItem xs="12" md="2">
+            <MudNumericField T="decimal" Label="수당 금액(원)" @bind-Value="_edit.Amount" Min="0" Format="N0" HideSpinButtons="true"
+                             Variant="Variant.Outlined" Margin="Margin.Dense" HelperText="적으면 승인될 때 회계장부에 적힙니다. 비워 두어도 됩니다." />
+        </MudItem>
+        <MudItem xs="12" md="10"><MudTextField T="string" Label="사유" @bind-Value="_edit.Reason" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
         <MudItem xs="12" md="2"><MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Class="mt-1" FullWidth="true">신청</MudButton></MudItem>
     </MudGrid>
+    @* 20261230 결함 66 — 끝이 시작보다 빠르면 다음 날로 센다. 잘못 고른 것을 신청하기 전에 알아보게 센 시간을 보인다. *@
+    <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mt-1">@OvertimeTimeText.Of(_startTime, _endTime)</MudText>
 </MudPaper>
 
 <MudPaper Elevation="0" Class="pa-2 hitpan-card">
     <MudTable Items="_items" Dense="true" Hover="true" Striped="true">
         <HeaderContent>
             <MudTh>날짜</MudTh><MudTh>사원</MudTh><MudTh>시작</MudTh><MudTh>종료</MudTh>
-            <MudTh Style="text-align:right">시간</MudTh><MudTh>유형</MudTh><MudTh>사유</MudTh><MudTh>상태</MudTh><MudTh Style="text-align:center">처리</MudTh>
+            <MudTh Style="text-align:right">시간</MudTh><MudTh Style="text-align:right">수당 금액</MudTh><MudTh>유형</MudTh><MudTh>사유</MudTh><MudTh>상태</MudTh><MudTh Style="text-align:center">처리</MudTh>
         </HeaderContent>
         <RowTemplate>
             <MudTd>@context.WorkDate.ToString("yyyy-MM-dd")</MudTd>
@@ -44,6 +50,7 @@
             <MudTd>@context.StartTime.ToString(@"hh\:mm")</MudTd>
             <MudTd>@context.EndTime.ToString(@"hh\:mm")</MudTd>
             <MudTd Style="text-align:right">@context.Hours.ToString("N1")h</MudTd>
+            <MudTd Style="text-align:right">@context.AmountDisplay</MudTd>
             <MudTd>@(context.OvertimeType switch { "weekday" => "평일", "weekend" => "주말", "holiday" => "공휴일", _ => context.OvertimeType })</MudTd>
             <MudTd>@context.Reason</MudTd>
             <MudTd><MudChip T="string" Size="Size.Small" Variant="Variant.Filled" Color="@(context.Status == "approved" ? Color.Success : context.Status == "rejected" ? Color.Error : Color.Warning)">@(context.Status switch { "approved" => "승인", "rejected" => "반려", _ => "대기" })</MudChip></MudTd>
@@ -55,8 +62,18 @@
                       휴직 화면(AbsencePage)은 처음부터 _isAdmin 으로 걸렀다 — 같은 기준으로 맞춘다. *@
                 @if (_isAdmin && context.Status == "pending")
                 {
-                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Success" OnClick="@(() => ProcessAsync(context, "approved"))">승인</MudButton>
-                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error" OnClick="@(() => ProcessAsync(context, "rejected"))">반려</MudButton>
+                    @* 결재 순서 — 결재가 진행 중이면 결재관리에서 결재선대로 처리한다. *@
+                    if (context.ShowInApproval)
+                    {
+                        <MudTooltip Text="결재관리에서 결재선대로 처리합니다">
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Info">결재 중</MudChip>
+                        </MudTooltip>
+                    }
+                    else
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Success" OnClick="@(() => ProcessAsync(context, "approved"))">승인</MudButton>
+                        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error" OnClick="@(() => ProcessAsync(context, "rejected"))">반려</MudButton>
+                    }
                 }
             </MudTd>
         </RowTemplate>
@@ -95,15 +112,15 @@
         _edit.WorkDate = _editDate ?? DateTime.Today;
         _edit.StartTime = _startTime ?? new(18, 0, 0);
         _edit.EndTime = _endTime ?? new(21, 0, 0);
-        var ok = await HrSvc.CreateOvertimeAsync(_edit);
+        var (ok, msg) = await HrSvc.CreateOvertimeWithReasonAsync(_edit);
         if (ok) { Snackbar.Add("신청 완료", Severity.Success); _edit = new(); _items = await HrSvc.GetOvertimeAsync(); }
-        else Snackbar.Add("신청 실패", Severity.Error);
+        else Snackbar.Add(msg, Severity.Error);
     }
 
     // 봉합 (2026-06-23, 19차): 초과근무 승인/반려 처리 — 워크플로우 끊김 해소.
     private async Task ProcessAsync(OvertimeModel item, string action)
     {
-        var ok = await HrSvc.ApproveOvertimeAsync(item.OvertimeId, action);
+        var (ok, why) = await HrSvc.ApproveOvertimeWithReasonAsync(item.OvertimeId, action);
         if (ok)
         {
             Snackbar.Add(action == "approved" ? "승인되었습니다." : "반려되었습니다.", Severity.Success);
@@ -111,7 +128,7 @@
         }
         else
         {
-            Snackbar.Add("처리에 실패했습니다.", Severity.Error);
+            Snackbar.Add(why, Severity.Error);
         }
     }
 }

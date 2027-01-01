@@ -3,6 +3,7 @@ using System.Data.Common;
 using Dapper;
 using HitPan.Application.Events;
 using HitPan.Application.Interfaces;
+using HitPan.Application.Services;
 
 namespace HitPan.Infrastructure.Events;
 
@@ -28,8 +29,8 @@ public sealed class SyncEventPublisher : IEventPublisher
             case "delivery.confirmed" when payload is DeliveryConfirmedEvent e:
                 await OnDeliveryConfirmed(e, ct).ConfigureAwait(false);
                 break;
-            case "delivery.cancelled" when payload is DeliveryCancelledEvent c:
-                await OnDeliveryCancelled(c, ct).ConfigureAwait(false);
+            case "delivery.cancelled" when payload is DeliveryCancelledEvent:
+                // 20261230 결함 56 — 재고 · 월 집계 · 업체 잔액은 취소 트랜잭션(SalesService.CancelConfirmedDeliveryAsync)이 이미 되돌렸다. 여기서 할 일이 없다.
                 break;
             case "purchase.confirmed" when payload is PurchaseConfirmedEvent p:
                 await OnPurchaseConfirmed(p, ct).ConfigureAwait(false);
@@ -60,25 +61,7 @@ public sealed class SyncEventPublisher : IEventPublisher
     {
         // ※ item_stock·monthly_summary 갱신은 SalesService.ConfirmDeliveryAsync 동일 트랜잭션 내에서 이미 처리됨
         //   (WO-20260503-10 갈래1: 이중 차감 방지 — OnBomAssembled 와 동일 패턴)
-        //   여기서는 partner_balance · 안전재고 알림만 담당 (이중 처리 방지)
-
-        await _db.ExecuteAsync(
-            new CommandDefinition(
-                """
-                INSERT INTO partner_balance
-                  (balance_id, tenant_id, partner_id,
-                   total_sales, total_receipt,
-                   total_purchase, total_payment,
-                   last_updated_at)
-                VALUES
-                  (UUID(), @TenantId, @PartnerId,
-                   @Amount, 0, 0, 0, NOW(6))
-                ON DUPLICATE KEY UPDATE
-                  total_sales = total_sales + @Amount,
-                  last_updated_at = NOW(6)
-                """,
-                new { e.TenantId, e.PartnerId, Amount = e.TotalAmount },
-                cancellationToken: ct)).ConfigureAwait(false);
+        //   여기서는 안전재고 알림만 담당한다. 업체 잔액도 확정 트랜잭션이 이미 적었다(20261230 결함 56 — 여기서 한 번 더 더해 두 배가 됐다).
 
         // 사장님 헌법 (2026-04-27): 판매 확정으로 재고가 빠졌으니 안전재고 미달 자재가 새로 생겼을 수 있음.
         // BOM 트리거 외에서도 평소 안전망이 작동하도록 모든 트리거 끝에 CheckSafetyStockAsync 호출.
@@ -86,48 +69,11 @@ public sealed class SyncEventPublisher : IEventPublisher
         await CheckSafetyStockAsync(e.TenantId, e.Items.Select(x => x.ItemId).ToList(), ct).ConfigureAwait(false);
     }
 
-    private async Task OnDeliveryCancelled(DeliveryCancelledEvent c, CancellationToken ct)
-    {
-        // ※ item_stock·monthly_summary 환원은 SalesService.CancelConfirmedDeliveryAsync 에서 처리됨
-        //   (WO-20260503-10 갈래1: 이중 환원 방지)
-        //   여기서는 partner_balance.total_sales 환원만 담당.
-
-        await _db.ExecuteAsync(
-            new CommandDefinition(
-                """
-                UPDATE partner_balance
-                SET total_sales = GREATEST(0, total_sales - @Amount),
-                    last_updated_at = NOW(6)
-                WHERE tenant_id = @TenantId
-                  AND partner_id = @PartnerId
-                """,
-                new { c.TenantId, c.PartnerId, Amount = c.TotalAmount },
-                cancellationToken: ct)).ConfigureAwait(false);
-    }
-
     private async Task OnPurchaseConfirmed(PurchaseConfirmedEvent p, CancellationToken ct)
     {
         // ※ item_stock·monthly_summary 갱신은 PurchaseService.ConfirmReceiptAsync 동일 트랜잭션 내에서 이미 처리됨
         //   (WO-20260503-10 갈래1: 이중 가산 방지)
-        //   여기서는 partner_balance · 안전재고 알림만 담당.
-
-        await _db.ExecuteAsync(
-            new CommandDefinition(
-                """
-                INSERT INTO partner_balance
-                  (balance_id, tenant_id, partner_id,
-                   total_sales, total_receipt,
-                   total_purchase, total_payment,
-                   last_updated_at)
-                VALUES
-                  (UUID(), @TenantId, @PartnerId,
-                   0, 0, @Amount, 0, NOW(6))
-                ON DUPLICATE KEY UPDATE
-                  total_purchase = total_purchase + @Amount,
-                  last_updated_at = NOW(6)
-                """,
-                new { p.TenantId, p.PartnerId, Amount = p.TotalAmount },
-                cancellationToken: ct)).ConfigureAwait(false);
+        //   여기서는 안전재고 알림만 담당한다. 업체 잔액도 확정 트랜잭션이 이미 적었다(20261230 결함 56).
 
         // 사장님 헌법 (2026-04-27): 매입 확정 후에도 안전재고 체크.
         // 입고된 자재가 안전재고 회복했는지(=pending alert 자동 정리는 별도 P1) +
@@ -147,25 +93,29 @@ public sealed class SyncEventPublisher : IEventPublisher
     {
         foreach (var itemId in itemIds.Distinct(StringComparer.Ordinal))
         {
+            // 20261230 결함 94 — 알림 목록(BomService.GetAlertsAsync)과 같은 식 · 같은 상품 범위(중지 · 지운 상품 빼기).
             var info = await _db.QueryFirstOrDefaultAsync<SafetyStockInfo>(new CommandDefinition(
-                """
+                $"""
                 SELECT
-                  COALESCE(s.current_qty, 0) AS CurrentQty,
-                  COALESCE(i.safety_stock, i.safe_stock, 0) AS SafetyStock,
+                  COALESCE(q.qty, 0) AS CurrentQty,
+                  {StockQty.SafetyValue} AS SafetyStock,
                   COALESCE(i.auto_order_enabled, 0) AS AutoOrderEnabled,
                   i.auto_order_partner_id AS PartnerId,
                   COALESCE(i.auto_order_qty, 0) AS OrderQty
                 FROM items i
-                LEFT JOIN item_stock s
-                  ON s.tenant_id = i.tenant_id
-                 AND s.item_id = i.item_id
+                LEFT JOIN ({StockQty.NowByItem}) q
+                  ON q.tenant_id = i.tenant_id
+                 AND q.item_id = i.item_id
                 WHERE i.item_id = @ItemId
                   AND i.tenant_id = @TenantId
+                  AND i.is_deleted = 0
+                  AND i.is_active = 1
+                  AND {StockQty.IsShort}
                 """,
                 new { ItemId = itemId, TenantId = tenantId },
                 cancellationToken: ct)).ConfigureAwait(false);
 
-            if (info is null || info.CurrentQty > info.SafetyStock || info.SafetyStock <= 0)
+            if (info is null)
             {
                 continue;
             }

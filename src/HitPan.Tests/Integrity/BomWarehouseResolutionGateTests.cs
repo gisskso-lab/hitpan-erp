@@ -466,6 +466,7 @@ public sealed class BomWarehouseResolutionGateTests
                      "warehouses", "items", "item_stock", "stock_ledger", "stock_adjust_logs",
                      "bom_headers", "bom_items", "bom_cost_cache",
                      "journal_entries", "journal_lines", "accounts",
+                     "monthly_closing",   // 20261229 결함 60 — 분개 뿌리가 마감 여부를 읽는다
                  })
         {
             Exec(db, $"CREATE TEMPORARY TABLE {t} {TableDefinitionOf(db, t)};");

@@ -1,6 +1,8 @@
 using HitPan.Web.Models;
 using HitPan.Web.Services;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.Extensions.Logging;
 using MudBlazor;
 
 namespace HitPan.Web.Components.Purchase;
@@ -24,6 +26,14 @@ public partial class PurchaseReturnList : ComponentBase
     [Inject] private DeliveryService DeliveryService { get; set; } = default!;
     [Inject] private ISnackbar Snackbar { get; set; } = default!;
     [Inject] private IDialogService DialogService { get; set; } = default!;
+    // 20261229 결함 3 — 단추를 그릴 판정(막는 것은 서버). 이 목록은 창으로 열려 AuthorizeView 를 쓸 수 없어 값만 읽는다.
+    [Inject] private AuthenticationStateProvider AuthState { get; set; } = default!;
+    [Inject] private ILogger<AccountLinkApi> LinkLog { get; set; } = default!;
+    [Inject] private HttpClient Http { get; set; } = default!;
+    private MenuAccessModel _purchase = new();
+    private MenuAccessModel _delivery = new(); // 20261230 결함 97 — 판매반품은 「거래명세서」 칸
+    private MenuAccessModel ReturnAccess => IsSalesReturn ? _delivery : _purchase;
+    private bool _denied; // 볼 권한이 없음(0건과 다르다)
 
     [CascadingParameter]
     private IMudDialogInstance? MudDialog { get; set; }
@@ -37,6 +47,8 @@ public partial class PurchaseReturnList : ComponentBase
 
     protected override async Task OnInitializedAsync()
     {
+        var access = await new AccountLinkApi(Http, LinkLog).GetMenuAccessAsync(AuthState, "PURCHASE", "DELIVERY");
+        (_purchase, _delivery) = (access[0], access[1]);
         await LoadAsync();
     }
 
@@ -58,13 +70,15 @@ public partial class PurchaseReturnList : ComponentBase
         _loading = true;
         if (IsSalesReturn)
         {
-            _rows = await DeliveryService.GetSalesReturnListAsync(_startDate, _endDate);
+            _denied = !_delivery.CanView; // 볼 권한이 없으면 부르지 않고 그 까닭을 보인다(결함 97)
+            _rows = _denied ? new() : await DeliveryService.GetSalesReturnListAsync(_startDate, _endDate);
         }
         else
         {
             var loaded = await DeliveryService.GetPurchaseReturnListAsync(_startDate, _endDate);
             _rows = loaded.Data;
             _loadFailed = loaded.ShowFailure;
+            _denied = loaded.Denied;
         }
         _loading = false;
         foreach (var row in _rows)

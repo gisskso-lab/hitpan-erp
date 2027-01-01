@@ -46,6 +46,9 @@
          Private=false 라 백오피스 설정 파일이 시험 출력 폴더를 덮지 않는다. -->
     <ProjectReference Include="..\HitPan.Backoffice\HitPan.Backoffice.csproj"
                       ReferenceOutputAssembly="false" Private="false" />
+    <!-- 20261231 — ReadFailedIsNotZeroGateTests 가 빌드된 ERP 화면을 불러 그린다. 위 백오피스와 같은 방식으로 빌드 순서만 묶는다. -->
+    <ProjectReference Include="..\HitPan.Web\HitPan.Web.csproj"
+                      ReferenceOutputAssembly="false" Private="false" />
     <!-- 요금제 가입 확인(DF-L-004-⑸ · V-1) — 가입 화면을 실제로 그려 제출한 뒤 어느 주소에 남는지 본다.
          글자 맞대기로는 「접수된 고객이 요금제 화면으로 끌려간다」를 못 잡았다. -->
     <ProjectReference Include="..\HitPan.Landing\HitPan.Landing.csproj" />
@@ -59,7 +62,16 @@
          ⚠️ 이렇게 하는 이유: 1.3.28 반려는 "글자는 맞는데 화면에 안 갔다" 였다.
             글자검사만으로는 또 놓친다 — **불러서 결과를 본다.** -->
     <Compile Include="..\HitPan.Web\Services\ApiErrorText.cs" Link="Linked\ApiErrorText.cs" />
+    <Compile Include="..\HitPan.Web\Services\SaveKeyPost.cs" Link="Linked\SaveKeyPost.cs" />
+    <Compile Include="..\HitPan.Web\Services\OneTimePost.cs" Link="Linked\OneTimePost.cs" />
     <Compile Include="..\HitPan.Web\Services\DataResetMenuRule.cs" Link="Linked\DataResetMenuRule.cs" />
+    <!-- 20261230 결함 77 · 79 · 87 — 전표 엑셀 · 카드 셈 -->
+    <Compile Include="..\HitPan.Web\Services\VoucherSheets.cs" Link="Linked\VoucherSheets.cs" />
+    <Compile Include="..\HitPan.Web\Services\ReturnNotes.cs" Link="Linked\ReturnNotes.cs" />
+    <Compile Include="..\HitPan.Web\Services\VatSheet.cs" Link="Linked\VatSheet.cs" />
+    <Compile Include="..\HitPan.Web\Helpers\StatusLabel.cs" Link="Linked\StatusLabel.cs" />
+    <!-- 20261229 결함 15 — 월마감 실패 까닭을 대역 응답으로 실제로 불러 잰다(HttpClient · ILogger 만). -->
+    <Compile Include="..\HitPan.Web\Services\MonthlyClosingService.cs" Link="Linked\MonthlyClosingService.cs" />
     <!-- 🔴 2026-11-27 W-S-01 갈래 A (G-A4 · G-A5) — 닫힌 화면 주소 규칙(순수 C#)을 실제로 불러 잰다(BetaClosedRoutesGateTests). -->
     <Compile Include="..\HitPan.Web\Services\BetaClosedRoutes.cs" Link="Linked\BetaClosedRoutes.cs" />
     <!-- DF-E-001-⑥ (12-25 · CompanyPlanGateTests) — 회사 정보 요금제 · 인원을 읽는 호출을 대역 응답으로 실제로 불러 잰다(HttpClient · ILogger 만). -->
@@ -67,14 +79,52 @@
     <Compile Include="..\HitPan.Web\Services\AccountLinkApi.cs" Link="Linked\AccountLinkApi.cs" />
     <!-- 20261227 (DC-753 · 설계 §4-2) — AccountLinkApi 의 「조회」 판정이 대표 판정(순수 C#)을 함께 쓴다. -->
     <Compile Include="..\HitPan.Web\Helpers\AccountTypeHelper.cs" Link="Linked\AccountTypeHelper.cs" />
+    <!-- 20261229 결함 1 · 2 — 직원 화면 표시 규칙(순수 C#)을 실제로 불러 서버 판정과 맞댄다 -->
+    <!-- 20261230 결함 97 — 권한 안내 글 · 거절 알림 한 번 · 특별단가 저장 결과를 실제로 부른다. -->
+    <Compile Include="..\HitPan.Web\Helpers\MenuDenied.cs" Link="Linked\MenuDenied.cs" />
+    <Compile Include="..\HitPan.Web\Services\ForbiddenNotice.cs" Link="Linked\ForbiddenNotice.cs" />
+    <Compile Include="..\HitPan.Web\Services\DeniedAwareList.cs" Link="Linked\DeniedAwareList.cs" />
+    <!-- 20261230 결함 98 -->
+    <Compile Include="..\HitPan.Web\Services\DocumentDownloadLink.cs" Link="Linked\DocumentDownloadLink.cs" />
+    <Compile Include="..\HitPan.Web\Services\EmailClientService.cs" Link="Linked\EmailClientService.cs" />
+    <Compile Include="..\HitPan.Web\Services\FaxClientService.cs" Link="Linked\FaxClientService.cs" />
+    <Compile Include="..\HitPan.Web\Models\EmailModels.cs" Link="Linked\EmailModels.cs" />
+    <Compile Include="..\HitPan.Web\Models\FaxModels.cs" Link="Linked\FaxModels.cs" />
+    <Compile Include="..\HitPan.Web\Services\SpecialPriceService.cs" Link="Linked\SpecialPriceService.cs" />
+    <Compile Include="..\HitPan.Web\Helpers\StaffViewRule.cs" Link="Linked\StaffViewRule.cs" />
+    <!-- 20261230 결함 70 · 72 ~ 75 — 연차 일수 · 근태 이름표 · 계약서 지문. 화면이 쓰는 그 함수를 그대로 잰다. -->
+    <Compile Include="..\HitPan.Web\Helpers\LeaveRule.cs" Link="Linked\LeaveRule.cs" />
+    <Compile Include="..\HitPan.Web\Helpers\AttendanceStatusText.cs" Link="Linked\AttendanceStatusText.cs" />
+    <Compile Include="..\HitPan.Web\Helpers\LaborContractHash.cs" Link="Linked\LaborContractHash.cs" />
+    <Compile Include="..\HitPan.Web\Models\ESignModels.cs" Link="Linked\ESignModels.cs" />
+    <Compile Include="..\HitPan.Web\Services\LeaveRequestService.cs" Link="Linked\WebLeaveRequestService.cs" />
     <Compile Include="..\HitPan.Web\Models\UserModels.cs" Link="Linked\UserModels.cs" />
+    <Compile Include="..\HitPan.Web\Models\PermissionModels.cs" Link="Linked\PermissionModels.cs" />
     <Compile Include="..\HitPan.Web\Models\BillingModels.cs" Link="Linked\BillingModels.cs" />
+    <!-- 결함 51 — 서버가 준 실사 이력을 화면 모델이 그대로 읽는지 잰다 -->
+    <Compile Include="..\HitPan.Web\Models\StockAdjustModels.cs" Link="Linked\StockAdjustModels.cs" />
+    <!-- 결함 89 — 이송 이력을 화면 모델이 그대로 읽는지, 가용수량 고르기 -->
+    <Compile Include="..\HitPan.Web\Models\StockTransferModels.cs" Link="Linked\StockTransferModels.cs" />
+    <!-- 결함 89 · 94 (12-31) — 이송 · 알림 발주의 답이 끊겼을 때의 글 -->
+    <Compile Include="..\HitPan.Web\Services\StockTransferApi.cs" Link="Linked\StockTransferApi.cs" />
+    <Compile Include="..\HitPan.Web\Services\BomService.cs" Link="Linked\WebBomService.cs" />
+    <Compile Include="..\HitPan.Web\Models\BomModels.cs" Link="Linked\BomModels.cs" />
     <!-- DF-E-323-⑷ (12-25) — 약관 문 판정(순수 C#)을 실제로 불러 잰다(TermsConsentGateTests · TermsConsentGateDbTests). -->
     <Compile Include="..\HitPan.Web\Services\TermsGateRule.cs" Link="Linked\TermsGateRule.cs" />
     <!-- DF-E-378 (12-25) — 하루 브리핑 창의 닫은 표시 이름 · 인사말(순수 C#)을 실제로 불러 잰다(ErpTextBandGateTests). -->
     <Compile Include="..\HitPan.Web\Services\DailyBriefingRule.cs" Link="Linked\DailyBriefingRule.cs" />
     <!-- 🔴 2026-11-26 W-G1-51 R1 회송 F-2 — 반품 [이메일] 키 고르기를 불러 그 키로 서버 렌더까지 잰다(ReturnEmailKeyGateTests). -->
     <Compile Include="..\HitPan.Web\Services\ReturnEmailKeyRule.cs" Link="Linked\ReturnEmailKeyRule.cs" />
+    <Compile Include="..\HitPan.Web\Services\ReturnLineRule.cs" Link="Linked\ReturnLineRule.cs" />
+    <Compile Include="..\HitPan.Web\Services\LineTaxType.cs" Link="Linked\LineTaxType.cs" />
+    <Compile Include="..\HitPan.Web\Services\VatRounding.cs" Link="Linked\VatRounding.cs" />
+    <Compile Include="..\HitPan.Web\Models\SavedLineAmount.cs" Link="Linked\SavedLineAmount.cs" />
+    <Compile Include="..\HitPan.Web\Services\ReturnConfirmGuard.cs" Link="Linked\ReturnConfirmGuard.cs" />
+    <Compile Include="..\HitPan.Web\Services\AutoOrderPrompt.cs" Link="Linked\AutoOrderPrompt.cs" />
+    <Compile Include="..\HitPan.Web\Services\CreditNoteText.cs" Link="Linked\CreditNoteText.cs" />
+    <Compile Include="..\HitPan.Web\Services\TaxInvoiceCancelText.cs" Link="Linked\TaxInvoiceCancelText.cs" />
+    <Compile Include="..\HitPan.Web\Services\TaxInvoiceApiService.cs" Link="Linked\TaxInvoiceApiService.cs" />
+    <Compile Include="..\HitPan.Web\Services\WarehouseShortageText.cs" Link="Linked\WarehouseShortageText.cs" />
     <!-- 20260928작4 쿨타임 1-b 갈래 ③ (G-C18 ⓐ · G-C14 화면 짝 · G-C15 화면 몫) — 화면 규칙을 **불러** 잰다.
          BCL 만 쓰는 파일이라 소스만 링크한다(위 ApiErrorText 와 같은 방식 · CooltimeRuleGateTests). -->
     <Compile Include="..\HitPan.Web\Services\CooltimeScreenRules.cs" Link="Linked\CooltimeScreenRules.cs" />
@@ -177,10 +227,40 @@
     <Compile Include="..\HitPan.Web\Services\PartnerMasterService.cs" Link="Linked\PartnerMasterService.cs" />
     <Compile Include="..\HitPan.Web\Services\ItemMasterService.cs" Link="Linked\ItemMasterService.cs" />
     <Compile Include="..\HitPan.Web\Models\ItemModels.cs" Link="Linked\ItemModels.cs" />
+    <!-- 20261229 결함 5 — 내 연차 응답을 화면 모델이 그대로 읽는지 잰다 -->
+    <Compile Include="..\HitPan.Web\Models\EmployeeModels.cs" Link="Linked\EmployeeModels.cs" />
+    <!-- 20261229 결함 4 — 출퇴근 · 초과근무의 까닭 글을 실제로 불러 본다 -->
+    <Compile Include="..\HitPan.Web\Models\HrModels.cs" Link="Linked\HrModels.cs" />
+    <Compile Include="..\HitPan.Web\Services\HrService.cs" Link="Linked\HrService.cs" />
+    <Compile Include="..\HitPan.Web\Models\AttendanceClosingModels.cs" Link="Linked\AttendanceClosingModels.cs" />
+    <!-- 20261229 결함 64 · 67 — 급여 화면의 단추가 언제 보이는지 실제로 불러 잰다(순수 C#). -->
+    <Compile Include="..\HitPan.Web\Models\AbsenceModels.cs" Link="Linked\AbsenceModels.cs" />
+    <Compile Include="..\HitPan.Web\Services\AbsenceService.cs" Link="Linked\WebAbsenceService.cs" />
+    <Compile Include="..\HitPan.Web\Models\WorkReportModels.cs" Link="Linked\WorkReportModels.cs" />
+    <Compile Include="..\HitPan.Web\Models\PayrollModels.cs" Link="Linked\PayrollModels.cs" />
+    <!-- 결함 88 (12-29) — 재고현황 화면이 유형마다 보이는 칸을 실제로 불러 잰다(순수 C# · StockStatusGateTests). -->
+    <!-- 20261229 결함 48 · 52 — 「이미 적힌 돈」 후보 읽기와 계정과목 거절 까닭을 실제로 불러 잰다(순수 C# · CashbookScreenGateTests). -->
+    <Compile Include="..\HitPan.Web\Models\FinanceModels.cs" Link="Linked\FinanceModels.cs" />
+    <Compile Include="..\HitPan.Web\Services\FinanceService.cs" Link="Linked\WebFinanceService.cs" />
+    <Compile Include="..\HitPan.Web\Services\AccountService.cs" Link="Linked\AccountService.cs" />
+    <!-- 결함 96 (12-31) — 챗봇 초안 승인과 권한 저장이 안 된 까닭을 화면에 돌려주는지 실제로 불러 잰다. -->
+    <Compile Include="..\HitPan.Web\Services\ChatbotService.cs" Link="Linked\WebChatbotService.cs" />
+    <Compile Include="..\HitPan.Web\Models\ChatbotModels.cs" Link="Linked\ChatbotModels.cs" />
+    <Compile Include="..\HitPan.Web\Services\PermissionService.cs" Link="Linked\WebPermissionService.cs" />
+    <!-- D9 3번 — 승인이 거절된 까닭이 결재관리 화면까지 오는지 가짜 응답으로 실제로 불러 잰다. -->
+    <Compile Include="..\HitPan.Web\Services\ApprovalService.cs" Link="Linked\WebApprovalService.cs" />
+    <!-- 결함 96 (12-31) — 인쇄 · 엑셀 머리글의 기간이 표의 기간인지(CashbookPrintGateTests). -->
+    <Compile Include="..\HitPan.Web\Helpers\ShownPeriod.cs" Link="Linked\ShownPeriod.cs" />
+    <Compile Include="..\HitPan.Web\Services\CashbookSameMoney.cs" Link="Linked\CashbookSameMoney.cs" />
+    <Compile Include="..\HitPan.Web\Models\BillsCardsBankModels.cs" Link="Linked\BillsCardsBankModels.cs" />
+    <Compile Include="..\HitPan.Web\Services\BillsCardsBankService.cs" Link="Linked\WebBillsCardsBankService.cs" />
+    <Compile Include="..\HitPan.Web\Models\StockStatusModels.cs" Link="Linked\StockStatusModels.cs" />
     <!-- DF-E-243-⑵ · DF-E-228-⑶ (12-27 · 세부는 비공개) — 전체 받기 도우미(순수 C#)를 실제로 불러 잰다(PagedExportGateTests). -->
     <Compile Include="..\HitPan.Web\Services\PagedFetchAll.cs" Link="Linked\PagedFetchAll.cs" />
     <!-- 🔴 20261227 업체 특별단가(DF-E-035-⑵) — [저장]이 보낼 줄을 고르는 일을 **실제로 불러** 잰다(순수 C#). -->
     <Compile Include="..\HitPan.Web\Services\SpecialPriceChanges.cs" Link="Linked\SpecialPriceChanges.cs" />
+    <Compile Include="..\HitPan.Web\Services\SpecialPriceBase.cs" Link="Linked\SpecialPriceBase.cs" />
+    <Compile Include="..\HitPan.Web\Services\PriceHintService.cs" Link="Linked\PriceHintService.cs" />
 
     <!-- 🔴 20261013작1 갈래③ (G-W7-6) — 「히트판공지 전송」 화면이 읽는 **그 형**을 게이트가 본다.
          베낀 모양으로 재면 화면이 바뀌어도 게이트는 초록이다(2026-10-12 사고: 게이트는 사전으로 읽어

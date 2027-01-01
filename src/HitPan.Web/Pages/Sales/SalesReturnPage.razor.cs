@@ -59,8 +59,15 @@ public partial class SalesReturnPage : ComponentBase
     [SupplyParameterFromQuery(Name = "deliveryId")]
     public string? DeliveryIdParam { get; set; }
 
+    [Inject] private SettingsService SettingsSvc { get; set; } = default!;
+
+    /// <summary>「거래명세서」 줄의 내 권한. 판매반품도 이 줄이 맡는다(20261230 결함 97).</summary>
+    private MenuAccessModel _delivery = new();
+
     protected override async Task OnInitializedAsync()
     {
+        await SettingsSvc.LoadVatRoundingAsync();   // 화면의 세금 셈을 회사 설정에 맞춘다(20261230 D9 2번)
+        _delivery = (await new AccountLinkApi(Http, LinkLog).GetMenuAccessAsync(AuthState, "DELIVERY"))[0];
         _itemCache = await ItemsApi.GetListAsync() ?? new();
         _draft = new DeliveryDraftModel
         {
@@ -138,7 +145,8 @@ public partial class SalesReturnPage : ComponentBase
 
     private async Task OnReturnDateChangedAsync(DateTime? value)
     {
-        if (_draft is null) return;
+        // 날짜 칸은 전표를 열어 값이 바뀌기만 해도 이 함수를 부른다. 같은 값이면 사람이 고친 것이 아니다.
+        if (_draft is null || value == _draft.SalesDate) return;
         _draft.SalesDate = value ?? DateTime.Today;
         MarkDirty();
         RefreshWorkflow();
@@ -286,6 +294,7 @@ public partial class SalesReturnPage : ComponentBase
         var docLabel = isSalesReturn ? "매출반품" : "매입반품";
 
         _isSaving = true;
+        var creating = _isNew;
         try
         {
             if (_isNew)
@@ -294,7 +303,8 @@ public partial class SalesReturnPage : ComponentBase
                 var resp = await Http.PostAsJsonAsync(basePath, payload);
                 if (!resp.IsSuccessStatusCode)
                 {
-                    Snackbar.Add($"{docLabel} 저장 실패: {resp.StatusCode}", Severity.Error);
+                    var body = await resp.Content.ReadAsStringAsync();
+                    Snackbar.Add(ApiErrorText.Notice($"{docLabel}을 저장하지 못했습니다.", ApiErrorText.ExtractNewSave(body, (int)resp.StatusCode)), Severity.Error);
                     return;
                 }
                 var created = await resp.Content.ReadFromJsonAsync<ReturnCreatedResponse>();
@@ -313,7 +323,8 @@ public partial class SalesReturnPage : ComponentBase
                 var resp = await Http.PutAsJsonAsync($"{basePath}/{_draft.Id}", payload);
                 if (!resp.IsSuccessStatusCode)
                 {
-                    Snackbar.Add($"{docLabel} 수정 실패: {resp.StatusCode}", Severity.Error);
+                    var body = await resp.Content.ReadAsStringAsync();
+                    Snackbar.Add($"{docLabel}을 수정하지 못했습니다. {ApiErrorText.Extract(body, (int)resp.StatusCode)}", Severity.Error);
                     return;
                 }
                 Snackbar.Add($"{docLabel}을 수정했습니다.", Severity.Success);
@@ -324,10 +335,18 @@ public partial class SalesReturnPage : ComponentBase
             if (TabService.ActiveTabId is { } tabId) TabService.SetTabDirty(tabId, false);
             RecalculateSummary();
             RefreshWorkflow();
+            // 마지막 반품은 서버가 남은 공급가와 세금으로 맞춘다. 저장된 값을 다시 읽어 보인다(20261230 D9 2번).
+            if (!_isNew && !string.IsNullOrWhiteSpace(_draft.Id))
+            {
+                var sourceNo = _linkedDeliveryNo;
+                await LoadReturnAsync(_draft.Id, isSalesReturn, announce: false);
+                _linkedDeliveryNo = sourceNo;   // 「어느 명세서에서 불러왔는지」 안내를 저장 뒤에도 남긴다
+            }
         }
         catch (Exception ex)
         {
-            Snackbar.Add($"반품 저장 오류: {ex.Message}", Severity.Error);
+            LinkLog.LogWarning(ex, "반품 저장의 답을 받지 못했습니다");
+            Snackbar.Add(creating ? ApiErrorText.NewSaveUnknownText : ApiErrorText.SaveConnectionText, Severity.Error);
         }
         finally
         {
@@ -421,8 +440,12 @@ public partial class SalesReturnPage : ComponentBase
             RecalculateSummary();
             RefreshWorkflow();
         }
-        // P0 #1 — 신규 작성 모드는 클라이언트 reset만으로 충분. 기존 문서 편집 시
-        // GetReturnDetail API로 재로드(이미 페이지 진입 시 로드되므로 cancel은 reset만).
+        else
+        {
+            // 20261229 결함 29 — 저장된 전표는 다시 읽어 되돌린다(못 읽으면 고친 표시가 남아 확정이 막힌다).
+            await LoadReturnAsync(_draft.Id);
+            return;
+        }
 
         _hasUnsavedChanges = false;
         if (TabService.ActiveTabId is { } tabId) TabService.SetTabDirty(tabId, false);
@@ -455,14 +478,15 @@ public partial class SalesReturnPage : ComponentBase
                 if (!resp.IsSuccessStatusCode)
                 {
                     var body = await resp.Content.ReadAsStringAsync();
-                    Snackbar.Add($"삭제 실패: {(string.IsNullOrWhiteSpace(body) ? $"HTTP {(int)resp.StatusCode}" : body)}", Severity.Error);
+                    Snackbar.Add(ApiErrorText.Notice("삭제하지 못했습니다.", ApiErrorText.ExtractOr(ApiErrorText.DeleteUnknownText, body, (int)resp.StatusCode)), Severity.Error);
                     return;
                 }
                 Snackbar.Add("반품 문서가 삭제되었습니다.", Severity.Success);
             }
             catch (Exception ex)
             {
-                Snackbar.Add($"삭제 중 오류: {ex.Message}", Severity.Error);
+                LinkLog.LogWarning(ex, "반품 삭제의 답을 받지 못했습니다");
+                Snackbar.Add(ApiErrorText.DeleteUnknownText, Severity.Error);
                 return;
             }
             finally
@@ -634,13 +658,14 @@ public partial class SalesReturnPage : ComponentBase
                     Quantity = it.Qty,
                     // 반품은 판 값으로 돌려준다 — 여기서 단가를 다시 계산하면 환불액이 어긋난다.
                     UnitPrice = it.UnitPrice,
+                    TaxType = LineTaxType.OfSource(it.Qty * it.UnitPrice, it.VatAmount),   // 돌려줄 세금은 원 거래 · 저장된 반품을 따른다
                     Warehouse = it.WarehouseId ?? string.Empty,
                     // 어느 판매 줄에서 왔는지 — 원단가 추적의 근거다.
                     DeliveryItemId = it.DeliveryItemId,
                     // 파손 판정은 고객사가 한다. 우리가 미리 켜두지 않는다.
                     IsLoss = false,
                     IsPlaceholder = false
-                });
+                }.WithSaved(it.Amount, it.VatAmount));
                 no++;
             }
             lines.Add(new DeliveryLineModel { No = no, RowNo = no, IsPlaceholder = true });
@@ -679,7 +704,8 @@ public partial class SalesReturnPage : ComponentBase
         }
         catch (Exception ex)
         {
-            Snackbar.Add($"판매 불러오기 오류: {ex.Message}", Severity.Error);
+            LinkLog.LogWarning(ex, "판매 불러오기 실패");
+            Snackbar.Add("거래명세서를 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.", Severity.Error);
         }
         finally
         {
@@ -707,7 +733,7 @@ public partial class SalesReturnPage : ComponentBase
 
     /// <summary>서버에서 매출반품 단건을 읽어 편집 화면에 주입한다 (20260825작6).</summary>
     /// <remarks>매출 전용 화면이라 분기가 없다 — 로스 표시를 살리려 전용 메서드를 쓴다.</remarks>
-    private async Task LoadReturnAsync(string returnId, bool isSalesReturn = true)
+    private async Task LoadReturnAsync(string returnId, bool isSalesReturn = true, bool announce = true)
     {
         var detail = await DeliveryService.GetSalesReturnDetailForSalesAsync(returnId);
         if (detail is null)
@@ -732,13 +758,14 @@ public partial class SalesReturnPage : ComponentBase
                 Unit = string.IsNullOrWhiteSpace(it.Unit) ? "EA" : it.Unit!,
                 Quantity = it.Qty,
                 UnitPrice = it.UnitPrice,
+                TaxType = LineTaxType.OfReturn(detail.Status, it.SupplyAmount, it.VatAmount, hasSource: !string.IsNullOrEmpty(detail.DeliveryId)),   // 돌려줄 세금은 원 거래 · 저장된 반품을 따른다
                 Warehouse = it.WarehouseId ?? string.Empty,
                 // 20260825작6: 저장된 로스 표시를 되살린다 — 안 하면 다시 열 때 체크가 사라진다.
                 IsLoss = it.IsLoss,
                 // 20260825작7: 원 판매 줄 연결을 되살린다 — 안 하면 다시 저장할 때 줄 링크가 끊긴다.
                 DeliveryItemId = it.DeliveryItemId,
                 IsPlaceholder = false
-            });
+            }.WithSaved(it.SupplyAmount, it.VatAmount));
         }
         lines.Add(new DeliveryLineModel { No = no, IsPlaceholder = true });
 
@@ -761,8 +788,7 @@ public partial class SalesReturnPage : ComponentBase
         //   사장님 오더 "당연히 반품확인서에 자동반영" 이 두 번째 저장에서 깨진다.
         _linkedDeliveryId = detail.DeliveryId;
         _linkedDeliveryNo = null;
-        _status = string.Equals(detail.Status, "confirmed", StringComparison.OrdinalIgnoreCase)
-            ? "Confirmed" : "Draft";
+        _status = HitPan.Web.Helpers.StatusLabel.ReturnPageStatus(detail.Status);
         _isNew = false;
         _hasUnsavedChanges = false;
         _selectedLine = null;
@@ -776,7 +802,7 @@ public partial class SalesReturnPage : ComponentBase
             TabService.UpdateSubTitle(tabId, _draft.SalesCompany);
         }
 
-        Snackbar.Add($"[{detail.ReturnNo}] 불러왔습니다.", Severity.Info);
+        if (announce) Snackbar.Add($"[{detail.ReturnNo}] 불러왔습니다.", Severity.Info);
         await InvokeAsync(StateHasChanged);
     }
 
@@ -796,9 +822,9 @@ public partial class SalesReturnPage : ComponentBase
             Snackbar.Add("저장된 반품 문서를 먼저 선택해주세요.", Severity.Warning);
             return;
         }
-        if (_status != "Draft")
+        if (ReturnConfirmGuard.BlockText(_status, _hasUnsavedChanges) is { } blocked)
         {
-            Snackbar.Add("draft 상태만 확정할 수 있습니다.", Severity.Warning);
+            Snackbar.Add(blocked, Severity.Warning);
             return;
         }
 
@@ -843,7 +869,7 @@ public partial class SalesReturnPage : ComponentBase
                 //   반품 확정 실패: {"error":"서버 오류..."}
                 //   응답 본문(JSON)을 통째로 스낵바에 넣어 이스케이프된 글자가 그대로 보였다.
                 //   사람이 읽을 문장만 꺼낸다(헌법 #15 — 침묵하지 않되, 개발용어로 말하지 않는다).
-                Snackbar.Add($"반품 확정 실패: {ExtractServerMessage(err)}", Severity.Error);
+                Snackbar.Add(ApiErrorText.Notice("반품을 확정하지 못했습니다.", ExtractServerMessage(err)), Severity.Error);
             }
         }
         finally
@@ -900,7 +926,7 @@ public partial class SalesReturnPage : ComponentBase
             }
             else
             {
-                Snackbar.Add($"반품 취소 실패: {ExtractServerMessage(err)}", Severity.Error);
+                Snackbar.Add(ApiErrorText.Notice("반품을 취소하지 못했습니다.", ExtractServerMessage(err)), Severity.Error);
             }
         }
         finally
@@ -918,6 +944,7 @@ public partial class SalesReturnPage : ComponentBase
     private void RecalculateSummary()
     {
         if (_draft is null) return;
+        LineTaxType.Fill(_draft.Lines, _itemCache);   // 20261229 결함 49 — 면세 · 영세 줄의 세금을 0으로
         var lines = _draft.Lines.Where(x => !x.IsPlaceholder).ToList();
         _summary.SupplyAmount = lines.Sum(x => x.Amount);
         _summary.VatAmount = lines.Sum(x => x.VatAmount);

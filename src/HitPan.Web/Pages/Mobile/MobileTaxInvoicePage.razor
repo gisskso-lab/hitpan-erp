@@ -6,6 +6,16 @@
 @inject DeliveryService DeliverySvc
 
 @inject ISnackbar Snackbar
+@inject HttpClient Http
+@inject AuthenticationStateProvider AuthState
+@inject ILogger<AccountLinkApi> LinkLog
+
+@if (_denied is not null)
+{
+    @* 20261230 결함 97 — 볼 권한이 없으면 부르지 않고 켤 칸을 알리는 안내 한 장만 보인다. *@
+    <HitPan.Web.Components.Common.NoPermissionView Text="@(_denied)" />
+    return;
+}
 
 <PageTitle>세금계산서</PageTitle>
 
@@ -25,6 +35,7 @@
                GetDate="@(r => r.OrderDate)"
                GetAmount="@(r => r.TotalAmount)"
                GetStatus="@(r => r.Status)"
+               StatusText="@(r => HitPan.Web.Helpers.StatusLabel.Delivery(r.Status))"
                DocType="tax-invoice"
                GetId="@(r => r.DeliveryId)" />
 
@@ -34,7 +45,15 @@
     private DateTime? _from = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
     private DateTime? _to   = DateTime.Today;
 
-    protected override async Task OnInitializedAsync() => await LoadAsync();
+    private string? _denied; // 결함 97 — 「세금계산서」 조회와 「거래명세서」 조회가 다 있어야 연다. 빠진 칸의 이름
+
+    protected override async Task OnInitializedAsync()
+    {
+        var access = await new AccountLinkApi(Http, LinkLog).GetMenuAccessAsync(AuthState, "TAX_INVOICE", "DELIVERY");
+        _denied = HitPan.Web.Helpers.MenuDenied.InvoiceIssuePage(access[0].CanView, access[1].CanView);
+        if (_denied is not null) return;
+        await LoadAsync();
+    }
 
     private async Task LoadAsync()
     {

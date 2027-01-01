@@ -22,7 +22,7 @@
 <PageHeader Title="보고서관리" Subtitle="일일 · 주간 · 월간 · 경위서 · 출장/외근 작성과 결재" />
 
 <MudTabs Elevation="0" Rounded="true" ApplyEffectsToContainer="true" PanelClass="pt-4"
-         @bind-ActivePanelIndex="_tabIndex">
+         ActivePanelIndex="_tabIndex" ActivePanelIndexChanged="OnTabChangedAsync">
     @foreach (var t in _types)
     {
         <MudTabPanel Text="@WorkReportTypes.DisplayName(t)" />
@@ -49,6 +49,14 @@ else if (_editing)
     <MudPaper Elevation="0" Class="pa-4 mb-3"
               Style="border:0.5px solid var(--mud-palette-lines-default);border-radius:12px">
 
+        @if (_edit.ReportType != CurrentType)
+        {
+            @* 창을 연 채 다른 탭을 눌렀다. 종류는 창을 열 때 것이다. *@
+            <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
+                적던 @WorkReportTypes.DisplayName(_edit.ReportType)입니다. 저장하면 @WorkReportTypes.DisplayName(_edit.ReportType)로 저장됩니다.
+            </MudAlert>
+        }
+
         @if (!string.IsNullOrWhiteSpace(_edit.RejectReasonView))
         {
             @* 🔴 반려 사유를 보여준다. 없으면 왜 반려됐는지 몰라 같은 내용을 다시 올린다. *@
@@ -59,19 +67,19 @@ else if (_editing)
 
         <MudGrid Spacing="2">
             @* 일일보고서·경위서는 하루짜리라 기간을 하나만 받는다. *@
-            <MudItem xs="12" md="@(IsSinglePeriod ? 4 : 3)">
-                <MudDatePicker Label="@(IsSinglePeriod ? "일자" : "시작일")"
+            <MudItem xs="12" md="@(_edit.IsSinglePeriod ? 4 : 3)">
+                <MudDatePicker Label="@(_edit.IsSinglePeriod ? "일자" : "시작일")"
                                @bind-Date="_edit.PeriodStart"
                                Variant="Variant.Outlined" Margin="Margin.Dense" />
             </MudItem>
-            @if (!IsSinglePeriod)
+            @if (!_edit.IsSinglePeriod)
             {
                 <MudItem xs="12" md="3">
                     <MudDatePicker Label="종료일" @bind-Date="_edit.PeriodEnd"
                                    Variant="Variant.Outlined" Margin="Margin.Dense" />
                 </MudItem>
             }
-            <MudItem xs="12" md="@(IsSinglePeriod ? 8 : 6)">
+            <MudItem xs="12" md="@(_edit.IsSinglePeriod ? 8 : 6)">
                 <MudTextField T="string" Label="제목" @bind-Value="_edit.Title"
                               Variant="Variant.Outlined" Margin="Margin.Dense"
                               Placeholder="비워 두면 날짜로 자동 생성됩니다" />
@@ -80,11 +88,11 @@ else if (_editing)
             <MudItem xs="12">
                 <MudTextField T="string" Label="@ContentLabel" @bind-Value="_edit.Content"
                               Variant="Variant.Outlined" Margin="Margin.Dense"
-                              Lines="@(CurrentType == WorkReportTypes.Monthly ? 12 : 8)" />
+                              Lines="@(_edit.ReportType == WorkReportTypes.Monthly ? 12 : 8)" />
             </MudItem>
 
             @* 경위서만 원인·대책을 따로 받는다. 사건 설명과 재발방지는 다른 이야기다. *@
-            @if (CurrentType == WorkReportTypes.Incident)
+            @if (_edit.ReportType == WorkReportTypes.Incident)
             {
                 <MudItem xs="12" md="6">
                     <MudTextField T="string" Label="원인" @bind-Value="_edit.Cause"
@@ -150,6 +158,12 @@ else
                             반려 사유: @context.RejectReason
                         </MudText>
                     }
+                    @if (context.ApprovalMissing)
+                    {
+                        <MudText Typo="Typo.caption" Style="color:var(--mud-palette-warning-darken)">
+                            결재가 올라가지 않은 보고서입니다. 다시 올려 주세요.
+                        </MudText>
+                    }
                 </MudTd>
                 <MudTd DataLabel="상태" Style="text-align:center">
                     <MudChip T="string" Size="Size.Small" Variant="Variant.Filled"
@@ -193,18 +207,15 @@ else
     private int _loadedTabIndex = -1;
 
     private List<WorkReportListModel> _list = new();
-    private EditState _edit = new();
+    private WorkReportEditModel _edit = new();
     private bool _loading = true;
     private bool _saving;
     private bool _editing;
+    private string _openedText = "";   // 창을 열었을 때의 글
 
     private string CurrentType => _types[Math.Clamp(_tabIndex, 0, _types.Length - 1)];
 
-    /// <summary>일일보고서·경위서는 하루짜리다.</summary>
-    private bool IsSinglePeriod =>
-        CurrentType is WorkReportTypes.Daily or WorkReportTypes.Incident;
-
-    private string ContentLabel => CurrentType == WorkReportTypes.Incident
+    private string ContentLabel => _edit.ReportType == WorkReportTypes.Incident
         ? "경위 (무슨 일이 있었는지)"
         : "내용";
 
@@ -219,12 +230,25 @@ else
         }
     }
 
+    /// <summary>탭을 누르면 그 종류의 목록을 읽는다(결함 27). 전에는 앞 탭의 목록이 그대로 보였다.</summary>
+    /// <remarks>열어 보기만 한 창은 닫는다. 무엇이든 적은 창은 글이 사라지지 않게 그대로 둔다.</remarks>
+    private async Task OnTabChangedAsync(int index)
+    {
+        if (index == _tabIndex) return;
+        _tabIndex = _loadedTabIndex = index;
+        if (_edit.Written == _openedText) _editing = false;
+        await LoadAsync().ConfigureAwait(false);
+    }
+
     private async Task LoadAsync()
     {
         _loading = true;
         StateHasChanged();
 
-        _list = await ReportSvc.GetListAsync(CurrentType).ConfigureAwait(false);
+        var type = CurrentType;
+        var list = await ReportSvc.GetListAsync(type).ConfigureAwait(false);
+        if (type != CurrentType) return;   // 그 사이 다른 탭을 눌렀다. 늦게 온 답이 새 목록을 덮지 않는다.
+        _list = list;
 
         _loading = false;
         StateHasChanged();
@@ -232,11 +256,8 @@ else
 
     private void StartCreate()
     {
-        _edit = new EditState
-        {
-            PeriodStart = DateTime.Today,
-            PeriodEnd = DateTime.Today
-        };
+        _edit = WorkReportEditModel.New(CurrentType);
+        _openedText = _edit.Written;
         _editing = true;
     }
 
@@ -255,26 +276,15 @@ else
             Snackbar.Add($"{detail.StatusLabel} 상태라 수정할 수 없습니다.", Severity.Info);
         }
 
-        _edit = new EditState
-        {
-            ReportId = detail.ReportId,
-            PeriodStart = detail.PeriodStart,
-            PeriodEnd = detail.PeriodEnd,
-            Title = detail.Title,
-            Content = detail.Content,
-            Cause = detail.Cause,
-            ActionPlan = detail.ActionPlan,
-            RejectReasonView = detail.Status == WorkReportStatuses.Rejected
-                ? detail.RejectReason
-                : null
-        };
+        _edit = WorkReportEditModel.From(detail);
+        _openedText = _edit.Written;
         _editing = true;
     }
 
     private void CancelEdit()
     {
         _editing = false;
-        _edit = new EditState();
+        _edit = new WorkReportEditModel();
     }
 
     private async Task SaveAsync(bool submit)
@@ -288,21 +298,7 @@ else
         _saving = true;
         StateHasChanged();
 
-        var model = new SaveWorkReportModel
-        {
-            ReportType = CurrentType,
-            PeriodStart = _edit.PeriodStart ?? DateTime.Today,
-            PeriodEnd = IsSinglePeriod
-                ? (_edit.PeriodStart ?? DateTime.Today)
-                : (_edit.PeriodEnd ?? _edit.PeriodStart ?? DateTime.Today),
-            Title = _edit.Title ?? string.Empty,
-            Content = _edit.Content ?? string.Empty,
-            Cause = _edit.Cause,
-            ActionPlan = _edit.ActionPlan,
-            Submit = submit
-        };
-
-        var outcome = await ReportSvc.SaveAsync(_edit.ReportId, model).ConfigureAwait(false);
+        var outcome = await ReportSvc.SaveAsync(_edit.ReportId, _edit.ToSave(submit)).ConfigureAwait(false);
 
         _saving = false;
 
@@ -314,7 +310,7 @@ else
             return;
         }
 
-        ShowSaveResult(outcome, submit);
+        ShowSaveResult(outcome, submit, keptAsDraft: true);
         _editing = false;
         await LoadAsync().ConfigureAwait(false);
     }
@@ -342,7 +338,7 @@ else
     /// 직원은 올렸다고 믿고, 결재자는 영원히 못 받는다 — 되는 척이다.
     /// 이제 안 올라갔으면 <b>왜 안 올라갔는지·무엇을 해야 하는지</b> 를 경고로 띄운다.
     /// </remarks>
-    private void ShowSaveResult(WorkReportSaveOutcome outcome, bool submit)
+    private void ShowSaveResult(WorkReportSaveOutcome outcome, bool submit, bool keptAsDraft = false)
     {
         if (!submit)
         {
@@ -356,9 +352,10 @@ else
             return;
         }
 
-        // 저장은 됐다는 사실과, 결재가 안 갔다는 사실을 함께 알린다.
+        // 임시 저장으로 남았다는 사실과, 결재가 왜 안 갔는지를 함께 알린다(결함 27).
         Snackbar.Add(
-            outcome.ApprovalSkipReason ?? "저장은 됐지만 결재가 올라가지 않았습니다. 결재설정을 확인해주세요.",
+            (keptAsDraft ? "임시 저장했습니다. " : "")
+            + (outcome.ApprovalSkipReason ?? "결재가 올라가지 않았습니다. 결재설정을 확인해주세요."),
             Severity.Warning);
     }
 
@@ -397,19 +394,4 @@ else
         WorkReportStatuses.Rejected => Color.Error,
         _ => Color.Default
     };
-
-    /// <summary>작성 화면이 들고 있는 값.</summary>
-    private sealed class EditState
-    {
-        public string? ReportId { get; set; }
-        public DateTime? PeriodStart { get; set; } = DateTime.Today;
-        public DateTime? PeriodEnd { get; set; } = DateTime.Today;
-        public string? Title { get; set; }
-        public string? Content { get; set; }
-        public string? Cause { get; set; }
-        public string? ActionPlan { get; set; }
-
-        /// <summary>반려됐을 때만 채운다. 사유를 화면 위에 띄운다.</summary>
-        public string? RejectReasonView { get; set; }
-    }
 }

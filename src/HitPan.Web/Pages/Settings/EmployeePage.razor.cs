@@ -176,10 +176,10 @@ public partial class EmployeePage : ComponentBase
     private bool _showLeaveForm;
     private CreateLeaveRequestModel _leaveForm = new();
 
-    private decimal _annualTotal = 15m;
-    private decimal _annualUsed;
-    private decimal _annualRemain = 15m;
+    // 20261230 결함 73 — 「휴가 현황」 카드는 고른 사원의 총 · 사용 · 남은 연차. 고른 사원이 없으면 「-」.
+    private EmployeeListItemModel? SelectedLeaveRow => _employees.FirstOrDefault(e => e.EmployeeId == _selectedEmployeeId);
     private string? _selectedPendingLeaveId;
+    private LeaveRequestModel? SelectedPendingLeave => _leaveRequests.FirstOrDefault(x => x.RequestId == _selectedPendingLeaveId);
 
     /// <summary>
     /// 흐름 연결 (사장님 오더 2026-08-10, 20260810작4).
@@ -198,6 +198,9 @@ public partial class EmployeePage : ComponentBase
         try
         {
             _loading = true;
+            await LoadAccessAsync().ConfigureAwait(false);
+            if (_canOpen != true) return;   // 결함 10 — 권한이 없으면 안내만 그리고 아무것도 부르지 않는다
+            if (!_canSeeStaff) return;      // 「연차 부여」만 켠 직원 — 그 탭만 그리고 사원 자료는 부르지 않는다
             await ReloadAllAsync().ConfigureAwait(false);
             // 20261005작5 §5-4 — 「직원 계정 관리」 단계([계정 만들기]·[직원계정 화면으로] 노출). EmployeePage.AccountLink.cs
             await LoadAccountLinkLevelAsync().ConfigureAwait(false);
@@ -246,6 +249,8 @@ public partial class EmployeePage : ComponentBase
         //   ⚠️ 인자를 안 넘기면 늘 재직자만 와서 **스위치를 켜도 아무 일이 안 일어난다.**
         //     서버·DTO 를 다 뚫어놓고 이 한 줄을 안 바꾸면 사용자 눈엔 안 고쳐진 것이다.
         _employees = await EmployeeSvc.GetListAsync(_includeResigned).ConfigureAwait(false);
+        // 결함 10 — 아래 넷(선택지 · 권한 목록 · 한 사람 상세)은 대표가 고칠 때만 쓴다. 「인사」 조회 직원은 목록까지만.
+        if (!_isOwner) return;
         // 봉합 (2026-06-22, 10차 P1-1): 부서 선택지 로드 (읽기 전용 마스터).
         _departments = await EmployeeSvc.GetDepartmentsAsync().ConfigureAwait(false);
         // 작(2026-08-13) 단계4: 직급 선택지 로드.
@@ -476,13 +481,19 @@ public partial class EmployeePage : ComponentBase
     private async Task ReloadLeaveAsync(string employeeId)
     {
         _leaveRequests = await LeaveSvc.GetListAsync(employeeId).ConfigureAwait(false);
-        _annualUsed = _leaveRequests
-            .Where(x => x.Status.Equals("approved", StringComparison.OrdinalIgnoreCase))
-            .Sum(x => x.LeaveDays);
-        _annualRemain = Math.Max(0, _annualTotal - _annualUsed);
         _selectedPendingLeaveId = _leaveRequests
             .FirstOrDefault(x => x.Status.Equals("pending", StringComparison.OrdinalIgnoreCase))
             ?.RequestId;
+    }
+
+    /// <summary>승인하면 사용 연차가 늘어난다. 그 사원의 값만 다시 받는다(표에서 고치던 다른 줄은 그대로 둔다).</summary>
+    private async Task RefreshSelectedLeaveAsync()
+    {
+        if (SelectedLeaveRow is not { } row) return;
+        var fresh = (await EmployeeSvc.GetListAsync(_includeResigned).ConfigureAwait(false)).FirstOrDefault(e => e.EmployeeId == row.EmployeeId);
+        if (fresh is null) return;
+        row.AnnualLeaveTotal = fresh.AnnualLeaveTotal;
+        row.AnnualLeaveUsed = fresh.AnnualLeaveUsed;
     }
 
     private async Task SavePermissionsAsync()
@@ -493,13 +504,13 @@ public partial class EmployeePage : ComponentBase
             return;
         }
 
-        var ok = await PermSvc.SaveAsync(new SavePermissionsModel
+        var (ok, message) = await PermSvc.SaveAsync(new SavePermissionsModel
         {
             UserId = _selectedPermUser.UserId,
             Permissions = _selectedPermUser.Permissions
         }).ConfigureAwait(false);
 
-        Snackbar.Add(ok ? "권한이 저장되었습니다." : "권한 저장 실패.", ok ? Severity.Success : Severity.Error);
+        Snackbar.Add(ok ? "권한이 저장되었습니다." : message ?? "권한 저장 실패.", ok ? Severity.Success : Severity.Error);
     }
 
     private void ToggleLeaveForm()
@@ -511,7 +522,7 @@ public partial class EmployeePage : ComponentBase
             {
                 EmployeeId = _selectedEmployeeId,
                 LeaveType = "annual",
-                LeaveDays = 1m,
+                LeaveDays = HitPan.Web.Helpers.LeaveRule.SuggestDays(DateTime.Today, DateTime.Today),
                 StartDate = DateTime.Today,
                 EndDate = DateTime.Today
             };
@@ -526,15 +537,22 @@ public partial class EmployeePage : ComponentBase
             return;
         }
 
+        if (HitPan.Web.Helpers.LeaveRule.Problem(_leaveForm.StartDate, _leaveForm.EndDate, _leaveForm.LeaveDays) is { } problem)
+        {
+            Snackbar.Add(problem, Severity.Warning);
+            return;
+        }
+
         _leaveForm.EmployeeId = _selectedEmployeeId;
-        var ok = await LeaveSvc.CreateAsync(_leaveForm).ConfigureAwait(false);
+        var (ok, message) = await LeaveSvc.CreateWithMessageAsync(_leaveForm).ConfigureAwait(false);
         if (!ok)
         {
-            Snackbar.Add("연차 신청 실패.", Severity.Error);
+            Snackbar.Add(message ?? "연차 신청 실패.", Severity.Error);
             return;
         }
 
         Snackbar.Add("연차 신청을 등록했습니다.", Severity.Success);
+        if (!string.IsNullOrEmpty(message)) Snackbar.Add(message, Severity.Warning);
         _showLeaveForm = false;
         await ReloadLeaveAsync(_selectedEmployeeId).ConfigureAwait(false);
     }
@@ -547,14 +565,15 @@ public partial class EmployeePage : ComponentBase
             return;
         }
 
-        var ok = await LeaveSvc.ApproveAsync(_selectedPendingLeaveId).ConfigureAwait(false);
+        var (ok, why) = await LeaveSvc.ApproveAsync(_selectedPendingLeaveId).ConfigureAwait(false);
         if (!ok)
         {
-            Snackbar.Add("승인 처리 실패.", Severity.Error);
+            Snackbar.Add(why ?? "승인 처리 실패.", Severity.Error);
             return;
         }
 
         Snackbar.Add("연차 신청을 승인했습니다.", Severity.Success);
+        await RefreshSelectedLeaveAsync().ConfigureAwait(false);
         if (_selectedEmployeeId is not null)
         {
             await ReloadLeaveAsync(_selectedEmployeeId).ConfigureAwait(false);
@@ -569,10 +588,10 @@ public partial class EmployeePage : ComponentBase
             return;
         }
 
-        var ok = await LeaveSvc.RejectAsync(_selectedPendingLeaveId, "관리자 반려").ConfigureAwait(false);
+        var (ok, why) = await LeaveSvc.RejectAsync(_selectedPendingLeaveId, "관리자 반려").ConfigureAwait(false);
         if (!ok)
         {
-            Snackbar.Add("반려 처리 실패.", Severity.Error);
+            Snackbar.Add(why ?? "반려 처리 실패.", Severity.Error);
             return;
         }
 
@@ -619,14 +638,20 @@ public partial class EmployeePage : ComponentBase
     private Task OnLeaveStartChanged(DateTime? date)
     {
         _leaveForm.StartDate = date ?? DateTime.Today;
+        SuggestLeaveDays();
         return Task.CompletedTask;
     }
 
     private Task OnLeaveEndChanged(DateTime? date)
     {
         _leaveForm.EndDate = date ?? DateTime.Today;
+        SuggestLeaveDays();
         return Task.CompletedTask;
     }
+
+    /// <summary>결함 72 — 날짜를 바꿨을 때만 일수를 다시 제안한다.</summary>
+    private void SuggestLeaveDays() =>
+        _leaveForm.LeaveDays = HitPan.Web.Helpers.LeaveRule.SuggestDays(_leaveForm.StartDate, _leaveForm.EndDate);
 
     private static void EnsurePermissionMenus(UserPermissionModel? user)
     {
@@ -635,20 +660,8 @@ public partial class EmployeePage : ComponentBase
             return;
         }
 
-        var menuSeed = new (string Code, string Name)[]
-        {
-            ("DASHBOARD", "대시보드"),
-            // ⬛ [옛 코드 · 20261227 고침] ("ITEM_MASTER", "상품마스터"), — 서버 MenuList 의 코드와 같게(DC-753)
-            ("ITEM", "상품마스터"),
-            ("PARTNER_MASTER", "업체마스터"),
-            ("QUOTATION", "견적서"),
-            ("SALES_ORDER", "수주서"),
-            ("DELIVERY", "거래명세서"),
-            ("PURCHASE_ORDER", "발주서"),
-            ("PURCHASE_RECEIPT", "매입명세서"),
-            ("STOCK", "재고현황"),
-            ("ACCOUNTING", "회계")
-        };
+        // 20261229 결함 11 — 권한 설정 화면의 목록을 그대로 쓴다(종전엔 여기 따로 적은 열 줄 가운데 켜도 안 먹는 줄이 있었다).
+        var menuSeed = PermissionPage.VisibleMenus;
 
         var existing = user.Permissions.ToDictionary(x => x.MenuCode, StringComparer.OrdinalIgnoreCase);
         var normalized = new List<MenuPermissionModel>();

@@ -6,6 +6,15 @@
 @inject HttpClient Http
 @inject IJSRuntime Js
 @inject ISnackbar Snackbar
+@inject AuthenticationStateProvider AuthState
+@inject ILogger<AccountLinkApi> LinkLog
+
+@if (!_canView)
+{
+    @* 20261230 결함 97 — 볼 권한이 없으면 부르지 않고 켤 칸을 알리는 안내 한 장만 보인다. *@
+    <HitPan.Web.Components.Common.NoPermissionView Text="@(HitPan.Web.Helpers.MenuDenied.View("STOCK"))" />
+    return;
+}
 
 <PageTitle>재고 현황</PageTitle>
 
@@ -21,20 +30,24 @@
     <MudItem xs="12" sm="4">
         <KpiCard Color="KpiCard.KpiColor.Info"
                  Icon="@Icons.Material.Filled.Inventory2"
-                 Label="조회 행 수"
-                 Value="@_filteredData.Count().ToString("N0")" />
+                 Label="조회 줄 수"
+                 Value="@(_denied || _failed ? "-" : _filteredData.Count().ToString("N0"))" />
     </MudItem>
-    <MudItem xs="12" sm="4">
-        <KpiCard Color="KpiCard.KpiColor.Primary"
-                 Icon="@Icons.Material.Filled.Functions"
-                 Label="재고금액 합계"
-                 Value="@_filteredData.Sum(x => x.SupplyAmount).ToString("N0")" />
-    </MudItem>
+    @* 금액 칸이 없는 유형에서는 금액 합계를 보이지 않는다 (결함 88) *@
+    @if (StockStatusView.HasAmount(_viewType))
+    {
+        <MudItem xs="12" sm="4">
+            <KpiCard Color="KpiCard.KpiColor.Primary"
+                     Icon="@Icons.Material.Filled.Functions"
+                     Label="재고금액 합계"
+                     Value="@(_denied || _failed ? "-" : _filteredData.Sum(x => x.Amount).ToString("N0"))" />
+        </MudItem>
+    }
     <MudItem xs="12" sm="4">
         <KpiCard Color="KpiCard.KpiColor.Error"
                  Icon="@Icons.Material.Filled.ReportProblem"
-                 Label="안전재고 미달"
-                 Value="@_filteredData.Count(x => x.IsBelowSafety).ToString("N0")" />
+                 Label="안전재고 부족"
+                 Value="@(_denied || _failed ? "-" : _filteredData.Count(x => x.IsShort).ToString("N0"))" />
     </MudItem>
 </MudGrid>
 
@@ -55,37 +68,63 @@
                 <MudSelectItem Value="@("monthly-io")">년간월별 입출재고현황(세부)</MudSelectItem>
             </MudSelect>
         </MudItem>
+        @if (StockStatusView.HasPeriod(_viewType))
+        {
+            <MudItem xs="6" sm="2">
+                <MudDatePicker @bind-Date="_from" Label="시작일" Variant="Variant.Outlined" Margin="Margin.Dense" DateFormat="yyyy-MM-dd" />
+            </MudItem>
+            <MudItem xs="6" sm="2">
+                <MudDatePicker @bind-Date="_to" Label="종료일" Variant="Variant.Outlined" Margin="Margin.Dense" DateFormat="yyyy-MM-dd" />
+            </MudItem>
+        }
+        @if (StockStatusView.HasYear(_viewType))
+        {
+            <MudItem xs="6" sm="2">
+                <MudNumericField T="int" @bind-Value="_year" Label="조회할 해" Min="2000" Max="2100" Format="0" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+        }
         <MudItem xs="12" sm="3">
             <MudTextField @bind-Value="_search" Label="품목명 검색" Variant="Variant.Outlined" Margin="Margin.Dense"
                           Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.Search" />
         </MudItem>
     </MudGrid>
+    @if (StockStatusView.Note(_viewType) is { Length: > 0 } note)
+    {
+        <MudText Typo="Typo.caption" Class="mt-2">@note</MudText>
+    }
 </SectionCard>
 
-@* 사장님 결재 2026-04-29: 7종 풀스택 → 가드 제거. optimal/dead/loss/io 컬럼 의미 다름. *@
+@* 결함 88 — 유형마다 제 칸을 보인다. 칸은 StockStatusView 한 곳에서 정한다. *@
 <SectionCard Variant="SectionCard.SectionVariant.Flat">
-    <MudTable T="ReportRow" Items="_filteredData" Dense="true" Hover="true" Striped="true" FixedHeader="true" Height="calc(100vh - 280px)"
-              RowStyleFunc="@((row, _) => row.IsBelowSafety ? "background-color:#FEF2F2;color:#DC2626;font-weight:500" : "")">
+    <MudTable T="StockStatusRow" Items="_filteredData" Dense="true" Hover="true" Striped="true" FixedHeader="true" Height="calc(100vh - 280px)"
+              RowStyleFunc="@((row, _) => row.IsShort ? "background-color:#FEF2F2;color:#DC2626;font-weight:500" : "")">
         <HeaderContent>
-            <MudTh>@GetLabelHeader()</MudTh>
-            @if (_viewType == "warehouse") { <MudTh Style="text-align:right">품목수</MudTh> }
-            <MudTh Style="text-align:right">@GetQtyHeader()</MudTh>
-            <MudTh Style="text-align:right">@GetSupplyHeader()</MudTh>
-            @if (ShowExtraCol()) { <MudTh Style="text-align:right">@GetVatHeader()</MudTh> }
-            <MudTh Style="text-align:right">@GetTotalHeader()</MudTh>
+            @foreach (var col in StockStatusView.Columns(_viewType))
+            {
+                <MudTh Style="@CellStyle(col)">@col.Title</MudTh>
+            }
         </HeaderContent>
         <RowTemplate>
-            <MudTd>@context.Label</MudTd>
-            @if (_viewType == "warehouse") { <MudTd Style="text-align:right">@context.Count.ToString("N0")</MudTd> }
-            <MudTd Style="text-align:right">@context.Qty.ToString("N1")</MudTd>
-            <MudTd Style="text-align:right">@context.SupplyAmount.ToString("N0")</MudTd>
-            @if (ShowExtraCol()) { <MudTd Style="text-align:right">@context.VatAmount.ToString("N1")</MudTd> }
-            <MudTd Style="text-align:right;font-weight:500">@context.TotalAmount.ToString("N0")</MudTd>
+            @foreach (var col in StockStatusView.Columns(_viewType))
+            {
+                <MudTd DataLabel="@col.Title" Style="@CellStyle(col)">@col.Text(context)</MudTd>
+            }
         </RowTemplate>
         <NoRecordsContent>
-            <EmptyState Icon="@Icons.Material.Filled.Inventory2"
-                        Title="조회된 재고가 없습니다"
-                        Subtitle="검색어나 조회 유형을 변경해 보세요." />
+            @if (_denied)
+            {
+                <NoPermissionView Text="@(HitPan.Web.Helpers.MenuDenied.View("STOCK"))" InDialog="true" />
+            }
+            else if (_failed)
+            {
+                <LoadFailedState Title="자료를 불러오지 못했습니다" Subtitle="없다는 뜻이 아닙니다. 잠시 뒤 다시 시도해 주세요." OnRetry="SearchAsync" />
+            }
+            else
+            {
+                <EmptyState Icon="@Icons.Material.Filled.Inventory2"
+                            Title="조회된 재고가 없습니다"
+                            Subtitle="검색어나 조회 유형을 변경해 보세요." />
+            }
         </NoRecordsContent>
     </MudTable>
 </SectionCard>
@@ -93,101 +132,71 @@
 @code {
     private string _viewType = "current";
     private string _search = "";
-    private List<ReportRow> _reportData = new();
+    private List<StockStatusRow> _reportData = new();
+    private bool _denied;   // 볼 권한이 없어 못 받았나
+    private bool _failed;   // 고장이나 끊김으로 못 받았나
+    // 기간 기본 = 이번 달 1일 ~ 오늘(한국 날짜 — 이 PC 의 시간대에 기대지 않는다)
+    private static DateTime KoreaToday => DateTime.UtcNow.AddHours(9).Date;
+    private DateTime? _from = new DateTime(KoreaToday.Year, KoreaToday.Month, 1);
+    private DateTime? _to = KoreaToday;
+    private int _year = KoreaToday.Year;
 
     /// <summary>검색어로 필터링된 데이터를 반환한다.</summary>
-    private IEnumerable<ReportRow> _filteredData =>
+    private IEnumerable<StockStatusRow> _filteredData =>
         string.IsNullOrWhiteSpace(_search)
             ? _reportData
-            : _reportData.Where(r => r.Label.Contains(_search, StringComparison.OrdinalIgnoreCase));
+            : _reportData.Where(r => r.DisplayName.Contains(_search, StringComparison.OrdinalIgnoreCase));
 
-    protected override async Task OnInitializedAsync() => await SearchAsync();
+    private bool _canView = true; // 결함 97 — 조회가 없으면 자료를 부르지 않는다
+
+    protected override async Task OnInitializedAsync()
+    {
+        _canView = await new AccountLinkApi(Http, LinkLog).CanViewMenuAsync(AuthState, "STOCK");
+        if (!_canView) return;
+        await SearchAsync();
+    }
 
     /// <summary>
     /// 조회유형을 바꾸면 즉시 다시 조회한다 (20260825작19 · 사장님 오더).
     /// </summary>
     /// <remarks>
-    /// 검색어도 함께 비운다 — 유형이 바뀌면 라벨의 의미(품목↔창고)가 달라져,
-    /// 앞 유형의 검색어가 남으면 엉뚱한 필터가 되어 0건처럼 보인다.
+    /// 검색어도 함께 비운다 — 앞 유형의 검색어가 남으면 0건처럼 보인다.
+    /// 앞 유형의 줄도 비운다 — 새 칸에 옛 값이 잠깐 찍히지 않게.
     /// (여기 검색어는 화면 안에서 거르는 값이라 서버로는 안 나간다.)
     /// </remarks>
     private async Task OnViewTypeChangedAsync(string value)
     {
         _viewType = value;
         _search = "";
+        _reportData = new();
         await SearchAsync();
     }
 
     /// <summary>재고현황을 조회한다.</summary>
     private async Task SearchAsync()
     {
-        var path = $"api/reports/stock-status?view={_viewType}";
-        try
+        if (StockStatusView.HasPeriod(_viewType) && _from > _to)
         {
-            _reportData = await Http.GetFromJsonAsync<List<ReportRow>>(path) ?? new();
+            Snackbar.Add("시작일이 종료일보다 늦습니다. 날짜를 다시 골라 주세요.", Severity.Warning);
+            return;
         }
-        catch (Exception _hp15Ex)
-        {
-            // 봉합 (2026-06-22, 10차 P1-3): 로드 실패를 사용자에게 알림. 빈 결과(200 [])는 정상이라 여기 catch에서만 알림한다.
-            Console.Error.WriteLine($"[HP15] " + _hp15Ex.GetType().Name + ": " + _hp15Ex.Message);
-            Snackbar.Add("재고현황 조회에 실패했습니다. 잠시 후 다시 시도해주세요.", Severity.Error);
-            _reportData = new();
-        }
+        var view = _viewType;
+        var (rows, denied, failed) = await DeniedAwareList.GetAsync<StockStatusRow>(Http, StockStatusView.Path(view, _from, _to, _year), "재고현황", default);
+        if (view != _viewType) return; // 기다리는 사이 유형을 바꿨으면 늦게 온 답은 버린다
+        (_reportData, _denied, _failed) = (rows, denied, failed);
+        // 봉합 (2026-06-22, 10차 P1-3): 로드 실패를 사용자에게 알림. 빈 결과(200 [])는 정상이라 알리지 않는다.
+        // 결함 97 — 권한 때문에 막힌 것은 공통 알림이 까닭을 알린다. 두 번 띄우지 않는다.
+        if (_failed) Snackbar.Add("재고현황 조회에 실패했습니다. 잠시 후 다시 시도해주세요.", Severity.Error);
         StateHasChanged();
     }
 
     /// <summary>화면을 인쇄한다.</summary>
-    private async Task PrintAsync() { await Js.InvokeVoidAsync("print"); }
+    private async Task PrintAsync()
+    {
+        if (DeniedAwareList.ExportStop(_denied, _failed) is { } stop) { Snackbar.Add(stop, Severity.Warning); return; }
+        await Js.InvokeVoidAsync("print");
+    }
 
-    /// <summary>테이블 첫 번째 컬럼 헤더를 반환한다.</summary>
-    private string GetLabelHeader() => _viewType switch
-    {
-        "warehouse" => "창고명",
-        "safety" => "품목명 (안전재고 미달)",
-        "monthly-io" => "품목 (월)",
-        _ => "품목명"
-    };
-
-    // 동적 컬럼 — 조회유형마다 의미 다름
-    private bool ShowExtraCol() => _viewType is "current" or "safety" or "optimal" or "dead-stock" or "loss-rate" or "monthly-io";
-    private string GetQtyHeader() => _viewType switch
-    {
-        "loss-rate" => "조정수량",
-        "monthly-io" => "입고량",
-        _ => "수량"
-    };
-    private string GetSupplyHeader() => _viewType switch
-    {
-        "current" or "optimal" => "안전재고",
-        "safety" => "안전재고",
-        "dead-stock" => "원가재고액",
-        "loss-rate" => "현재고",
-        "monthly-io" => "출고량",
-        _ => "재고금액"
-    };
-    private string GetVatHeader() => _viewType switch
-    {
-        "current" or "safety" => "안전재고",
-        "optimal" => "적정비율(%)",
-        "dead-stock" => "미출고일수",
-        "loss-rate" => "로스율(%)",
-        "monthly-io" => "잔량",
-        _ => "—"
-    };
-    private string GetTotalHeader() => _viewType switch
-    {
-        "monthly-io" => "입출차액",
-        "loss-rate" => "로스금액",
-        _ => "재고금액"
-    };
-
-    /// <summary>준비중 메시지용 뷰 라벨을 반환한다.</summary>
-    private string GetViewLabel() => _viewType switch
-    {
-        "optimal" => "적정재고대비 현황",
-        "dead-stock" => "재고월수(사장재고) 현황",
-        "loss-rate" => "재고 로스율",
-        "monthly-io" => "년간월별 입출재고현황(세부)",
-        _ => "재고 현황"
-    };
+    private static string CellStyle(StockStatusColumn col) =>
+        col.Right ? "text-align:right;white-space:nowrap" : "white-space:nowrap";
 }

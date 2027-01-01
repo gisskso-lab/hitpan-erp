@@ -1,9 +1,11 @@
+using HitPan.Application.DTOs.Approval;
+
 namespace HitPan.Application.DTOs.Employee;
 
 /// <summary>
 /// 연차 신청 목록 조회 응답 DTO이다.
 /// </summary>
-public sealed class LeaveRequestListDto
+public sealed class LeaveRequestListDto : IApprovalRow
 {
     public string RequestId { get; set; } = string.Empty;
     public string EmployeeName { get; set; } = string.Empty;
@@ -17,6 +19,11 @@ public sealed class LeaveRequestListDto
     /// P1-2 봉합(2026-06-20): 반려 사유. DB엔 저장되는데 목록 조회에서 누락돼,
     /// 직원이 "왜 반려됐는지" 못 봤다. 목록에 내려보내 재신청 피드백을 준다.
     public string? RejectReason { get; set; }
+
+    /// <inheritdoc/>
+    public bool InApproval { get; set; }
+    /// <inheritdoc/>
+    public bool CanProcess { get; set; }
 }
 
 /// <summary>

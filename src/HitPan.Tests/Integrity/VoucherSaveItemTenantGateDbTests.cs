@@ -541,6 +541,7 @@ public sealed class VoucherSaveItemTenantGateDbTests
         if (Skip("§16 자동발주 A")) return;
         using var db = FreshDb();
         AssertAutoOrderTablesMasked(db);
+        foreach (var (id, qty, _) in SameTenantLines) Exec(db, $"UPDATE items SET auto_order_qty = {qty} WHERE item_id = '{id}'");   // 20270101 — 살 수량은 상품의 기본 발주수량에서 온다
 
         var results = await Sales(db).CreateAutoOrdersAsync(AutoCandidates(SameTenantLines, PartnerA), TenantA);
 
@@ -817,7 +818,7 @@ public sealed class VoucherSaveItemTenantGateDbTests
         // 이 시험이 기대는 표가 빠졌으면(FULLTEXT 등) 실표에 닿을 수 있다 — 먼저 멈춘다.
         foreach (var need in new[] { "items", "quotations", "quotation_items", "sales_orders", "sales_order_items",
                      "sales_deliveries", "sales_delivery_items", "purchase_orders", "purchase_receipts", "purchase_receipt_items",
-                     "purchase_returns", "purchase_return_items", "sales_returns", "sales_return_items", "warehouses" })
+                     "purchase_returns", "purchase_return_items", "sales_returns", "sales_return_items", "warehouses", "partners" })
         {
             Assert.Contains(need, allTables);
         }
@@ -838,6 +839,11 @@ public sealed class VoucherSaveItemTenantGateDbTests
         Exec(db, $"""
             INSERT INTO warehouses (warehouse_id, tenant_id, wh_code, wh_name, wh_type, is_active, created_at, updated_at)
             VALUES ('{WhA}', '{TenantA}', 'MAIN', 'VSITWH', 'normal', 1, NOW(6), NOW(6))
+            """);
+        // 20261231 — 저장이 업체도 본다.
+        Exec(db, $"""
+            INSERT INTO partners (partner_id, tenant_id, partner_code, partner_name, partner_type, is_active, created_at, updated_at)
+            VALUES ('{PartnerA}', '{TenantA}', 'VSIT-P', 'VSITPARTNER', 'both', 1, NOW(6), NOW(6))
             """);
         return db;
     }

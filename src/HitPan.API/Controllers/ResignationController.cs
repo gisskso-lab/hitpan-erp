@@ -183,8 +183,13 @@ public sealed class ResignationController : ControllerBase
 
         try
         {
-            await _service.AcceptAsync(resignationId, request, tenantId, employeeId, ct);
-            return Ok(new { message = "사직서를 수리하고 퇴사 처리했습니다." });
+            var accountClosed = await _service.AcceptAsync(resignationId, request, tenantId, employeeId, ct);
+            return Ok(new
+            {
+                message = accountClosed
+                    ? "사직서를 수리하고 퇴사 처리했습니다. 로그인 계정도 닫았습니다."
+                    : "사직서를 수리하고 퇴사 처리했습니다."
+            });
         }
         catch (InvalidOperationException ex)
         {

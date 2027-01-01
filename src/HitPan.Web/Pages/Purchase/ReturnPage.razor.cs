@@ -39,8 +39,25 @@ public partial class ReturnPage : ComponentBase
     [Parameter, SupplyParameterFromQuery(Name = "id")]
     public string? ReturnIdFromQuery { get; set; }
 
+    // 20261229 결함 3 — 매입반품의 단추는 「매입명세서」 칸으로 그린다(막는 것은 서버). 확정 = 수정, 취소 · 삭제 = 삭제.
+    // 20261230 결함 97 — 판매반품은 「거래명세서」 칸으로 같은 규칙. 역할 이름으로 가르지 않는다.
+    private MenuAccessModel _purchase = new();
+    private MenuAccessModel _delivery = new();
+    private MenuAccessModel ReturnAccess => IsSalesReturnLines ? _delivery : _purchase;
+
+    private bool CanSaveReturn => ReturnAccess.CanSave(_isNew);
+    private bool CanDeleteReturn => ReturnAccess.CanDelete(_isNew);
+    private bool CanConfirmReturn => ReturnAccess.Actions.Update;
+    private bool CanCancelReturn => ReturnAccess.Actions.Delete;
+
+    [Inject] private SettingsService SettingsSvc { get; set; } = default!;
+
     protected override async Task OnInitializedAsync()
     {
+        await SettingsSvc.LoadVatRoundingAsync();   // 화면의 세금 셈을 회사 설정에 맞춘다(20261230 D9 2번)
+        var access = await new AccountLinkApi(Http, LinkLog).GetMenuAccessAsync(AuthState, "PURCHASE", "DELIVERY");
+        (_purchase, _delivery) = (access[0], access[1]);
+
         _itemCache = await ItemsApi.GetListAsync() ?? new();
         _draft = new DeliveryDraftModel
         {
@@ -103,7 +120,8 @@ public partial class ReturnPage : ComponentBase
 
     private async Task OnReturnDateChangedAsync(DateTime? value)
     {
-        if (_draft is null) return;
+        // 날짜 칸은 전표를 열어 값이 바뀌기만 해도 이 함수를 부른다. 같은 값이면 사람이 고친 것이 아니다.
+        if (_draft is null || value == _draft.SalesDate) return;
         _draft.SalesDate = value ?? DateTime.Today;
         MarkDirty();
         RefreshWorkflow();
@@ -120,7 +138,15 @@ public partial class ReturnPage : ComponentBase
         var matched = _partnerCache.FirstOrDefault(p => p.PartnerName == value);
         if (matched is not null)
         {
+            // 20261229 결함 37 — 업체를 바꾸면 불러온 매입의 반품이 아니다.
+            if (!string.Equals(_draft.PartnerId, matched.PartnerId, StringComparison.OrdinalIgnoreCase)) _sourceReceiptId = null;
             _draft.PartnerId = matched.PartnerId;
+        }
+        else
+        {
+            // 없는 이름으로 바꿨는데 옛 번호가 남으면 화면과 다른 거래처로 저장된다.
+            _draft.PartnerId = null;
+            _sourceReceiptId = null;
         }
 
         MarkDirty();
@@ -134,6 +160,21 @@ public partial class ReturnPage : ComponentBase
         _draft.Memo = value;
         MarkDirty();
         await InvokeAsync(StateHasChanged);
+    }
+
+    // 20261229 결함 29 — 사유만 바꿔도 고친 전표다. 저장해야 확정할 수 있다.
+    private void OnReturnReasonChanged(string? value)
+    {
+        if (string.Equals(_returnReason, value, StringComparison.Ordinal)) return;
+        _returnReason = value;
+        MarkDirty();
+    }
+
+    private void OnReturnReasonMemoChanged(string? value)
+    {
+        if (string.Equals(_returnReasonMemo, value, StringComparison.Ordinal)) return;
+        _returnReasonMemo = value;
+        MarkDirty();
     }
 
     private async Task OnGridChangedAsync()
@@ -159,11 +200,56 @@ public partial class ReturnPage : ComponentBase
         ClearLoadedReturn(); // 🔴 W-G1-51 갈래 E 고침1 — 복사본 = 새 id · 저장 전 새 전표(G7)
         _draft.DocumentNumber = null;
         _draft.SalesDate = DateTime.Today;
+        // 20261229 결함 39 — 복사본은 새 전표라 원 판매 줄 번호와 파손 표시를 갖지 않는다.
+        foreach (var line in _draft.Lines)
+        {
+            line.DeliveryItemId = null;
+            line.IsLoss = false;
+        }
+
         _isNew = true;
         _hasUnsavedChanges = true;
         _status = "Draft";
         RefreshWorkflow();
         Snackbar.Add("문서가 복사되었습니다. 수정 후 저장해주세요.", Severity.Success);
+        await InvokeAsync(StateHasChanged);
+    }
+
+    /// <summary>
+    /// 줄의 단가를 판매 쪽에서 채울 것인가. 불러온 전표는 그 전표의 종을, 새 전표는 고른 반품유형을 따른다(20261229 결함 38).
+    /// </summary>
+    private bool IsSalesReturnLines => IsLoadedReturnOnScreen ? _loadedReturnIsSales : _returnType == "sales_return";
+
+    /// <summary>반품유형을 바꾼다. 새 전표면 채워 둔 단가를 비운다 — 매입단가가 판매반품에 남지 않게.</summary>
+    private async Task OnReturnTypeChangedAsync(string value)
+    {
+        if (string.Equals(_returnType, value, StringComparison.Ordinal)) return;
+        _returnType = value;
+
+        // 불러온 전표에서는 이 칸이 [목록]에서 열 종류를 고르는 데 쓰인다 — 줄을 건드리지 않는다.
+        if (_draft is not null && _isNew && ReturnLineRule.ClearPrices(_draft.Lines) > 0)
+        {
+            RecalculateSummary();
+            MarkDirty();
+            Snackbar.Add("반품유형을 바꿔서 단가를 비웠습니다. 단가를 다시 넣어 주세요.", Severity.Warning);
+        }
+
+        await InvokeAsync(StateHasChanged);
+    }
+
+    /// <summary>체크한 줄을 지운다(20261229 결함 38).</summary>
+    private async Task RemoveCheckedLinesAsync()
+    {
+        if (_draft is null || _status != "Draft") return;
+        if (ReturnLineRule.RemoveChecked(_draft.Lines) == 0)
+        {
+            Snackbar.Add(ReturnLineRule.PickLineText, Severity.Info);
+            return;
+        }
+
+        _selectedLine = null;
+        RecalculateSummary();
+        MarkDirty();
         await InvokeAsync(StateHasChanged);
     }
 
@@ -187,9 +273,15 @@ public partial class ReturnPage : ComponentBase
         if (_isSaving) return;
         if (_draft is null) return;
 
-        var partnerName = _draft.SalesCompany;
-        var partner = _partnerCache?.FirstOrDefault(p => string.Equals(p.PartnerName, partnerName, StringComparison.Ordinal));
-        if (partner is null)
+        // 20261229 결함 29 — 불러온 전표는 거래처 번호를 이미 갖고 있다. 이름으로만 찾으면 거래처 목록을 안 연 채로는 저장이 막힌다.
+        var partnerId = _draft.PartnerId;
+        if (string.IsNullOrWhiteSpace(partnerId) && !string.IsNullOrWhiteSpace(_draft.SalesCompany))
+        {
+            _partnerCache ??= await PartnersApi.GetListAsync() ?? new();
+            partnerId = _partnerCache.FirstOrDefault(p => string.Equals(p.PartnerName, _draft.SalesCompany, StringComparison.Ordinal))?.PartnerId;
+        }
+
+        if (string.IsNullOrWhiteSpace(partnerId))
         {
             Snackbar.Add("거래처를 선택해주세요.", Severity.Warning);
             return;
@@ -204,7 +296,11 @@ public partial class ReturnPage : ComponentBase
                 qty = l.Quantity,
                 unitPrice = l.UnitPrice,
                 supplyAmount = l.Amount,
-                vatAmount = l.VatAmount
+                vatAmount = l.VatAmount,
+                // 20261229 결함 39 — 판매반품을 고쳐 저장해도 원 판매 줄 이음과 파손 표시가 남는다(매입반품 문은 이 두 칸을 안 읽는다).
+                deliveryItemId = l.DeliveryItemId,
+                isLoss = _returnType == "sales_return"
+                         && ReturnLineRule.IsLoss(_loadedLines.Contains(l), l.IsLoss, _loadedReturnReason, ReasonToSave)
             })
             .ToList();
 
@@ -220,10 +316,13 @@ public partial class ReturnPage : ComponentBase
         //   화면 입력값을 그대로 전송한다(워크플로우는 정상이었고 사유 주석만 유실되던 결함).
         var payload = new
         {
-            partnerId = partner.PartnerId,
+            // 20261229 결함 37 — 어느 매입의 반품인지 보낸다. 서버가 산 수량 · 남은 반품 수량을 이것으로 본다.
+            receiptId = _returnType == "sales_return" ? null : _sourceReceiptId,
+            deliveryId = _returnType == "sales_return" ? _sourceDeliveryId : null,
+            partnerId,
             returnDate = _draft.SalesDate,
             memo = _draft.Memo,
-            returnReason = _returnReason,
+            returnReason = ReasonToSave,
             returnReasonMemo = _returnReasonMemo,
             items
         };
@@ -236,6 +335,7 @@ public partial class ReturnPage : ComponentBase
         var docLabel = isSalesReturn ? "매출반품" : "매입반품";
 
         _isSaving = true;
+        var creating = _isNew;
         try
         {
             if (_isNew)
@@ -244,7 +344,8 @@ public partial class ReturnPage : ComponentBase
                 var resp = await Http.PostAsJsonAsync(basePath, payload);
                 if (!resp.IsSuccessStatusCode)
                 {
-                    Snackbar.Add($"{docLabel} 저장 실패: {resp.StatusCode}", Severity.Error);
+                    var body = await resp.Content.ReadAsStringAsync();
+                    Snackbar.Add(ApiErrorText.Notice($"{docLabel} 저장 불가 —", ApiErrorText.ExtractNewSave(body, (int)resp.StatusCode)), Severity.Error);
                     return;
                 }
                 var created = await resp.Content.ReadFromJsonAsync<ReturnCreatedResponse>();
@@ -256,6 +357,7 @@ public partial class ReturnPage : ComponentBase
                     _draft.DocumentNumber = created.ReturnNo;
                     _isNew = false;
                     BindLoadedReturn(created.ReturnId, isSalesReturn);
+                    RememberLoadedLines(ReasonToSave);
                 }
                 Snackbar.Add($"{docLabel}을 저장했습니다.", Severity.Success);
             }
@@ -265,9 +367,11 @@ public partial class ReturnPage : ComponentBase
                 var resp = await Http.PutAsJsonAsync($"{basePath}/{_draft.Id}", payload);
                 if (!resp.IsSuccessStatusCode)
                 {
-                    Snackbar.Add($"{docLabel} 수정 실패: {resp.StatusCode}", Severity.Error);
+                    var body = await resp.Content.ReadAsStringAsync();
+                    Snackbar.Add($"{docLabel} 수정 불가 — {ApiErrorText.Extract(body, (int)resp.StatusCode)}", Severity.Error);
                     return;
                 }
+                RememberLoadedLines(ReasonToSave);
                 Snackbar.Add($"{docLabel}을 수정했습니다.", Severity.Success);
             }
 
@@ -275,10 +379,13 @@ public partial class ReturnPage : ComponentBase
             if (TabService.ActiveTabId is { } tabId) TabService.SetTabDirty(tabId, false);
             RecalculateSummary();
             RefreshWorkflow();
+            // 마지막 반품은 서버가 남은 공급가와 세금으로 맞춘다. 저장된 값을 다시 읽어 보인다(20261230 D9 2번).
+            if (!_isNew && !string.IsNullOrWhiteSpace(_draft.Id)) await LoadReturnAsync(_draft.Id, isSalesReturn, announce: false);
         }
         catch (Exception ex)
         {
-            Snackbar.Add($"반품 저장 오류: {ex.Message}", Severity.Error);
+            LinkLog.LogWarning(ex, "반품 저장의 답을 받지 못했습니다");
+            Snackbar.Add(creating ? ApiErrorText.NewSaveUnknownText : ApiErrorText.SaveConnectionText, Severity.Error);
         }
         finally
         {
@@ -305,12 +412,19 @@ public partial class ReturnPage : ComponentBase
                 Lines = new List<DeliveryLineModel> { new() { No = 1, IsPlaceholder = true } }
             };
             ClearLoadedReturn(); // 🔴 W-G1-51 갈래 E 고침1 — 새 전표로 초기화(G7)
+            _returnReason = null;
+            _returnReasonMemo = null;
             _isNew = true;
             RecalculateSummary();
             RefreshWorkflow();
         }
-        // P0 #1 — 신규 작성 모드는 클라이언트 reset만으로 충분. 기존 문서 편집 시
-        // GetReturnDetail API로 재로드(이미 페이지 진입 시 로드되므로 cancel은 reset만).
+        else
+        {
+            // 20261229 결함 29 — 저장된 전표는 다시 읽어 되돌린다. 화면을 그대로 두고 「고친 것 없음」으로만 바꾸면
+            //   화면과 다른 수량이 확정된다. 다시 읽지 못하면 고친 표시가 남아 확정이 막힌다.
+            await LoadReturnAsync(_draft.Id, IsLoadedReturnOnScreen ? _loadedReturnIsSales : _returnType == "sales_return");
+            return;
+        }
 
         _hasUnsavedChanges = false;
         if (TabService.ActiveTabId is { } tabId) TabService.SetTabDirty(tabId, false);
@@ -345,7 +459,7 @@ public partial class ReturnPage : ComponentBase
                     var body = await resp.Content.ReadAsStringAsync();
                     // 🔴 20260827작8 W3 — 표시 방식을 5개 화면 공용 헬퍼로 통일.
                     //    (여기가 원래 유일하게 body 를 읽던 자리 = 1-3 만 통과한 이유)
-                    Snackbar.Add($"삭제 불가 — {ApiErrorText.Extract(body, (int)resp.StatusCode)}",
+                    Snackbar.Add(ApiErrorText.Notice("삭제 불가 —", ApiErrorText.ExtractOr(ApiErrorText.DeleteUnknownText, body, (int)resp.StatusCode)),
                         Severity.Error,
                         cfg => { cfg.RequireInteraction = true; cfg.ShowCloseIcon = true; });
                     return;
@@ -354,7 +468,8 @@ public partial class ReturnPage : ComponentBase
             }
             catch (Exception ex)
             {
-                Snackbar.Add($"삭제 중 오류: {ex.Message}", Severity.Error);
+                LinkLog.LogWarning(ex, "반품 삭제의 답을 받지 못했습니다");
+                Snackbar.Add(ApiErrorText.DeleteUnknownText, Severity.Error);
                 return;
             }
             finally
@@ -372,6 +487,8 @@ public partial class ReturnPage : ComponentBase
             Lines = new List<DeliveryLineModel> { new() { No = 1, IsPlaceholder = true } }
         };
         ClearLoadedReturn(); // 🔴 W-G1-51 갈래 E 고침1 — 삭제 뒤 새 전표로 초기화(G7)
+        _returnReason = null;
+        _returnReasonMemo = null;
         _isNew = true;
         _selectedLine = null;
         _hasUnsavedChanges = false;
@@ -420,6 +537,35 @@ public partial class ReturnPage : ComponentBase
     /// <summary>위 전표가 판매반품인가 — 읽어 온 목록 종(또는 저장한 경로)에서 정한다. 선택칸을 바꿔도 안 바뀐다.</summary>
     private bool _loadedReturnIsSales;
 
+    /// <summary>[매입에서 불러오기]로 고른 매입 번호(20261229 결함 37). 새 전표 · 복사 · 업체 바꿈이면 비운다.</summary>
+    private string? _sourceReceiptId;
+
+    /// <summary>연 판매반품의 원 거래명세서 번호(20261229 결함 39). 고쳐 저장할 때 되돌려 보낸다.</summary>
+    private string? _sourceDeliveryId;
+
+    /// <summary>연 반품의 저장돼 있던 사유와 줄 — 파손 표시를 지킬 때 쓴다(20261229 결함 39).</summary>
+    private string? _loadedReturnReason;
+    private readonly HashSet<DeliveryLineModel> _loadedLines = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>저장할 사유 — 판매반품은 화면의 말을 저장 코드로 되돌린다.</summary>
+    private string? ReasonToSave =>
+        _returnType == "sales_return" ? ReturnLineRule.ReasonCode(_returnReason) : _returnReason;
+
+    /// <summary>지금 화면의 줄을 「저장돼 있는 줄」로 기억한다 — 파손 표시도 저장한 값으로 맞춘다.</summary>
+    private void RememberLoadedLines(string? reason)
+    {
+        if (_draft is null) return;
+        if (_returnType == "sales_return")
+        {
+            foreach (var l in _draft.Lines.Where(l => !l.IsPlaceholder))
+                l.IsLoss = ReturnLineRule.IsLoss(_loadedLines.Contains(l), l.IsLoss, _loadedReturnReason, reason);
+        }
+
+        _loadedReturnReason = reason;
+        _loadedLines.Clear();
+        _loadedLines.UnionWith(_draft.Lines.Where(l => !l.IsPlaceholder));
+    }
+
     /// <summary>붙잡은 전표가 지금 화면의 전표인가(서수 비교).</summary>
     private bool IsLoadedReturnOnScreen =>
         !string.IsNullOrWhiteSpace(_loadedReturnId)
@@ -431,6 +577,9 @@ public partial class ReturnPage : ComponentBase
     /// </summary>
     private bool IsLoadedSalesReturnForPrint => IsLoadedReturnOnScreen && _loadedReturnIsSales;
 
+    /// <summary>결함 98 — 내보내기 단추 넷. 실제로 보낼 문서의 줄을 본다(판매반품 = 「거래명세서」 · 그 밖 = 「매입명세서」).</summary>
+    private bool CanSendOutReturn => (IsLoadedSalesReturnForPrint ? _delivery : _purchase).CanSendOut;
+
     private void BindLoadedReturn(string returnId, bool isSales)
     {
         _loadedReturnId = returnId;
@@ -441,6 +590,10 @@ public partial class ReturnPage : ComponentBase
     {
         _loadedReturnId = null;
         _loadedReturnIsSales = false;
+        _sourceReceiptId = null;
+        _sourceDeliveryId = null;
+        _loadedReturnReason = null;
+        _loadedLines.Clear();
     }
 
     private async Task PrintAsync()
@@ -483,7 +636,8 @@ public partial class ReturnPage : ComponentBase
     private async Task DownloadExcelAsync()
     {
         if (_draft is null || string.IsNullOrWhiteSpace(_draft.Id)) { Snackbar.Add("저장된 문서를 먼저 선택해주세요.", Severity.Warning); return; }
-        await DocService.DownloadExcelAsync("return", _draft.Id);
+        // 결함 98 — [인쇄] · [PDF] 와 같이 판매반품이면 판매반품 종으로 보낸다(서버가 종으로 권한 줄을 고른다).
+        await DocService.DownloadExcelAsync(IsLoadedSalesReturnForPrint ? SalesReturnPrintType : "return", _draft.Id);
     }
     private async Task DownloadPdfAsync()
     {
@@ -521,6 +675,12 @@ public partial class ReturnPage : ComponentBase
     private async Task LoadFromReceiptAsync()
     {
         if (_isLoadingReceipt || _draft is null) return;
+        if (IsSalesReturnLines)
+        {
+            // 20261229 결함 38 — 매입단가가 판매반품에 들어가지 않게.
+            Snackbar.Add("매입불러오기는 매입반품에서만 쓸 수 있습니다. 판매반품은 거래명세서에서 [반품하기]로 만들어 주세요.", Severity.Warning);
+            return;
+        }
 
         var options = new DialogOptions { MaxWidth = MaxWidth.ExtraLarge, FullWidth = true, CloseButton = true };
         var dlg = await DialogService.ShowAsync<PurchaseReceiptList>("매입 목록에서 불러오기", options);
@@ -580,9 +740,10 @@ public partial class ReturnPage : ComponentBase
                     Quantity = it.Qty,
                     // 반품은 산 값으로 돌려준다 — 여기서 단가를 다시 계산하면 반품액이 어긋난다.
                     UnitPrice = it.UnitPrice,
+                    TaxType = LineTaxType.OfSource(it.SupplyAmount, it.VatAmount),   // 돌려줄 세금은 원 거래 · 저장된 반품을 따른다
                     Warehouse = it.WarehouseId ?? string.Empty,
                     IsPlaceholder = false
-                });
+                }.WithSaved(it.SupplyAmount, it.VatAmount));
                 no++;
             }
             lines.Add(new DeliveryLineModel { No = no, RowNo = no, IsPlaceholder = true });
@@ -590,6 +751,7 @@ public partial class ReturnPage : ComponentBase
             _draft.Lines = lines;
             _draft.PartnerId = detail.PartnerId;
             _draft.SalesCompany = detail.PartnerName;
+            _sourceReceiptId = receiptId;
 
             // 🔴 작8 사고 이식 — 저장부가 거래처를 _partnerCache 에서 "이름으로" 찾는다.
             //   그 캐시는 사람이 자동완성에 타이핑해야 처음 적재되므로, 불러오기로 들어오면
@@ -619,7 +781,16 @@ public partial class ReturnPage : ComponentBase
         var title = isSalesReturn ? "매출반품 목록" : "매입반품 목록";
         var dlg = await DialogService.ShowAsync<PurchaseReturnList>(title, parameters, options);
         var result = await dlg.Result;
-        if (result is null || result.Canceled) return;
+        if (result is null || result.Canceled)
+        {
+            // 20261230 결함 36 — 목록에서 확정한 것이 지금 연 반품일 수 있다. 고르지 않고 닫아도 다시 읽어 상태와 단추를 맞춘다.
+            if (!_isNew && !_hasUnsavedChanges && _status == "Draft" && !string.IsNullOrWhiteSpace(_draft?.Id))
+            {
+                await LoadReturnAsync(_draft.Id, IsLoadedReturnOnScreen ? _loadedReturnIsSales : isSalesReturn, announce: false);
+            }
+
+            return;
+        }
 
         var returnId = result.Data as string;
         if (string.IsNullOrWhiteSpace(returnId)) return;
@@ -628,10 +799,12 @@ public partial class ReturnPage : ComponentBase
     }
 
     /// <summary>서버에서 반품 단건을 읽어 편집 화면에 주입한다. 14차 P0 봉합(B안): 매출/매입 분기.</summary>
-    private async Task LoadReturnAsync(string returnId, bool isSalesReturn = false)
+    private async Task LoadReturnAsync(string returnId, bool isSalesReturn = false, bool announce = true)
     {
+        // 20261229 결함 39 — 판매반품은 전용 읽기로 사유 · 원 거래명세서 · 줄 이음 · 파손까지 담는다.
+        var sales = isSalesReturn ? await DeliveryService.GetSalesReturnDetailForSalesAsync(returnId) : null;
         var detail = isSalesReturn
-            ? await DeliveryService.GetSalesReturnDetailAsync(returnId)
+            ? AsReturnDetail(sales)
             : await DeliveryService.GetPurchaseReturnDetailAsync(returnId);
         if (detail is null)
         {
@@ -656,10 +829,21 @@ public partial class ReturnPage : ComponentBase
                 Unit = string.IsNullOrWhiteSpace(it.Unit) ? "EA" : it.Unit!,
                 Quantity = it.Qty,
                 UnitPrice = it.UnitPrice,
+                TaxType = LineTaxType.OfReturn(detail.Status, it.SupplyAmount, it.VatAmount, hasSource: !string.IsNullOrEmpty(isSalesReturn ? sales?.DeliveryId : detail.ReceiptId)),   // 돌려줄 세금은 원 거래 · 저장된 반품을 따른다
                 Warehouse = it.WarehouseId ?? string.Empty,
                 IsPlaceholder = false
-            });
+            }.WithSaved(it.SupplyAmount, it.VatAmount));
         }
+
+        if (sales is not null)
+        {
+            for (var i = 0; i < sales.Items.Count; i++)
+            {
+                lines[i].DeliveryItemId = sales.Items[i].DeliveryItemId;
+                lines[i].IsLoss = sales.Items[i].IsLoss;
+            }
+        }
+
         lines.Add(new DeliveryLineModel { No = no, IsPlaceholder = true });
 
         _draft = new DeliveryDraftModel
@@ -677,9 +861,15 @@ public partial class ReturnPage : ComponentBase
         };
         // 🔴 W-G1-51 갈래 E 고침1 — 켬(읽기 성공 · _draft 를 그 전표로 바꿔 넣은 뒤에만).
         //   종 = 읽어 온 목록 종(isSalesReturn) · id = 서버가 돌려준 ReturnId. 실패하면 위에서 빠져 종전 값 유지.
+        ClearLoadedReturn();
         BindLoadedReturn(detail.ReturnId, isSalesReturn);
-        _status = string.Equals(detail.Status, "confirmed", StringComparison.OrdinalIgnoreCase)
-            ? "Confirmed" : "Draft";
+        _sourceDeliveryId = sales?.DeliveryId;
+        // 앞에 열었던 전표의 사유가 남아 다른 전표에 저장되지 않게 늘 새로 채운다.
+        _returnReason = isSalesReturn ? ReturnLineRule.ReasonLabel(detail.ReturnReason) : detail.ReturnReason;
+        _returnReasonMemo = detail.ReturnReasonMemo;
+        _loadedReturnReason = detail.ReturnReason;
+        _loadedLines.UnionWith(lines.Where(l => !l.IsPlaceholder));
+        _status = HitPan.Web.Helpers.StatusLabel.ReturnPageStatus(detail.Status);
         _isNew = false;
         _hasUnsavedChanges = false;
         _selectedLine = null;
@@ -693,9 +883,38 @@ public partial class ReturnPage : ComponentBase
             TabService.UpdateSubTitle(tabId, _draft.SalesCompany);
         }
 
-        Snackbar.Add($"[{detail.ReturnNo}] 불러왔습니다.", Severity.Info);
+        if (announce) Snackbar.Add($"[{detail.ReturnNo}] 불러왔습니다.", Severity.Info);
         await InvokeAsync(StateHasChanged);
     }
+
+    /// <summary>판매반품 상세를 이 화면이 함께 쓰는 모양으로 옮긴다.</summary>
+    private static PurchaseReturnDetailModel? AsReturnDetail(SalesReturnDetailModel? s) => s is null ? null : new()
+    {
+        ReturnId = s.ReturnId,
+        ReturnNo = s.ReturnNo,
+        ReturnDate = s.ReturnDate,
+        PartnerId = s.PartnerId,
+        PartnerName = s.PartnerName,
+        TotalAmount = s.TotalAmount,
+        VatAmount = s.VatAmount,
+        Status = s.Status,
+        Memo = s.Memo,
+        ReturnReason = s.ReturnReason,
+        ReturnReasonMemo = s.ReturnReasonMemo,
+        Items = s.Items.Select(it => new PurchaseReturnDetailItem
+        {
+            ReturnItemId = it.ReturnItemId,
+            ItemId = it.ItemId,
+            ItemName = it.ItemName,
+            Spec = it.Spec,
+            Unit = it.Unit,
+            WarehouseId = it.WarehouseId,
+            Qty = it.Qty,
+            UnitPrice = it.UnitPrice,
+            SupplyAmount = it.SupplyAmount,
+            VatAmount = it.VatAmount
+        }).ToList()
+    };
 
     /// <summary>삭제 연타 차단 (20260825작4) — 같은 문서에 삭제 요청이 두 번 간다.</summary>
     private bool _isDeleting;
@@ -713,9 +932,9 @@ public partial class ReturnPage : ComponentBase
             Snackbar.Add("저장된 반품 문서를 먼저 선택해주세요.", Severity.Warning);
             return;
         }
-        if (_status != "Draft")
+        if (ReturnConfirmGuard.BlockText(_status, _hasUnsavedChanges) is { } blocked)
         {
-            Snackbar.Add("draft 상태만 확정할 수 있습니다.", Severity.Warning);
+            Snackbar.Add(blocked, Severity.Warning);
             return;
         }
 
@@ -727,8 +946,10 @@ public partial class ReturnPage : ComponentBase
         //   확정 다이얼로그 문구·확정 API를 반품유형에 맞게 분기한다.
         var isSalesReturn = _returnType == "sales_return";
         var confirmTitle = isSalesReturn ? "⚠ 매출반품 확정 (Reverse IN)" : "⚠ 매입반품 확정 (Reverse OUT)";
+        // 20261229 결함 39 — 파손은 재고에 안 들어간다. 저장된 줄의 표시로 센다(여기 왔으면 고친 것이 없다).
+        var stockInQty = _draft.Lines.Where(l => !l.IsPlaceholder && !l.IsLoss).Sum(l => l.Quantity);
         var stockLine = isSalesReturn
-            ? $"→ 재고 {totalQty:N1}개 증가 (고객 반품 입고)\n→ 재고원장에 Reverse IN 기록\n"
+            ? $"→ 재고 {stockInQty:N1}개 증가 (고객 반품 입고)\n→ {ReturnLineRule.SalesStockText(_draft.Lines)}\n→ 재고원장에 Reverse IN 기록\n"
             : $"→ 재고 {totalQty:N1}개 차감 (공급처로 반환)\n→ 재고원장에 Reverse OUT 기록\n";
 
         var ok = await DialogService.ShowMessageBoxAsync(
@@ -752,11 +973,12 @@ public partial class ReturnPage : ComponentBase
             {
                 Snackbar.Add("반품 확정 완료 — Reverse 원장이 발행되었습니다.", Severity.Success);
                 _status = "Confirmed";
+                await LoadReturnAsync(_draft.Id, isSalesReturn, announce: false);   // 20261230 결함 36 — 서버가 정한 값으로 다시 보인다
                 await InvokeAsync(StateHasChanged);
             }
             else
             {
-                Snackbar.Add($"반품 확정 실패: {err}", Severity.Error);
+                Snackbar.Add(ApiErrorText.Notice("반품을 확정하지 못했습니다.", err), Severity.Error);
             }
         }
         finally
@@ -813,7 +1035,7 @@ public partial class ReturnPage : ComponentBase
             }
             else
             {
-                Snackbar.Add($"반품 취소 실패: {err}", Severity.Error);
+                Snackbar.Add(ApiErrorText.Notice("반품을 취소하지 못했습니다.", err), Severity.Error);
             }
         }
         finally
@@ -831,6 +1053,7 @@ public partial class ReturnPage : ComponentBase
     private void RecalculateSummary()
     {
         if (_draft is null) return;
+        LineTaxType.Fill(_draft.Lines, _itemCache);   // 20261229 결함 49 — 면세 · 영세 줄의 세금을 0으로
         var lines = _draft.Lines.Where(x => !x.IsPlaceholder).ToList();
         _summary.SupplyAmount = lines.Sum(x => x.Amount);
         _summary.VatAmount = lines.Sum(x => x.VatAmount);

@@ -5,6 +5,7 @@
 @using HitPan.Web.Services
 @inject MonthlyClosingService ClosingSvc
 @inject ISnackbar Snackbar
+@inject AuthenticationStateProvider AuthState
 
 <PageTitle>월마감</PageTitle>
 
@@ -14,8 +15,21 @@
 {
     <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
 }
+else if (_denied)
+{
+    <NoPermissionView Text="@(HitPan.Web.Helpers.MenuDenied.View("MONTHLY_CLOSING"))" InDialog="true" />
+}
+else if (_failed)
+{
+    <LoadFailedState Title="마감 상태를 불러오지 못했습니다" Subtitle="마감한 달이 없다는 뜻이 아닙니다. 잠시 뒤 다시 시도해 주세요." OnRetry="LoadAsync" />
+}
 else
 {
+    @* 결함 15 — 마감 · 재오픈은 서버가 대표만 받는다. *@
+    @if (!_isOwner)
+    {
+        <MudText Typo="Typo.body2" Class="mb-2" Style="color:var(--hitpan-text-faint)">마감과 재오픈은 대표님만 할 수 있습니다.</MudText>
+    }
     <MudPaper Elevation="0" Class="pa-2 hitpan-card">
         <MudTable Items="_months" Dense="true" Hover="true">
             <HeaderContent>
@@ -44,7 +58,11 @@ else
                     @(context.ClosedAt?.ToString("yyyy-MM-dd HH:mm") ?? "-")
                 </MudTd>
                 <MudTd Style="text-align:center">
-                    @if (context.Status == "closed")
+                    @if (!_isOwner)
+                    {
+                        <text>-</text>
+                    }
+                    else if (context.Status == "closed")
                     {
                         <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Warning"
                             StartIcon="@Icons.Material.Filled.LockOpen"
@@ -114,7 +132,10 @@ else
 
 @code {
     private List<MonthlyClosingModel> _months = new();
+    private bool _denied;   // 볼 권한이 없어 못 받았나
+    private bool _failed;   // 고장이나 끊김으로 못 받았나
     private bool _loading = true;
+    private bool _isOwner;
     private bool _showReopen;
     private string _reopenYm = "";
     private string _reopenReason = "";
@@ -126,20 +147,35 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        _isOwner = HitPan.Web.Helpers.AccountTypeHelper.IsTenantAdmin((await AuthState.GetAuthenticationStateAsync()).User);
         await LoadAsync();
     }
 
     private async Task LoadAsync()
     {
         _loading = true;
-        _months = await ClosingSvc.GetStatusAsync();
+        (_months, _denied, _failed) = await ClosingSvc.GetStatusAsync();
         _loading = false;
     }
 
     // 마감 2단계 — ① 다이얼로그 오픈
-    private void OpenCloseDialog(MonthlyClosingModel target)
+    // 결함 62 — 열어 둔 사이에 바뀐 금액을 보고 마감하지 않게, 창을 열 때 다시 읽는다.
+    private async Task OpenCloseDialog(MonthlyClosingModel target)
     {
-        _closeTarget = target;
+        var (months, _, _) = await ClosingSvc.GetStatusAsync();   // 못 읽었으면 아래에서 그 달을 못 찾아 멈춘다
+        var latest = months.Find(m => m.YearMonth == target.YearMonth);
+        if (latest is null)
+        {
+            Snackbar.Add("지금 금액을 읽지 못했습니다. 화면을 새로 고친 뒤 다시 눌러 주세요.", Severity.Error);
+            return;
+        }
+        _months = months;
+        if (latest.Status == "closed")
+        {
+            Snackbar.Add($"{latest.YearMonthLabel}은 이미 마감되어 있습니다.", Severity.Info);
+            return;
+        }
+        _closeTarget = latest;
         _closeConfirmed = false;
         _showClose = true;
     }
@@ -150,9 +186,11 @@ else
         if (_closeTarget == null) return;
         _showClose = false;
         var ym = _closeTarget.YearMonth;
-        var ok = await ClosingSvc.CloseAsync(ym);
-        if (ok) { Snackbar.Add($"{FormatYm(ym)} 마감 완료", Severity.Success); await LoadAsync(); }
-        else Snackbar.Add("마감 실패 — 이전 월 마감을 먼저 확인해주세요.", Severity.Error);
+        var (ok, error) = await ClosingSvc.CloseAsync(ym);
+        if (ok) Snackbar.Add($"{FormatYm(ym)} 마감 완료", Severity.Success);
+        else Snackbar.Add($"마감하지 못했습니다. {error}", Severity.Error);
+        // 결함 63 — 금액 확정만 실패하면 그 달은 이미 마감돼 있다. 안 됐을 때도 목록을 다시 읽어 지금 상태를 보인다.
+        await LoadAsync();
     }
 
     // 재오픈 다이얼로그
@@ -167,9 +205,9 @@ else
     {
         if (string.IsNullOrWhiteSpace(_reopenReason)) { Snackbar.Add("재오픈 사유를 입력해주세요.", Severity.Warning); return; }
         _showReopen = false;
-        var ok = await ClosingSvc.ReopenAsync(_reopenYm, _reopenReason);
+        var (ok, error) = await ClosingSvc.ReopenAsync(_reopenYm, _reopenReason);
         if (ok) { Snackbar.Add($"{FormatYm(_reopenYm)} 재오픈 완료", Severity.Success); await LoadAsync(); }
-        else Snackbar.Add("재오픈 실패 — 이후 월이 마감 상태인지 확인해주세요.", Severity.Error);
+        else Snackbar.Add($"재오픈하지 못했습니다. {error}", Severity.Error);
     }
 
     private static string FormatYm(string ym) =>

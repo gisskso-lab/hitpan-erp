@@ -39,6 +39,9 @@ public class ApprovalLineDto
     public string? DelegateName { get; set; }
     public DateTime? DelegateStart { get; set; }
     public DateTime? DelegateEnd { get; set; }
+
+    /// <summary>오늘이 위임 기간 안인가. 결재 권한 확인과 같은 조건이다.</summary>
+    public bool DelegateActive { get; set; }
 }
 
 /// <summary>결재 라인 저장 요청 (문서유형별 일괄 저장)</summary>
@@ -83,7 +86,21 @@ public class ApprovalDocumentDto
     public DateTime? CompletedAt { get; set; }
     public string? Memo { get; set; }
     public string? CurrentApproverName { get; set; }
+
+    // 20261229 결함 20 — 결재관리 목록의 「대기」만 채운다.
+    /// <summary>지금 보는 사람의 차례인가(위임 포함).</summary>
+    public bool IsMyTurn { get; set; }
+    /// <summary>남의 차례를 직권으로 처리할 수 있는가.</summary>
+    public bool CanOverride { get; set; }
+    /// <summary>직권 승인이 결재를 끝까지 끝내는가(대표). 아니면 지금 자리만 넘긴다.</summary>
+    public bool OverrideFinishes { get; set; }
 }
+
+/// <summary>결재 결과 메시지를 받을 신청자(20261230 결함 22).</summary>
+/// <param name="ApprovalId">결재 문서 번호. 결재를 안 쓰는 회사라 결재 문서가 없으면 null.</param>
+/// <param name="EmployeeId">신청한 사원 번호.</param>
+/// <param name="DocName">메시지에 쓸 문서 이름.</param>
+public sealed record ApprovalResultTarget(string? ApprovalId, string EmployeeId, string DocName);
 
 /// <summary>결재 요청 생성</summary>
 public class CreateApprovalRequest
@@ -101,6 +118,22 @@ public class ProcessApprovalRequest
 {
     public string Action { get; set; } = string.Empty;  // approved, rejected
     public string? Comment { get; set; }
+
+    /// <summary>
+    /// 남의 차례를 직권으로 처리하려는 것인가(20261229 결함 20). 직권 주소로 들어온 요청만 서버가 켠다.
+    /// 일반 [승인]을 두 번 눌러 다음 사람 자리까지 넘어가는 일을 막는다.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool Override { get; set; }
+
+    /// <summary>화면이 보고 있던 차례. 그 사이 차례가 바뀌었으면 처리하지 않는다. 안 보내면 확인하지 않는다.</summary>
+    public int? ExpectedSeq { get; set; }
+
+    /// <summary>
+    /// 화면이 보고 있던 「올린 때」(목록이 준 <c>RequestedAt</c> 그대로). 그 사이 반려 · 다시 올리기가 있었으면 차례는 같아도 이것이 다르다.
+    /// 안 보내면 확인하지 않는다.
+    /// </summary>
+    public DateTime? ExpectedRequestedAt { get; set; }
 }
 
 // ── 결재 이력 ──
@@ -126,6 +159,26 @@ public class ApprovalDetailDto
     public ApprovalDocumentDto Document { get; set; } = new();
     public List<ApprovalHistoryDto> History { get; set; } = new();
     public List<ApprovalLineDto> Lines { get; set; } = new();
+
+    // 20261229 결함 18 — 아래 셋은 상세 창(GetDetailForViewerAsync)만 채운다.
+    /// <summary>업무 문서의 내용(이름 · 값). 결재자가 무엇을 승인하는지 여기서 읽는다.</summary>
+    public List<ApprovalContentDto> Contents { get; set; } = new();
+
+    /// <summary>결재는 대기인데 업무 문서가 이미 처리됐을 때의 안내. 없으면 null.</summary>
+    public string? Notice { get; set; }
+
+    /// <summary>보는 사람이 지금 [다시 올리기]를 누를 수 있는가.</summary>
+    public bool CanResubmit { get; set; }
+
+    /// <summary>경비 문서에 영수증이 있고 보는 사람이 볼 수 있으면 어느 경비 표의 것인지(hr · acc). 아니면 null(20261230 결함 71).</summary>
+    public string? ReceiptSource { get; set; }
+}
+
+/// <summary>결재 상세의 내용 한 줄.</summary>
+public class ApprovalContentDto
+{
+    public string Name { get; set; } = string.Empty;
+    public string Value { get; set; } = string.Empty;
 }
 
 /// <summary>

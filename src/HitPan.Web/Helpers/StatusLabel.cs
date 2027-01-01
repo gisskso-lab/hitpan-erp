@@ -12,6 +12,7 @@ public static class StatusLabel
         "draft"     => "임시저장",
         "confirmed" => "확정",
         "cancelled" => "취소",
+        "canceled"  => "취소",   // 반품 전표의 서버 말은 l 이 하나다(20261230)
         "deleted"   => "삭제",
         _           => status ?? ""
     };
@@ -26,6 +27,24 @@ public static class StatusLabel
         "received"  => "입고완료",
         "cancelled" => "취소",
         _           => status ?? ""
+    };
+
+    /// <summary>발주서 화면이 단추를 켜고 끌 때 쓰는 상태. 다 받은 발주의 서버 말은 received 다(20261230 결함 35).</summary>
+    public static string PurchaseOrderPageStatus(string? status) => (status ?? "").Trim().ToLowerInvariant() switch
+    {
+        "confirmed" => "Confirmed",
+        "partial"   => "Partial",
+        "received" or "closed" => "Closed",
+        "cancelled" => "Cancelled",
+        _           => "Draft"
+    };
+
+    /// <summary>반품 화면이 단추를 켜고 끌 때 쓰는 상태. 취소한 반품을 임시저장으로 읽지 않는다(20261230).</summary>
+    public static string ReturnPageStatus(string? status) => (status ?? "").Trim().ToLowerInvariant() switch
+    {
+        "confirmed" => "Confirmed",
+        "canceled" or "cancelled" => "Canceled",
+        _           => "Draft"
     };
 
     /// 발주 라인 item_status: pending / partial / closed.
@@ -47,9 +66,14 @@ public static class StatusLabel
     };
 
     /// 견적서 (quotations) 상태.
+    /// DB enum: draft / submitted / accepted / rejected / expired / converted.
     public static string Quotation(string? status) => (status ?? "").Trim().ToLowerInvariant() switch
     {
         "draft"     => "임시저장",
+        "submitted" => "제출",
+        "accepted"  => "수락",
+        "rejected"  => "거절",
+        "converted" => "수주전환",
         "issued"    => "발송",
         "confirmed" => "수주전환",
         "cancelled" => "취소",
@@ -95,6 +119,8 @@ public static class StatusLabel
         return s switch
         {
             "draft"     => "판매완료",
+            "invoiced"  => "계산서발행",   // 판매 목록과 같은 말
+            "e-issued"  => "전자발행",
             "cancelled" => "취소",
             _           => status ?? ""
         };

@@ -4,6 +4,7 @@
 > 잰 자리 = 바닥 main `eb05fe48` 의 `src/HitPan.API/Controllers`. 동작 미측정.
 > 🟢 고침 2026-12-25(DC-753) — 직원 권한 문 12컨트롤러의 「막는 것」 · 줄 번호와 §2 표식 수(수금 · 회계 · 인사) · §3 숫자를 다시 셌다(코드에서 기계로). 나머지 줄은 `eb05fe48` 그대로. 닫은 번호 = `DF-E-009-④` · `DF-E-009-⑤` · `DF-E-253-⑴` · `DF-E-260-⑴` · `DF-E-241-⑶` · `DF-E-291-⑵`(이번 범위만) · `DF-E-030-⑵`(업체 잔액 칸).
 > 🟢 고침 2026-12-27(DC-753 · A-2) — 상품 · 규격 · BOM 세 컨트롤러의 「막는 것」 · 줄 번호와 §2 두 줄(상품마스터 · BOM 자재명세서 = 보임), §3 숫자를 코드에서 다시 셌다. 닫은 번호 = `DF-E-048-⑵` · `DF-E-044-—`(고침 · 직원 실측 전 · 세부는 비공개).
+> 〔12-30 고침〕 결함 97 — 견적 · 수주 · 명세서 · 계산서 · 재고 · 업체 특별단가 · 현황 입구의 「막는 것」을 권한 설정의 칸으로 고쳤다(58줄). 줄 번호와 §2 · §3의 숫자는 다시 세지 않았다.
 > 🔴 **읽는 법** — 「막는 것」 = 클래스 표식 + 메서드 표식. 표식이 없다고 열린 것이 아니다: 입구 안에서 서버가 다시 판정하는 것(급여의 「본인 것만」 등)은 여기 안 보인다 — 기능정의서의 「업무 규칙」 칸을 본다. 「부르는 화면」 = 화면 · 워치독 · 설치기 소스에서 같은 주소 글자를 찾은 것. **「못 찾음」은 「없다」가 아니다**(조각을 이어 만든 주소는 안 잡힌다).
 > 시스템 사이 인터페이스(랜딩 · 백오피스 · 설치기 · 워치독)는 [`../02_기능정의/통합_기능정의서.md`](../02_기능정의/통합_기능정의서.md), 백오피스 입구 127은 [`../02_기능정의/백오피스_기능정의서.md`](../02_기능정의/백오피스_기능정의서.md) C-6.
 
@@ -216,7 +217,7 @@
 | POST `/api/bom/disassemble` | `Disassemble` :173 | Authorize(TenantOnly) + RequirePermission(BOM, create) | `BomService.cs` | 051 |
 | GET `/api/bom/alerts` | `GetAlerts` :191 | Authorize(TenantOnly) + RequirePermission(BOM, view) | `BomService.cs` | 052 · 242 |
 | POST `/api/bom/alerts/{alertId}/dismiss` | `Dismiss` :200 | Authorize(TenantOnly) + RequirePermission(BOM, update) | `BomService.cs` | 052 |
-| POST `/api/bom/alerts/{alertId}/order` | `Order` :217 | Authorize(TenantOnly) + RequirePermission(BOM, create) | `BomService.cs` | 052 |
+| POST `/api/bom/alerts/{alertId}/order` | `Order` :217 | Authorize(TenantOnly) + RequirePermission(BOM, create) + PURCHASE_ORDER:create (12-30 · 결함 97) | `BomService.cs` | 052 |
 
 ### CertificateController — `CertificateController.cs`
 
@@ -252,7 +253,7 @@
 | 방식 · 주소 | 메서드 | 막는 것 | 부르는 화면 · 프로그램 | 기능 |
 |---|---|---|---|---|
 | POST `/api/chatbot/ask` | `Ask` :29 | Authorize(TenantOnly) | `ChatbotService.cs` | 346 |
-| POST `/api/chatbot/approve-action` | `ApproveAction` :97 | Authorize(TenantOnly) + Authorize(SalesOnly) | `ChatbotService.cs` | 346 |
+| POST `/api/chatbot/approve-action` | `ApproveAction` :97 | TenantOnly + DELIVERY:update (12-30 · 결함 97) | `ChatbotService.cs` | 346 |
 | POST `/api/chatbot/feedback` | `Feedback` :123 | Authorize(TenantOnly) | `ChatbotService.cs` | 346 |
 | GET `/api/chatbot/quota` | `Quota` :144 | Authorize(TenantOnly) | `ChatbotService.cs` | 346 |
 | GET `/api/chatbot/usage` | `Usage` :160 | Authorize(TenantOnly) | `ChatbotService.cs` | 346 |
@@ -316,7 +317,7 @@
 
 | 방식 · 주소 | 메서드 | 막는 것 | 부르는 화면 · 프로그램 | 기능 |
 |---|---|---|---|---|
-| POST `/api/delivery/batch` | `BatchSave` :21 | Authorize(SalesOnly) | 못 찾음 | 230 |
+| POST `/api/delivery/batch` | `BatchSave` :21 | TenantOnly + DELIVERY:create (12-30 · 결함 97) | 못 찾음 | 230 |
 
 ### DepartmentController — `DepartmentController.cs`
 
@@ -577,20 +578,20 @@
 |---|---|---|---|---|
 | GET `/api/partners` | `GetList` :50 | Authorize + Authorize(TenantOnly) · 잔액 칸은 COLLECTION 보기만(DC-753) | `PartnerMasterService.cs` · `SpecialPriceService.cs` | 030 |
 | GET `/api/partners/paged` | `GetListPaged` :69 | Authorize + Authorize(TenantOnly) · 잔액 칸은 COLLECTION 보기만(DC-753) | `PartnerMasterService.cs` | 030 |
-| GET `/api/partners/search` | `SearchPartners` :87 | Authorize + Authorize(SalesOnly) | `DeliveryService.cs` | 030 · 035 |
+| GET `/api/partners/search` | `SearchPartners` :87 | TenantOnly (12-30 · 결함 97) | `DeliveryService.cs` | 030 · 035 |
 | GET `/api/partners/{id}` | `GetDetail` :101 | Authorize + Authorize(TenantOnly) · 잔액 칸은 COLLECTION 보기만(DC-753) | `PartnerMasterService.cs` · `PriceHintService.cs` | 030 |
 | POST `/api/partners` | `Create` :121 | Authorize + Authorize(TenantAdminOnly) | `PartnerMasterService.cs` · `SpecialPriceService.cs` | 031 |
 | PUT `/api/partners/{id}` | `Update` :142 | Authorize + Authorize(TenantAdminOnly) | `PartnerMasterService.cs` · `PriceHintService.cs` | 031 |
 | DELETE `/api/partners/{id}` | `Delete` :163 | Authorize + Authorize(TenantAdminOnly) | `PartnerMasterService.cs` · `PriceHintService.cs` | 032 |
-| GET `/api/partners/{id}/master-special-prices` | `GetMasterSpecialPrices` :177 | Authorize + Authorize(TenantOnly) | 못 찾음 | 036 |
+| GET `/api/partners/{id}/master-special-prices` | `GetMasterSpecialPrices` :177 | TenantOnly + ANY(전표 다섯 view 또는 PARTNER:update 또는 PARTNER:delete) (12-30 · 결함 97) | 못 찾음 | 036 |
 | POST `/api/partners/{id}/master-special-prices` | `UpsertMasterSpecialPrice` :191 | Authorize + Authorize(TenantAdminOnly) | 못 찾음 | 035 · 036 |
 | DELETE `/api/partners/master-special-prices/{priceId}` | `DeleteMasterSpecialPrice` :205 | Authorize + Authorize(TenantAdminOnly) | 못 찾음 | 036 |
 | GET `/api/partners/aging` | `GetAging` :223 | Authorize + Authorize(TenantOnly) + RequirePermission(COLLECTION, view) | `PartnerMasterService.cs` | 039 |
-| GET `/api/partners/{id}/balance` | `GetBalance` :269 | Authorize + Authorize(SalesOnly) | 못 찾음 | 039 |
-| GET `/api/partners/{id}/special-prices` | `GetSpecialPrices` :285 | Authorize + Authorize(SalesOnly) | 못 찾음 | 035 |
-| POST `/api/partners/{id}/special-prices` | `UpsertSpecialPrice` :304 | Authorize + Authorize(SalesManager) | 못 찾음 | 035 |
-| GET `/api/partners/{id}/price-hint/{itemId}` | `GetPriceHint` :335 | Authorize + Authorize(SalesOnly) | 못 찾음 | 037 |
-| DELETE `/api/partners/{id}/special-prices/{itemId}` | `DeleteSpecialPrice` :356 | Authorize + Authorize(SalesManager) | 못 찾음 | 035 |
+| GET `/api/partners/{id}/balance` | `GetBalance` :269 | TenantOnly + COLLECTION:view 그리고 PAYMENT:view (12-29 · 결함 8) | 못 찾음 | 039 |
+| GET `/api/partners/{id}/special-prices` | `GetSpecialPrices` :285 | TenantOnly + ANY(전표 다섯 view 또는 PARTNER:update 또는 PARTNER:delete) (12-30 · 결함 97) | 못 찾음 | 035 |
+| POST `/api/partners/{id}/special-prices` | `UpsertSpecialPrice` :304 | TenantOnly + PARTNER:update (12-30 · 결함 97) | 못 찾음 | 035 |
+| GET `/api/partners/{id}/price-hint/{itemId}` | `GetPriceHint` :335 | TenantOnly + ANY(전표 다섯 view) (12-30 · 결함 97) | 못 찾음 | 037 |
+| DELETE `/api/partners/{id}/special-prices/{itemId}` | `DeleteSpecialPrice` :356 | TenantOnly + PARTNER:delete (12-30 · 결함 97) | 못 찾음 | 035 |
 
 ### PayrollController — `PayrollController.cs`
 
@@ -656,31 +657,31 @@
 
 | 방식 · 주소 | 메서드 | 막는 것 | 부르는 화면 · 프로그램 | 기능 |
 |---|---|---|---|---|
-| GET `/api/quotations` | `GetList` :38 | Authorize(SalesOnly) | `QuotationService.cs` | 200 (컨트롤러) |
-| GET `/api/quotations/{id}` | `Get` :62 | Authorize(SalesOnly) | `QuotationService.cs` | 201 |
-| POST `/api/quotations` | `Create` :86 | Authorize(SalesOnly) | `QuotationService.cs` | 200 (컨트롤러) |
-| PUT `/api/quotations/{id}` | `Update` :106 | Authorize(SalesOnly) | `QuotationService.cs` | 201 |
-| DELETE `/api/quotations/{id}` | `Delete` :125 | Authorize(SalesOnly) | `QuotationService.cs` | 201 |
-| POST `/api/quotations/{id}/convert` | `ConvertToSalesOrder` :144 | Authorize(SalesOnly) | `QuotationService.cs` | 201 |
+| GET `/api/quotations` | `GetList` :38 | TenantOnly + QUOTATION:view (12-30 · 결함 97) | `QuotationService.cs` | 200 (컨트롤러) |
+| GET `/api/quotations/{id}` | `Get` :62 | TenantOnly + QUOTATION:view (12-30 · 결함 97) | `QuotationService.cs` | 201 |
+| POST `/api/quotations` | `Create` :86 | TenantOnly + QUOTATION:create (12-30 · 결함 97) | `QuotationService.cs` | 200 (컨트롤러) |
+| PUT `/api/quotations/{id}` | `Update` :106 | TenantOnly + QUOTATION:update (12-30 · 결함 97) | `QuotationService.cs` | 201 |
+| DELETE `/api/quotations/{id}` | `Delete` :125 | TenantOnly + QUOTATION:delete (12-30 · 결함 97) | `QuotationService.cs` | 201 |
+| POST `/api/quotations/{id}/convert` | `ConvertToSalesOrder` :144 | TenantOnly + SALES_ORDER:create (12-30 · 결함 97) | `QuotationService.cs` | 201 |
 
 ### ReportController — `ReportController.cs`
 
 | 방식 · 주소 | 메서드 | 막는 것 | 부르는 화면 · 프로그램 | 기능 |
 |---|---|---|---|---|
-| GET `/api/reports/quotations` | `GetQuotationReport` :24 | Authorize + Authorize(TenantOnly) | `QuotationStatusPage.razor` | 202 · 294 |
-| GET `/api/reports/sales-orders` | `GetSalesOrderReport` :47 | Authorize + Authorize(TenantOnly) | `SalesOrderStatusPage.razor` | 205 |
-| GET `/api/reports/sales` | `GetSalesReport` :70 | Authorize + Authorize(TenantOnly) | `SalesSummaryPage.razor` | 213 · 294 |
+| GET `/api/reports/quotations` | `GetQuotationReport` :24 | TenantOnly + QUOTATION:view (12-30 · 결함 97) | `QuotationStatusPage.razor` | 202 · 294 |
+| GET `/api/reports/sales-orders` | `GetSalesOrderReport` :47 | TenantOnly + SALES_ORDER:view (12-30 · 결함 97) | `SalesOrderStatusPage.razor` | 205 |
+| GET `/api/reports/sales` | `GetSalesReport` :70 | TenantOnly + DELIVERY:view (12-30 · 결함 97) | `SalesSummaryPage.razor` | 213 · 294 |
 | GET `/api/reports/purchase-orders` | `GetPurchaseOrderReport` :93 | Authorize + Authorize(TenantOnly) | `PurchaseOrderStatusPage.razor` | 075 |
 | GET `/api/reports/purchases` | `GetPurchaseReport` :116 | Authorize + Authorize(TenantOnly) | `PurchaseStatusPage.razor` | 088 |
 | GET `/api/reports/returns` | `GetReturnReport` :139 | Authorize + Authorize(TenantOnly) | `ReturnStatusPage.razor` | 089 |
-| GET `/api/reports/sales-returns` | `GetSalesReturnReport` :167 | Authorize + Authorize(TenantOnly) | `SalesReturnStatusPage.razor` | 212 |
-| GET `/api/reports/sales-ranking` | `GetSalesRanking` :189 | Authorize + Authorize(TenantOnly) | `SalesRankingPage.razor` | 213 |
+| GET `/api/reports/sales-returns` | `GetSalesReturnReport` :167 | TenantOnly + DELIVERY:view (12-30 · 결함 97) | `SalesReturnStatusPage.razor` | 212 |
+| GET `/api/reports/sales-ranking` | `GetSalesRanking` :189 | TenantOnly + DELIVERY:view (12-30 · 결함 97) | `SalesRankingPage.razor` | 213 |
 | GET `/api/reports/sales-profitability` | `GetSalesProfitability` :217 | ⬛ 닫힘 — 서버에 등록 안 됨(`[NonAction]`) | `SalesProfitabilityPage.razor` | 215 · 294 |
-| GET `/api/reports/sales-statistics` | `GetSalesStatistics` :240 | Authorize + Authorize(TenantOnly) | `SalesStatisticsPage.razor` | 213 |
+| GET `/api/reports/sales-statistics` | `GetSalesStatistics` :240 | TenantOnly + DELIVERY:view (12-30 · 결함 97) | `SalesStatisticsPage.razor` | 213 |
 | GET `/api/reports/purchase-ranking` | `GetPurchaseRanking` :263 | Authorize + Authorize(TenantOnly) | `PurchaseRankingPage.razor` | 088 · 089 (컨트롤러) |
 | GET `/api/reports/purchase-statistics` | `GetPurchaseStatistics` :286 | Authorize + Authorize(TenantOnly) | `PurchaseStatisticsPage.razor` | 088 · 089 (컨트롤러) |
-| GET `/api/reports/stock-ledger` | `GetStockLedger` :309 | Authorize + Authorize(TenantOnly) | `ItemLedgerPage.razor` · `PartnerLedgerPage.razor` · `StockLedgerPage.razor` | 038 · 046 · 056 |
-| GET `/api/reports/stock-status` | `GetStockStatus` :334 | Authorize + Authorize(TenantOnly) | `Stock.razor` | 056 |
+| GET `/api/reports/stock-ledger` | `GetStockLedger` :309 | TenantOnly + STOCK:view (12-30 · 결함 97) | `ItemLedgerPage.razor` · `PartnerLedgerPage.razor` · `StockLedgerPage.razor` | 038 · 046 · 056 |
+| GET `/api/reports/stock-status` | `GetStockStatus` :334 | TenantOnly + STOCK:view (12-30 · 결함 97) | `Stock.razor` | 056 |
 
 ### ResignationController — `ResignationController.cs`
 
@@ -697,30 +698,30 @@
 
 | 방식 · 주소 | 메서드 | 막는 것 | 부르는 화면 · 프로그램 | 기능 |
 |---|---|---|---|---|
-| POST `/api/sales/orders` | `CreateOrder` :22 | Authorize(SalesOnly) | `DeliveryService.cs` | 204 |
-| GET `/api/sales/orders` | `GetOrders` :32 | Authorize(SalesOnly) | `DeliveryService.cs` | 204 |
-| GET `/api/sales/deliveries/{id}/auto-order-candidates` | `GetAutoOrderCandidates` :46 | Authorize(SalesOnly) | `DeliveryService.cs` | 210 |
-| POST `/api/sales/auto-orders` | `CreateAutoOrders` :56 | Authorize(SalesOnly) | `DeliveryService.cs` | 207 · 210 |
-| GET `/api/sales/orders/{id}` | `GetOrder` :69 | Authorize(SalesOnly) | `DeliveryService.cs` | 204 |
-| PUT `/api/sales/orders/{id}` | `UpdateOrder` :83 | Authorize(SalesOnly) | `DeliveryService.cs` | 204 |
-| DELETE `/api/sales/orders/{id}` | `DeleteOrder` :104 | Authorize(SalesOnly) | `DeliveryService.cs` | 204 |
-| POST `/api/sales/orders/{id}/convert-to-delivery` | `ConvertOrderToDelivery` :120 | Authorize(SalesOnly) | `DeliveryService.cs` | 204 |
-| POST `/api/sales/deliveries` | `CreateDelivery` :136 | Authorize(SalesOnly) | `DeliveryService.cs` | 206 |
-| POST `/api/sales/deliveries/{id}/confirm` | `ConfirmDelivery` :157 | Authorize(SalesOnly) | `DeliveryService.cs` | 207 |
-| POST `/api/sales/deliveries/bulk-confirm` | `BulkConfirmDeliveries` :169 | Authorize(SalesOnly) | `DeliveryService.cs` | 207 |
-| GET `/api/sales/deliveries` | `GetDeliveries` :195 | Authorize(SalesOnly) | `DeliveryService.cs` | 206 · 207 |
-| GET `/api/sales/deliveries/{id}` | `GetDelivery` :213 | Authorize(SalesOnly) | `DeliveryService.cs` | 206 |
-| PUT `/api/sales/deliveries/{id}` | `UpdateDelivery` :232 | Authorize(SalesOnly) + Authorize(SalesManager) | `DeliveryService.cs` | 206 |
-| DELETE `/api/sales/deliveries/{id}` | `DeleteDelivery` :247 | Authorize(SalesOnly) + Authorize(SalesManager) | `DeliveryService.cs` | 206 |
-| POST `/api/sales/deliveries/{id}/cancel` | `CancelConfirmedDelivery` :265 | Authorize(SalesOnly) + Authorize(SalesManager) | `DeliveryService.cs` | 209 |
-| GET `/api/sales/returns` | `GetSalesReturns` :290 | Authorize(SalesOnly) | `DeliveryService.cs` · `ReturnPage.razor.cs` · `SalesReturnPage.razor.cs` | 211 |
-| GET `/api/sales/returns/reasons` | `GetSalesReturnReasons` :304 | Authorize(SalesOnly) | `SalesReturnGrid.razor` | 211 |
-| GET `/api/sales/returns/{id}` | `GetSalesReturnDetail` :313 | Authorize(SalesOnly) | `DeliveryService.cs` | 211 |
-| POST `/api/sales/returns` | `CreateSalesReturn` :339 | Authorize(SalesOnly) + Authorize(SalesManager) | `DeliveryService.cs` · `ReturnPage.razor.cs` · `SalesReturnPage.razor.cs` | 211 |
-| PUT `/api/sales/returns/{id}` | `UpdateSalesReturn` :365 | Authorize(SalesOnly) + Authorize(SalesManager) | `DeliveryService.cs` | 211 |
-| POST `/api/sales/returns/{id}/confirm` | `ConfirmSalesReturn` :391 | Authorize(SalesOnly) + Authorize(SalesManager) | `DeliveryService.cs` | 211 |
-| POST `/api/sales/returns/{id}/cancel` | `CancelSalesReturn` :436 | Authorize(SalesOnly) + Authorize(SalesManager) | `DeliveryService.cs` | 211 |
-| DELETE `/api/sales/returns/{id}` | `DeleteSalesReturn` :471 | Authorize(SalesOnly) + Authorize(SalesManager) | `DeliveryService.cs` | 211 |
+| POST `/api/sales/orders` | `CreateOrder` :22 | TenantOnly + SALES_ORDER:create (12-30 · 결함 97) | `DeliveryService.cs` | 204 |
+| GET `/api/sales/orders` | `GetOrders` :32 | TenantOnly + SALES_ORDER:view (12-30 · 결함 97) | `DeliveryService.cs` | 204 |
+| GET `/api/sales/deliveries/{id}/auto-order-candidates` | `GetAutoOrderCandidates` :46 | TenantOnly + DELIVERY:view (12-30 · 결함 97) | `DeliveryService.cs` | 210 |
+| POST `/api/sales/auto-orders` | `CreateAutoOrders` :56 | TenantOnly + PURCHASE_ORDER:create (12-30 · 결함 97) | `DeliveryService.cs` | 207 · 210 |
+| GET `/api/sales/orders/{id}` | `GetOrder` :69 | TenantOnly + SALES_ORDER:view (12-30 · 결함 97) | `DeliveryService.cs` | 204 |
+| PUT `/api/sales/orders/{id}` | `UpdateOrder` :83 | TenantOnly + SALES_ORDER:update (12-30 · 결함 97) | `DeliveryService.cs` | 204 |
+| DELETE `/api/sales/orders/{id}` | `DeleteOrder` :104 | TenantOnly + SALES_ORDER:delete (12-30 · 결함 97) | `DeliveryService.cs` | 204 |
+| POST `/api/sales/orders/{id}/convert-to-delivery` | `ConvertOrderToDelivery` :120 | TenantOnly + DELIVERY:create (12-30 · 결함 97) | `DeliveryService.cs` | 204 |
+| POST `/api/sales/deliveries` | `CreateDelivery` :136 | TenantOnly + DELIVERY:create (12-30 · 결함 97) | `DeliveryService.cs` | 206 |
+| POST `/api/sales/deliveries/{id}/confirm` | `ConfirmDelivery` :157 | TenantOnly + DELIVERY:update (12-30 · 결함 97) | `DeliveryService.cs` | 207 |
+| POST `/api/sales/deliveries/bulk-confirm` | `BulkConfirmDeliveries` :169 | TenantOnly + DELIVERY:update (12-30 · 결함 97) | `DeliveryService.cs` | 207 |
+| GET `/api/sales/deliveries` | `GetDeliveries` :195 | TenantOnly + DELIVERY:view (12-30 · 결함 97) | `DeliveryService.cs` | 206 · 207 |
+| GET `/api/sales/deliveries/{id}` | `GetDelivery` :213 | TenantOnly + DELIVERY:view (12-30 · 결함 97) | `DeliveryService.cs` | 206 |
+| PUT `/api/sales/deliveries/{id}` | `UpdateDelivery` :232 | TenantOnly + DELIVERY:update (12-30 · 결함 97) | `DeliveryService.cs` | 206 |
+| DELETE `/api/sales/deliveries/{id}` | `DeleteDelivery` :247 | TenantOnly + DELIVERY:delete (12-30 · 결함 97) | `DeliveryService.cs` | 206 |
+| POST `/api/sales/deliveries/{id}/cancel` | `CancelConfirmedDelivery` :265 | TenantOnly + DELIVERY:delete (12-30 · 결함 97) | `DeliveryService.cs` | 209 |
+| GET `/api/sales/returns` | `GetSalesReturns` :290 | TenantOnly + DELIVERY:view (12-30 · 결함 97) | `DeliveryService.cs` · `ReturnPage.razor.cs` · `SalesReturnPage.razor.cs` | 211 |
+| GET `/api/sales/returns/reasons` | `GetSalesReturnReasons` :304 | TenantOnly + DELIVERY:view (12-30 · 결함 97) | `SalesReturnGrid.razor` | 211 |
+| GET `/api/sales/returns/{id}` | `GetSalesReturnDetail` :313 | TenantOnly + DELIVERY:view (12-30 · 결함 97) | `DeliveryService.cs` | 211 |
+| POST `/api/sales/returns` | `CreateSalesReturn` :339 | TenantOnly + DELIVERY:create (12-30 · 결함 97) | `DeliveryService.cs` · `ReturnPage.razor.cs` · `SalesReturnPage.razor.cs` | 211 |
+| PUT `/api/sales/returns/{id}` | `UpdateSalesReturn` :365 | TenantOnly + DELIVERY:update (12-30 · 결함 97) | `DeliveryService.cs` | 211 |
+| POST `/api/sales/returns/{id}/confirm` | `ConfirmSalesReturn` :391 | TenantOnly + DELIVERY:update (12-30 · 결함 97) | `DeliveryService.cs` | 211 |
+| POST `/api/sales/returns/{id}/cancel` | `CancelSalesReturn` :436 | TenantOnly + DELIVERY:delete (12-30 · 결함 97) | `DeliveryService.cs` | 211 |
+| DELETE `/api/sales/returns/{id}` | `DeleteSalesReturn` :471 | TenantOnly + DELIVERY:delete (12-30 · 결함 97) | `DeliveryService.cs` | 211 |
 
 ### SettingsController — `SettingsController.cs`
 
@@ -744,13 +745,13 @@
 
 | 방식 · 주소 | 메서드 | 막는 것 | 부르는 화면 · 프로그램 | 기능 |
 |---|---|---|---|---|
-| GET `/api/stock/balance` | `GetBalance` :21 | Authorize(SalesOnly) | `StockTransferPage.razor` | 056 |
-| POST `/api/stock/ledger` | `GetLedger` :31 | Authorize(SalesOnly) | 못 찾음 | 056 |
-| POST `/api/stock/adjust` | `AdjustStock` :44 | Authorize(SalesOnly) | `StockAdjustPage.razor` | 054 |
-| GET `/api/stock/adjust/history` | `GetAdjustHistory` :56 | Authorize(SalesOnly) | `StockAdjustPage.razor` | 054 |
-| POST `/api/stock/transfer` | `TransferStock` :69 | Authorize(SalesOnly) | `StockTransferPage.razor` | 055 |
-| GET `/api/stock/transfer/history` | `GetTransferHistory` :81 | Authorize(SalesOnly) | `StockTransferPage.razor` · `StockTransferStatusPage.razor` | 055 |
-| GET `/api/stock/warehouse-split` | `GetWarehouseSplit` :94 | Authorize(SalesOnly) | `WarehouseSplitPage.razor` | 057 |
+| GET `/api/stock/balance` | `GetBalance` :21 | TenantOnly + STOCK:view (12-30 · 결함 97) | `StockTransferPage.razor` | 056 |
+| POST `/api/stock/ledger` | `GetLedger` :31 | TenantOnly + STOCK:view (12-30 · 결함 97) | 못 찾음 | 056 |
+| POST `/api/stock/adjust` | `AdjustStock` :44 | TenantOnly + STOCK:create (12-30 · 결함 97) | `StockAdjustPage.razor` | 054 |
+| GET `/api/stock/adjust/history` | `GetAdjustHistory` :56 | TenantOnly + STOCK:view (12-30 · 결함 97) | `StockAdjustPage.razor` | 054 |
+| POST `/api/stock/transfer` | `TransferStock` :69 | TenantOnly + STOCK:create (12-30 · 결함 97) | `StockTransferPage.razor` | 055 |
+| GET `/api/stock/transfer/history` | `GetTransferHistory` :81 | TenantOnly + STOCK:view (12-30 · 결함 97) | `StockTransferPage.razor` · `StockTransferStatusPage.razor` | 055 |
+| GET `/api/stock/warehouse-split` | `GetWarehouseSplit` :94 | TenantOnly + STOCK:view (12-30 · 결함 97) | `WarehouseSplitPage.razor` | 057 |
 
 ### SyncController — `SyncController.cs`
 
@@ -774,11 +775,11 @@
 
 | 방식 · 주소 | 메서드 | 막는 것 | 부르는 화면 · 프로그램 | 기능 |
 |---|---|---|---|---|
-| POST `/api/sales/tax-invoices` | `Issue` :29 | Authorize(SalesOnly) | `TaxInvoiceApiService.cs` · `TaxInvoiceHistoryPage.razor` | 221 |
-| POST `/api/sales/tax-invoices/credit-notes` | `IssueCreditNote` :63 | Authorize(SalesOnly) | 못 찾음 | 223 |
-| GET `/api/sales/tax-invoices/{id}` | `Get` :93 | Authorize(SalesOnly) | `TaxInvoiceApiService.cs` · `TaxInvoiceHistoryPage.razor` | 222 |
-| GET `/api/sales/tax-invoices` | `List` :106 | Authorize(SalesOnly) | `TaxInvoiceApiService.cs` · `TaxInvoiceHistoryPage.razor` | 222 |
-| POST `/api/sales/tax-invoices/{id}/cancel` | `Cancel` :122 | Authorize(SalesOnly) | `TaxInvoiceHistoryPage.razor` | 222 |
+| POST `/api/sales/tax-invoices` | `Issue` :29 | TenantOnly + TAX_INVOICE:create (12-30 · 결함 97) | `TaxInvoiceApiService.cs` · `TaxInvoiceHistoryPage.razor` | 221 |
+| POST `/api/sales/tax-invoices/credit-notes` | `IssueCreditNote` :63 | TenantOnly + TAX_INVOICE:create (12-30 · 결함 97) | 못 찾음 | 223 |
+| GET `/api/sales/tax-invoices/{id}` | `Get` :93 | TenantOnly + TAX_INVOICE:view (12-30 · 결함 97) | `TaxInvoiceApiService.cs` · `TaxInvoiceHistoryPage.razor` | 222 |
+| GET `/api/sales/tax-invoices` | `List` :106 | TenantOnly + TAX_INVOICE:view (12-30 · 결함 97) | `TaxInvoiceApiService.cs` · `TaxInvoiceHistoryPage.razor` | 222 |
+| POST `/api/sales/tax-invoices/{id}/cancel` | `Cancel` :122 | TenantOnly + TAX_INVOICE:delete (12-30 · 결함 97) | `TaxInvoiceHistoryPage.razor` | 222 |
 
 ### TenantsController — `TenantsController.cs`
 

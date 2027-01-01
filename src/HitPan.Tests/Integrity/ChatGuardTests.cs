@@ -448,14 +448,21 @@ public sealed class ChatGuardTests
     [Fact]
     public void 결재_결과가_신청자에게_간다()
     {
-        var code = ReadSource("src", "HitPan.API", "Controllers", "ApprovalController.cs");
+        // 20261230 결함 22 — 보내는 몸이 ApprovalController 에서 공통 자리로 옮겨 갔다. 부르는 자리도 함께 본다.
+        var code = ReadSource("src", "HitPan.API", "Services", "ApprovalResultNotifier.cs");
+        foreach (var (controller, calls) in new[] { ("Approval", 1), ("LeaveRequest", 2), ("Absence", 2), ("Hr", 2), ("Finance", 1) })
+        {
+            var caller = StripComments(ReadSource("src", "HitPan.API", "Controllers", controller + "Controller.cs"));
+            Assert.Equal((controller, calls), (controller, Regex.Matches(caller, @"resultNotifier\.NotifyAsync\(").Count));
+        }
 
         Assert.Contains("SendApprovalMessageAsync", code, StringComparison.Ordinal);
         Assert.Contains("승인되었습니다.", code, StringComparison.Ordinal);
         Assert.Contains("반려되었습니다.", code, StringComparison.Ordinal);
 
-        // 🔴 받는 사람은 기안자다.
-        Assert.Contains("RequesterId", code, StringComparison.Ordinal);
+        // 🔴 받는 사람은 기안자다. 결재 문서가 있으면 그 문서의 신청자를 읽는다.
+        Assert.Contains("target.EmployeeId", code, StringComparison.Ordinal);
+        Assert.Contains(": doc.RequesterId;", ReadSource("src", "HitPan.Application", "Services", "ApprovalService.cs"), StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -467,14 +474,13 @@ public sealed class ChatGuardTests
     {
         var code = ReadSource("src", "HitPan.API", "Controllers", "ApprovalController.cs");
 
-        // 메서드 정의부터 파일 끝까지를 본다(중첩 괄호 정규식은 깨지기 쉽다).
-        var definition = code.IndexOf("private async Task NotifyRequesterAsync",
-            StringComparison.Ordinal);
-        Assert.True(definition > 0, "NotifyRequesterAsync 정의를 찾아야 한다");
+        // 메서드 정의부터 파일 끝까지를 본다(중첩 괄호 정규식은 깨지기 쉽다). 20261230 결함 22 — 공통 자리로 옮겨 갔다.
+        var notifier = ReadSource("src", "HitPan.API", "Services", "ApprovalResultNotifier.cs");
+        var definition = notifier.IndexOf("public async Task NotifyAsync", StringComparison.Ordinal);
+        Assert.True(definition > 0, "NotifyAsync 정의를 찾아야 한다");
 
-        var body = code[definition..];
-        var end = body.IndexOf("private async Task NotifyNextApproverAsync", StringComparison.Ordinal);
-        if (end > 0) body = body[..end];
+        var body = notifier[definition..];
+        Assert.DoesNotContain("throw", body, StringComparison.Ordinal);
 
         Assert.Contains("catch", body, StringComparison.Ordinal);
         Assert.Contains("LogWarning", body, StringComparison.Ordinal);   // 헌법 #15 — 빈 catch 금지
@@ -509,6 +515,7 @@ public sealed class ChatGuardTests
     {
         var code = StripComments(ReadSource("src", "HitPan.API", "Controllers", "ApprovalController.cs"));
 
+        Assert.DoesNotContain("INotificationService", StripComments(ReadSource("src", "HitPan.API", "Services", "ApprovalResultNotifier.cs")), StringComparison.Ordinal);
         Assert.False(code.Contains("INotificationService", StringComparison.Ordinal),
             "ApprovalController 가 알림 서비스를 직접 부르면 안 된다 — " +
             "결재 결과는 메신저 메시지 하나로 간다(사장님 지시). 알림까지 보내면 두 번 온다.");

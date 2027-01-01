@@ -1,10 +1,11 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using HitPan.Web.Models;
+using Microsoft.Extensions.Logging;
 
 namespace HitPan.Web.Services;
 
-public sealed class PartnerMasterService(HttpClient http)
+public sealed class PartnerMasterService(HttpClient http, ILogger<PartnerMasterService>? logger = null)
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -186,18 +187,9 @@ public sealed class PartnerMasterService(HttpClient http)
     /// AR Aging 연체 버킷 — 전 매출처 연체 현황 (`v_partner_aging_buckets` 뷰).
     /// 매출처 리스트 페이지 연체 컬럼·배지 표시용.
     /// </summary>
-    public async Task<List<PartnerAgingRow>> GetAgingAsync(CancellationToken ct = default)
-    {
-        try
-        {
-            var rows = await http.GetFromJsonAsync<List<PartnerAgingRow>>("api/partners/aging", JsonOptions, ct);
-            return rows ?? new();
-        }
-        catch (Exception)
-        {
-            return new();
-        }
-    }
+    /// <remarks>못 읽은 것 · 볼 권한 없음 · 연체 0건을 가른다(20261231).</remarks>
+    public Task<(List<PartnerAgingRow> Items, bool Denied, bool Failed)> GetAgingAsync(CancellationToken ct = default)
+        => DeniedAwareList.GetAsync<PartnerAgingRow>(http, "api/partners/aging", "PartnerMasterService.GetAgingAsync", ct, logger);
 }
 
 public sealed class PartnerAgingRow
@@ -210,4 +202,7 @@ public sealed class PartnerAgingRow
     public decimal Bucket61_90 { get; set; }
     public decimal Bucket90Plus { get; set; }
     public decimal TotalUnpaid { get; set; }
+
+    /// <summary>20261230 결함 59 — 31일 이상 지난 명세서(또는 이월)에 받을 돈이 남아 있나. 대시보드의 「30일 경과」는 이것만 센다.</summary>
+    public bool IsOver30Days => Bucket31_60 + Bucket61_90 + Bucket90Plus > 0m;
 }

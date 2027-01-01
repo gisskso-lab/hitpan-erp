@@ -2,6 +2,8 @@
 @using HitPan.Web.Models
 @inject HitPan.Web.Services.EmployeeService EmployeeSvc
 @inject ISnackbar Snackbar
+@inject IDialogService DialogService
+@inject NavigationManager Nav
 
 @* 작(2026-08-12) 그룹웨어 단계0 P0-A·B·C — 퇴사 처리.
 
@@ -27,10 +29,13 @@
             @if (_precheck.ApprovalLineCount > 0)
             {
                 <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">
-                    이 사원이 <b>결재선 @(_precheck.ApprovalLineCount)곳</b>에 결재자로 지정돼 있습니다.
-                    퇴사 처리 후 <b>그 결재는 진행되지 않습니다.</b>
-                    [결재 설정]에서 결재자를 다른 사람으로 바꿔 주세요.
+                    이 사원이 <b>결재선 @(_precheck.ApprovalLineCount)곳</b>에 결재자나 대신 결재할 사람으로 지정돼 있습니다.
+                    퇴사하면 <b>결재선에서 빠지고, 남은 분들의 차례가 앞으로 당겨집니다.</b>
                 </MudAlert>
+            }
+            @if (_precheck.RecallNotice is not null)
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">@_precheck.RecallNotice</MudAlert>
             }
             @if (_precheck.PendingRequestCount > 0)
             {
@@ -113,5 +118,16 @@
 
         // 계정을 실제로 껐는지까지 부모 화면에 넘긴다(거짓 안내 방지 — 검증팀 P1-5).
         MudDialog.Close(DialogResult.Ok(result.AccountBlocked));
+        await AskApprovalLineAsync(DialogService, Nav, _precheck).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 결재자가 퇴사한 뒤 묻는다(결함 24 · DC-267). [변경]이면 결재 설정으로 가고, [유지]면 그대로 둔다. 사직서 수리도 같이 쓴다.
+    /// </summary>
+    public static async Task AskApprovalLineAsync(IDialogService dialogs, NavigationManager nav, EmployeeResignPrecheckModel? precheck)
+    {
+        if (precheck?.ApprovalLineQuestion is not { } question) return;
+        if (await HitPan.Web.Components.Common.ConfirmDialog.ShowAsync(dialogs, "결재자 퇴사", question, "변경", "유지", Severity.Warning).ConfigureAwait(false))
+            nav.NavigateTo("/settings/approval");
     }
 }

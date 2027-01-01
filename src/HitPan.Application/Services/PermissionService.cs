@@ -20,6 +20,8 @@ public class PermissionService : IPermissionService
     private static readonly List<(string Code, string Name)> MenuList =
     [
         ("DELIVERY", "거래명세서"),
+        // 20261230 결함 97 — 계산서 발행과 명세서 확정을 다른 사람이 맡을 수 있게 가른 줄. 기본 꺼짐(#11).
+        ("TAX_INVOICE", "세금계산서"),
         ("QUOTATION", "견적서"),
         ("PURCHASE_ORDER", "발주서"),
         ("SALES_ORDER", "수주서"),
@@ -32,7 +34,11 @@ public class PermissionService : IPermissionService
         ("COLLECTION", "수금"),
         ("PAYMENT", "지급"),
         ("ACCOUNTING", "회계"),
+        // 20261229 결함 11 — 급여 담당 직원에게 켜 주는 줄. 서버(PayrollController)는 이미 이 코드로 판정하는데 줄이 없어 켤 수 없었다. 기본 꺼짐(#11).
+        ("PAYROLL", "급여"),
         ("APPROVAL", "결재"),
+        // 20261229 결함 20 — 남의 결재 차례를 대신 넘기는 권한. 기본 꺼짐, 대표가 켠다(DC-207 「부모계정이 주는 권한까지」).
+        ("APPROVAL_OVERRIDE", "직권 결재"),
         ("HR", "인사"),
         // 작(2026-08-21) 작10 A — 남의 근태를 대신 넣는 권한. 사장님: "남의 근퇴 넣는건 권한설정에 넣자."
         // 🔴 HR 5축(view/create/update/delete/export)에 얹지 않는다.
@@ -62,6 +68,9 @@ public class PermissionService : IPermissionService
         ("USERS_ACCOUNT", "계정설정"),
         ("USERS_SEAT", "구독계정추가")
     ];
+
+    /// <summary>20261230 결함 97 — 권한 줄의 이름(「권한 설정」 화면과 같은 이름). 없는 코드면 <c>null</c>.</summary>
+    public static string? MenuNameOf(string code) => MenuList.FirstOrDefault(m => m.Code == code).Name;
 
     /// <summary>20261005작5 — 「직원 계정 관리」 단계 코드(단계 1·2·3 순).</summary>
     public static readonly string[] UsersLevelCodes = ["USERS", "USERS_ACCOUNT", "USERS_SEAT"];
@@ -157,7 +166,7 @@ public class PermissionService : IPermissionService
         var result = new List<UserPermissionDto>();
         foreach (var emp in employees)
         {
-            var permKey = emp.UserId ?? emp.EmployeeId;
+            var permKey = PermKeyOf(emp);
             var dto = await GetByKeyAsync(permKey, tenantId, ct).ConfigureAwait(false);
 
             result.Add(new UserPermissionDto
@@ -200,7 +209,7 @@ public class PermissionService : IPermissionService
             return null;
         }
 
-        var permKey = emp.UserId ?? emp.EmployeeId;
+        var permKey = PermKeyOf(emp);
         var dto = await GetByKeyAsync(permKey, tenantId, ct).ConfigureAwait(false);
 
         return new UserPermissionDto
@@ -211,6 +220,44 @@ public class PermissionService : IPermissionService
             Role = emp.Role,
             Permissions = dto?.Permissions ?? BuildDefaultMenus()
         };
+    }
+
+    /// <summary>권한 줄의 주인 — 계정이 있으면 계정번호, 없으면(빈 글자 포함) 사원번호.</summary>
+    private static string PermKeyOf(EmployeeRow emp) =>
+        string.IsNullOrEmpty(emp.UserId) ? emp.EmployeeId : emp.UserId;
+
+    /// <summary>권한 화면을 열어 둔 사이 그 직원의 계정이 없어졌을 때 알리는 글.</summary>
+    internal const string AccountChangedText = "그 사이 계정이 바뀌었습니다. 화면을 다시 열어 주세요.";
+
+    /// <summary>
+    /// 결함 12 — 저장 직전에 주인을 다시 푼다. 권한 화면을 열어 둔 사이 계정이 생겼으면 화면은 옛 사원번호를 보낸다.
+    /// 사원 줄을 잠가, 계정 만들기(<c>UserService.CreateForEmployeeAsync</c>)와 겹쳐도 어느 한쪽이 먼저 끝난 뒤 이어진다.
+    /// </summary>
+    private async Task<string> ResolveSaveKeyAsync(string key, string tenantId, IDbTransaction tx, CancellationToken ct)
+    {
+        var accountId = await _db.QueryFirstOrDefaultAsync<string?>(new CommandDefinition(
+            """
+            SELECT e.user_id
+            FROM employees e
+            WHERE e.tenant_id = @TenantId
+              AND e.employee_id = @Key
+            FOR UPDATE
+            """,
+            new { TenantId = tenantId, Key = key },
+            transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+        if (!string.IsNullOrEmpty(accountId)) return accountId;
+
+        // 화면이 들고 있던 계정이 그 사이 없어졌으면 저장하지 않는다. 저장된 것처럼 알리면 안 된다.
+        var gone = await _db.QueryFirstOrDefaultAsync<int?>(new CommandDefinition(
+            """
+            SELECT 1
+            FROM users
+            WHERE tenant_id = @TenantId AND user_id = @Key AND is_deleted = 1
+              AND NOT EXISTS (SELECT 1 FROM employees WHERE tenant_id = @TenantId AND user_id = @Key)
+            """,
+            new { TenantId = tenantId, Key = key },
+            transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+        return gone is null ? key : throw new InvalidOperationException(AccountChangedText);
     }
 
     private async Task<UserPermissionDto?> GetByKeyAsync(string permKey, string tenantId, CancellationToken ct)
@@ -280,6 +327,7 @@ public class PermissionService : IPermissionService
 
         // 20261227 DF-E-009-② — 한 번의 저장은 한 거래다. 모든 줄이 저장되거나 하나도 바뀌지 않는다(실패 · 취소면 확정 전에 끝나 되돌아간다).
         using var tx = _db.BeginTransaction();
+        var permKey = await ResolveSaveKeyAsync(dto.UserId, tenantId, tx, ct).ConfigureAwait(false);
 
         foreach (var p in dto.Permissions)
         {
@@ -308,7 +356,7 @@ public class PermissionService : IPermissionService
                 new
                 {
                     TenantId = tenantId,
-                    UserId = dto.UserId,
+                    UserId = permKey,
                     MenuCode = p.MenuCode,
                     CanView = p.CanView ? 1 : 0,
                     CanCreate = p.CanCreate ? 1 : 0,
@@ -433,6 +481,47 @@ public class PermissionService : IPermissionService
 
         // 메뉴 목록에 있는 코드만 목록 순서 · 목록 글자로 돌려준다(옛 이름으로 남은 줄은 메뉴가 아니다).
         return MenuList.Where(m => viewable.Contains(m.Code)).Select(m => m.Code).ToList();
+    }
+
+    /// <summary>
+    /// 20261229 결함 13 · 15 — 메뉴 코드 → 등록 · 수정 · 삭제 · 출력. 대표(Layer 0)는 모든 메뉴가 참, 직원은 저장된 칸 그대로다.
+    /// 하나도 안 켠 메뉴는 넣지 않는다. 「직원 계정 관리」 세 코드는 「보기」만 뜻이 있어 넣지 않는다.
+    /// </summary>
+    /// <remarks>화면이 단추를 그릴지 고르는 재료다. 막는 것은 서버 문이 한다.</remarks>
+    public async Task<Dictionary<string, MenuActionsDto>> GetMenuActionsAsync(string userId, string tenantId, CancellationToken ct = default)
+    {
+        var menus = MenuList.Select(m => m.Code).Except(UsersLevelCodes, StringComparer.OrdinalIgnoreCase);
+        if (userId == _currentTenant.UserId &&
+            _currentTenant.AccountType == "tenant_admin")
+        {
+            return menus.ToDictionary(code => code, _ => new MenuActionsDto(true, true, true, true), StringComparer.Ordinal);
+        }
+
+        await EnsureOpenAsync(ct).ConfigureAwait(false);
+
+        var saved = (await _db.QueryAsync<MenuPermissionDto>(new CommandDefinition(
+            """
+            SELECT
+                menu_code AS MenuCode,
+                can_view AS CanView,
+                can_create AS CanCreate,
+                can_update AS CanUpdate,
+                can_delete AS CanDelete,
+                can_export AS CanExport
+            FROM user_permissions
+            WHERE user_id = @UserId
+              AND tenant_id = @TenantId
+            """,
+            new { UserId = userId, TenantId = tenantId },
+            cancellationToken: ct)).ConfigureAwait(false)).ToDictionary(x => x.MenuCode, StringComparer.OrdinalIgnoreCase);
+
+        var result = new Dictionary<string, MenuActionsDto>(StringComparer.Ordinal);
+        foreach (var code in menus)
+        {
+            if (saved.TryGetValue(code, out var p) && (p.CanCreate || p.CanUpdate || p.CanDelete || p.CanExport))
+                result[code] = new MenuActionsDto(p.CanCreate, p.CanUpdate, p.CanDelete, p.CanExport);
+        }
+        return result;
     }
 
     /// <summary>20261225 §3-1 — 한 줄의 다섯 칸을 모두 끈다.</summary>

@@ -457,7 +457,12 @@ public sealed class ChatService : IChatService
             new { tenantId, ids = new[] { actorEmployeeId, targetEmployeeId } },
             cancellationToken: ct)).ConfigureAwait(false);
 
-        if (accountCount < 2) return;   // 계정 없는 결재자·기안자는 메신저로 못 받는다.
+        if (accountCount < 2)   // 계정 없는 결재자·기안자는 메신저로 못 받는다.
+        {
+            // 「메시지가 안 왔다」는 문의에 답할 근거. 이름과 내용은 적지 않는다(20261231).
+            _logger?.LogInformation("계정이 없는 사원이 있어 결재 메시지를 보내지 않았습니다 — 회사 {TenantId} · 문서 {RefId}", tenantId, refId);
+            return;
+        }
 
         var roomId = await EnsureDirectRoomAsync(tenantId, actorEmployeeId, targetEmployeeId, ct)
             .ConfigureAwait(false);
@@ -605,14 +610,23 @@ public sealed class ChatService : IChatService
                        status AS Status, pay_date AS DocDate
                 FROM payroll_slips
                 WHERE tenant_id = @tenantId AND employee_id = @employeeId
+                  AND status IN ('confirmed','paid')   -- 결함 9: 내 명세 목록과 같은 조건
+                  AND void_key = ''   -- 지급했다가 취소한 명세는 뺀다(같은 달이 두 줄로 보인다)
                 ORDER BY pay_year DESC, pay_month DESC LIMIT 24
                 """,
+            // 20261229 결함 1 — 권한 확인(계약서 목록과 같은 상태 조건)
             "contract" =>
                 """
                 SELECT 'contract' AS RefType, contract_id AS RefId,
-                       '근로계약서' AS Title, status AS Status, start_date AS DocDate
+                       '근로계약서' AS Title, start_date AS DocDate,
+                       CASE WHEN status = 'signed' AND EXISTS (   -- 결함 75: 계약서 목록과 같은 상태
+                                SELECT 1 FROM esign_records er
+                                WHERE er.esign_id = labor_contracts.esign_id AND er.tenant_id = labor_contracts.tenant_id
+                                  AND er.document_type = 'labor_contract' AND er.is_void = 1)
+                            THEN 'voided' ELSE status END AS Status
                 FROM labor_contracts
                 WHERE tenant_id = @tenantId AND employee_id = @employeeId
+                  AND status IN ('sent','signed','voided')
                 ORDER BY start_date DESC LIMIT 20
                 """,
             // 🔴 봉합 (2026-08-13, 20260813검2): `report_date` 컬럼이 없다.

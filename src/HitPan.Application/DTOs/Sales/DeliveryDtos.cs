@@ -42,6 +42,14 @@ public class DeliveryDetailDto : DeliveryListDto
     /// </summary>
     public string? LinkedOrderNo { get; set; }
 
+    /// <summary>앞 전표에서 넘어온 전표라 업체를 못 바꾼다(DC-786). 서버가 정하고 화면은 그대로 쓴다.</summary>
+    public bool PartnerLocked { get; set; }
+
+    /// <summary>앞 전표의 번호 · 업체.</summary>
+    public string? SourceDocNo { get; set; }
+    public string? SourcePartnerId { get; set; }
+    public string? SourcePartnerName { get; set; }
+
     public List<DeliveryItemDto> Items { get; set; } = new();
     public decimal PrevReceivable { get; set; }
     public decimal TodaySales { get; set; }
@@ -125,6 +133,15 @@ public class SalesOrderDetailDto
     public decimal VatAmount { get; set; }
     public string Status { get; set; } = string.Empty;
     public string? Memo { get; set; }
+
+    /// <summary>앞 전표에서 넘어온 전표라 업체를 못 바꾼다(DC-786). 서버가 정하고 화면은 그대로 쓴다.</summary>
+    public bool PartnerLocked { get; set; }
+
+    /// <summary>앞 전표의 번호 · 업체.</summary>
+    public string? SourceDocNo { get; set; }
+    public string? SourcePartnerId { get; set; }
+    public string? SourcePartnerName { get; set; }
+
     public List<SalesOrderDetailItemDto> Items { get; set; } = new();
 }
 
@@ -145,6 +162,20 @@ public class SalesOrderDetailItemDto
 /// 거래명세서 확정 직후 안전재고 위반 후보 (사장님 지시 2026-04-26).
 /// 프론트에서 "자동발주 하시겠습니까?" 다이얼로그를 띄울 때 사용.
 /// </summary>
+public class WarehouseShortageDto
+{
+    public string ItemName { get; set; } = string.Empty;
+    public string WarehouseName { get; set; } = string.Empty;
+    /// <summary>확정하면 그 창고에서 모자라게 되는 수량.</summary>
+    public decimal ShortQty { get; set; }
+    /// <summary>다른 창고들에 있는 수량.</summary>
+    public decimal OtherQty { get; set; }
+
+    /// <summary>화면에 그대로 보이는 글.</summary>
+    public string Message => $"{WarehouseName}에 {ItemName} {ShortQty:#,0.###}개가 모자랍니다."
+        + (OtherQty > 0m ? " 다른 창고에서 옮기세요." : string.Empty);
+}
+
 public class AutoOrderCandidateDto
 {
     public string ItemId { get; set; } = string.Empty;
@@ -165,6 +196,9 @@ public class AutoOrderCandidateDto
     /// 사지 않은 물건에 매입 분개와 외상매입금이 잡힌다.
     /// </summary>
     public string ItemType { get; set; } = string.Empty;
+
+    /// <summary>이번 생산에 쓸 수량(20270101 · 같은 자재 두 줄이면 합친 값). 판매에서 온 후보는 비어 있다 — 그때는 안전재고와 견준다.</summary>
+    public decimal? NeedQty { get; set; }
 }
 
 /// <summary>자동발주 생성 결과 — 공급처별 발주서 1건 또는 실패 사유.</summary>

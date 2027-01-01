@@ -6,7 +6,17 @@
 @inject DocumentService DocSvc
 @inject NavigationManager Nav
 @inject ISnackbar Snackbar
+@inject HttpClient Http
+@inject AuthenticationStateProvider AuthState
+@inject ILogger<AccountLinkApi> LinkLog
 @inject IJSRuntime Js
+
+@if (!_delivery.CanView)
+{
+    @* 20261230 결함 97 — 볼 권한이 없으면 부르지 않고 켤 칸을 알리는 안내 한 장만 보인다. *@
+    <HitPan.Web.Components.Common.NoPermissionView Text="@(HitPan.Web.Helpers.MenuDenied.View("DELIVERY"))" />
+    return;
+}
 
 <PageTitle>거래명세서</PageTitle>
 
@@ -49,7 +59,7 @@
                 <span>@_doc.DeliveryNo</span>
                 <span>·</span>
                 <span>@_doc.OrderDate.ToString("yyyy년 M월 d일")</span>
-                <span class="hpm-status-badge hpm-status-@_doc.Status" style="margin-left:6px">@StatusLabel(_doc.Status)</span>
+                <span class="hpm-status-badge hpm-status-@_doc.Status" style="margin-left:6px">@HitPan.Web.Helpers.StatusLabel.Delivery(_doc.Status)</span>
             </div>
             <div class="hpm-summary-amounts">
                 <div class="hpm-summary-row">
@@ -91,7 +101,7 @@
                 <MudIcon Icon="@Icons.Material.Filled.PictureAsPdf" Style="font-size:18px" />
                 PDF 저장
             </button>
-            @if (_doc.Status == "draft")
+            @if (_doc.Status == "draft" && _delivery.Actions.Update)
             {
                 <button class="hpm-action-bar-btn hpm-action-bar-btn--primary" @onclick="EditFull">
                     <MudIcon Icon="@Icons.Material.Filled.Edit" Style="font-size:18px" />
@@ -113,11 +123,14 @@
     [Parameter] public string Id { get; set; } = "";
 
     private DeliveryDetailDto? _doc;
+    private MenuAccessModel _delivery = new(); // 결함 97 — 「거래명세서」 칸. 고치기 단추 = 수정
     private bool _loading = true;
 
     protected override async Task OnParametersSetAsync()
     {
         _loading = true;
+        _delivery = (await new AccountLinkApi(Http, LinkLog).GetMenuAccessAsync(AuthState, "DELIVERY"))[0];
+        if (!_delivery.CanView) return;
         _doc = await DeliverySvc.GetAsync(Id);
         _loading = false;
     }
@@ -155,12 +168,4 @@
     }
 
     private void EditFull() => Nav.NavigateTo("/deliveries");
-
-    private static string StatusLabel(string s) => s switch
-    {
-        "confirmed" => "확정",
-        "draft"     => "초안",
-        "cancelled" => "취소",
-        _           => s
-    };
 }

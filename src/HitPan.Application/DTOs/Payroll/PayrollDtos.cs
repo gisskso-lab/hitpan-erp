@@ -52,7 +52,53 @@ public sealed class PayrollSlipDto
     /// <summary>확정 전에만 고칠 수 있다. 확정한 급여가 뒤에서 바뀌면 명세서가 거짓이 된다.</summary>
     public bool CanEdit => Status is "draft";
     public bool CanConfirm => Status is "draft";
-    public bool CanCancel => Status is "draft" or "confirmed";
+    public bool CanCancel => Status is "draft" or "confirmed" or "paid";
+
+    /// <summary>지급했다가 취소한 명세(20261229 결함 64). 보기만 하고, 그 달은 새 명세로 다시 만든다.</summary>
+    public bool IsVoided { get; set; }
+
+    /// <summary>확정했는데 아직 지급할 수 없는 까닭(<see cref="PayrollPayBlock"/>). null = 지급할 수 있다.</summary>
+    public string? PayBlock { get; set; }
+
+    /// <summary>지급이 막힌 까닭과 다음에 할 일. 화면이 [지급완료] 자리 대신 그대로 보인다.</summary>
+    public string? PayBlockText => PayBlock is null ? null : PayrollPayBlock.Describe(PayBlock);
+}
+
+/// <summary>
+/// 확정한 급여를 지급할 수 있는지 결재 결과로 정한다(20261229 결함 17 · 64). 목록 · 지급 · 수정이 모두 이것만 쓴다.
+/// </summary>
+public static class PayrollPayBlock
+{
+    public const string Pending = "pending";
+    public const string Rejected = "rejected";
+    /// <summary>결재를 쓰는 회사인데 지금 명세의 결재가 없다.</summary>
+    public const string Missing = "missing";
+
+    /// <param name="approvalStatus">결재 문서의 상태. 문서가 없으면 null.</param>
+    /// <param name="approvalInUse">급여명세서 결재를 켰고 결재선도 있는 회사인가.</param>
+    /// <param name="confirmedAt">명세를 확정한 때.</param>
+    /// <param name="decidedAt">결재가 끝난 때.</param>
+    /// <returns>지급할 수 있으면 null.</returns>
+    /// <remarks>
+    /// 결재는 확정한 뒤에 올라간다. 그래서 확정이 결재보다 나중이면 그 결재는 고치기 전 명세의 것이라 없는 것으로 본다.
+    /// 결재를 안 쓰는 회사(결재선 없음 포함)는 막지 않는다. 다만 대기 · 반려인 문서가 남아 있으면 그것이 앞선다.
+    /// </remarks>
+    public static string? Of(string? approvalStatus, bool approvalInUse, DateTime? confirmedAt, DateTime? decidedAt)
+    {
+        if (approvalStatus == "pending") return Pending;
+        var old = decidedAt is not null && confirmedAt > decidedAt;
+        if (!old && approvalStatus == "approved") return null;
+        if (!old && approvalStatus == "rejected") return Rejected;
+        return approvalInUse ? Missing : null;
+    }
+
+    /// <summary>담당자에게 보일 까닭과 다음에 할 일.</summary>
+    public static string Describe(string block) => block switch
+    {
+        Pending => "결재가 끝나지 않은 급여명세서입니다. 결재가 승인된 뒤 지급해 주세요.",
+        Rejected => "결재가 반려된 급여명세서입니다. [수정]으로 고쳐 저장한 뒤 다시 확정해 주세요.",
+        _ => "결재가 올라가지 않은 급여명세서입니다. [수정]으로 저장한 뒤 다시 확정하면 결재가 올라갑니다.",
+    };
 }
 
 /// <summary>
@@ -75,6 +121,9 @@ public sealed class PayrollSlipLineDto
     public int SortOrder { get; set; }
     public bool IsTaxable { get; set; } = true;
     public string? Memo { get; set; }
+
+    /// <summary>이 항목이 옮겨 온 초과근무(20261230 결함 66). 손으로 적은 항목이면 null.</summary>
+    public string? OvertimeId { get; set; }
 }
 
 /// <summary>급여 명세 저장 요청. 🔴 금액을 전부 사람이 넣는다.</summary>
@@ -128,6 +177,22 @@ public sealed class PayrollContextDto
 
     /// <summary>담당자가 봐야 할 것들. 계산을 막지는 않는다.</summary>
     public List<string> Notes { get; set; } = new();
+
+    /// <summary>그 달 말일까지 근무한 승인 초과근무(금액 있는 것). 자동으로 넣지 않는다(20261230 결함 66).</summary>
+    public List<PayrollOvertimeDto> Overtimes { get; set; } = new();
+}
+
+/// <summary>급여에 넣자고 보여 주는 승인 초과근무 한 건(20261230 결함 66).</summary>
+public sealed class PayrollOvertimeDto
+{
+    public string OvertimeId { get; set; } = "";
+    public string EmployeeId { get; set; } = "";
+    public DateTime WorkDate { get; set; }
+    public decimal Hours { get; set; }
+    public decimal Amount { get; set; }
+
+    /// <summary>이미 넣어 둔 이 달 명세. 아직 안 넣었으면 null.</summary>
+    public string? SlipId { get; set; }
 }
 
 /// <summary>
@@ -200,6 +265,26 @@ public sealed class SaveSeveranceRequest
     public string? Memo { get; set; }
 }
 
+/// <summary>퇴직금 창에서 고르는 사원(퇴사자 포함). 날짜와 최근 명세 합계는 참고값이다(20261230 결함 65).</summary>
+public sealed class SeveranceEmployeeDto
+{
+    public string EmployeeId { get; set; } = "";
+    public string EmployeeName { get; set; } = "";
+    public string? DeptName { get; set; }
+    public DateTime JoinDate { get; set; }
+    public DateTime? ResignDate { get; set; }
+    public bool IsActive { get; set; }
+
+    /// <summary>확정 · 지급한 최근 급여 명세(많아야 셋)의 수 · 총지급액 합 · 첫 달과 끝 달. 없으면 0 과 null.</summary>
+    public int RecentMonths { get; set; }
+    public decimal RecentPayTotal { get; set; }
+    public string? RecentFrom { get; set; }
+    public string? RecentTo { get; set; }
+
+    /// <summary>취소하지 않은 퇴직금 건수. 있으면 화면이 알리고 묻는다(중간정산이 있어 막지 않는다).</summary>
+    public int LiveCount { get; set; }
+}
+
 /// <summary>진행 단계 이름표.</summary>
 public static class PayrollStatusLabels
 {
@@ -223,21 +308,48 @@ public static class PayrollStatusLabels
         => string.IsNullOrWhiteSpace(code) ? "" : (Map.TryGetValue(code, out var v) ? v : code);
 }
 
-/// <summary>퇴직금 지급 방식 이름표. 회사가 고른다 — 우리가 판정하지 않는다.</summary>
+/// <summary>퇴직금 지급 방식 두 가지. 퇴직금 한 건마다 회사가 고른다. 장부에 적을지는 여기서만 정한다.</summary>
 public static class SeverancePayTypeLabels
 {
+    /// <summary>자사관리 — 회사 통장에서 나간 돈(IRP 계좌로 보낸 것 포함). 확정하면 회계장부에 적는다.</summary>
+    public const string Company = "direct";
+
+    /// <summary>운용기관관리 — 퇴직연금 운용기관이 준 돈. 기록만 하고 회계장부에 적지 않는다.</summary>
+    public const string Fund = "fund";
+
+    /// <summary>운용기관관리로 보는 값 전부(옛 값 포함). 조회문의 <c>IN (…)</c> 에 쓴다. 모르는 값은 여기 없으므로 회사가 낸 돈처럼 센다.</summary>
+    public const string FundValuesSql = "'fund', 'db', 'dc'";
+
+    /// <summary>고를 수 있는 둘.</summary>
     private static readonly Dictionary<string, string> Map = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["direct"] = "회사 직접지급",
-        ["db"] = "퇴직연금 DB형",
-        ["dc"] = "퇴직연금 DC형",
-        ["irp"] = "IRP 계좌",
+        ["direct"] = "자사관리",
+        ["fund"] = "운용기관관리",
+    };
+
+    /// <summary>옛 값이 지금의 어느 방식인가. 저장된 옛 값은 고치지 않고 읽을 때만 잇는다.</summary>
+    private static readonly Dictionary<string, string> Old = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["irp"] = Company,
+        ["db"] = Fund,
+        ["dc"] = Fund,
     };
 
     public static IReadOnlyDictionary<string, string> All => Map;
 
+    /// <summary>지금의 두 값 가운데 하나로 바꾼다. 모르는 값 · 빈 값이면 null.</summary>
+    public static string? Normalize(string? code)
+        => string.IsNullOrWhiteSpace(code) ? null
+            : Old.TryGetValue(code, out var now) ? now
+            : string.Equals(code, Fund, StringComparison.OrdinalIgnoreCase) ? Fund
+            : string.Equals(code, Company, StringComparison.OrdinalIgnoreCase) ? Company : null;
+
+    /// <summary>회사가 낸 돈인가(= 회계장부에 적는가). 모르는 값 · 빈 값이면 null 이고, 어느 쪽으로도 보지 않는다.</summary>
+    public static bool? IsCompanyPaid(string? code) => Normalize(code) switch { Company => true, Fund => false, _ => null };
+
+    /// <summary>모르는 값은 그대로 돌려준다 — 뭉개면 잘못된 값이 정상으로 보인다.</summary>
     public static string Of(string? code)
-        => string.IsNullOrWhiteSpace(code) ? "" : (Map.TryGetValue(code, out var v) ? v : code);
+        => string.IsNullOrWhiteSpace(code) ? "" : (Map.TryGetValue(Normalize(code) ?? code, out var v) ? v : code);
 }
 
 /// <summary>급여 항목 구분 이름표.</summary>

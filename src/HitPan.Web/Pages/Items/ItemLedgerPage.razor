@@ -8,7 +8,16 @@
 @inject ItemMasterService ItemSvc
 @inject IJSRuntime Js
 @inject ISnackbar Snackbar
+@inject AuthenticationStateProvider AuthState
+@inject ILogger<AccountLinkApi> LinkLog
 @inject NavigationManager Nav
+
+@if (!_canView)
+{
+    @* 20261230 결함 97 — 볼 권한이 없으면 부르지 않고 켤 칸을 알리는 안내 한 장만 보인다. *@
+    <HitPan.Web.Components.Common.NoPermissionView Text="@(HitPan.Web.Helpers.MenuDenied.View("STOCK"))" />
+    return;
+}
 
 <PageTitle>상품별 원장</PageTitle>
 <PageHeader Title="상품별 원장 (수불부)" Subtitle="기간별 입출고 이력 조회" />
@@ -67,7 +76,20 @@
             <MudTd Style="text-align:right">@context.AmountIn.ToString("N0")</MudTd>
             <MudTd Style="text-align:right">@context.AmountOut.ToString("N0")</MudTd>
         </RowTemplate>
-        <NoRecordsContent><MudText Class="pa-4" Style="color:var(--hitpan-text-faint)">조회된 원장 데이터가 없습니다.</MudText></NoRecordsContent>
+        <NoRecordsContent>
+            @if (_denied)
+            {
+                <NoPermissionView Text="@(HitPan.Web.Helpers.MenuDenied.View("STOCK"))" InDialog="true" />
+            }
+            else if (_failed)
+            {
+                <LoadFailedState Title="자료를 불러오지 못했습니다" Subtitle="없다는 뜻이 아닙니다. 잠시 뒤 다시 시도해 주세요." OnRetry="SearchAsync" />
+            }
+            else
+            {
+                <MudText Class="pa-4" Style="color:var(--hitpan-text-faint)">조회된 원장 데이터가 없습니다.</MudText>
+            }
+        </NoRecordsContent>
     </MudTable>
 </MudPaper>
 
@@ -78,9 +100,15 @@
     private ItemListModel? _selectedItem;
     private List<ItemListModel> _items = new();
     private List<StockLedgerRow> _data = new();
+    private bool _denied;   // 볼 권한이 없어 못 받았나
+    private bool _failed;   // 고장이나 끊김으로 못 받았나
+
+    private bool _canView = true; // 결함 97 — 조회가 없으면 자료를 부르지 않는다
 
     protected override async Task OnInitializedAsync()
     {
+        _canView = await new AccountLinkApi(Http, LinkLog).CanViewMenuAsync(AuthState, "STOCK");
+        if (!_canView) return;
         _items = await ItemSvc.GetListAsync() ?? new();
         await SearchAsync();
     }
@@ -128,20 +156,18 @@
         //   SQL 대조실험: partner= 로 보내면 1건(=필터 무시), item= 로 보내면 0건(=제대로 걸림).
         //   ⚠️ 같은 화면인 StockLedgerPage 는 진작 `item=` 로 보내고 있었다(19차 봉합).
         //     **한쪽만 고쳐진 미봉합 잔여물**이다.
-        if (!string.IsNullOrWhiteSpace(_partner)) qs.Add($"item={Uri.EscapeDataString(_partner)}");
+        // 결함 93: 고른 상품은 번호로 찾는다. 이름은 고르지 않았을 때만.
+        if (_selectedItem is not null) qs.Add($"itemId={Uri.EscapeDataString(_selectedItem.ItemId)}");
+        else if (!string.IsNullOrWhiteSpace(_partner)) qs.Add($"item={Uri.EscapeDataString(_partner)}");
         var path = "api/reports/stock-ledger?" + string.Join("&", qs);
-        try
-        {
-            _data = await Http.GetFromJsonAsync<List<StockLedgerRow>>(path) ?? new();
-        }
-        catch (Exception _hp15Ex)
-        {
-            Console.Error.WriteLine($"[HP15] " + _hp15Ex.GetType().Name + ": " + _hp15Ex.Message);
-            _data = new();
-        }
+        (_data, _denied, _failed) = await DeniedAwareList.GetAsync<StockLedgerRow>(Http, path, "상품별 원장", default);
         StateHasChanged();
     }
 
     /// <summary>화면을 인쇄한다.</summary>
-    private async Task PrintAsync() { await Js.InvokeVoidAsync("print"); }
+    private async Task PrintAsync()
+    {
+        if (DeniedAwareList.ExportStop(_denied, _failed) is { } stop) { Snackbar.Add(stop, Severity.Warning); return; }
+        await Js.InvokeVoidAsync("print");
+    }
 }

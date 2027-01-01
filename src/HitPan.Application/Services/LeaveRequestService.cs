@@ -26,7 +26,7 @@ public sealed class LeaveRequestService : ILeaveRequestService
     // 20261225 DC-753 · DF-E-291-⑵ — 남의 반려 사유는 읽지 않는다(조회문의 CASE). 사원 번호가 없는 계정은 본인 줄이 없어 모두 빈 값.
     //   나중에 신청 사유(lr.reason)를 이 응답에 실으면 같은 기준으로 가려야 한다.
     public async Task<List<LeaveRequestListDto>> GetListAsync(string tenantId, string? employeeId,
-        bool canSeeAllRejectReasons, string? viewerEmployeeId, CancellationToken ct = default)
+        bool seesAll, string? viewerEmployeeId, CancellationToken ct = default, string? viewerUserId = null)
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
 
@@ -41,13 +41,16 @@ public sealed class LeaveRequestService : ILeaveRequestService
               lr.status AS Status,
               lr.created_at AS CreatedAt,
               CASE WHEN @CanSeeAll = 1 OR lr.employee_id = @ViewerEmployeeId
-                   THEN lr.reject_reason END AS RejectReason
+                   THEN lr.reject_reason END AS RejectReason,
+              (lr.status = 'pending' AND EXISTS (SELECT 1 FROM approval_documents ad
+                      WHERE ad.tenant_id = lr.tenant_id AND ad.doc_type = 'leave' AND ad.ref_id = lr.request_id AND ad.status = 'pending')) AS InApproval
             FROM leave_requests lr
             INNER JOIN employees e
               ON e.employee_id = lr.employee_id
              AND e.tenant_id = lr.tenant_id
             WHERE lr.tenant_id = @TenantId
               AND (@EmployeeId IS NULL OR lr.employee_id = @EmployeeId)
+              AND (@CanSeeAll = 1 OR lr.employee_id = @ViewerEmployeeId)
             ORDER BY lr.created_at DESC
             """;
 
@@ -57,16 +60,49 @@ public sealed class LeaveRequestService : ILeaveRequestService
             {
                 TenantId = tenantId,
                 EmployeeId = employeeId,
-                CanSeeAll = canSeeAllRejectReasons ? 1 : 0,
+                CanSeeAll = seesAll ? 1 : 0,
                 ViewerEmployeeId = string.IsNullOrEmpty(viewerEmployeeId) ? null : viewerEmployeeId
             },
             cancellationToken: ct)).ConfigureAwait(false);
 
-        return rows.ToList();
+        var list = rows.ToList();
+        await ApprovalLinkHelper.MarkCanProcessAsync(_db, tenantId, viewerEmployeeId, list, ct, viewerUserId).ConfigureAwait(false);
+        return list;
+    }
+
+    /// <summary>20261230 결함 74 — 휴가는 하루 단위로만 받는다(DC-173 K24). 옛 반차 기록은 읽기만 한다.</summary>
+    private static void EnsureWholeDays(CreateLeaveRequest request)
+    {
+        if (string.Equals(request.LeaveType?.Trim(), "half", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("반차는 신청할 수 없습니다. 휴가는 1일 단위로 신청해 주세요.");
+        if (request.LeaveDays != decimal.Truncate(request.LeaveDays))
+            throw new InvalidOperationException("휴가는 1일 단위로 신청합니다. 일수를 고쳐 주세요.");
+        if (request.LeaveDays > MaxDays)
+            throw new InvalidOperationException($"한 번에 {MaxDays}일까지 신청할 수 있습니다.");
+    }
+
+    /// <summary>한 번에 신청할 수 있는 일수. 일수 칸이 <c>decimal(3,1)</c> 이라 99.9 까지만 담긴다.</summary>
+    public const int MaxDays = 99;
+
+    public async Task<string?> GetOverRemainingNoticeAsync(string tenantId, string employeeId, string? leaveType, decimal days,
+        CancellationToken ct = default)
+    {
+        if (!string.IsNullOrWhiteSpace(leaveType) && leaveType != "annual") return null;
+        await EnsureOpenAsync(ct).ConfigureAwait(false);
+        var left = await _db.QueryFirstOrDefaultAsync<decimal?>(new CommandDefinition(
+            "SELECT annual_leave_total - annual_leave_used FROM employees WHERE tenant_id = @TenantId AND employee_id = @EmpId",
+            new { TenantId = tenantId, EmpId = employeeId }, cancellationToken: ct)).ConfigureAwait(false);
+        if (left is not { } remaining || days <= remaining) return null;
+        return remaining > 0m
+            ? $"남은 {remaining:0.#}일보다 {days - remaining:0.#}일 많습니다. 신청은 됩니다."
+            : "남은 연차가 없습니다. 신청은 됩니다.";
     }
 
     public async Task<string> CreateAsync(string tenantId, CreateLeaveRequest request, CancellationToken ct = default)
     {
+        EnsureWholeDays(request);
+        if (request.EndDate.Date < request.StartDate.Date)
+            throw new InvalidOperationException("종료일이 시작일보다 앞입니다. 날짜를 다시 골라 주세요.");
         await EnsureOpenAsync(ct).ConfigureAwait(false);
 
         // 봉합 (2026-06-23, 5차 전수조사 LV-W-03 P2): 종전엔 request.EmployeeId 를 활성사원 검증 없이
@@ -140,7 +176,7 @@ public sealed class LeaveRequestService : ILeaveRequestService
         return requestId;
     }
 
-    public async Task<bool> ApproveAsync(string tenantId, string approverId, ApproveLeaveRequest request, CancellationToken ct = default)
+    public async Task<bool> ApproveAsync(string tenantId, string? approverId, ApproveLeaveRequest request, CancellationToken ct = default, string? actorUserId = null)
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
 
@@ -169,6 +205,13 @@ public sealed class LeaveRequestService : ILeaveRequestService
                        ?? throw new InvalidOperationException("DbConnection 트랜잭션 사용 불가");
         try
         {
+            // 결재 순서 — 결재가 진행 중이면 대표만 여기서 처리한다. 결재 문서를 잠그고 본 뒤에 닫는다.
+            await ApprovalLinkHelper.EnsureLineOrderAsync(_db, tx, tenantId, "leave", request.RequestId, approverId, ct, actorUserId).ConfigureAwait(false);
+
+            // 봉합 (2026-06-23, NEW-A1 양방향): 업무 화면에서 처리하면 대응 결재문서도 닫아 결재함 유령 pending 제거.
+            //   20261229 결함 21 — 잠그는 차례를 「결재 문서 → 업무 문서」로 맞춰 앞으로 옮겼다. 아래가 0줄이면 함께 되돌아간다.
+            await LeaveBalanceHelper.CloseLinkedApprovalAsync(_db, tx, tenantId, request.RequestId, "approved", ct, approverId, actorUserId: actorUserId).ConfigureAwait(false);
+
             var affected = await _db.ExecuteAsync(new CommandDefinition(
                 sql,
                 new { TenantId = tenantId, ApproverId = approverId, RequestId = request.RequestId },
@@ -183,10 +226,6 @@ public sealed class LeaveRequestService : ILeaveRequestService
             // 'annual' 연차 잔여 차감 (LV-W-01) — 결재함 경로(ProcessAsync)와 단일 헬퍼 공유(NEW-A1).
             await LeaveBalanceHelper.DeductAsync(_db, tx, tenantId, request.RequestId, ct).ConfigureAwait(false);
 
-            // 봉합 (2026-06-23, NEW-A1 양방향): HR 화면에서 승인하면 대응 결재문서도 닫아 결재함 유령 pending 제거.
-            //   결재선 미설정(문서 없음)·결재함이 먼저 닫은 경우는 status='pending' 가드로 0행(무해).
-            await LeaveBalanceHelper.CloseLinkedApprovalAsync(_db, tx, tenantId, request.RequestId, "approved", ct).ConfigureAwait(false);
-
             tx.Commit();
             return true;
         }
@@ -197,7 +236,7 @@ public sealed class LeaveRequestService : ILeaveRequestService
         }
     }
 
-    public async Task<bool> RejectAsync(string tenantId, string approverId, ApproveLeaveRequest request, CancellationToken ct = default)
+    public async Task<bool> RejectAsync(string tenantId, string? approverId, ApproveLeaveRequest request, CancellationToken ct = default, string? actorUserId = null)
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
 
@@ -220,6 +259,13 @@ public sealed class LeaveRequestService : ILeaveRequestService
                        ?? throw new InvalidOperationException("DbConnection 트랜잭션 사용 불가");
         try
         {
+            // 결재 순서 — 결재가 진행 중이면 대표만 여기서 처리한다. 결재 문서를 잠그고 본 뒤에 닫는다.
+            await ApprovalLinkHelper.EnsureLineOrderAsync(_db, tx, tenantId, "leave", request.RequestId, approverId, ct, actorUserId).ConfigureAwait(false);
+
+            // 봉합 (2026-06-23, NEW-A1 양방향): 업무 화면에서 처리하면 대응 결재문서도 닫아 결재함 유령 pending 제거.
+            //   20261229 결함 21 — 잠그는 차례를 「결재 문서 → 업무 문서」로 맞춰 앞으로 옮겼다. 아래가 0줄이면 함께 되돌아간다.
+            await LeaveBalanceHelper.CloseLinkedApprovalAsync(_db, tx, tenantId, request.RequestId, "rejected", ct, approverId, request.RejectReason, actorUserId).ConfigureAwait(false);
+
             var affected = await _db.ExecuteAsync(new CommandDefinition(
                 sql,
                 new
@@ -236,9 +282,6 @@ public sealed class LeaveRequestService : ILeaveRequestService
                 tx.Rollback();
                 return false; // 미존재 또는 이미 처리
             }
-
-            // HR 화면에서 반려하면 대응 결재문서도 rejected 로 닫아 결재함 유령 pending 제거(NEW-A1 양방향).
-            await LeaveBalanceHelper.CloseLinkedApprovalAsync(_db, tx, tenantId, request.RequestId, "rejected", ct).ConfigureAwait(false);
 
             tx.Commit();
             return true;

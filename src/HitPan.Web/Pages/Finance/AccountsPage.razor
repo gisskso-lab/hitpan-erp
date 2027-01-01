@@ -83,7 +83,7 @@ else
 }
 
 @* 추가/수정 폼 다이얼로그 *@
-<MudDialog @bind-IsVisible="_dialogOpen">
+<MudDialog @bind-Visible="_dialogOpen">
     <TitleContent>
         <MudText Typo="Typo.h6">@(_editMode ? "계정과목 수정" : "계정과목 추가")</MudText>
     </TitleContent>
@@ -185,9 +185,10 @@ else
     private async Task SaveAsync()
     {
         bool ok;
+        string? message;
         if (_editMode)
         {
-            ok = await AccSvc.UpdateAsync(_editCode, new UpdateAccountModel
+            (ok, message) = await AccSvc.UpdateDetailedAsync(_editCode, new UpdateAccountModel
             {
                 AccountName = _form.AccountName,
                 IsActive = _formActive,
@@ -201,7 +202,7 @@ else
                 Snackbar.Add("계정코드와 계정명을 입력하세요.", Severity.Warning);
                 return;
             }
-            ok = await AccSvc.CreateAsync(_form);
+            (ok, message) = await AccSvc.CreateDetailedAsync(_form);
         }
 
         if (ok)
@@ -212,7 +213,7 @@ else
         }
         else
         {
-            Snackbar.Add("저장에 실패했습니다.", Severity.Error);
+            Snackbar.Add(message ?? "저장하지 못했습니다.", Severity.Error);
         }
     }
 
@@ -223,7 +224,7 @@ else
             yesText: "삭제", cancelText: "취소");
         if (confirm != true) return;
 
-        var ok = await AccSvc.DeleteAsync(item.AccountCode);
+        var (ok, message) = await AccSvc.DeleteDetailedAsync(item.AccountCode);
         if (ok)
         {
             Snackbar.Add("삭제됐습니다.", Severity.Success);
@@ -231,7 +232,7 @@ else
         }
         else
         {
-            Snackbar.Add("삭제에 실패했습니다.", Severity.Error);
+            Snackbar.Add(message ?? "삭제하지 못했습니다.", Severity.Error);
         }
     }
 

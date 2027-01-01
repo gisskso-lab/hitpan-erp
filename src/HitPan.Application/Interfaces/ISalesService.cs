@@ -68,6 +68,14 @@ public interface ISalesService
         CancellationToken ct = default);
 
     /// <summary>
+    /// 이 거래명세서를 확정하면 창고에서 모자라게 되는 품목(20261229 결함 42). 확정하기 전에 부른다. 알리기만 하고 막지 않는다.
+    /// </summary>
+    Task<List<WarehouseShortageDto>> GetWarehouseShortagesAsync(
+        string deliveryId,
+        string tenantId,
+        CancellationToken ct = default);
+
+    /// <summary>
     /// 거래명세서 확정 직후 안전재고 위반·재고0 품목을 자동발주 후보로 반환.
     /// auto_order_enabled=1 이고 (current_qty &lt;= safety_stock OR current_qty &lt;= 0) 인 라인만.
     /// </summary>

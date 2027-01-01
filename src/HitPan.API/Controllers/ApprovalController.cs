@@ -1,4 +1,5 @@
 using HitPan.API.Authorization;
+using HitPan.API.Services;
 using HitPan.Application.DTOs.Approval;
 using HitPan.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
@@ -70,8 +71,17 @@ public class ApprovalController : ControllerBase
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
         if (string.IsNullOrEmpty(tenantId)) return Forbid();
-        await _approvalService.SaveLinesAsync(request, tenantId, ct);
-        return Ok(new { message = "저장되었습니다." });
+        try
+        {
+            await _approvalService.SaveLinesAsync(request, tenantId, ct);
+            return Ok(new { message = "저장되었습니다." });
+        }
+        catch (Exception ex) when (BusyDocument.IsDeadlock(ex))
+        {
+            // 두 사람이 같은 순간에 저장하면 한쪽만 저장된다. 진 쪽은 아무것도 안 바뀌었으니 다시 저장하면 된다(20261231).
+            _logger.LogWarning(ex, "결재선 저장이 겹쳐 되돌렸습니다 — {DocType}", request.DocType);
+            return BadRequest(new { message = "다른 사람이 결재선을 바꾸는 중입니다. 잠시 뒤 다시 저장해 주세요." });
+        }
     }
 
     // ── 결재 문서 ──
@@ -203,17 +213,48 @@ public class ApprovalController : ControllerBase
     public async Task<IActionResult> GetDetail(string approvalId, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
-        if (string.IsNullOrEmpty(tenantId)) return Forbid();
-        var detail = await _approvalService.GetDetailAsync(approvalId, tenantId, ct);
-        if (detail is null) return NotFound();
+        var employeeId = HttpContext.Items["EmployeeId"]?.ToString();
+        if (string.IsNullOrEmpty(tenantId) || string.IsNullOrEmpty(employeeId)) return Forbid();
+        // 20261229 결함 18 — 권한 확인
+        var detail = await _approvalService.GetDetailForViewerAsync(approvalId, tenantId, employeeId, ct);
+        if (detail is null) return NotFound(new { message = "결재 문서를 열 수 없습니다. 신청자와 결재자, 대표만 볼 수 있습니다." });
         return Ok(detail);
+    }
+
+    /// <summary>취소된 결재를 다시 올린다(20261229 결함 18)</summary>
+    [Authorize(Policy = "TenantOnly")]
+    [HttpPost("documents/{approvalId}/resubmit")]
+    [RequirePermission("APPROVAL", "create")]
+    public async Task<IActionResult> Resubmit(string approvalId, CancellationToken ct)
+    {
+        var tenantId = HttpContext.Items["TenantId"]?.ToString();
+        var employeeId = HttpContext.Items["EmployeeId"]?.ToString();
+        if (string.IsNullOrEmpty(tenantId) || string.IsNullOrEmpty(employeeId)) return Forbid();
+        await _approvalService.ResubmitAsync(approvalId, tenantId, employeeId, ct);
+        return Ok(new { message = "다시 올렸습니다." });
     }
 
     /// <summary>결재 처리 (승인/반려)</summary>
     [Authorize(Policy = "TenantOnly")]
     [HttpPost("documents/{approvalId}/process")]
     [RequirePermission("APPROVAL", "update")]
-    public async Task<IActionResult> Process(string approvalId, [FromBody] ProcessApprovalRequest request, CancellationToken ct)
+    public Task<IActionResult> Process(string approvalId, [FromBody] ProcessApprovalRequest request,
+        [FromServices] ApprovalResultNotifier resultNotifier, CancellationToken ct)
+        => ProcessCoreAsync(approvalId, request, resultNotifier, ct);
+
+    /// <summary>남의 차례를 직권으로 처리(20261229 결함 20). 대표인지, 권한을 받았는지는 서비스가 다시 확인한다.</summary>
+    [Authorize(Policy = "TenantOnly")]
+    [HttpPost("documents/{approvalId}/override")]
+    [RequirePermission("APPROVAL_OVERRIDE", "update")]
+    public Task<IActionResult> ProcessOverride(string approvalId, [FromBody] ProcessApprovalRequest request,
+        [FromServices] ApprovalResultNotifier resultNotifier, CancellationToken ct)
+    {
+        request.Override = true;
+        return ProcessCoreAsync(approvalId, request, resultNotifier, ct);
+    }
+
+    private async Task<IActionResult> ProcessCoreAsync(string approvalId, ProcessApprovalRequest request,
+        ApprovalResultNotifier resultNotifier, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
         // 봉합 (2026-06-21, A-P0-1): 결재 권한 체크(approver_id=employee_id)·이력 기록 모두 employee_id 체계.
@@ -223,7 +264,10 @@ public class ApprovalController : ControllerBase
         var result = await _approvalService.ProcessAsync(approvalId, request, tenantId, employeeId, employeeName, ct);
 
         // 작(2026-08-13) 단계9 — 결재 결과를 신청자에게 메시지로 보낸다.
-        await NotifyRequesterAsync(approvalId, tenantId, employeeId, request.Action, ct);
+        // 20261230 결함 22 — 결과가 정해졌을 때만이다. 중간 단계 승인은 아직 결과가 아니고, 다음 결재자에게는 서비스가 따로 알린다.
+        var rejected = string.Equals(request.Action, "rejected", StringComparison.Ordinal);
+        if (rejected || result.IsFinalApproved)
+            await resultNotifier.NotifyAsync(tenantId, result.DocType, result.RefId, employeeId, approved: !rejected);
 
         // 🔴 20260826작6 W3 — message 는 ★그대로 둔다★. 다른 화면이 이 문장을 쓰고 있다.
         //    뒤에 세 칸을 ★더할 뿐★ 이다(헌법 #1 — 덮어쓰지 않고 추가만).
@@ -237,54 +281,6 @@ public class ApprovalController : ControllerBase
             docType = result.DocType,
             refId = result.RefId
         });
-    }
-
-    /// <summary>
-    /// 결재 결과를 <b>최초 발신인(신청자)</b> 에게 메신저 메시지로 보낸다. 작(2026-08-13) 단계9.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// 🔴 사장님(2026-08-13): <i>"그룹웨어 문서 승인 혹은 반려시,
-    /// 최초 발신인(신청자)에게 메시지 보내야됨"</i> / <i>"반려되었습니다. 혹은 승인되었습니다."</i>
-    /// </para>
-    /// <para>
-    /// 🔴 <b>알림(종)이 아니라 메시지다</b> — 대화방에 남고 읽음이 찍힌다.
-    /// 알림과 메시지를 <b>둘 다 보내지 않는다</b>. 같은 소식이 두 번 오면 직원이 헷갈린다.
-    /// </para>
-    /// <para>
-    /// 🔴 <b>보내는 이는 결재한 사람</b>이다(봇 이름으로 가리지 않는다) —
-    /// 반려되면 <b>그 방에서 바로 되물을 수 있어야</b> 한다.
-    /// </para>
-    /// <para>
-    /// 🔴 <b>메시지 발송 실패가 결재를 막으면 안 된다</b>(헌법 #15 — 빈 catch 금지).
-    /// 결재는 이미 저장됐는데 메시지가 안 갔다고 결재까지 되돌리면 <b>그게 더 큰 사고다.</b>
-    /// </para>
-    /// </remarks>
-    private async Task NotifyRequesterAsync(string approvalId, string tenantId,
-        string actorEmployeeId, string? action, CancellationToken ct)
-    {
-        try
-        {
-            var detail = await _approvalService.GetDetailAsync(approvalId, tenantId, ct);
-            var requesterId = detail?.Document.RequesterId;
-            if (string.IsNullOrEmpty(requesterId)) return;
-
-            var docName = DocName(detail!.Document);
-
-            var verb = string.Equals(action, "approved", StringComparison.Ordinal)
-                ? "승인되었습니다." : "반려되었습니다.";
-
-            // 사장님이 직접 쓰신 문구 그대로.
-            var body = $"\"{docName}\" 가 {verb}\n클릭하시면 {docName} 결재와 연결됩니다.";
-
-            await _chatService.SendApprovalMessageAsync(tenantId, actorEmployeeId,
-                requesterId, body, "approval", approvalId, docName, ct);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex,
-                "결재 결과 메시지 발송 실패 — 결재 {ApprovalId} 는 정상 처리됨", approvalId);
-        }
     }
 
     /// <summary>
@@ -311,9 +307,8 @@ public class ApprovalController : ControllerBase
             var next = detail.Lines.FirstOrDefault(l => l.SeqNo == currentSeq)
                        ?? detail.Lines.OrderBy(l => l.SeqNo).FirstOrDefault();
 
-            // 대리 결재자가 정해져 있으면 그 사람이 받는다.
-            var approverId = string.IsNullOrWhiteSpace(next?.DelegateId)
-                ? next?.ApproverId : next!.DelegateId;
+            // 오늘이 위임 기간이면 대리 결재자가 받는다. 기간이 지났거나 없으면 그 사람은 결재할 수 없으므로 결재자가 받는다.
+            var approverId = next is { DelegateActive: true } ? next.DelegateId : next?.ApproverId;
 
             if (string.IsNullOrEmpty(approverId)) return;
 

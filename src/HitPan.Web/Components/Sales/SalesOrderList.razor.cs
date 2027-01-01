@@ -1,4 +1,5 @@
 using HitPan.Web.Models;
+using Microsoft.AspNetCore.Components.Authorization;
 using HitPan.Web.Services;
 using Microsoft.AspNetCore.Components;
 using MudBlazor;
@@ -16,6 +17,15 @@ namespace HitPan.Web.Components.Sales;
 /// </remarks>
 public partial class SalesOrderList : ComponentBase
 {
+    // 20261230 결함 97 — 권한 읽기에 쓴다.
+    [Inject] private HttpClient Http { get; set; } = default!;
+    [Inject] private ILogger<AccountLinkApi> LinkLog { get; set; } = default!;
+    [Inject] private AuthenticationStateProvider AuthState { get; set; } = default!;
+
+    // 「수주서」 칸(목록 = 조회 · 지우기 = 삭제) · 「거래명세서」 칸(판매로 전환 = 등록 · 일괄 확정 = 수정) — 결함 97
+    private MenuAccessModel _order = new();
+    private MenuAccessModel _delivery = new();
+
     // 조회 시작일 (기본: 7일 전)
     private DateTime? _startDate = DateTime.Today.AddDays(-7);
 
@@ -85,6 +95,9 @@ public partial class SalesOrderList : ComponentBase
     /// </summary>
     protected override async Task OnInitializedAsync()
     {
+        var access = await new AccountLinkApi(Http, LinkLog).GetMenuAccessAsync(AuthState, "SALES_ORDER", "DELIVERY");
+        (_order, _delivery) = (access[0], access[1]);
+
         // 초기 로드 시 취소 토큰은 기본값을 사용한다.
         await LoadAsync(CancellationToken.None);
     }
@@ -147,6 +160,8 @@ public partial class SalesOrderList : ComponentBase
     /// <param name="ct">HTTP 요청 취소용 토큰</param>
     private async Task LoadAsync(CancellationToken ct = default)
     {
+        if (!_order.CanView) return;
+
         // 수주서 전용 API를 호출한다.
         // 4/29 §20 핫픽스: 'all' 은 서버 미전송으로 변환 (전체 조회)
         _rows = await DeliveryService.GetOrderListAsync(
@@ -229,6 +244,12 @@ public partial class SalesOrderList : ComponentBase
             }
         }
 
+        // 20261230 결함 97 — 종전엔 안 된 건을 아무 데도 알리지 않았다.
+        if (result.Failed.Count > 0)
+        {
+            Snackbar.Add($"{result.Failed.Count}건을 확정하지 못했습니다. {result.Failed[0].Reason}", Severity.Error);
+        }
+
         _selectedRows = _rows.Where(x => x.IsChecked).ToList();
         _allSelected = _rows.Count > 0 && _rows.All(x => x.IsChecked);
         RecalculateSelectionSummary();
@@ -246,12 +267,9 @@ public partial class SalesOrderList : ComponentBase
             return;
         }
 
-        var ids = _selectedRows
-            .Where(x => !string.IsNullOrWhiteSpace(x.OrderId))
-            .Select(x => x.OrderId)
-            .ToList();
+        var orders = _selectedRows.Where(x => !string.IsNullOrWhiteSpace(x.OrderId)).ToList();
 
-        if (ids.Count == 0)
+        if (orders.Count == 0)
         {
             // 선택은 있는데 OrderId가 빈 문자열 — 서버 응답 매핑 오류. 과거 회귀 방지용 진단.
             Snackbar.Add("선택된 행의 수주 ID를 읽지 못했습니다. 목록을 새로고침한 후 다시 시도해주세요.", Severity.Error);
@@ -261,16 +279,16 @@ public partial class SalesOrderList : ComponentBase
         var successCount = 0;
         var failures = new List<string>();
 
-        foreach (var orderId in ids)
+        foreach (var order in orders)
         {
-            var (result, err) = await DeliveryService.ConvertOrderToDeliveryWithErrorAsync(orderId);
+            var (result, err) = await DeliveryService.ConvertOrderToDeliveryWithErrorAsync(order.OrderId);
             if (result is not null)
             {
                 successCount++;
             }
             else
             {
-                failures.Add($"{orderId}: {err ?? "알 수 없는 오류"}");
+                failures.Add($"수주 {order.OrderNo}: {err ?? "알 수 없는 오류"}");   // 20261230 — 사람이 아는 번호로
             }
         }
 
@@ -281,8 +299,7 @@ public partial class SalesOrderList : ComponentBase
 
         if (failures.Count > 0)
         {
-            // 첫 실패 사유를 포함해 즉시 원인 파악 가능하게 표시.
-            Snackbar.Add($"{failures.Count}건 판매전환 실패 — {failures[0]}", Severity.Error);
+            Snackbar.Add($"{failures.Count}건을 거래명세서로 전환하지 못했습니다. {ApiErrorText.Few(failures)}", Severity.Error);
         }
 
         // 목록 새로고침
@@ -297,12 +314,6 @@ public partial class SalesOrderList : ComponentBase
         // SalesListItem은 TotalAmount·VatAmount를 제공한다. 공급가는 합계에서 부가세를 뺀 값으로 산출한다.
         _selectedTotal = _selectedRows.Sum(x => x.TotalAmount);
         _selectedVat = _selectedRows.Sum(x => x.VatAmount);
-
-        // API가 부가세 합계를 0으로만 내려줄 때(또는 미제공에 가까울 때) 합계액 기준으로 부가세를 역산한다.
-        if (_selectedTotal > 0m && _selectedVat == 0m)
-        {
-            _selectedVat = Math.Round(_selectedTotal / 11m, 0);
-        }
 
         _selectedSupply = _selectedTotal - _selectedVat;
     }
@@ -345,7 +356,7 @@ public partial class SalesOrderList : ComponentBase
         }
         else
         {
-            Snackbar.Add($"삭제 실패: {error}", Severity.Error);
+            Snackbar.Add(ApiErrorText.Notice("삭제하지 못했습니다.", error), Severity.Error);
         }
     }
 
@@ -359,13 +370,13 @@ public partial class SalesOrderList : ComponentBase
 
         if (targets.Count == 0)
         {
-            Snackbar.Add("삭제 가능한 draft 상태 수주서가 없습니다.", Severity.Warning);
+            Snackbar.Add("고른 것 가운데 임시저장 상태인 수주서가 없습니다.", Severity.Warning);
             return;
         }
 
         var confirm = await DialogService.ShowMessageBoxAsync(
             "수주서 일괄 삭제",
-            $"선택한 draft 상태 {targets.Count}건을 삭제하시겠습니까?",
+            $"선택한 것 가운데 임시저장 상태인 {targets.Count}건을 삭제하시겠습니까?",
             yesText: "삭제", cancelText: "취소");
         if (confirm != true) return;
 
@@ -375,7 +386,7 @@ public partial class SalesOrderList : ComponentBase
         {
             var (ok, error) = await DeliveryService.DeleteSalesOrderAsync(row.OrderId);
             if (ok) success++;
-            else failed.Add((row.OrderNo, error ?? "unknown"));
+            else failed.Add((row.OrderNo, error ?? "알 수 없는 오류"));
         }
 
         if (failed.Count == 0)

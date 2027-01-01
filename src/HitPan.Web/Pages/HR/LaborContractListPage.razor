@@ -9,6 +9,7 @@
    두 파일 다 @namespace 로 HrUi 를 쓰지만 _Imports.razor 에는 없어 명시한다. *@
 @using HitPan.Web.Pages.HrUi
 @inject LaborContractService ContractSvc
+@inject ESignService ESignSvc
 @inject NavigationManager Nav
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
@@ -142,7 +143,7 @@
                                 <MudTooltip Text="무효화">
                                     <MudIconButton Icon="@Icons.Material.Filled.Block" Size="Size.Small"
                                                    Color="Color.Error"
-                                                   OnClick="@(() => VoidAsync(context))" />
+                                                   OnClick="@(() => OpenVoid(context))" />
                                 </MudTooltip>
                             }
                             break;
@@ -169,9 +170,26 @@
     </MudTabPanel>
 
     <MudTabPanel Text="서명 이력" Icon="@Icons.Material.Filled.History">
-        <ESignHistoryPage EmbeddedInTab="true" />
+        <ESignHistoryPage EmbeddedInTab="true" OnVoided="LoadAsync" />
     </MudTabPanel>
 </MudTabs>
+
+@* 20261230 결함 75 — 무효로 하는 까닭을 받는다. 서명 이력에 함께 남는다. *@
+<MudDialog @bind-Visible="_voidOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6">계약서 무효</MudText></TitleContent>
+    <DialogContent>
+        <MudText Class="mb-3">
+            @_voidTarget?.EmployeeName 님의 근로계약서를 무효로 합니다. 되돌릴 수 없습니다. 다시 계약하려면 새 계약서를 작성해 주세요.
+        </MudText>
+        <MudTextField @bind-Value="_voidReason" Label="무효로 하는 까닭 (꼭 적어 주세요)" Variant="Variant.Outlined" Margin="Margin.Dense"
+                      Immediate="true" MaxLength="500" Placeholder="예: 급여를 잘못 적음" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _voidOpen = false)">취소</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Error" Disabled="@(_voiding || string.IsNullOrWhiteSpace(_voidReason))"
+                   OnClick="ConfirmVoidAsync">무효로 하기</MudButton>
+    </DialogActions>
+</MudDialog>
 
 @code {
     // 탭 위치. 0=계약서, 1=전자 퇴직서, 2=서명 이력 (작20260824작2 [4] 에서 퇴직서가 1번으로 들어왔다)
@@ -272,7 +290,7 @@
     /// <summary>
     /// 서명된 계약을 무효화한다. (TenantAdmin)
     /// </summary>
-    private async Task VoidAsync(LaborContractListModel item)
+    private void OpenVoid(LaborContractListModel item)
     {
         if (string.IsNullOrWhiteSpace(item.EsignId))
         {
@@ -280,17 +298,35 @@
             return;
         }
 
-        var ok = await ConfirmDialog.ShowAsync(
-            DialogService,
-            title: "서명 무효화",
-            message: $"{item.EmployeeName}님의 근로계약서 서명을 무효화하시겠습니까?\n무효화 후에는 되돌릴 수 없습니다.",
-            confirmText: "무효화",
-            cancelText: "취소",
-            severity: Severity.Error);
-        if (!ok) return;
+        _voidTarget = item;
+        _voidReason = "";
+        _voidOpen = true;
+    }
 
-        // ESignService는 직접 주입하지 않고, 계약서 API로 위임 (없으면 ESignService 별도 주입 필요)
-        Snackbar.Add("무효화는 '전자서명 이력' 페이지에서 처리해주세요.", Severity.Info);
+    private bool _voidOpen;
+    private bool _voiding;
+    private string _voidReason = "";
+    private LaborContractListModel? _voidTarget;
+
+    private async Task ConfirmVoidAsync()
+    {
+        if (_voidTarget?.EsignId is not { Length: > 0 } esignId || string.IsNullOrWhiteSpace(_voidReason)) return;
+        _voiding = true;
+        try
+        {
+            if (!await ESignSvc.VoidAsync(esignId, _voidReason.Trim()))
+            {
+                Snackbar.Add("무효로 하지 못했습니다. 새로고침한 뒤 다시 해 주세요.", Severity.Error);
+                return;
+            }
+            Snackbar.Add("계약서를 무효로 했습니다.", Severity.Success);
+            _voidOpen = false;
+            await LoadAsync();
+        }
+        finally
+        {
+            _voiding = false;
+        }
     }
 
     // ── 라벨 ──

@@ -267,12 +267,12 @@ public sealed class LegacyBalanceFormulaGateTests : IClassFixture<LegacyBalanceF
         Assert.NotNull(dA);
         Assert.True(dA!.PrevReceivable == 90_000m, $"🔴 #7 전잔액 {dA.PrevReceivable:N0} ≠ 90,000");
 
-        // #8 — PA = R 60,000(사람 명세서는 수금이 붙어 빠짐) · PC 70,000 · PB 없음
+        // #8 — PA = R 60,000 + 사람 명세서에 남은 30,000(결함 55: 일부 수금했다고 통째로 빼지 않는다) · PC 70,000 · PB 없음
         var ctl = new PartnerController(null!, null!, null!) { ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() } };
         ctl.HttpContext.Items["TenantId"] = t;
         var ok = Assert.IsType<OkObjectResult>(await ctl.GetAging(db, CancellationToken.None));
         var aging = ((IEnumerable<object>)ok.Value!).Cast<IDictionary<string, object>>().ToList();
-        Assert.Equal(60_000m, Convert.ToDecimal(aging.Single(r => (string)r["PartnerId"] == PA)["TotalUnpaid"]));
+        Assert.Equal(90_000m, Convert.ToDecimal(aging.Single(r => (string)r["PartnerId"] == PA)["TotalUnpaid"]));
         Assert.Equal(70_000m, Convert.ToDecimal(aging.Single(r => (string)r["PartnerId"] == PC)["TotalUnpaid"]));
         Assert.DoesNotContain(aging, r => (string)r["PartnerId"] == PB);
 
@@ -389,7 +389,9 @@ public sealed class LegacyBalanceFormulaGateTests : IClassFixture<LegacyBalanceF
     }
 
     // ── #11 + 병렬이슈45 ──
-    [Fact(DisplayName = "G9-d 🔴 #11 확정취소 재집계 — 이월 수금 보존 · 이관 명세서 미포함 · 병렬이슈45 수금 취소 역분개 1")]
+    // 20261229 결함 32 (DC-723 판7 ②) — 수금이 붙은 명세서는 먼저 거절되고, 수금을 지운 뒤에 취소된다.
+    //   병렬이슈45 의 수금 취소 역분개 1 은 이제 수금을 지울 때 생긴다. 재집계 기대값은 그대로다.
+    [Fact(DisplayName = "G9-d 🔴 #11 확정취소 재집계 — 수금이 붙으면 거절 · 지운 뒤 취소 · 이월 수금 보존 · 이관 명세서 미포함 · 수금 취소 역분개 1")]
     public async Task G9d_확정취소_재집계_역분개()
     {
         if (Skip(nameof(G9d_확정취소_재집계_역분개))) return;
@@ -403,6 +405,9 @@ public sealed class LegacyBalanceFormulaGateTests : IClassFixture<LegacyBalanceF
         var linked = await col.CreateCollectionAsync(new CreateCollectionRequest { PartnerId = PA, CollectionDate = After, Amount = 20_000m, CollectionMethod = "bank_transfer", RefDocType = "sales_delivery", RefDocId = HumDA }, t, "g9");
         await db.ExecuteAsync("UPDATE partner_balance SET total_sales = 50000 WHERE tenant_id=@T AND partner_id=@P", new { T = t, P = PA });   // 확정 증분 가정
 
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Sales(db, t).CancelConfirmedDeliveryAsync(HumDA, t, null));
+        Assert.Equal(1, await db.ExecuteScalarAsync<int>("SELECT is_active FROM collections WHERE collection_id=@Id", new { Id = linked }));
+        await col.DeleteCollectionAsync(linked, t);
         await Sales(db, t).CancelConfirmedDeliveryAsync(HumDA, t, null);
 
         var pb = await db.QuerySingleAsync<(decimal Sales, decimal Receipt)>(

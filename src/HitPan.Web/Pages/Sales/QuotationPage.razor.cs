@@ -25,6 +25,16 @@ public partial class QuotationPage : ComponentBase
     // 인증 상태 제공자다.
     [Inject] private AuthenticationStateProvider AuthStateProvider { get; set; } = default!;
 
+    // 20261230 결함 97 — 권한 읽기에 쓴다.
+    [Inject] private HttpClient Http { get; set; } = default!;
+    [Inject] private ILogger<AccountLinkApi> LinkLog { get; set; } = default!;
+
+    // 「견적서」 칸 — 저장 = 등록(새 견적) · 수정, 삭제 = 삭제, 목록 = 조회(결함 97).
+    private MenuAccessModel _quote = new();
+
+    // 수주전환 — 새 수주서를 만드는 일이라 「수주서」 등록이다(결함 97).
+    private bool _canConvertToOrder;
+
     // 거래처 캐시다.
     private List<PartnerListRow>? _partnerCache;
 
@@ -46,17 +56,28 @@ public partial class QuotationPage : ComponentBase
     // 신규 문서 여부다.
     private bool _isNew = true;
 
+    // 저장 · 전환의 답을 기다리는 중이다.
+    private bool _isSaving;
+    private int _edits;   // 저장하는 사이에 고쳤는지 센다
+    private bool _isConverting;
+
     // 전환 완료 여부 — 전환된 문서는 수정·삭제 불가 (읽기 전용)
     private bool _isConverted => _draft?.Status == "converted";
 
     // 워크플로 스텝이다.
     private IReadOnlyList<DeliveryWorkflowStepModel> _workflowSteps = Array.Empty<DeliveryWorkflowStepModel>();
 
+    [Inject] private SettingsService SettingsSvc { get; set; } = default!;
+
     /// <summary>
     /// 페이지 초기 데이터를 준비한다.
     /// </summary>
     protected override async Task OnInitializedAsync()
     {
+        await SettingsSvc.LoadVatRoundingAsync();   // 화면의 세금 셈을 회사 설정에 맞춘다(20261230 D9 2번)
+        var access = await new AccountLinkApi(Http, LinkLog).GetMenuAccessAsync(AuthStateProvider, "QUOTATION", "SALES_ORDER");
+        (_quote, _canConvertToOrder) = (access[0], access[1].Actions.Create);
+        if (!_quote.CanOpen) return;
         var state = await AuthStateProvider.GetAuthenticationStateAsync();
         var managerName = state.User.FindFirst("name")?.Value
                           ?? state.User.FindFirst(ClaimTypes.Name)?.Value
@@ -95,7 +116,8 @@ public partial class QuotationPage : ComponentBase
     /// </summary>
     private async Task OnQuoteDateChangedAsync(DateTime? value)
     {
-        if (_draft is null)
+        // 날짜 칸은 전표를 열어 값이 바뀌기만 해도 이 함수를 부른다. 같은 값이면 사람이 고친 것이 아니다.
+        if (_draft is null || value == _draft.QuoteDate)
         {
             return;
         }
@@ -111,7 +133,8 @@ public partial class QuotationPage : ComponentBase
     /// </summary>
     private async Task OnValidUntilChangedAsync(DateTime? value)
     {
-        if (_draft is null)
+        // 날짜 칸은 전표를 열어 값이 바뀌기만 해도 이 함수를 부른다. 같은 값이면 사람이 고친 것이 아니다.
+        if (_draft is null || value == _draft.ValidUntil)
         {
             return;
         }
@@ -212,6 +235,7 @@ public partial class QuotationPage : ComponentBase
 
         // 기존 내용을 유지하면서 새 문서로 전환
         _draft.Id = null;
+        _draft.SaveKey = Guid.NewGuid().ToString();
         _draft.DocumentNumber = null;
         _draft.Status = "draft";
         _draft.QuoteDate = DateTime.Today;
@@ -245,13 +269,17 @@ public partial class QuotationPage : ComponentBase
     /// </summary>
     private async Task SaveAsync()
     {
-        if (_draft is null)
+        if (_draft is null || _isSaving)
         {
             return;
         }
 
+        if (_isConverting) return;   // 넘기는 중에 고쳐 저장하면 수주와 견적이 달라진다
+
         // 저장은 끝났는데 다시 읽다가 막힌 것을 「저장하지 못했다」고 알리지 않으려고 적어 둔다.
         var saved = false;
+        var sent = _edits;
+        _isSaving = true;   // 답이 오기 전에 다시 누르면 같은 견적이 두 장 된다
         try
         {
             if (_isNew)
@@ -271,6 +299,7 @@ public partial class QuotationPage : ComponentBase
                 if (reloaded is not null)
                 {
                     _draft = reloaded;
+                    sent = _edits;   // 화면이 저장된 값으로 돌아왔다
                 }
             }
             else
@@ -297,11 +326,15 @@ public partial class QuotationPage : ComponentBase
                 : _isNew ? ApiErrorText.NewSaveUnknownText : ApiErrorText.SaveConnectionText, Severity.Error);
             return;
         }
+        finally
+        {
+            _isSaving = false;
+        }
 
-        _hasUnsavedChanges = false;
+        _hasUnsavedChanges = _edits != sent;   // 답을 기다리는 사이에 고친 것은 아직 저장 안 됐다
         if (TabService.ActiveTabId is { } tabId)
         {
-            TabService.SetTabDirty(tabId, false);
+            TabService.SetTabDirty(tabId, _hasUnsavedChanges);
             TabService.UpdateSubTitle(tabId, _draft.SalesCompany);
         }
 
@@ -366,7 +399,13 @@ public partial class QuotationPage : ComponentBase
     {
         if (_draft is not null && !string.IsNullOrWhiteSpace(_draft.Id))
         {
-            await QuotationService.DeleteAsync(_draft.Id);
+            // 20261230 결함 97 — 안 지워졌는데 화면을 비우면 지워진 줄 안다. 까닭을 알리고 그대로 둔다. 저장 전 견적은 화면만 비운다.
+            var deleted = _isNew ? new QuotationSaveResult(true, null, null) : await QuotationService.DeleteWithMessageAsync(_draft.Id);
+            if (!deleted.Success)
+            {
+                Snackbar.Add($"삭제하지 못했습니다. {deleted.Error}", Severity.Error);
+                return;
+            }
         }
 
         var state = await AuthStateProvider.GetAuthenticationStateAsync();
@@ -448,15 +487,31 @@ public partial class QuotationPage : ComponentBase
             return;
         }
 
-        var converted = await QuotationService.ConvertToSalesOrderAsync(_draft.Id);
-        if (string.IsNullOrWhiteSpace(converted))
+        if (_hasUnsavedChanges && !_isConverted)
         {
-            Snackbar.Add("수주 전환에 실패했습니다.", Severity.Error);
+            Snackbar.Add(ApiErrorText.UnsavedBeforeConvertText, Severity.Warning);
             return;
         }
 
-        _draft.Status = "converted";
-        Snackbar.Add($"수주 전환 완료: {converted}", Severity.Success);
+        if (_isConverting) return;   // 다시 누른 것이 「이미 전환된 견적서」로 뜨지 않게 한다
+        _isConverting = true;
+        try
+        {
+            var result = await QuotationService.ConvertToSalesOrderWithMessageAsync(_draft.Id);
+            var converted = result.Id;
+            if (!result.Success)
+            {
+                Snackbar.Add($"수주서로 전환하지 못했습니다. {result.Error}", Severity.Error);
+                return;
+            }
+
+            _draft.Status = "converted";
+            Snackbar.Add($"수주 전환 완료: {converted}", Severity.Success);
+        }
+        finally
+        {
+            _isConverting = false;
+        }
     }
 
     /// <summary>
@@ -516,6 +571,7 @@ public partial class QuotationPage : ComponentBase
             return;
         }
 
+        LineTaxType.Fill(_draft.Lines, _itemCache);   // 20261229 결함 49 — 면세 · 영세 줄의 세금을 0으로
         var lines = _draft.Lines.Where(x => !x.IsPlaceholder).ToList();
         _summary.SupplyAmount = lines.Sum(x => x.Amount);
         _summary.VatAmount = lines.Sum(x => x.VatAmount);
@@ -527,6 +583,7 @@ public partial class QuotationPage : ComponentBase
     /// </summary>
     private void MarkDirty()
     {
+        _edits++;
         _hasUnsavedChanges = true;
         if (TabService.ActiveTabId is { } tabId)
         {

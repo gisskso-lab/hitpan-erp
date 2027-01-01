@@ -45,8 +45,8 @@ public sealed class EmployeeListDto
     public decimal AnnualLeaveRemaining => AnnualLeaveTotal - AnnualLeaveUsed;
 
     // ── 작20260822작1 G1 결재자 후보 판정 (사장님 결재 2026-08-23) ──
-    // 결재자 후보 조회(GetApproverCandidatesAsync)에서만 채워진다.
-    // 일반 사원 목록에서는 둘 다 false 다 — 그 조회는 이 값을 안 읽는다.
+    // 대표 표시(IsParentAccount)는 결재자 후보와 일반 사원 목록이 모두 채운다(20261230 결함 19).
+    // 결재 권한(HasApprovalPermission)은 결재자 후보 조회(GetApproverCandidatesAsync)만 채운다. 일반 목록에서는 false 다.
 
     /// <summary>
     /// 부모계정(대표이사)인가. <c>users.is_parent = 1</c> 로 판정한다.
@@ -110,6 +110,20 @@ public sealed class EmployeeDetailDto
     public bool IsLeaver { get; set; }
     /// <summary>사원계정(로그인 아이디 사본). 없으면 null.</summary>
     public string? LoginId { get; set; }
+}
+
+/// <summary>
+/// 내 연차 한 줄(GET api/employees/me · 20261229 DC-773 결함 5). 직원 누구나 받으므로
+/// 여섯 칸만 둔다(칸을 더하면 시험이 빨강이 된다). Web MyLeaveSummaryModel 과 짝(#12).
+/// </summary>
+public sealed class MyLeaveSummaryDto
+{
+    public string EmpNo { get; set; } = string.Empty;
+    public string EmpName { get; set; } = string.Empty;
+    public string? DeptName { get; set; }
+    public decimal AnnualLeaveTotal { get; set; }
+    public decimal AnnualLeaveUsed { get; set; }
+    public decimal AnnualLeaveRemaining => AnnualLeaveTotal - AnnualLeaveUsed;
 }
 
 /// <summary>
@@ -237,9 +251,26 @@ public sealed class EmployeeResignPrecheckDto
     /// <summary>이 사원이 올린 진행 중(pending) 결재 건수.</summary>
     public int PendingRequestCount { get; set; }
 
+    /// <summary>이 사원이 결재자로 든 종류의 진행 중 결재 건수(결함 24). 퇴사하면 회수된다.</summary>
+    public int PendingToApproveCount { get; set; }
+
+    /// <summary>이 사원이 빠진 뒤의 결재선(결함 24). 결재자로 든 종류만 싣는다.</summary>
+    public List<ResignApprovalLineDto> ApprovalLines { get; set; } = new();
+
     /// <summary>로그인 계정 보유 여부. 있으면 퇴사 처리 시 함께 차단된다.</summary>
     public bool HasUserAccount { get; set; }
 
     /// <summary>알릴 것이 있는가.</summary>
     public bool HasWarning => ApprovalLineCount > 0 || PendingRequestCount > 0;
+}
+
+/// <summary>결재자가 퇴사한 뒤 결재선 하나의 모습(결함 24).</summary>
+public sealed class ResignApprovalLineDto
+{
+    public string DocTypeLabel { get; set; } = string.Empty;
+
+    /// <summary>남은 줄의 마지막 결재자. 남은 사람이 없으면 null.</summary>
+    public string? FinalApproverName { get; set; }
+
+    public bool FinalIsOwner { get; set; }
 }

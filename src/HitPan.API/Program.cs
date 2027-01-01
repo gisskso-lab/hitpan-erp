@@ -218,13 +218,17 @@ builder.Services.AddScoped<ILeaveRequestService, LeaveRequestService>();
 // ⚠️ IReportService(현황 리포트)와 다른 것이다 — 이름이 비슷해 처음에 그 파일을 덮어썼었다.
 builder.Services.AddScoped<IWorkReportService, WorkReportService>();
 builder.Services.AddScoped<IReportService, ReportService>();
+builder.Services.AddScoped<IStockStatusQuery, StockStatusQuery>(); // 결함 88 — 재고현황 7종
 builder.Services.AddScoped<IApprovalService, ApprovalService>();
+builder.Services.AddScoped<HitPan.API.Services.ApprovalResultNotifier>();   // 결함 22 — 결재 결과를 신청자에게 알린다
 // 작(2026-08-24) 작2 [4] — 전자 퇴직서(사직서). 사장님: "전자근로계약서 = 입사/퇴사 로 메뉴변경"
 builder.Services.AddScoped<IResignationService, ResignationService>();
 builder.Services.AddScoped<ICollectionService, CollectionService>();
 builder.Services.AddScoped<IMonthlyClosingService, MonthlyClosingService>();
 builder.Services.AddScoped<IFinanceService, FinanceService>();
 builder.Services.AddScoped<IHrService, HrService>();
+builder.Services.AddScoped<IAttendanceClosingService, AttendanceClosingService>();
+builder.Services.AddScoped<IExpenseReceiptService, ExpenseReceiptService>();
 // AI 챗봇 (Phase A: FAQ/KB 매칭 + 대화 이력 축적)
 //   신규(2026-06-19): KB 매칭 실패 시 외부 도우미 직통 호출 + 정체성 System Prompt.
 //   - 정체성 .md 는 앱 시작 1회 로드 캐싱 (Singleton). IChatbotSystemPrompt 경계로 ChatbotService 에 주입.
@@ -473,6 +477,7 @@ builder.Services.AddCors(options =>
         policy.SetIsOriginAllowed(_ => true)
             .AllowAnyHeader()
             .AllowAnyMethod()
+            .WithExposedHeaders(HitPan.Contracts.Idempotency.IdempotencyConstants.ReplayedHeaderName)
             // 정공법 CODE-01 (2026-05-14): SignalR WebSocket/LongPolling은 자격증명 필요 → AllowCredentials.
             .AllowCredentials();
     });
@@ -506,6 +511,7 @@ var app = builder.Build();
 //   나머지 업무는 계속 돌아간다 — 전면 중단보다 피해가 작다.
 //   ⚠️ 단, 이 판단은 '부분 실패' 전제다. 마이그가 데이터를 변형하는 종류로 넓어지면
 //     그때는 기동 차단이 맞을 수 있다. 그 시점에 재결재를 받는다.
+//     158 · 159가 자료를 바꾸는 경우다. 실패하면 통째로 되돌아가고 기동은 계속한다(D4 설계 · DC-773 · 판정 15).
 //   🔴 [2026-11-19 W-G1-51 갈래 F-1] 그 재결재가 났다 — 자료를 바꾸는 첫 시작 단계(켠 양식지 → Y 템플릿 옮기기):
 //     CTO 판정 docs/검증/외부/20261118_WG1-51_H1_CTO판정.md §0 ② Q18 = (가) **기동 계속** ·
 //     ③ D-8 = ⓑ **업데이트 확정 뒤 배경 단계** (조건 D0~D7 · 설계 docs/설계/erp/20261118_WG1-51_인쇄작3_반려봉합_설계.md §7-4).

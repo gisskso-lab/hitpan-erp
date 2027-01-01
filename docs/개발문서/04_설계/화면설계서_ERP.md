@@ -59,7 +59,7 @@
 | `CardPaymentsPage` 133줄 | 카드 결제 | `/accounting/card-payments` | Authorize | 1 · 9 | 새 결제 · 조회 · 등록 | — | (서비스 경유) | 260 |
 | `CashbookPage` 137줄 | 현금출납장 | `/accounting/cashbook` | Authorize | 1 · 7 | 엑셀 · 인쇄 · 등록 · 조회 | — | (서비스 경유) | 255 |
 | `CollectionPage` 714줄 | 수금 | `/collections` | Authorize | 4 · 13 | 새로고침 · 엑셀 · 인쇄 · 수금 · 일괄 수금처리 · 닫기 · 취소 · 수금 처리 | — | (서비스 경유) | 228 |
-| `ExpensesPage` 140줄 | 경비 처리 | `/accounting/expenses` | Authorize | 1 · 7 | 등록 | — | (서비스 경유) | 258 |
+| `ExpensesPage` 140줄 | 경비 처리 | `/accounting/expenses` | Authorize | 1 · 7 | 등록 · 영수증 고르기 · 영수증 보기 | — | (서비스 경유) | 258 |
 | `IntegrityCheckPage` 110줄 | 정합성 검사 | `/accounting/integrity` | — | 1 · 0 | — | — | `api/finance/integrity-check` | 252 |
 | `MonthlyClosingPage` 178줄 | 월마감 | `/accounting/monthly-closing` | Authorize | 2 · 2 | 재오픈 · 마감 확정 | — | (서비스 경유) | 264 |
 | `PaymentPage` 676줄 | 지급 | `/payments` | Authorize | 4 · 13 | 새로고침 · 엑셀 · 인쇄 · 지급 · 일괄 지급처리 · 닫기 · 취소 · 지급 처리 | — | (서비스 경유) | 253 |
@@ -78,10 +78,10 @@
 | `ChatPage` 562줄 | 메신저 | `/chat` · `/chat/{RoomId}` | — | 0 · 1 | 새 대화 · 다시 시도 · 나가기 · 보내기 | `ChatDocPickerDialog` · `ChatNewRoomDialog` | `api/chat/files/{}` | 296 |
 | `ChatWindowPage` 51줄 | 메신저 — 히트판 | `/chat-window` · `/chat-window/{RoomId}` | Authorize | 0 · 0 | — | — | (서비스 경유) | 296 |
 | `ESignHistoryPage` 220줄 | 전자서명 이력 — 히트판 ERP | `/hr/esign-history` | Authorize | 1 · 3 | 조회 | — | (서비스 경유) | 300 |
-| `HrAttendancePage` 479줄 | 근태 관리 | `/hr/attendance` · `/hr/attendance-calendar` | Authorize | 1 · 7 | 출근 · 퇴근 · 대신 출근 · 대신 퇴근 · 조회 · 닫기 · 저장 | — | (서비스 경유) | 288 |
+| `HrAttendancePage` 479줄 | 근태 관리 | `/hr/attendance` · `/hr/attendance-calendar` | Authorize | 1 · 7 | 출근 · 퇴근 · 대신 출근 · 대신 퇴근 · 조회 · 닫기 · 저장 · 마감 올리기 · 승인 · 반려 | — | (서비스 경유) | 288 |
 | `HrDepartmentsPage` 286줄 | 부서 관리 | `/hr/departments` | Authorize | 1 · 5 | 다시 시도 · 저장 | — | (서비스 경유) | 024 · 286 |
 | `HrEmployeesPage` 153줄 | 직원 현황 | `/hr/employees` | Authorize | 1 · 2 | 사원관리로 이동 | — | (서비스 경유) | 287 |
-| `HrExpenseRequestPage` 164줄 | 경비 | `/hr/expense-request` · `/hr/expense-status` | Authorize | 1 · 4 | 신청 | — | (서비스 경유) | 295 |
+| `HrExpenseRequestPage` 164줄 | 경비 | `/hr/expense-request` · `/hr/expense-status` | Authorize | 1 · 4 | 신청 · 영수증 고르기 · 영수증 보기 | — | (서비스 경유) | 295 |
 | `HrLeavePage` 613줄 | 휴가·연차 관리 | `/hr/leave` · `/hr/leave-status` · `/hr/leave-calendar` · `/hr/leave-request` | Authorize | 4 · 8 | 조회 · 연차 신청 · 신청 | `HrLeaveCreateDialog` · `HrLeaveRejectDialog` | (서비스 경유) | 291 |
 | `HrOvertimePage` 118줄 | 초과근무 | `/hr/overtime` | Authorize | 1 · 3 | 신청 | — | (서비스 경유) | 290 |
 | `HrPositionsPage` 180줄 | 직급 관리 | `/hr/positions` | Authorize | 1 · 4 | 취소 | — | (서비스 경유) | 014 · 287 |
@@ -147,7 +147,7 @@
 | `SalesRankingPage` 205줄 | 판매순위표 | `/sales/ranking` | Authorize | 1 · 6 | 조회 · 엑셀 · 인쇄 | — | `api/reports/sales-ranking` | 213 |
 | `SalesStatisticsPage` 250줄 | 판매통계 | `/sales/statistics` | Authorize | 2 · 6 | 조회 · 엑셀 · 인쇄 | — | `api/reports/sales-statistics` | 213 |
 | `SalesSummaryPage` 276줄 | 판매현황 | `/sales/summary` | Authorize | 1 · 6 | 조회 · 엑셀 · 인쇄 | — | `api/reports/sales` | 213 |
-| `TaxInvoiceHistoryPage` 259줄 | 전자세금계산서 발행 이력 | `/sales/tax-invoice-history` | Authorize | 1 · 0 | 새로고침 | — | `api/sales/tax-invoices` · `api/sales/tax-invoices/{}/cancel` | 222 |
+| `TaxInvoiceHistoryPage` 259줄 | 전자세금계산서 발행 이력 | `/sales/tax-invoice-history` | Authorize | 1 · 0 | 새로고침 · 취소 · 상세 | — | `api/sales/tax-invoices` · `api/sales/tax-invoices/{}/cancel` | 222 |
 | `TaxInvoicePage` 384줄 | 세금계산서 | `/tax-invoice` | Authorize | 2 · 6 | 조회 · 인쇄 · 엑셀 · PDF · 이메일 · 팩스 | `EmailSendDialog` | (서비스 경유) | 221 |
 
 ### Pages/Settings

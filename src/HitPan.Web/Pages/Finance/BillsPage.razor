@@ -20,19 +20,19 @@
 <MudGrid Spacing="2" Class="mb-3">
     <MudItem xs="12" sm="3">
         <KpiCard Color="KpiCard.KpiColor.Primary" Icon="@Icons.Material.Filled.Receipt"
-                 Label="받을어음 건수" Value="@_items.Count(b => b.BillType == "R" && b.Status == "issued").ToString("N0")" />
+                 Label="받을어음 건수" Value="@(_denied || _failed ? "-" : _items.Count(b => b.BillType == "R" && b.Status == "issued").ToString("N0"))" />
     </MudItem>
     <MudItem xs="12" sm="3">
         <KpiCard Color="KpiCard.KpiColor.Success" Icon="@Icons.Material.Filled.AttachMoney"
-                 Label="받을어음 잔액" Value="@_items.Where(b => b.BillType == "R" && b.Status == "issued").Sum(b => b.Amount).ToString("N0")" />
+                 Label="받을어음 잔액" Value="@(_denied || _failed ? "-" : _items.Where(b => b.BillType == "R" && b.Status == "issued").Sum(b => b.Amount).ToString("N0"))" />
     </MudItem>
     <MudItem xs="12" sm="3">
         <KpiCard Color="KpiCard.KpiColor.Warning" Icon="@Icons.Material.Filled.Money"
-                 Label="지급어음 건수" Value="@_items.Count(b => b.BillType == "P" && b.Status == "issued").ToString("N0")" />
+                 Label="지급어음 건수" Value="@(_denied || _failed ? "-" : _items.Count(b => b.BillType == "P" && b.Status == "issued").ToString("N0"))" />
     </MudItem>
     <MudItem xs="12" sm="3">
         <KpiCard Color="KpiCard.KpiColor.Error" Icon="@Icons.Material.Filled.MoneyOff"
-                 Label="지급어음 잔액" Value="@_items.Where(b => b.BillType == "P" && b.Status == "issued").Sum(b => b.Amount).ToString("N0")" />
+                 Label="지급어음 잔액" Value="@(_denied || _failed ? "-" : _items.Where(b => b.BillType == "P" && b.Status == "issued").Sum(b => b.Amount).ToString("N0"))" />
     </MudItem>
 </MudGrid>
 
@@ -101,9 +101,21 @@
             </MudTd>
         </RowTemplate>
         <NoRecordsContent>
-            <EmptyState Icon="@Icons.Material.Filled.Receipt"
-                        Title="어음이 없습니다"
-                        Subtitle="우상단 [새 어음] 버튼으로 등록하세요." />
+            @* 결함 16 — 못 본 것을 「없습니다」로만 보이지 않는다. *@
+            @if (_denied)
+            {
+                <NoPermissionView Text="@(HitPan.Web.Helpers.MenuDenied.View("ACCOUNTING"))" InDialog="true" />
+            }
+            else if (_failed)
+            {
+                <LoadFailedState Title="목록을 불러오지 못했습니다" Subtitle="없다는 뜻이 아닙니다. 잠시 뒤 다시 시도해 주세요." OnRetry="LoadAsync" />
+            }
+            else
+            {
+                <EmptyState Icon="@Icons.Material.Filled.Receipt"
+                            Title="어음이 없습니다"
+                            Subtitle="우상단 [새 어음] 버튼으로 등록하세요." />
+            }
         </NoRecordsContent>
     </MudTable>
 </SectionCard>
@@ -130,12 +142,14 @@
     </DialogContent>
     <DialogActions>
         <MudButton OnClick="@(() => _dlg = false)">취소</MudButton>
-        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveAsync">등록</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveAsync" Disabled="@_saving">등록</MudButton>
     </DialogActions>
 </MudDialog>
 
 @code {
     private List<BillModel> _items = new();
+    private bool _denied;   // 볼 권한이 없어 목록을 못 받았나
+    private bool _failed;   // 고장이나 끊김으로 목록을 못 받았나
     private string? _filterType;
     private string? _filterStatus;
     private DateTime? _from = DateTime.Today.AddMonths(-3);
@@ -150,7 +164,7 @@
 
     private async Task LoadAsync()
     {
-        _items = await FinSvc.ListBillsAsync(_filterType, _filterStatus, _from, _to);
+        (_items, _denied, _failed) = await FinSvc.ListBillsAsync(_filterType, _filterStatus, _from, _to);
         StateHasChanged();
     }
 
@@ -165,20 +179,33 @@
 
     private async Task SaveAsync()
     {
+        // 답을 기다리는 동안 다시 누르면 두 건이 된다.
+        if (_saving) return;
+        _saving = true;
+        try { await SaveOnceAsync(); }
+        finally { _saving = false; }
+    }
+
+    private bool _saving;
+
+    private async Task SaveOnceAsync()
+    {
         if (string.IsNullOrWhiteSpace(_edit.BillNo)) { Snackbar.Add("어음번호를 입력하세요.", Severity.Warning); return; }
         if (_edit.Amount <= 0) { Snackbar.Add("금액을 입력하세요.", Severity.Warning); return; }
         _edit.IssueDate = _editIssueDate ?? DateTime.Today;
         _edit.MaturityDate = _editMaturityDate;
-        var ok = await FinSvc.CreateBillAsync(_edit);
-        Snackbar.Add(ok ? "등록됨" : "등록 실패", ok ? Severity.Success : Severity.Error);
-        if (ok) { _dlg = false; await LoadAsync(); }
+        var (ok, message) = await FinSvc.CreateBillAsync(_edit);
+        Snackbar.Add(ok ? "등록됨" : ApiErrorText.Notice("등록하지 못했습니다.", message), ok ? Severity.Success : Severity.Error);
+        if (ok) _dlg = false;
+        // 20261231 — 등록됐는지 모를 때도 목록을 다시 읽어 바로 견주게 한다. 적던 창은 닫지 않는다.
+        if (ok || message == ApiErrorText.NewSaveUnknownText) await LoadAsync();
     }
 
     private async Task MarkPaidAsync(BillModel row)
     {
-        var ok = await FinSvc.UpdateBillStatusAsync(row.BillId,
+        var (ok, message) = await FinSvc.UpdateBillStatusAsync(row.BillId,
             new UpdateBillStatusModel { Status = "paid", SettledDate = DateTime.Today });
-        Snackbar.Add(ok ? "결제완료 처리" : "처리 실패", ok ? Severity.Success : Severity.Error);
+        Snackbar.Add(ok ? "결제완료 처리" : message ?? "처리 실패", ok ? Severity.Success : Severity.Error);
         if (ok) await LoadAsync();
     }
 

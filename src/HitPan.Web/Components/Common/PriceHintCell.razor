@@ -65,19 +65,33 @@
 
     private PriceHint? _hint;
 
+    /// <summary><see cref="_hint"/>가 어느 업체 · 상품의 값인지.</summary>
+    private (string? PartnerId, string? ItemId) _hintFor;
+
+    /// <summary>줄의 상품이나 업체가 바뀌면 앞 값을 바로 지운다. 커서가 칸 위에 있는 채로 바뀔 수 있다.</summary>
+    protected override void OnParametersSet()
+    {
+        if (_hintFor != (PartnerId, ItemId)) _hint = null;
+    }
+
     /// <summary>
     /// 커서를 올렸을 때 읽는다.
     /// </summary>
     /// <remarks>
     /// 🔴 <b>미리 읽지 않는다.</b> 줄이 수십 개인 명세서에서 화면을 열자마자 전부 읽으면
-    /// 요청이 줄 수만큼 나간다. 커서가 온 줄만 읽고, 읽은 값은 서비스가 캐시한다.
+    /// 요청이 줄 수만큼 나간다. 커서가 온 줄만 읽는다.
+    /// 🔴 <b>커서가 올 때마다 다시 읽는다(20270101).</b> 한 번 읽은 값을 계속 쓰면, 줄의 상품이나 업체를 바꾼 뒤에도
+    /// 앞 상품의 단가가 뜨고 누르면 그 금액이 들어간다.
     /// </remarks>
     private async Task LoadAsync()
     {
-        if (_hint is not null) return;
+        var asked = (PartnerId, ItemId);
+        if (_hintFor != asked) _hint = null;
         if (string.IsNullOrWhiteSpace(ItemId) || string.IsNullOrWhiteSpace(PartnerId)) return;
 
-        _hint = await HintService.GetAsync(PartnerId, ItemId, IsPurchase);
+        var hint = await HintService.GetAsync(PartnerId, ItemId, IsPurchase);
+        if (asked != (PartnerId, ItemId)) return;   // 읽는 사이 줄의 상품이나 업체가 바뀌었으면 버린다
+        (_hint, _hintFor) = (hint, asked);
         StateHasChanged();
     }
 

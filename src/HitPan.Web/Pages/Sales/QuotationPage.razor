@@ -13,6 +13,13 @@
 @inject PartnerMasterService PartnersApi
 @inject ItemMasterService ItemsApi
 
+@if (!_quote.CanOpen)
+{
+    @* 20261230 결함 97 — 볼 권한이 없으면 부르지 않고 켤 칸을 알리는 안내 한 장만 보인다. *@
+    <HitPan.Web.Components.Common.NoPermissionView Text="@(HitPan.Web.Helpers.MenuDenied.View("QUOTATION"))" />
+    return;
+}
+
 <NavigationLock ConfirmExternalNavigation="@_hasUnsavedChanges" OnBeforeInternalNavigation="OnBeforeInternalNavigationAsync" />
 
 <section class="quotation-page">
@@ -35,6 +42,8 @@
                 <MudItem xs="12" md="3">
                     <MudAutocomplete T="string" Label="거래처" Value="_draft.SalesCompany"
                         ValueChanged="OnPartnerNameChangedAsync" SearchFunc="SearchPartnerAsync"
+                        ReadOnly="@_isConverted"
+                        HelperText="@(_isConverted ? "이미 수주로 넘긴 견적서라 업체를 바꿀 수 없습니다. 다른 업체에 주려면 [복사]하세요." : null)"
                         Margin="Margin.Dense" Placeholder="거래처 검색" />
                 </MudItem>
                 <MudItem xs="12" md="3">
@@ -49,20 +58,35 @@
 
         <MudToolBar Dense="true" Style="overflow-x:auto;flex-wrap:nowrap" Class="pa-1 gap-1 quotation-toolbar">
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Add" OnClick="AddNewAsync" Disabled="@_isConverted">추가</MudButton>
+            @if (_quote.CanSave(_isNew))
+            {
             <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" OnClick="SaveAsync" Disabled="@_isConverted">저장</MudButton>
+            }
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Undo" OnClick="CancelAsync">취소</MudButton>
+            @if (_quote.CanDelete(_isNew))
+            {
             <MudButton Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.Delete" OnClick="DeleteConfirmAsync" Disabled="@_isConverted">삭제</MudButton>
+            }
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.ContentCopy" OnClick="CopyAsync" Disabled="@_isNew">복사</MudButton>
             <MudDivider Vertical="true" FlexItem="true" />
+            @if (_quote.CanSendOut) @* 결함 98 *@
+            {
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Print" OnClick="PrintAsync">인쇄</MudButton>
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.TableChart" OnClick="DownloadExcelAsync">엑셀</MudButton>
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.PictureAsPdf" OnClick="DownloadPdfAsync">PDF</MudButton>
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Email" OnClick="EmailAsync">이메일</MudButton>
+            }
+            @if (_canConvertToOrder)
+            {
             <MudButton Variant="Variant.Outlined" Color="Color.Success" StartIcon="@Icons.Material.Filled.SwapHoriz"
                        Disabled="@(_draft?.Status == "converted" || _isNew)"
                        OnClick="ConvertToSalesOrderAsync">수주전환</MudButton>
+            }
             <MudSpacer />
+            @if (_quote.CanView)
+            {
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.FormatListBulleted" OnClick="OpenListPopupAsync">목록</MudButton>
+            }
         </MudToolBar>
 
         <div class="quotation-grid-wrap">

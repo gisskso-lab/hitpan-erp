@@ -8,6 +8,16 @@
 @* 20260820작4 봉합 — 새 줄에서 품목을 고르려면 품목 목록이 필요하다(종전엔 이 화면에 아예 없었다). *@
 @inject ItemMasterService ItemsApi
 @inject ISnackbar Snackbar
+@inject HttpClient Http
+@inject Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider AuthState
+@inject Microsoft.Extensions.Logging.ILogger<HitPan.Web.Services.AccountLinkApi> LinkLog
+
+@if (_denied)
+{
+    @* 20261230 결함 97 — 볼 권한이 없으면 빈 목록이 아니라 켤 칸을 알리는 안내 한 장. *@
+    <HitPan.Web.Components.Common.NoPermissionView Text="@HitPan.Web.Helpers.MenuDenied.SpecialPrice()" />
+    return;
+}
 
 <div class="sp-page">
     <MudPaper Elevation="0" Class="pa-3 mb-2" Style="border-bottom:1px solid #E5E7EB">
@@ -44,17 +54,20 @@
                              Color="Color.Primary" />
             </MudItem>
             <MudItem xs="6" sm="3" Class="d-flex justify-end gap-2">
-                <MudButton Variant="Variant.Outlined"
-                           Size="Size.Small"
-                           Style="font-size:12px"
-                           StartIcon="@Icons.Material.Filled.Add"
-                           OnClick="AddRow">추가</MudButton>
-                <MudButton Variant="Variant.Filled"
-                           Color="Color.Primary"
-                           Size="Size.Small"
-                           Style="font-size:12px"
-                           StartIcon="@Icons.Material.Filled.Save"
-                           OnClick="SaveConfirm">저장</MudButton>
+                @if (_partner.Actions.Update)
+                {
+                    <MudButton Variant="Variant.Outlined"
+                               Size="Size.Small"
+                               Style="font-size:12px"
+                               StartIcon="@Icons.Material.Filled.Add"
+                               OnClick="AddRow">추가</MudButton>
+                    <MudButton Variant="Variant.Filled"
+                               Color="Color.Primary"
+                               Size="Size.Small"
+                               Style="font-size:12px"
+                               StartIcon="@Icons.Material.Filled.Save"
+                               OnClick="SaveConfirm">저장</MudButton>
+                }
             </MudItem>
         </MudGrid>
     </MudPaper>
@@ -104,15 +117,22 @@
             <PropertyColumn Property="x => x.Unit"
                             Title="단위"
                             CellStyle="width:60px;text-align:center" />
-            <PropertyColumn Property="x => x.StdPrice"
-                            Title="표준단가"
-                            Format="N0"
-                            CellStyle="width:110px;text-align:right;color:#6B7280" />
+            <TemplateColumn Title="표준단가" CellStyle="width:130px;text-align:right;color:#6B7280">
+                <CellTemplate>
+                    @* D9 4번 — 완제품 할인 줄은 판매단가에서 뺀다. 무엇이 보이는지 작게 적는다. *@
+                    @if (SpecialPriceBase.UsesSalePrice(context.Item.IsBomProduct, context.Item.PriceType, _selectedPartner?.PartnerType))
+                    {
+                        <span style="font-size:11px;color:#9CA3AF">판매단가</span>
+                    }
+                    @context.Item.StdPrice.ToString("N0")
+                </CellTemplate>
+            </TemplateColumn>
             @* 봉합 (2026-06-23, 19차): 상품 특별단가와 대칭 — 단가유형(고정/할인) + 할인율 컬럼.
                종전엔 특별단가(고정) 한 가지만 입력 가능해 할인율 모드가 화면에서 통째 빠져 있었다. *@
             <TemplateColumn Title="단가유형" CellStyle="width:100px">
                 <CellTemplate>
-                    <MudSelect T="string" @bind-Value="context.Item.PriceType" Variant="Variant.Text"
+                    <MudSelect T="string" Value="context.Item.PriceType"
+                               ValueChanged="@(v => OnPriceTypeChangedAsync(context.Item, v))" Variant="Variant.Text"
                                Margin="Margin.Dense" Dense="true" Style="font-size:13px">
                         <MudSelectItem Value="@("fixed")">고정</MudSelectItem>
                         <MudSelectItem Value="@("discount")">할인</MudSelectItem>
@@ -163,10 +183,13 @@
                             CellStyle="width:100px" />
             <TemplateColumn CellStyle="width:50px;text-align:center">
                 <CellTemplate>
-                    <MudIconButton Icon="@Icons.Material.Filled.Delete"
-                                   Size="Size.Small"
-                                   Color="Color.Error"
-                                   OnClick="@(() => DeleteConfirm(context.Item))" />
+                    @if (CanRemove(context.Item))
+                    {
+                        <MudIconButton Icon="@Icons.Material.Filled.Delete"
+                                       Size="Size.Small"
+                                       Color="Color.Error"
+                                       OnClick="@(() => DeleteConfirm(context.Item))" />
+                    }
                 </CellTemplate>
             </TemplateColumn>
         </Columns>
@@ -174,6 +197,24 @@
 </div>
 
 @code {
+    // 20261230 결함 97 — 저장 = 「업체마스터」 수정, 지우기 = 「업체마스터」 삭제. 보기는 전표를 보는 직원에게도 열린다(서버와 같은 줄).
+    private static readonly string[] SpecialPriceMenus =
+        { "PARTNER", "QUOTATION", "SALES_ORDER", "DELIVERY", "PURCHASE_ORDER", "PURCHASE" };
+
+    private MenuAccessModel _partner = new();
+    private bool _denied;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var access = await new AccountLinkApi(Http, LinkLog).GetMenuAccessAsync(AuthState, SpecialPriceMenus);
+        _partner = access[0];
+        _denied = !_partner.Actions.Update && !_partner.Actions.Delete && !access.Skip(1).Any(a => a.CanView);
+    }
+
+    /// <summary>아직 저장 안 한 새 줄은 화면에서만 빼면 되므로 저장할 수 있는 사람이 뺀다.</summary>
+    private bool CanRemove(SpecialPriceItem row) =>
+        string.IsNullOrEmpty(row.Id) ? _partner.Actions.Update : _partner.Actions.Delete;
+
     private string SelectedPartnerId = string.Empty;
     private string SelectedPartnerName = string.Empty;
     // 봉합 (2026-06-22, 10차 P0-3): 선택된 거래처 객체. 실제 PartnerId를 보관한다.
@@ -198,9 +239,32 @@
     /// </remarks>
     private async Task LoadAsync()
     {
-        var rows = await SpService.GetAsync(SelectedPartnerId);
+        var rows = await SpService.TryGetAsync(SelectedPartnerId);
+        if (rows is null)
+        {
+            // 못 받은 것을 「0건」으로 보이지 않는다. 권한 때문이면 안내 한 장으로 바꾼다.
+            Items = new();
+            _originals = new();
+            _denied = ForbiddenNotice.IsDenied("api/partners/" + SelectedPartnerId + "/special-prices");
+            if (!_denied) Snackbar.Add("특별단가를 불러오지 못했습니다. 잠시 후 업체를 다시 골라 주세요.", Severity.Warning);
+            return;
+        }
+
         Items = rows;
         _originals = SpecialPriceChanges.Remember(rows);
+    }
+
+    /// <summary>
+    /// 20261230 결함 97 — 저장하지 못한 줄이 있을 때. 된 줄은 서버 값으로 다시 받고, 안 된 줄과 품목을 안 고른 줄은 적은 값을 남긴다.
+    /// 다시 받지도 못하면 화면을 그대로 둔다.
+    /// </summary>
+    private async Task ReloadKeepingAsync(IReadOnlyCollection<SpecialPriceItem> notSaved)
+    {
+        var rows = await SpService.TryGetAsync(SelectedPartnerId);
+        if (rows is null) return;
+
+        _originals = SpecialPriceChanges.Remember(rows);
+        Items = SpecialPriceChanges.KeepTyped(rows, notSaved);
     }
 
     // 봉합 (2026-06-22, 10차 P0-3): 거래처명이 아닌 실제 PartnerId를 SelectedPartnerId에 넣는다.
@@ -256,9 +320,11 @@
             return;
         }
 
+        var failed = new List<SpecialPriceItem>();
+        var reasons = new List<string>();
         foreach (var item in changed)
         {
-            await SpService.SaveAsync(SelectedPartnerId, new SpecialPriceUpsertDto
+            var reason = await SpService.SaveWithMessageAsync(SelectedPartnerId, new SpecialPriceUpsertDto
             {
                 ItemId = item.ItemId,
                 Spec = item.Spec,
@@ -270,15 +336,22 @@
                 DiscountRate = item.DiscountRate,
                 LastSupplyDate = item.LastSupplyDate
             });
+            if (reason is not null)
+            {
+                failed.Add(item);
+                reasons.Add(reason);
+            }
         }
 
-        await LoadAsync();
+        // 하나도 안 됐으면 화면을 건드리지 않는다 — 적은 값이 그대로 남는다.
+        if (failed.Count == 0) await LoadAsync();
+        else if (failed.Count < changed.Count)
+        {
+            await ReloadKeepingAsync(failed.Concat(Items.Where(x => string.IsNullOrWhiteSpace(x.ItemId))).ToList());
+        }
 
-        Snackbar.Add(
-            skipped > 0
-                ? $"{changed.Count}건 저장했습니다. 품목을 안 고른 {skipped}건은 저장하지 않았습니다."
-                : $"{changed.Count}건 저장했습니다.",
-            skipped > 0 ? Severity.Warning : Severity.Success);
+        var notice = SpecialPriceChanges.SaveNotice(changed.Count - failed.Count, skipped, reasons);
+        Snackbar.Add(notice.Text, notice.Ok ? Severity.Success : failed.Count > 0 ? Severity.Error : Severity.Warning);
     }
 
     private async Task DeleteConfirm(SpecialPriceItem item)
@@ -293,7 +366,21 @@
             return;
         }
 
-        await SpService.DeleteAsync(SelectedPartnerId, item.ItemId);
+        // 저장한 적 없는 새 줄은 서버에 없다. 화면에서만 뺀다.
+        if (string.IsNullOrEmpty(item.Id))
+        {
+            Items.Remove(item);
+            return;
+        }
+
+        var reason = await SpService.DeleteWithMessageAsync(SelectedPartnerId, item.ItemId);
+        if (reason is not null)
+        {
+            // 20261230 결함 97 — 못 지웠으면 까닭을 알리고 목록을 그대로 둔다.
+            Snackbar.Add($"특별단가를 지우지 못했습니다. {reason}", Severity.Error);
+            return;
+        }
+
         await LoadAsync();
     }
 
@@ -343,10 +430,22 @@
         row.ItemId = item.ItemId;
         row.Spec = item.Spec;
         row.Unit = item.Unit;
-        row.StdPrice = item.StandardPrice > 0 ? item.StandardPrice : item.SalePrice;
+        row.IsBomProduct = item.IsBomProduct;
+        row.StdPrice = SpecialPriceBase.Of(item, row.PriceType, _selectedPartner?.PartnerType);
     }
 
-    /// <summary>할인율 모드 미리보기 — 표준단가 × (1 - 할인율%). (19차 봉합)</summary>
+    /// <summary>단가유형을 바꾼다. 완제품은 정가면 표준단가, 할인이면 판매단가를 보이므로 그 칸도 다시 넣는다(D9 4번).</summary>
+    private async Task OnPriceTypeChangedAsync(SpecialPriceItem row, string priceType)
+    {
+        row.PriceType = priceType;
+        if (!row.IsBomProduct) return;
+
+        _itemCache ??= await ItemsApi.GetListAsync() ?? new();
+        var item = _itemCache.FirstOrDefault(i => i.ItemId == row.ItemId);
+        if (item is not null) row.StdPrice = SpecialPriceBase.Of(item, priceType, _selectedPartner?.PartnerType);
+    }
+
+    /// <summary>할인율 모드 미리보기 — 표준단가 칸의 값 × (1 - 할인율%). 완제품은 그 칸이 판매단가다. (19차 봉합 · D9 4번)</summary>
     private decimal CalcDiscountedPrice(SpecialPriceItem row)
     {
         if (row.DiscountRate is null || row.StdPrice <= 0m) return 0m;

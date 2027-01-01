@@ -202,10 +202,41 @@ public partial class UserInfoPage : ComponentBase, IDisposable
         public int DeviceLimit { get; set; }
     }
 
+    /// <summary>부가세 끝전 설정. 못 읽었으면 null 이고, 그때는 고르지 못하게 한다.</summary>
+    private string? _vatRound;
+    /// <summary>두 단추 가운데 켜 둘 것. 옛 값 「올림」이면 둘 다 꺼 두고 지금 셈을 글로 알린다.</summary>
+    private string? VatRoundChoice => _vatRound is null ? null : VatRounding.ChoiceOf(_vatRound);
+    private bool _vatRoundSaving;
+
+    /// <summary>「반올림 / 버림」을 고르면 그 칸만 바로 저장한다. 저장하지 못하면 앞의 값으로 되돌린다.</summary>
+    private async Task OnVatRoundChangedAsync(string? mode)
+    {
+        if (string.IsNullOrEmpty(mode) || mode == VatRoundChoice || _vatRoundSaving) return;
+
+        var before = _vatRound;
+        _vatRound = mode;
+        _vatRoundSaving = true;
+        StateHasChanged();
+        var saved = await SettingsSvc.SaveVatRoundingAsync(mode);
+        _vatRoundSaving = false;
+        if (saved)
+        {
+            Snackbar.Add($"부가세 1원 미만을 「{(mode == "truncate" ? "버림" : "반올림")}」으로 바꿨습니다. 앞으로 저장하는 전표부터 적용됩니다.", Severity.Success);
+        }
+        else
+        {
+            _vatRound = before;
+            Snackbar.Add("부가세 설정을 저장하지 못했습니다. 잠시 뒤 다시 골라 주세요.", Severity.Error);
+        }
+        StateHasChanged();
+    }
+
     protected override async Task OnInitializedAsync()
     {
         try
         {
+            _vatRound = await SettingsSvc.LoadVatRoundingAsync();
+
             // ⬛ W-S-01 갈래 A (2026-11-27 · 설계 §2-1 · PM 결재 P1 (A) + GET :205) — 사용환경 설정 루트 GET 을 서버에서 닫아
             //   불러올 때 부르지 않는다(닫힌 뒤 매번 404 · 경고 로그 · 헛호출이 남지 않게). 업태 칸은 바로 아래 회사 정보가
             //   이미 덮어쓴다(BizType) — 고객이 보는 동작은 같다. 원문 줄 보존(#1 · 다시 열 때 되살림):

@@ -6,7 +6,16 @@
 @inject HttpClient Http
 @inject IJSRuntime Js
 @inject ISnackbar Snackbar
+@inject AuthenticationStateProvider AuthState
+@inject ILogger<AccountLinkApi> LinkLog
 @inject ItemMasterService ItemsApi
+
+@if (!_stock.CanOpen)
+{
+    @* 20261230 결함 97 — 볼 권한이 없으면 부르지 않고 켤 칸을 알리는 안내 한 장만 보인다. *@
+    <HitPan.Web.Components.Common.NoPermissionView Text="@(HitPan.Web.Helpers.MenuDenied.View("STOCK"))" />
+    return;
+}
 
 <PageTitle>재고이송</PageTitle>
 <PageHeader Title="재고 이송" Subtitle="창고 간 재고 이동 처리" />
@@ -15,15 +24,17 @@
 <MudPaper Class="pa-4 mb-3" Elevation="0" Style="border:0.5px solid var(--mud-palette-lines-default);border-radius:12px">
     <MudGrid Spacing="2" Class="align-center">
         <MudItem xs="12" sm="3">
-            <MudAutocomplete T="string" Value="_selectedItem" ValueChanged="OnItemChanged"
+            <MudAutocomplete T="ItemListModel" Value="_selectedItem" ValueChanged="OnItemChanged"
+                ToStringFunc="@(i => i is null ? "" : StockTransferPick.ItemLabel(i, _sameNames))"
                 SearchFunc="SearchItemAsync" Label="품목 선택" Variant="Variant.Outlined" Margin="Margin.Dense"
                 Placeholder="품명 입력" />
         </MudItem>
         <MudItem xs="12" sm="2">
             <MudSelect T="string" Value="_fromWarehouse" ValueChanged="OnFromWarehouseChanged" Label="출고창고" Variant="Variant.Outlined" Margin="Margin.Dense">
+                @* 결함 91 — 지웠지만 재고가 남은 창고는 여기(보내는 쪽)에만 나온다 *@
                 @foreach (var wh in _warehouses)
                 {
-                    <MudSelectItem Value="@wh.Code">@wh.Name</MudSelectItem>
+                    <MudSelectItem Value="@wh.Code">@wh.FromLabel</MudSelectItem>
                 }
             </MudSelect>
         </MudItem>
@@ -32,7 +43,7 @@
         </MudItem>
         <MudItem xs="12" sm="2">
             <MudSelect T="string" @bind-Value="_toWarehouse" Label="입고창고" Variant="Variant.Outlined" Margin="Margin.Dense">
-                @foreach (var wh in _warehouses.Where(w => w.Code != _fromWarehouse))
+                @foreach (var wh in _warehouses.Where(w => w.IsActive && w.Code != _fromWarehouse))
                 {
                     <MudSelectItem Value="@wh.Code">@wh.Name</MudSelectItem>
                 }
@@ -53,9 +64,18 @@
             현재 가용수량: <strong style="color:#0F6E56">@_availableQty.Value.ToString("N1")</strong>
         </MudText>
     }
+    else if (_availableFailed)
+    {
+        @* 결함 89 — 못 읽은 것을 0개로 보이지 않는다 *@
+        <MudText Typo="Typo.body2" Color="Color.Error" Class="mt-2">가용수량을 불러오지 못했습니다. 창고를 다시 고르거나 새로고침 해 주세요.</MudText>
+    }
 
     <div class="d-flex justify-end mt-3">
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="TransferAsync" Disabled="_isProcessing">이송</MudButton>
+        @* 결함 97 — 「재고현황」 등록이 있을 때만 *@
+        @if (_stock.Actions.Create)
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="TransferAsync" Disabled="_isProcessing">이송</MudButton>
+        }
     </div>
 </MudPaper>
 
@@ -65,9 +85,15 @@
     <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="mb-2" />
 }
 
+@if (!_stock.CanView)
+{
+    <HitPan.Web.Components.Common.NoPermissionView Text="@(HitPan.Web.Helpers.MenuDenied.View("STOCK"))" InDialog="true" />
+    return;
+}
+
 @* 최근 이송 이력 *@
 <MudPaper Elevation="0" Style="border:0.5px solid var(--mud-palette-lines-default);border-radius:12px;overflow:hidden">
-    <MudTable T="TransferRow" Items="_recentTransfers" Dense="true" Hover="true" Striped="true" FixedHeader="true" Height="calc(100vh - 380px)">
+    <MudTable T="StockTransferRow" Items="_recentTransfers" Dense="true" Hover="true" Striped="true" FixedHeader="true" Height="calc(100vh - 380px)">
         <HeaderContent>
             <MudTh>일자</MudTh>
             <MudTh>품목</MudTh>
@@ -75,37 +101,46 @@
             <MudTh>입고창고</MudTh>
             <MudTh Style="text-align:right">수량</MudTh>
             <MudTh>메모</MudTh>
+            <MudTh>담당자</MudTh>
         </HeaderContent>
         <RowTemplate>
-            <MudTd>@context.TransferDate</MudTd>
+            <MudTd>@context.DateText</MudTd>
             <MudTd>@context.ItemName</MudTd>
             <MudTd>@context.FromWarehouse</MudTd>
             <MudTd>@context.ToWarehouse</MudTd>
             <MudTd Style="text-align:right">@context.Qty.ToString("N1")</MudTd>
             <MudTd>@context.Memo</MudTd>
+            <MudTd>@context.CreatedBy</MudTd>
         </RowTemplate>
-        <NoRecordsContent><MudText Class="pa-4" Style="color:#9CA3AF">이송 이력이 없습니다.</MudText></NoRecordsContent>
+        <NoRecordsContent><MudText Class="pa-4" Style="color:#9CA3AF">@(_historyFailed ? "이송 이력을 불러오지 못했습니다. 새로고침 해 주세요." : "이송 이력이 없습니다.")</MudText></NoRecordsContent>
     </MudTable>
 </MudPaper>
 
 @code {
     // --- 입력 필드 ---
-    private string _selectedItem = "";
+    private ItemListModel? _selectedItem;
     private string _fromWarehouse = "";
     private string _toWarehouse = "";
     private decimal _transferQty;
     private string _memo = "";
     private bool _isProcessing;
     private bool _isLoading;
+    private bool _historyFailed; // 20261231 — 이력을 못 읽었다
     private decimal? _availableQty;
+    private bool _availableFailed; // 결함 89 — 가용수량을 못 읽었다
 
     // --- 데이터 ---
-    private List<WarehouseOption> _warehouses = new();
-    private List<TransferRow> _recentTransfers = new();
+    private List<TransferWarehouse> _warehouses = new();
+    private List<StockTransferRow> _recentTransfers = new();
     private List<ItemListModel>? _itemCache;
+    private HashSet<string> _sameNames = new();
+
+    private MenuAccessModel _stock = new(); // 결함 97 — 「재고현황」 칸
 
     protected override async Task OnInitializedAsync()
     {
+        _stock = (await new AccountLinkApi(Http, LinkLog).GetMenuAccessAsync(AuthState, "STOCK"))[0];
+        if (!_stock.CanOpen) return;
         await LoadWarehousesAsync();
         await LoadRecentTransfersAsync();
     }
@@ -115,7 +150,7 @@
     {
         try
         {
-            _warehouses = await Http.GetFromJsonAsync<List<WarehouseOption>>("api/warehouses") ?? new();
+            _warehouses = await Http.GetFromJsonAsync<List<TransferWarehouse>>("api/warehouses?includeStocked=true") ?? new();
         }
         catch (Exception _hp15Ex)
         {
@@ -128,73 +163,27 @@
     }
 
     /// <summary>품목 자동완성 검색을 수행한다.</summary>
-    private async Task<IEnumerable<string>> SearchItemAsync(string value, CancellationToken ct)
+    private async Task<IEnumerable<ItemListModel>> SearchItemAsync(string value, CancellationToken ct)
     {
-        _itemCache ??= await ItemsApi.GetListAsync() ?? new();
-        if (string.IsNullOrWhiteSpace(value))
-            return _itemCache.Select(i => i.ItemName).Distinct();
-        return _itemCache
-            .Where(i => i.ItemName.Contains(value, StringComparison.OrdinalIgnoreCase))
-            .Select(i => i.ItemName).Distinct();
+        if (_itemCache is null)
+        {
+            _itemCache = await ItemsApi.GetListAsync() ?? new();
+            _sameNames = StockTransferPick.SameNames(_itemCache);
+        }
+        // 결함 89 — 이름이 같은 상품 둘을 가르도록 이름이 아니라 상품을 고른다. 칸에 뜬 글로도 찾는다.
+        return string.IsNullOrWhiteSpace(value)
+            ? _itemCache
+            : _itemCache.Where(i => StockTransferPick.ItemLabel(i, _sameNames).Contains(value, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>품목 선택 시 가용 재고를 조회한다.</summary>
-    private async Task OnItemChanged(string value)
+    private async Task OnItemChanged(ItemListModel? value)
     {
-        _selectedItem = value ?? "";
+        _selectedItem = value;
 
         // 사장님 헌법 (2026-04-27): "재고이송시 품목선택하면 해당품목이 현재 있는 창고가
         // 출고창고에 자동으로 셋팅되야지." — 잔량 많은 창고 우선 (Picking Strategy 기본).
-        // 기존 LoadAvailableQtyAsync 동작은 보존, 여기서는 추가만.
-        await AutoFillFromWarehouseAsync();
-
-        await LoadAvailableQtyAsync();
-    }
-
-    /// <summary>
-    /// 선택된 품목의 창고별 재고 분포를 조회해 잔량 많은 창고를 출고창고에 자동 셋팅.
-    /// 음수 재고인 창고는 후순위 (양수 잔량 창고가 우선).
-    /// </summary>
-    private async Task AutoFillFromWarehouseAsync()
-    {
-        if (string.IsNullOrWhiteSpace(_selectedItem)) return;
-        try
-        {
-            // 전체 balance 받아 클라이언트에서 매칭 — 백엔드 API 변경 회피.
-            var rows = await Http.GetFromJsonAsync<List<StockBalanceItem>>("api/stock/balance");
-            if (rows is null) return;
-
-            // 1) 이름으로 매칭, 2) 양수 잔량 우선, 3) 잔량 많은 순.
-            var pick = rows
-                .Where(r => string.Equals(r.ItemName, _selectedItem, StringComparison.OrdinalIgnoreCase))
-                .OrderByDescending(r => r.CurrentQty > 0)
-                .ThenByDescending(r => r.CurrentQty)
-                .FirstOrDefault();
-
-            if (pick is null || string.IsNullOrWhiteSpace(pick.WarehouseId)) return;
-
-            // 창고 콤보 옵션은 Code 기준이므로 매칭 — warehouse_id 또는 wh_code.
-            var matched = _warehouses.FirstOrDefault(w =>
-                string.Equals(w.Code, pick.WarehouseId, StringComparison.OrdinalIgnoreCase));
-            if (matched is not null)
-            {
-                _fromWarehouse = matched.Code;
-            }
-        }
-        catch (Exception _hp15Ex)
-        {
-            Console.Error.WriteLine($"[HP15] " + _hp15Ex.GetType().Name + ": " + _hp15Ex.Message);
-            // 자동 셋팅 실패해도 사용자가 수동 선택하면 됨 — 묵음.
-        }
-    }
-
-    /// <summary>StockBalance API 응답 매핑용 내부 클래스 (수정 회피, 추가만).</summary>
-    private sealed class StockBalanceItem
-    {
-        public string ItemName { get; set; } = "";
-        public string WarehouseId { get; set; } = "";
-        public string WarehouseName { get; set; } = "";
-        public decimal CurrentQty { get; set; }
+        await LoadAvailableQtyAsync(pickFrom: true);
     }
 
     /// <summary>출고창고 변경 시 가용 재고를 갱신한다.</summary>
@@ -205,31 +194,38 @@
     }
 
     /// <summary>선택된 품목+출고창고 기준 가용 재고를 조회한다.</summary>
-    private async Task LoadAvailableQtyAsync()
+    /// <remarks>
+    /// 결함 89 — 서버는 창고별 수량 <b>목록</b>을 준다. 그 목록에서 품목 번호와 창고 번호로 한 줄을 고른다.
+    /// 못 읽으면 0으로 보이지 않고 못 읽었다고 알린다.
+    /// </remarks>
+    private async Task LoadAvailableQtyAsync(bool pickFrom = false)
     {
-        if (string.IsNullOrWhiteSpace(_selectedItem) || string.IsNullOrWhiteSpace(_fromWarehouse))
-        {
-            _availableQty = null;
-            return;
-        }
+        _availableQty = null;
+        _availableFailed = false;
+        var item = _selectedItem;
+        if (!_stock.CanView || item is null || (!pickFrom && string.IsNullOrWhiteSpace(_fromWarehouse))) return;
         try
         {
-            var path = $"api/stock/balance?item={Uri.EscapeDataString(_selectedItem)}&warehouse={Uri.EscapeDataString(_fromWarehouse)}";
-            var result = await Http.GetFromJsonAsync<BalanceResult>(path);
-            _availableQty = result?.Qty ?? 0;
+            var rows = await Http.GetFromJsonAsync<List<StockBalanceRow>>("api/stock/balance") ?? new();
+            if (!ReferenceEquals(item, _selectedItem)) return; // 읽는 사이 다른 품목을 골랐다
+            if (pickFrom) _fromWarehouse = StockTransferPick.BestFrom(rows, item.ItemId, _warehouses) ?? _fromWarehouse;
+            if (!string.IsNullOrWhiteSpace(_fromWarehouse))
+                _availableQty = StockTransferPick.AvailableQty(rows, item.ItemId, _fromWarehouse);
         }
-        catch (Exception _hp15Ex)
+        catch (Exception ex)
         {
-            Console.Error.WriteLine($"[HP15] " + _hp15Ex.GetType().Name + ": " + _hp15Ex.Message);
-            _availableQty = null;
+            LinkLog.LogWarning(ex, "이송 화면: 가용수량을 읽지 못했다");
+            _availableFailed = true;
         }
         StateHasChanged();
     }
 
+    private StockTransferApi? _transferApi; // 답이 끊긴 이송의 번호를 들고 있다
+
     /// <summary>재고 이송을 실행한다.</summary>
     private async Task TransferAsync()
     {
-        if (string.IsNullOrWhiteSpace(_selectedItem))
+        if (_selectedItem is null || string.IsNullOrEmpty(_selectedItem.ItemId))
         {
             Snackbar.Add("품목을 선택해주세요.", Severity.Warning);
             return;
@@ -250,46 +246,42 @@
             return;
         }
 
-        // 품목명 → ItemId 변환 (백엔드 DTO는 ItemId 기대).
-        // 사장님 헌법 §20 준수: 워크플로우 끊김 금지 — 콤보 회복 후 드러난 잠재 버그 정공 패치.
-        _itemCache ??= await ItemsApi.GetListAsync() ?? new();
-        var matchedItem = _itemCache.FirstOrDefault(i =>
-            string.Equals(i.ItemName, _selectedItem, StringComparison.OrdinalIgnoreCase));
-        if (matchedItem is null || string.IsNullOrEmpty(matchedItem.ItemId))
-        {
-            Snackbar.Add("품목을 다시 선택해주세요.", Severity.Warning);
-            return;
-        }
-
         _isProcessing = true;
         try
         {
             var payload = new
             {
-                ItemId = matchedItem.ItemId,
+                ItemId = _selectedItem.ItemId,
                 FromWarehouseId = _fromWarehouse,
                 ToWarehouseId = _toWarehouse,
                 Qty = _transferQty,
                 Memo = _memo
             };
-            var resp = await Http.PostAsJsonAsync("api/stock/transfer", payload);
-            if (resp.IsSuccessStatusCode)
+            var error = await (_transferApi ??= new StockTransferApi(Http, LinkLog)).SendAsync(payload);
+            if (error is null or ApiErrorText.AlreadyDoneText)
             {
-                Snackbar.Add("재고 이송이 완료되었습니다.", Severity.Success);
-                _selectedItem = "";
+                Snackbar.Add(error ?? "재고 이송이 완료되었습니다.", error is null ? Severity.Success : Severity.Warning);
+                _selectedItem = null;
                 _transferQty = 0;
                 _memo = "";
                 _availableQty = null;
+                _availableFailed = false;
+                // 결함 91 — 다 옮긴 삭제된 창고는 목록에서 빠진다
+                await LoadWarehousesAsync();
+                if (_warehouses.All(w => w.Code != _fromWarehouse)) _fromWarehouse = "";
                 await LoadRecentTransfersAsync();
             }
             else
             {
-                Snackbar.Add("이송 처리에 실패했습니다.", Severity.Error);
+                // 20261230 결함 60 — 마감된 달 · 수량 부족처럼 서버가 알려 준 까닭을 그대로 보인다.
+                Snackbar.Add(error, Severity.Error);
+                // 20261231 — 옮겨졌는지 모를 때는 바로 볼 수 있게 이력과 가용수량을 다시 읽는다.
+                if (error == ApiErrorText.TransferUnknownText)
+                {
+                    await LoadRecentTransfersAsync();
+                    await LoadAvailableQtyAsync();
+                }
             }
-        }
-        catch (Exception ex)
-        {
-            Snackbar.Add($"오류: {ex.Message}", Severity.Error);
         }
         finally
         {
@@ -300,48 +292,26 @@
     /// <summary>최근 이송 이력을 로드한다.</summary>
     private async Task LoadRecentTransfersAsync()
     {
+        if (!_stock.CanView) return; // 결함 97 — 등록만 켠 직원: 이력은 부르지 않는다
         _isLoading = true;
         StateHasChanged();
         try
         {
             var from = DateTime.Today.AddDays(-30).ToString("yyyy-MM-dd");
             var to = DateTime.Today.ToString("yyyy-MM-dd");
-            _recentTransfers = await Http.GetFromJsonAsync<List<TransferRow>>($"api/stock/transfer/history?from={from}&to={to}") ?? new();
+            _historyFailed = false;
+            _recentTransfers = await Http.GetFromJsonAsync<List<StockTransferRow>>($"api/stock/transfer/history?from={from}&to={to}") ?? new();
         }
         catch (Exception _hp15Ex)
         {
             Console.Error.WriteLine($"[HP15] " + _hp15Ex.GetType().Name + ": " + _hp15Ex.Message);
             _recentTransfers = new();
+            _historyFailed = true; // 「없습니다」로 보이면 옮긴 것을 또 옮긴다
         }
         finally
         {
             _isLoading = false;
             StateHasChanged();
         }
-    }
-
-    // --- 내부 모델 ---
-    private class WarehouseOption
-    {
-        [System.Text.Json.Serialization.JsonPropertyName("warehouseId")]
-        public string Code { get; set; } = "";
-
-        [System.Text.Json.Serialization.JsonPropertyName("whName")]
-        public string Name { get; set; } = "";
-    }
-
-    private class BalanceResult
-    {
-        public decimal Qty { get; set; }
-    }
-
-    private class TransferRow
-    {
-        public string TransferDate { get; set; } = "";
-        public string ItemName { get; set; } = "";
-        public string FromWarehouse { get; set; } = "";
-        public string ToWarehouse { get; set; } = "";
-        public decimal Qty { get; set; }
-        public string Memo { get; set; } = "";
     }
 }

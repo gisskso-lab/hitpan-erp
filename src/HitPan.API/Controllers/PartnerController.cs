@@ -82,8 +82,9 @@ public class PartnerController : ControllerBase
         return Ok(result);
     }
 
+    // 20261230 결함 97 — 권한 확인(찾기 값만 준다 · 업체 목록과 같은 문)
     [HttpGet("search")]
-    [Authorize(Policy = "SalesOnly")]
+    [Authorize(Policy = "TenantOnly")]
     public async Task<IActionResult> SearchPartners([FromQuery] string q, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -174,6 +175,7 @@ public class PartnerController : ControllerBase
 
     [HttpGet("{id}/master-special-prices")]
     [Authorize(Policy = "TenantOnly")]
+    [RequireAnyPermission("QUOTATION:view", "SALES_ORDER:view", "DELIVERY:view", "PURCHASE_ORDER:view", "PURCHASE:view", "PARTNER:update", "PARTNER:delete")] // 20261230 결함 97
     public async Task<IActionResult> GetMasterSpecialPrices(string id, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -231,6 +233,7 @@ public class PartnerController : ControllerBase
         //   이월잔액 행이 없는 회사는 종전 뷰와 결과가 같다(뷰 식: 확정 명세서 중 연결된 활성 수금이 하나도 없는 것).
         // 🔴 20260915작1 3판 R2 (설계 §20 #8) — 이월 부분 amt = R(P)>0 · 나이 = base_date. 종전 hc 서브쿼리(사람 수금 → 이관 명세서)는
         //   공용 파생표 LegacyBalanceMatching.ReceivableRemainingSql 의 M(갈래 E 호환분) 안에 있고, 이월 수금(legacy_balance)도 함께 빠진다.
+        // 20261230 결함 55 — 명세서 부분은 「수금이 하나도 없는 명세서의 전액」에서 수금 화면과 같은 전표 식(반품과 일부 수금을 뺀 남은 돈)으로 바꿨다.
         var sql = $$"""
             SELECT x.partner_id AS PartnerId, p.partner_name AS PartnerName,
                    SUM(x.cnt) AS OpenInvoices,
@@ -240,15 +243,10 @@ public class PartnerController : ControllerBase
                    SUM(CASE WHEN x.age > 90 THEN x.amt ELSE 0 END) AS Bucket90Plus,
                    SUM(x.amt) AS TotalUnpaid
             FROM (
-                SELECT sd.partner_id, 1 AS cnt, TO_DAYS(CURDATE()) - TO_DAYS(sd.delivery_date) AS age,
-                       sd.total_amount + sd.vat_amount AS amt
-                  FROM sales_deliveries sd
-                 WHERE sd.tenant_id = @TenantId AND sd.status = 'confirmed'
-                   AND NOT EXISTS (SELECT 1 FROM collections c
-                                    WHERE c.tenant_id = sd.tenant_id AND c.ref_doc_type = 'sales_delivery'
-                                      AND c.ref_doc_id = sd.delivery_id AND c.is_active = 1 LIMIT 1)
-                   AND NOT (COALESCE(sd.source_type, '') = 'migration'
-                            AND EXISTS (SELECT 1 FROM partner_legacy_balances plb_x WHERE plb_x.tenant_id = @TenantId))
+                SELECT d8.PartnerId AS partner_id, 1 AS cnt, TO_DAYS(CURDATE()) - TO_DAYS(d8.DeliveryDate) AS age,
+                       d8.Outstanding AS amt
+                  FROM ({{HitPan.Application.Services.PartnerMoneyFormula.ReceivableDocBaseSql}}) d8
+                 WHERE d8.Outstanding > 0
                 UNION ALL
                 SELECT r8.partner_id, 1 AS cnt, TO_DAYS(CURDATE()) - TO_DAYS(r8.base_date) AS age,
                        r8.remaining_amount AS amt
@@ -264,8 +262,11 @@ public class PartnerController : ControllerBase
         return Ok(rows);
     }
 
+    // 20261229 DC-773 결함 8 — 권한 확인
     [HttpGet("{id}/balance")]
-    [Authorize(Policy = "SalesOnly")]
+    [Authorize(Policy = "TenantOnly")]
+    [RequirePermission("COLLECTION", "view")]
+    [RequirePermission("PAYMENT", "view")]
     public async Task<IActionResult> GetBalance(string id, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -281,7 +282,8 @@ public class PartnerController : ControllerBase
     }
 
     [HttpGet("{id}/special-prices")]
-    [Authorize(Policy = "SalesOnly")]
+    [Authorize(Policy = "TenantOnly")]
+    [RequireAnyPermission("QUOTATION:view", "SALES_ORDER:view", "DELIVERY:view", "PURCHASE_ORDER:view", "PURCHASE:view", "PARTNER:update", "PARTNER:delete")] // 20261230 결함 97
     public async Task<IActionResult> GetSpecialPrices(string id, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -300,7 +302,8 @@ public class PartnerController : ControllerBase
     }
 
     [HttpPost("{id}/special-prices")]
-    [Authorize(Policy = "SalesManager")]
+    [Authorize(Policy = "TenantOnly")]
+    [RequirePermission("PARTNER", "update")] // 20261230 결함 97
     public async Task<IActionResult> UpsertSpecialPrice(string id, [FromBody] SpecialPriceUpsertDto dto, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
@@ -324,19 +327,25 @@ public class PartnerController : ControllerBase
     /// </para>
     ///
     /// <para>
-    /// 🔴 권한은 <b>조회 계열</b>(<c>SalesOnly</c>)로 둔다. 단가 <b>등록</b>은
-    /// <c>SalesManager</c> 지만, 이 값은 명세서를 쓰는 실무자가 <b>보기만</b> 하는 것이라
+    /// 🔴 권한은 <b>그 단가를 쓰는 전표의 조회</b>로 둔다(20261230 결함 97) — 판 값은 견적 · 수주 · 명세서 가운데 하나,
+    /// 산 값은 발주 · 매입 가운데 하나. 이 값은 전표를 쓰는 실무자가 <b>보기만</b> 하는 것이라
     /// 등록 권한을 요구하면 <b>정작 쓸 사람이 못 본다.</b>
     /// ⚠️ 담당업체 제한(<c>sales_user</c>)은 위 조회 API 와 <b>똑같이</b> 건다 — 남의 업체 단가는 못 본다.
     /// </para>
     /// </remarks>
     [HttpGet("{id}/price-hint/{itemId}")]
-    [Authorize(Policy = "SalesOnly")]
+    [Authorize(Policy = "TenantOnly")]
+    [RequireAnyPermission("QUOTATION:view", "SALES_ORDER:view", "DELIVERY:view", "PURCHASE_ORDER:view", "PURCHASE:view")] // 20261230 결함 97
     public async Task<IActionResult> GetPriceHint(
         string id, string itemId, [FromQuery] bool purchase, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
         if (string.IsNullOrEmpty(tenantId)) return Forbid();
+
+        // 20261230 결함 97 — 위 표식은 「전표 하나라도」까지만 본다. 묻는 값의 쪽은 여기서 가른다.
+        var mine = purchase ? PurchasePriceViewers : SalesPriceViewers;
+        if (!await HasAnyViewAsync(tenantId, mine, ct).ConfigureAwait(false))
+            return PermissionDenied.Result(mine.Select(m => (m, "view")).ToArray());
 
         var role = User.FindFirst(ClaimTypes.Role)?.Value;
         var employeeId = User.FindFirst("employee_id")?.Value;
@@ -351,8 +360,23 @@ public class PartnerController : ControllerBase
         return Ok(hint);
     }
 
+    private static readonly string[] SalesPriceViewers = { "QUOTATION", "SALES_ORDER", "DELIVERY" };
+    private static readonly string[] PurchasePriceViewers = { "PURCHASE_ORDER", "PURCHASE" };
+
+    private async Task<bool> HasAnyViewAsync(string tenantId, string[] menus, CancellationToken ct)
+    {
+        var userId = HttpContext.Items["UserId"]?.ToString();
+        if (string.IsNullOrEmpty(userId)) return false;
+        foreach (var menu in menus)
+        {
+            if (await _permission.HasPermissionAsync(userId, tenantId, menu, "view", ct).ConfigureAwait(false)) return true;
+        }
+        return false;
+    }
+
     [HttpDelete("{id}/special-prices/{itemId}")]
-    [Authorize(Policy = "SalesManager")]
+    [Authorize(Policy = "TenantOnly")]
+    [RequirePermission("PARTNER", "delete")] // 20261230 결함 97
     public async Task<IActionResult> DeleteSpecialPrice(string id, string itemId, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();

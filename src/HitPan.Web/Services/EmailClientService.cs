@@ -22,10 +22,15 @@ public sealed class EmailClientService(HttpClient http)
         try
         {
             using var res = await http.PostAsync("api/email/settings/test", null, ct).ConfigureAwait(false);
-            if (!res.IsSuccessStatusCode) return new TestSmtpResultModel { Success = false, Error = $"HTTP {(int)res.StatusCode}" };
+            if (!res.IsSuccessStatusCode)
+                return new TestSmtpResultModel { Success = false, Error = ApiErrorText.Extract(await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false), (int)res.StatusCode) };
             return await res.Content.ReadFromJsonAsync<TestSmtpResultModel>(cancellationToken: ct).ConfigureAwait(false) ?? new();
         }
-        catch (Exception ex) { return new TestSmtpResultModel { Success = false, Error = ex.Message }; }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[Email.TestSmtp] {ex.Message}");
+            return new TestSmtpResultModel { Success = false, Error = ApiErrorText.ServerUnreachableText }; // 내려받기와 같은 글
+        }
     }
 
     public async Task<SendEmailResultModel> SendDocumentAsync(SendDocumentEmailModel req, CancellationToken ct = default)
@@ -33,10 +38,15 @@ public sealed class EmailClientService(HttpClient http)
         try
         {
             using var res = await http.PostAsJsonAsync("api/email/send", req, ct).ConfigureAwait(false);
-            if (!res.IsSuccessStatusCode) return new SendEmailResultModel { Success = false, Error = $"HTTP {(int)res.StatusCode}" };
+            if (!res.IsSuccessStatusCode) // 결함 98 — 서버가 준 까닭을 그대로
+                return new SendEmailResultModel { Success = false, Error = ApiErrorText.ExtractOr(ApiErrorText.SendUnknownText, await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false), (int)res.StatusCode) };
             return await res.Content.ReadFromJsonAsync<SendEmailResultModel>(cancellationToken: ct).ConfigureAwait(false) ?? new();
         }
-        catch (Exception ex) { return new SendEmailResultModel { Success = false, Error = ex.Message }; }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[Email.SendDocument] {ex.Message}");
+            return new SendEmailResultModel { Success = false, Error = ApiErrorText.SendUnknownText }; // 이미 갔을 수 있어 「다시 시도」라고 하지 않는다
+        }
     }
 
     public async Task<List<EmailHistoryRowModel>> GetHistoryAsync(string? documentType, int limit = 100, CancellationToken ct = default)

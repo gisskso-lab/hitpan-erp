@@ -49,13 +49,15 @@ public static class ApprovalTriggerHelper
 
         if (lineCount == 0)
         {
-            return "결재선이 없어 결재가 올라가지 않았습니다. 설정 → 결재선에서 결재자를 지정해주세요.";
+            return NoLineMessage;
         }
 
         return null;
     }
 
-    /// <summary>해당 날짜의 월이 마감되었으면 예외 발생</summary>
+    internal const string NoLineMessage = "결재선이 없어 결재가 올라가지 않았습니다. 설정 → 결재선에서 결재자를 지정해주세요.";
+
+    /// <summary>해당 날짜의 월이 마감되었으면 예외 발생. 거래를 열기 전에 미리 볼 때 쓴다.</summary>
     public static async Task EnsureNotClosedAsync(IDbConnection db, string tenantId, DateTime date, CancellationToken ct)
     {
         var ym = date.ToString("yyyyMM");
@@ -63,8 +65,31 @@ public static class ApprovalTriggerHelper
             new CommandDefinition(
                 "SELECT status FROM monthly_closing WHERE tenant_id = @TenantId AND `year_month` = @Ym",
                 new { TenantId = tenantId, Ym = ym }, cancellationToken: ct));
+        ThrowIfClosed(status, date);
+    }
+
+    /// <summary>
+    /// 해당 날짜의 월이 마감되었으면 예외 발생 — <b>쓰는 거래 안에서</b> 부른다(20261229 결함 60).
+    /// </summary>
+    /// <remarks>
+    /// 마감 줄을 나눠 잠금(<c>LOCK IN SHARE MODE</c>)으로 읽는다. 마감 처리와 겹치면 한쪽이 끝날 때까지 기다리므로
+    /// 「열려 있다」고 본 뒤 적는 사이에 마감이 끼지 않는다. 취소 · 수정은 옛 날짜와 새 날짜를 둘 다 본다.
+    /// </remarks>
+    public static async Task EnsureNotClosedAsync(IDbConnection db, IDbTransaction tx, string tenantId, DateTime date, CancellationToken ct)
+    {
+        var status = await db.QueryFirstOrDefaultAsync<string>(
+            new CommandDefinition(
+                "SELECT status FROM monthly_closing WHERE tenant_id = @TenantId AND `year_month` = @Ym LOCK IN SHARE MODE",
+                new { TenantId = tenantId, Ym = date.ToString("yyyyMM") }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+        ThrowIfClosed(status, date);
+    }
+
+    /// <summary>두 검사가 같은 글을 내게 한 곳에 둔다.</summary>
+    private static void ThrowIfClosed(string? status, DateTime date)
+    {
         if (status == "closed")
-            throw new InvalidOperationException($"{ym[..4]}년 {ym[4..]}월은 마감된 기간입니다. 전표를 수정할 수 없습니다.");
+            throw new InvalidOperationException(
+                $"{date.Year}년 {date.Month}월은 마감된 기간입니다. 월마감에서 그 달을 다시 연 뒤 고쳐 주세요.");
     }
 
     /// <summary>
@@ -87,6 +112,15 @@ public static class ApprovalTriggerHelper
             """,
             new { TenantId = tenantId, Ym = ym, Sales = salesAmount, Purchase = purchaseAmount },
             cancellationToken: ct));
+    }
+
+    /// <summary>결재를 올리는 사원의 이름. 결재 문서의 신청자 칸에 적는다(20261230 결함 23).</summary>
+    internal static async Task<string> RequesterNameAsync(IDbConnection db, string tenantId, string employeeId, CancellationToken ct)
+    {
+        var name = await db.QueryFirstOrDefaultAsync<string?>(new CommandDefinition(
+            "SELECT emp_name FROM employees WHERE tenant_id = @TenantId AND employee_id = @EmployeeId",
+            new { TenantId = tenantId, EmployeeId = employeeId }, cancellationToken: ct)).ConfigureAwait(false);
+        return string.IsNullOrWhiteSpace(name) ? "직원" : name;
     }
 
     /// <summary>결재 설정 ON이고 기준금액 이상이면 결재 문서 자동 생성</summary>
@@ -154,31 +188,48 @@ public static class ApprovalTriggerHelper
             new CommandDefinition(
                 "SELECT COUNT(*) FROM approval_doc_lines WHERE tenant_id = @TenantId AND doc_type = @DocType AND is_active = 1",
                 new { TenantId = tenantId, DocType = docType }, cancellationToken: ct));
-        if (lineCount == 0) return;
+        if (lineCount == 0) return;   // 단계 수로는 쓰지 않는다. 아래에서 결재 문서를 잠근 뒤 다시 센다.
 
-        // 중복 방지
-        var exists = await db.QueryFirstOrDefaultAsync<int>(
-            new CommandDefinition(
-                "SELECT COUNT(*) FROM approval_documents WHERE tenant_id = @TenantId AND doc_type = @DocType AND ref_id = @RefId",
-                new { TenantId = tenantId, DocType = docType, RefId = refId }, cancellationToken: ct));
-        if (exists > 0) return;
+        // 중복 방지. 20261229 결함 18 — 대기 · 승인이면 그대로 두고, 반려 · 취소된 것이면 같은 문서로 다시 연다.
+        //   업무 문서 하나에 결재 문서 하나뿐이라(uq_tenant_ref) 새로 만들 수 없다. 전에는 여기서 조용히 끝나
+        //   반려된 문서를 고쳐 다시 올려도 결재가 안 생겼다.
+        var state = await ApprovalLinkHelper.GetStateAsync(db, null, tenantId, docType, refId, ct).ConfigureAwait(false);
+        if (state is ApprovalLinkState.Pending or ApprovalLinkState.Approved) return;
+
+        // 결재 순서 — 신청을 「대기」로 적은 뒤 여기 오기까지 업무 화면이 먼저 처리했을 수 있다. 결재 문서를 먼저 적어 잠그고,
+        //   같은 거래에서 업무 문서를 다시 본다(잠그는 차례는 늘 결재 문서 → 업무 문서). 더는 대기가 아니면 결재를 만들지 않는다.
+        if (db.State != ConnectionState.Open) db.Open();   // 연결을 열어 두지 않고 부르는 곳이 있다
+        using var tx = db.BeginTransaction();
+        if (state is ApprovalLinkState.Rejected or ApprovalLinkState.Cancelled)
+        {
+            var reopened = await ApprovalLinkHelper.ReopenAsync(db, tx,
+                new ApprovalReopenValues(tenantId, docType, refId, refNo, title, amount, requesterId, requesterName), ct).ConfigureAwait(false);
+            if (!reopened) return;
+        }
 
         // 결재 문서 생성
-        await db.ExecuteAsync(new CommandDefinition(
+        else await db.ExecuteAsync(new CommandDefinition(
             """
             INSERT INTO approval_documents
               (approval_id, tenant_id, doc_type, ref_id, ref_no, title, amount,
-               status, current_seq, total_lines, requester_id, requester_name, memo, created_by)
+               status, current_seq, requester_id, requester_name, memo, created_by)
             VALUES
               (UUID(), @TenantId, @DocType, @RefId, @RefNo, @Title, @Amount,
-               'pending', 1, @TotalLines, @RequesterId, @RequesterName, '확정 시 자동 생성', @RequesterId)
+               'pending', 1, @RequesterId, @RequesterName, '확정 시 자동 생성', @RequesterId)
             """,
             new
             {
                 TenantId = tenantId, DocType = docType, RefId = refId, RefNo = refNo,
-                Title = title, Amount = amount, TotalLines = lineCount,
+                Title = title, Amount = amount,
                 RequesterId = requesterId, RequesterName = requesterName
-            }, cancellationToken: ct));
+            }, transaction: tx, cancellationToken: ct));
+
+        if (await ApprovalLinkHelper.CountStepsAsync(db, tx, tenantId, docType, refId, ct).ConfigureAwait(false) == 0) return;
+
+        if (ApprovalLinkHelper.WritesPendingFirst(docType)
+            && await ApprovalLinkHelper.GetSourceStateAsync(db, tx, tenantId, docType, refId, ct).ConfigureAwait(false) != ApprovalLinkState.Pending)
+            return;
+        tx.Commit();
 
         // 작(2026-08-13) 단계2: 첫 결재자에게 알린다.
         // 🔴 이 배선이 이 작업의 본체다. 허브·서비스만 만들고 여기서 부르지 않으면
@@ -295,6 +346,7 @@ public static class ApprovalTriggerHelper
         //   ApprovalService.DocTypeLabels 와 **두 곳을 함께** 고쳐야 한다.
         //   빠뜨리면 알림이 "결재 문서" 로 뭉개진다(고객 노출 — 헌법 #23).
         "payslip"         => "급여명세서",
+        "attendance_closing" => "근태 마감",   // 20261230 결함 69
         _                 => "결재 문서"
     };
 }

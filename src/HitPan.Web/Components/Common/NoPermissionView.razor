@@ -1,0 +1,40 @@
+@namespace HitPan.Web.Components.Common
+@inject ISnackbar Snackbar
+
+@* 결함 10 — 볼 권한이 없는 화면에 왔을 때의 안내 한 장. 왼쪽 메뉴는 그대로 두고 본문 자리에만 그린다.
+   실제로 막는 것은 늘 서버다. 이 안내는 까닭을 알리는 몫이다.
+   20261230 결함 97 — Text 에 켜야 할 줄 · 칸을 담아 보인다. 목록 창 안에서는 InDialog 로 화면 제목을 안 바꾼다. *@
+
+@if (!InDialog)
+{
+<PageTitle>권한 안내</PageTitle>
+}
+
+<div class="hp-no-permission" role="status"
+     style="display:flex;flex-direction:column;align-items:center;justify-content:center;padding:@(InDialog ? "32px" : "64px") 24px;text-align:center">
+    <MudIcon Icon="@Icons.Material.Outlined.Lock"
+             Style="font-size:56px;color:var(--mud-palette-text-secondary);margin-bottom:16px" />
+    @if (string.IsNullOrWhiteSpace(Text))
+    {
+    <MudText Typo="Typo.subtitle1" Style="font-weight:600;margin-bottom:4px">이 화면을 볼 권한이 없습니다.</MudText>
+    <MudText Typo="Typo.body2" Style="color:var(--mud-palette-text-secondary)">필요하면 대표님께 권한을 요청하세요.</MudText>
+    }
+    else
+    {
+    <MudText Typo="Typo.body1" Style="white-space:pre-line">@Text</MudText>
+    }
+</div>
+
+@code {
+    /// <summary>무엇을 못 보는지와 켜야 할 칸. 비우면 화면 전체의 안내 글.</summary>
+    [Parameter] public string? Text { get; set; }
+
+    /// <summary>창 · 표 안에 그린다.</summary>
+    [Parameter] public bool InDialog { get; set; }
+
+    protected override void OnInitialized()
+    {
+        // 같은 까닭을 공통 처리기가 이미 띄웠으면 거둔다(두 번 보이지 않게).
+        (Snackbar as HitPan.Web.Services.HitPanSnackbar)?.WithdrawForbidden();
+    }
+}

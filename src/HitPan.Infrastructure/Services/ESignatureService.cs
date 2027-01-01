@@ -52,15 +52,42 @@ public sealed class ESignatureService : IESignatureService
         _aes = aes;
     }
 
+    // 20261229 결함 1 — 권한 확인
+    private const string OwnRecordSql = """
+        (user_id = @ViewerUserId
+         OR (document_type = 'labor_contract'
+             AND document_id IN (SELECT lc.contract_id FROM labor_contracts lc
+                                 WHERE lc.tenant_id = @TenantId AND lc.employee_id = @ViewerEmployeeId)))
+        """;
+
+    public async Task<bool> IsOwnRecordAsync(
+        string esignId, string tenantId, string? viewerUserId, string? viewerEmployeeId, CancellationToken ct = default)
+    {
+        await EnsureOpenAsync(ct).ConfigureAwait(false);
+
+        const string sql = $"""
+            SELECT COUNT(*) FROM esign_records
+            WHERE esign_id = @EsignId AND tenant_id = @TenantId AND {OwnRecordSql}
+            """;
+
+        return await _db.ExecuteScalarAsync<int>(new CommandDefinition(
+            sql,
+            new { EsignId = esignId, TenantId = tenantId, ViewerUserId = viewerUserId, ViewerEmployeeId = viewerEmployeeId },
+            cancellationToken: ct)).ConfigureAwait(false) > 0;
+    }
+
     public async Task<List<ESignRecordDto>> GetListAsync(
         string tenantId,
-        string? documentType = null,
-        string? documentId = null,
+        string? documentType,
+        string? documentId,
+        bool seesAll,
+        string? viewerUserId,
+        string? viewerEmployeeId,
         CancellationToken ct = default)
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
 
-        const string sql = """
+        const string sql = $"""
             SELECT
               esign_id        AS EsignId,
               document_type   AS DocumentType,
@@ -74,12 +101,21 @@ public sealed class ESignatureService : IESignatureService
             WHERE tenant_id = @TenantId
               AND (@DocumentType IS NULL OR document_type = @DocumentType)
               AND (@DocumentId IS NULL OR document_id = @DocumentId)
+              AND (@SeesAll = 1 OR {OwnRecordSql})
             ORDER BY signed_at DESC
             """;
 
         var rows = (await _db.QueryAsync<ESignRecordDto>(new CommandDefinition(
             sql,
-            new { TenantId = tenantId, DocumentType = documentType, DocumentId = documentId },
+            new
+            {
+                TenantId = tenantId,
+                DocumentType = documentType,
+                DocumentId = documentId,
+                SeesAll = seesAll ? 1 : 0,
+                ViewerUserId = viewerUserId,
+                ViewerEmployeeId = viewerEmployeeId
+            },
             cancellationToken: ct)).ConfigureAwait(false)).ToList();
 
         foreach (var r in rows)
@@ -280,13 +316,32 @@ public sealed class ESignatureService : IESignatureService
               AND is_void = 0
             """;
 
-        var affected = await _db.ExecuteAsync(new CommandDefinition(
-            sql,
-            new { EsignId = esignId, TenantId = tenantId, UserId = userId, Reason = reason },
-            cancellationToken: ct)).ConfigureAwait(false);
+        // 20261230 결함 75 — 서명과 그 서명으로 맺은 근로계약서를 한 거래로 함께 무효로 한다.
+        const string contractSql = """
+            UPDATE labor_contracts lc
+              JOIN esign_records er ON er.esign_id = lc.esign_id AND er.tenant_id = lc.tenant_id
+            SET lc.status = 'voided'
+            WHERE er.esign_id = @EsignId
+              AND er.tenant_id = @TenantId
+              AND er.document_type = 'labor_contract'
+              AND lc.status = 'signed'
+            """;
 
-        if (affected == 0)
-            throw new InvalidOperationException("무효화할 서명 기록을 찾지 못했거나 이미 무효화된 상태입니다.");
+        using (var tx = _db.BeginTransaction())
+        {
+            var affected = await _db.ExecuteAsync(new CommandDefinition(
+                sql,
+                new { EsignId = esignId, TenantId = tenantId, UserId = userId, Reason = reason },
+                transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+
+            if (affected == 0)
+                throw new InvalidOperationException("무효화할 서명 기록을 찾지 못했거나 이미 무효화된 상태입니다.");
+
+            await _db.ExecuteAsync(new CommandDefinition(
+                contractSql, new { EsignId = esignId, TenantId = tenantId },
+                transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+            tx.Commit();
+        }
 
         await _audit.LogAsync(
             "void",

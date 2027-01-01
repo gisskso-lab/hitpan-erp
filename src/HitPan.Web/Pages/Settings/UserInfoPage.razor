@@ -329,6 +329,34 @@ else
                 }
             </MudPaper>
 
+            @* 부가세 끝전 설정 (20261230 D9 2번) — 고르면 바로 저장한다. 못 읽었으면 고를 수 없게 둔다. *@
+            <MudPaper Elevation="0" Class="pa-4 mb-3" Style="border:0.5px solid var(--mud-palette-lines-default);border-radius:12px"
+                      data-testid="company-vat-rounding">
+                <MudText Typo="Typo.subtitle2" Class="mb-1">부가세 1원 미만</MudText>
+                @if (_vatRound is null && !_loading)
+                {
+                    <MudText Style="font-size:12px;color:var(--mud-palette-text-secondary)">
+                        지금 설정을 불러오지 못했습니다. 화면을 새로 고친 뒤 다시 확인해 주세요.
+                    </MudText>
+                }
+                else
+                {
+                    <MudRadioGroup T="string" Value="VatRoundChoice" ValueChanged="OnVatRoundChangedAsync" Disabled="@(_loading || _vatRoundSaving)">
+                        <MudRadio T="string" Value="@("round")" Color="Color.Primary" Dense="true">반올림</MudRadio>
+                        <MudRadio T="string" Value="@("truncate")" Color="Color.Primary" Dense="true">버림</MudRadio>
+                    </MudRadioGroup>
+                    @if (_vatRound is not null && VatRoundChoice is null)
+                    {
+                        <MudText Style="font-size:12px" data-testid="company-vat-rounding-other">
+                            지금은 1원 미만을 올려서 셈합니다. 바꾸려면 위에서 하나를 골라 주세요.
+                        </MudText>
+                    }
+                    <MudText Style="font-size:12px;color:var(--mud-palette-text-secondary)">
+                        고르면 바로 저장됩니다. 앞으로 저장하는 전표부터 바뀝니다. 이미 확정한 전표는 그대로입니다.
+                    </MudText>
+                }
+            </MudPaper>
+
             <MudPaper Elevation="0" Class="pa-4" Style="border:0.5px solid var(--mud-palette-lines-default);border-radius:12px">
                 <MudText Typo="Typo.subtitle2" Class="mb-2">구독정보 (읽기 전용)</MudText>
                 @*

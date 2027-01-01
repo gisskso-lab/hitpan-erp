@@ -42,6 +42,13 @@ public abstract class HitPanControllerBase : ControllerBase
         return null;
     }
 
+    /// <summary>98-가 권한 확인. 해당하지 않으면 null.</summary>
+    protected IActionResult? RejectPayslip(string? documentType) =>
+        string.Equals(documentType?.Trim(), HitPan.Application.Services.PdfRenderService.PayslipDocType,
+            StringComparison.OrdinalIgnoreCase)
+            ? BadRequest(new { message = "급여명세서는 여기서 보낼 수 없습니다. 급여관리 화면의 [명세서 메일발송]을 이용해 주세요." })
+            : null;
+
     // IsPlatformAdmin 제거 (보안 격벽 2026-06-18): 본사 계층은 백오피스 전용 — ERP에 본사 관리자 개념 없음.
 
     /// <summary>부모계정 여부 (고객사 어드민 = 부모). 자식계정은 tenant_user.</summary>

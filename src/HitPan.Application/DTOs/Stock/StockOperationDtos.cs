@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 
 namespace HitPan.Application.DTOs.Stock;
 
@@ -7,6 +8,10 @@ namespace HitPan.Application.DTOs.Stock;
 /// <summary>재고 실사 조정 요청</summary>
 public class StockAdjustRequest
 {
+    /// <summary>원장에 적을 이 일의 번호(20270101). 본문으로는 받지 않고 문이 채운다. 비면 새로 짓는다.</summary>
+    [JsonIgnore]
+    public string? WorkId { get; set; }
+
     public string ItemId { get; set; } = string.Empty;
     public string WarehouseId { get; set; } = string.Empty;
 
@@ -22,11 +27,12 @@ public class StockAdjustResultDto
     public string ItemId { get; set; } = string.Empty;
     public string ItemName { get; set; } = string.Empty;
     public string WarehouseName { get; set; } = string.Empty;
-    public decimal BeforeQty { get; set; }       // 조정 전 수량
-    public decimal ActualQty { get; set; }       // 실사 수량
+    public decimal? BeforeQty { get; set; }      // 조정 전 수량 (옛 실사는 남아 있지 않아 빈 값 · 결함 51)
+    public decimal? ActualQty { get; set; }      // 실사 수량 (위와 같음)
     public decimal DiffQty { get; set; }         // 차이 (실사 - 장부)
     public string AdjustType { get; set; } = string.Empty; // increase/decrease/match
     public DateTime AdjustedAt { get; set; }
+    public string Reason { get; set; } = string.Empty;     // 조정 사유
 }
 
 // ── 재고 이송 ──
@@ -34,6 +40,10 @@ public class StockAdjustResultDto
 /// <summary>재고 이송 요청</summary>
 public class StockTransferRequest
 {
+    /// <summary>원장에 적을 이 일의 번호(20270101). 본문으로는 받지 않고 문이 채운다. 비면 새로 짓는다.</summary>
+    [JsonIgnore]
+    public string? WorkId { get; set; }
+
     public string ItemId { get; set; } = string.Empty;
     public string FromWarehouseId { get; set; } = string.Empty;
     public string ToWarehouseId { get; set; } = string.Empty;
@@ -70,5 +80,6 @@ public class WarehouseSplitDto
     public string Location { get; set; } = string.Empty;
     public int ItemCount { get; set; }       // 보관 품목 수
     public decimal TotalQty { get; set; }    // 총 재고 수량
-    public decimal TotalValue { get; set; }  // 총 재고 금액
+    public decimal TotalValue { get; set; }  // 총 재고 금액 (판매단가 기준 — 결함 90)
+    public bool IsDeleted { get; set; }      // 지웠지만 재고가 남은 창고
 }

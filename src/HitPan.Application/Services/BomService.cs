@@ -6,6 +6,9 @@ using HitPan.Application.DTOs.Bom;
 using HitPan.Application.DTOs.Purchase;
 using HitPan.Application.Events;
 using HitPan.Application.Interfaces;
+using HitPan.Contracts;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace HitPan.Application.Services;
 
@@ -27,14 +30,16 @@ public class BomService : IBomService
     /// </para>
     /// </summary>
     private readonly IServiceProvider? _services;
+    private readonly ILogger _logger;
 
     public BomService(IDbConnection db, IEventPublisher events, IAuditService audit,
-                      IServiceProvider? services = null)
+                      IServiceProvider? services = null, ILogger<BomService>? logger = null)
     {
         _db = db;
         _events = events;
         _audit = audit;
         _services = services;
+        _logger = logger ?? NullLogger<BomService>.Instance;
     }
 
     public async Task<List<BomListDto>> GetListAsync(string tenantId, CancellationToken ct = default)
@@ -65,9 +70,9 @@ public class BomService : IBomService
               )), 0) AS ProducibleQty,
               bh.created_at AS CreatedAt
             FROM bom_headers bh
-            LEFT JOIN items i ON i.item_id = bh.product_item_id
+            LEFT JOIN items i ON i.item_id = bh.product_item_id AND i.tenant_id = bh.tenant_id
             LEFT JOIN bom_items bi ON bi.bom_id = bh.bom_id
-            LEFT JOIN items i2 ON i2.item_id = bi.material_item_id
+            LEFT JOIN items i2 ON i2.item_id = bi.material_item_id AND i2.tenant_id = bi.tenant_id
             -- 🔴 창고합산 서브쿼리 — item_stock 은 (item_id, warehouse_id) 단위라
             --    단순 JOIN 하면 창고가 여럿일 때 같은 자재가 여러 줄로 붙어 원가·개수가 부풀려진다.
             --    GetAssembleAutoOrderCandidatesAsync(:1163-1166) 가 쓰는 방식을 그대로 따른다.
@@ -182,7 +187,7 @@ public class BomService : IBomService
               bh.is_active AS IsActive,
               bh.memo AS Memo
             FROM bom_headers bh
-            LEFT JOIN items i ON i.item_id = bh.product_item_id
+            LEFT JOIN items i ON i.item_id = bh.product_item_id AND i.tenant_id = bh.tenant_id
             WHERE bh.bom_id = @BomId
               AND bh.tenant_id = @TenantId
             """,
@@ -218,7 +223,7 @@ public class BomService : IBomService
                   AND x.is_active = 1
               ) THEN 1 ELSE 0 END AS HasChildBom
             FROM bom_items bi
-            LEFT JOIN items i ON i.item_id = bi.material_item_id
+            LEFT JOIN items i ON i.item_id = bi.material_item_id AND i.tenant_id = bi.tenant_id
             -- 🔴 창고합산 서브쿼리 (20260904작20 G-B4) — item_stock 은 (item_id, warehouse_id) 단위라
             --    단순 JOIN 하면 창고가 여럿일 때 같은 자재가 여러 줄로 붙는다.
             --    AssembleAsync 가 이 목록을 그대로 돌며 차감하므로(:565) 자재가 창고 수만큼
@@ -243,48 +248,23 @@ public class BomService : IBomService
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
 
+        // 20270101 — 새 완제품을 만들기 앞에서 완제품과 자재를 본다. 거절되면 새 상품도 생기지 않는다. 지운 상품은 된다(옛 BOM을 계속 쓴다).
+        await ItemTenantGuard.EnsureItemsBelongToTenantAsync(
+            _db, tenantId, dto.Items.Select(x => (string?)x.MaterialItemId).Append(dto.ProductItemId), null, ct).ConfigureAwait(false);
+
         // 사장님 지시 흐름: 완제품은 "새 이름"으로 입력 → 서비스가 items INSERT → 그 ID를 FK로 사용.
         // 기존 상품에 BOM을 덧붙이려면 dto.ProductItemId 를 세팅해 호출한다(레거시/수정 호환).
         var productItemId = dto.ProductItemId;
+        string? newName = null, itemCode = null;
         if (string.IsNullOrWhiteSpace(productItemId))
         {
-            var newName = (dto.ProductItemName ?? dto.BomName)?.Trim();
+            newName = (dto.ProductItemName ?? dto.BomName)?.Trim();
             if (string.IsNullOrWhiteSpace(newName))
                 throw new InvalidOperationException("완제품명을 입력하거나 기존 상품을 지정해주세요.");
 
             // 자동 상품코드: PROD-yyyyMMdd-HHmmss-<6자리>
-            var itemCode = $"PROD-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString()[..6].ToUpperInvariant()}";
-            productItemId = Guid.NewGuid().ToString();
-
-            await _db.ExecuteAsync(new CommandDefinition(
-                """
-                INSERT INTO items (
-                  item_id, tenant_id, item_code, item_name,
-                  item_group, item_type, category_id, unit, spec,
-                  purchase_price, sale_price, standard_price,
-                  tax_type, safety_stock, barcode, memo,
-                  auto_order_enabled, auto_order_partner_id, auto_order_qty,
-                  std_price, cost_price, safe_stock,
-                  is_active, is_deleted, row_version,
-                  created_at, updated_at)
-                VALUES (
-                  @ItemId, @TenantId, @ItemCode, @ItemName,
-                  NULL, 'product', NULL, 'EA', NULL,
-                  0, 0, 0,
-                  'taxable', 0, NULL, @Memo,
-                  0, NULL, 0,
-                  0, 0, 0,
-                  1, 0, 0,
-                  NOW(6), NOW(6))
-                """,
-                new
-                {
-                    ItemId = productItemId,
-                    TenantId = tenantId,
-                    ItemCode = itemCode,
-                    ItemName = newName,
-                    Memo = $"BOM 완제품 자동등록: {dto.BomName}"
-                }, cancellationToken: ct)).ConfigureAwait(false);
+            itemCode = $"PROD-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString()[..6].ToUpperInvariant()}";
+            productItemId = Guid.NewGuid().ToString();   // 상품 줄은 아래 거래 안에서 넣는다
         }
 
         // 순환 참조 체크 — 완제품과 자재 목록 간 루프 탐지.
@@ -292,57 +272,102 @@ public class BomService : IBomService
             throw new InvalidOperationException("순환 참조가 감지됐습니다. 자재 구성을 확인해주세요.");
 
         var bomId = Guid.NewGuid().ToString();
-        if (dto.IsDefault)
+        // 20270101 — 새 상품 · 다른 기본 끄기 · 머리 · 줄 · 원가를 한 거래로 적는다. 도중에 끊겨도 자재가 빠진 BOM이나 새 상품만 남지 않는다.
+        using var tx = _db.BeginTransaction();
+        try
         {
-            await _db.ExecuteAsync(new CommandDefinition(
-                "UPDATE bom_headers SET is_default = 0 WHERE tenant_id=@TenantId AND product_item_id=@ItemId",
-                new { TenantId = tenantId, ItemId = productItemId }, cancellationToken: ct)).ConfigureAwait(false);
-        }
-        var maxVer = await _db.QueryFirstOrDefaultAsync<int>(new CommandDefinition(
-            "SELECT COALESCE(MAX(bom_version),0) FROM bom_headers WHERE tenant_id=@TenantId AND product_item_id=@ItemId",
-            new { TenantId = tenantId, ItemId = productItemId }, cancellationToken: ct)).ConfigureAwait(false);
-
-        await _db.ExecuteAsync(new CommandDefinition(
-            """
-            INSERT INTO bom_headers
-              (bom_id, tenant_id, product_item_id, bom_name, bom_version, is_default, is_active, memo, created_at, updated_at)
-            VALUES
-              (@BomId, @TenantId, @ProductItemId, @BomName, @Version, @IsDefault, 1, @Memo, NOW(6), NOW(6))
-            """,
-            new
+            if (newName is not null)
             {
-                BomId = bomId,
-                TenantId = tenantId,
-                ProductItemId = productItemId,
-                BomName = dto.BomName,
-                Version = maxVer + 1,
-                IsDefault = dto.IsDefault ? 1 : 0,
-                Memo = dto.Memo
-            }, cancellationToken: ct)).ConfigureAwait(false);
+                await _db.ExecuteAsync(new CommandDefinition(
+                    """
+                    INSERT INTO items (
+                      item_id, tenant_id, item_code, item_name,
+                      item_group, item_type, category_id, unit, spec,
+                      purchase_price, sale_price, standard_price,
+                      tax_type, safety_stock, barcode, memo,
+                      auto_order_enabled, auto_order_partner_id, auto_order_qty,
+                      std_price, cost_price, safe_stock,
+                      is_active, is_deleted, row_version,
+                      created_at, updated_at)
+                    VALUES (
+                      @ItemId, @TenantId, @ItemCode, @ItemName,
+                      NULL, 'product', NULL, 'EA', NULL,
+                      0, 0, 0,
+                      'taxable', 0, NULL, @Memo,
+                      0, NULL, 0,
+                      0, 0, 0,
+                      1, 0, 0,
+                      NOW(6), NOW(6))
+                    """,
+                    new
+                    {
+                        ItemId = productItemId,
+                        TenantId = tenantId,
+                        ItemCode = itemCode,
+                        ItemName = newName,
+                        Memo = $"BOM 완제품 자동등록: {dto.BomName}"
+                    }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+            }
 
-        foreach (var item in dto.Items)
-        {
+            if (dto.IsDefault)
+            {
+                await _db.ExecuteAsync(new CommandDefinition(
+                    "UPDATE bom_headers SET is_default = 0 WHERE tenant_id=@TenantId AND product_item_id=@ItemId",
+                    new { TenantId = tenantId, ItemId = productItemId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+            }
+            var maxVer = await _db.QueryFirstOrDefaultAsync<int>(new CommandDefinition(
+                "SELECT COALESCE(MAX(bom_version),0) FROM bom_headers WHERE tenant_id=@TenantId AND product_item_id=@ItemId",
+                new { TenantId = tenantId, ItemId = productItemId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+
             await _db.ExecuteAsync(new CommandDefinition(
                 """
-                INSERT INTO bom_items
-                  (bom_item_id, bom_id, tenant_id, seq_no, material_item_id, qty, unit, loss_rate, memo)
+                INSERT INTO bom_headers
+                  (bom_id, tenant_id, product_item_id, bom_name, bom_version, is_default, is_active, memo, created_at, updated_at)
                 VALUES
-                  (UUID(), @BomId, @TenantId, @SeqNo, @MaterialItemId, @Qty, @Unit, @LossRate, @Memo)
+                  (@BomId, @TenantId, @ProductItemId, @BomName, @Version, @IsDefault, 1, @Memo, NOW(6), NOW(6))
                 """,
                 new
                 {
                     BomId = bomId,
                     TenantId = tenantId,
-                    SeqNo = item.SeqNo,
-                    MaterialItemId = item.MaterialItemId,
-                    Qty = item.Qty,
-                    Unit = item.Unit,
-                    LossRate = item.LossRate,
-                    Memo = item.Memo
-                }, cancellationToken: ct)).ConfigureAwait(false);
-        }
+                    ProductItemId = productItemId,
+                    BomName = dto.BomName,
+                    Version = maxVer + 1,
+                    IsDefault = dto.IsDefault ? 1 : 0,
+                    Memo = dto.Memo
+                }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
 
-        await UpdateCostCacheAsync(bomId, tenantId, ct).ConfigureAwait(false);
+            foreach (var item in dto.Items)
+            {
+                await _db.ExecuteAsync(new CommandDefinition(
+                    """
+                    INSERT INTO bom_items
+                      (bom_item_id, bom_id, tenant_id, seq_no, material_item_id, qty, unit, loss_rate, memo)
+                    VALUES
+                      (UUID(), @BomId, @TenantId, @SeqNo, @MaterialItemId, @Qty, @Unit, @LossRate, @Memo)
+                    """,
+                    new
+                    {
+                        BomId = bomId,
+                        TenantId = tenantId,
+                        SeqNo = item.SeqNo,
+                        MaterialItemId = item.MaterialItemId,
+                        Qty = item.Qty,
+                        Unit = item.Unit,
+                        LossRate = item.LossRate,
+                        Memo = item.Memo
+                    }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+            }
+
+            await UpdateCostCacheAsync(bomId, tenantId, ct, tx).ConfigureAwait(false);
+            tx.Commit();
+        }
+        catch (Exception)
+        {
+            try { tx.Rollback(); }
+            catch (Exception rbex) { _logger.LogWarning(rbex, "BOM 저장 되돌리기 실패"); }
+            throw;
+        }
 
         // 감사로그 — BOM 신규 생성 (완제품 자동등록 여부 포함)
         var autoCreated = string.IsNullOrWhiteSpace(dto.ProductItemId);
@@ -355,35 +380,64 @@ public class BomService : IBomService
     public async Task UpdateAsync(string bomId, CreateBomDto dto, string tenantId, CancellationToken ct = default)
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
+        // 20270101 — 머리와 줄을 고치기 앞에서 본다. 지운 상품은 된다.
+        await ItemTenantGuard.EnsureItemsBelongToTenantAsync(
+            _db, tenantId, dto.Items.Select(x => (string?)x.MaterialItemId).Append(dto.ProductItemId), null, ct).ConfigureAwait(false);
         if (await HasCircularRefAsync(dto.ProductItemId, dto.Items.Select(x => x.MaterialItemId).ToList(), tenantId, ct).ConfigureAwait(false))
             throw new InvalidOperationException("순환 참조가 감지됐습니다.");
 
-        await _db.ExecuteAsync(new CommandDefinition(
-            """
-            UPDATE bom_headers SET
-              bom_name=@BomName, is_default=@IsDefault, memo=@Memo, updated_at=NOW(6)
-            WHERE bom_id=@BomId AND tenant_id=@TenantId
-            """,
-            new { BomId = bomId, TenantId = tenantId, BomName = dto.BomName, IsDefault = dto.IsDefault ? 1 : 0, Memo = dto.Memo },
-            cancellationToken: ct)).ConfigureAwait(false);
-
-        await _db.ExecuteAsync(new CommandDefinition(
-            "DELETE FROM bom_items WHERE bom_id=@BomId AND tenant_id=@TenantId",
-            new { BomId = bomId, TenantId = tenantId }, cancellationToken: ct)).ConfigureAwait(false);
-
-        foreach (var item in dto.Items)
+        // 20270101 — 머리 · 줄 · 원가를 한 거래로 적는다. 도중에 끊기거나 그 사이에 조립이 읽어도 자재가 빠진 BOM이 보이지 않는다.
+        using var tx = _db.BeginTransaction();
+        try
         {
-            await _db.ExecuteAsync(new CommandDefinition(
+            var saved = await _db.ExecuteAsync(new CommandDefinition(
                 """
-                INSERT INTO bom_items
-                  (bom_item_id, bom_id, tenant_id, seq_no, material_item_id, qty, unit, loss_rate, memo)
-                VALUES
-                  (UUID(), @BomId, @TenantId, @SeqNo, @MaterialItemId, @Qty, @Unit, @LossRate, @Memo)
+                UPDATE bom_headers SET
+                  bom_name=@BomName, is_default=@IsDefault, memo=@Memo, updated_at=NOW(6)
+                WHERE bom_id=@BomId AND tenant_id=@TenantId AND is_active=1
                 """,
-                new { BomId = bomId, TenantId = tenantId, SeqNo = item.SeqNo, MaterialItemId = item.MaterialItemId, Qty = item.Qty, Unit = item.Unit, LossRate = item.LossRate, Memo = item.Memo },
-                cancellationToken: ct)).ConfigureAwait(false);
+                new { BomId = bomId, TenantId = tenantId, BomName = dto.BomName, IsDefault = dto.IsDefault ? 1 : 0, Memo = dto.Memo },
+                transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+
+            // 지운 BOM을 열어 둔 창에서 기본으로 저장하면 살아 있는 BOM의 기본이 꺼지므로, 지운 것도 없는 것으로 본다.
+            if (saved == 0) throw new InvalidOperationException("BOM을 찾을 수 없습니다.");
+
+            // 기본은 완제품마다 하나다. 둘이면 조립상품을 팔 때 자재가 두 배로 나간다. 완제품은 요청이 아니라 저장된 머리의 것으로 본다.
+            if (dto.IsDefault)
+            {
+                var productItemId = await _db.ExecuteScalarAsync<string>(new CommandDefinition(
+                    "SELECT product_item_id FROM bom_headers WHERE bom_id=@BomId AND tenant_id=@TenantId",
+                    new { BomId = bomId, TenantId = tenantId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+                await _db.ExecuteAsync(new CommandDefinition(
+                    "UPDATE bom_headers SET is_default = 0 WHERE tenant_id=@TenantId AND product_item_id=@ItemId AND bom_id<>@BomId AND is_default = 1",
+                    new { TenantId = tenantId, ItemId = productItemId, BomId = bomId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+            }
+
+            await _db.ExecuteAsync(new CommandDefinition(
+                "DELETE FROM bom_items WHERE bom_id=@BomId AND tenant_id=@TenantId",
+                new { BomId = bomId, TenantId = tenantId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+
+            foreach (var item in dto.Items)
+            {
+                await _db.ExecuteAsync(new CommandDefinition(
+                    """
+                    INSERT INTO bom_items
+                      (bom_item_id, bom_id, tenant_id, seq_no, material_item_id, qty, unit, loss_rate, memo)
+                    VALUES
+                      (UUID(), @BomId, @TenantId, @SeqNo, @MaterialItemId, @Qty, @Unit, @LossRate, @Memo)
+                    """,
+                    new { BomId = bomId, TenantId = tenantId, SeqNo = item.SeqNo, MaterialItemId = item.MaterialItemId, Qty = item.Qty, Unit = item.Unit, LossRate = item.LossRate, Memo = item.Memo },
+                    transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+            }
+            await UpdateCostCacheAsync(bomId, tenantId, ct, tx).ConfigureAwait(false);
+            tx.Commit();
         }
-        await UpdateCostCacheAsync(bomId, tenantId, ct).ConfigureAwait(false);
+        catch (Exception)
+        {
+            try { tx.Rollback(); }
+            catch (Exception rbex) { _logger.LogWarning(rbex, "BOM 저장 되돌리기 실패"); }
+            throw;
+        }
 
         // 감사로그 — BOM 수정 (구성 자재 변경 포함)
         var afterJson = $"{{\"bom_name\":\"{dto.BomName}\",\"material_count\":{dto.Items?.Count ?? 0}}}";
@@ -410,6 +464,10 @@ public class BomService : IBomService
     /// </summary>
     public async Task<string> RegisterBomAsItemAsync(string bomId, string itemType, string tenantId, CancellationToken ct = default)
     {
+        // 20270101 — 받은 유형을 그대로 적으므로, 화면이 고르게 하는 두 유형만 받는다.
+        if (itemType is not ("semi_finished" or "finished"))
+            throw new InvalidOperationException("반제품이나 완제품 가운데 하나를 골라 주세요.");
+
         await EnsureOpenAsync(ct).ConfigureAwait(false);
         var bom = await GetAsync(bomId, tenantId, ct).ConfigureAwait(false)
                   ?? throw new InvalidOperationException("BOM을 찾을 수 없습니다.");
@@ -471,15 +529,17 @@ public class BomService : IBomService
         var bom = await GetAsync(bomId, tenantId, ct).ConfigureAwait(false) ?? throw new InvalidOperationException("BOM을 찾을 수 없습니다.");
         var materials = new List<BomMaterialCheckDto>();
         decimal totalCost = 0;
-        foreach (var item in bom.Items)
+        // 20270101 — 같은 자재가 두 줄이면 합쳐 견준다. 줄마다 따로 견주면 넉넉해 보이고 생산만 거절된다. 올림은 앞과 같이 줄마다 한다.
+        foreach (var same in bom.Items.GroupBy(x => x.MaterialItemId, StringComparer.OrdinalIgnoreCase))
         {
-            var required = Math.Ceiling(item.Qty * (1 + item.LossRate / 100m) * produceQty);
+            var item = same.First();
+            var required = same.Sum(x => Math.Ceiling(x.Qty * (1 + x.LossRate / 100m) * produceQty));
             string? partnerName = null;
             if (!string.IsNullOrWhiteSpace(item.AutoOrderPartnerId))
             {
                 partnerName = await _db.QueryFirstOrDefaultAsync<string>(new CommandDefinition(
-                    "SELECT partner_name FROM partners WHERE partner_id=@Id",
-                    new { Id = item.AutoOrderPartnerId }, cancellationToken: ct)).ConfigureAwait(false);
+                    "SELECT partner_name FROM partners WHERE partner_id=@Id AND tenant_id=@TenantId",
+                    new { Id = item.AutoOrderPartnerId, TenantId = tenantId }, cancellationToken: ct)).ConfigureAwait(false);
             }
 
             materials.Add(new BomMaterialCheckDto
@@ -513,6 +573,7 @@ public class BomService : IBomService
 
     public async Task AssembleAsync(BomAssembleDto dto, string tenantId, string userId, CancellationToken ct = default)
     {
+        EnsureRunQty(dto.ProduceQty);
         await EnsureOpenAsync(ct).ConfigureAwait(false);
 
         // 🔴 20261227 A-2 묶음 1 (DF-E-050-④ · DF-E-051-⑵) — 이 회차의 업무 날짜를 **한 번만** 정한다.
@@ -522,6 +583,9 @@ public class BomService : IBomService
 
         var check = await CheckAssembleAsync(dto.BomId, dto.ProduceQty, tenantId, ct).ConfigureAwait(false);
         var bom = await GetAsync(dto.BomId, tenantId, ct).ConfigureAwait(false) ?? throw new InvalidOperationException("BOM을 찾을 수 없습니다.");
+        // 20270101 — 자재가 0줄이면 「모두 넉넉함」으로 보여 완제품만 는다.
+        if (check.Materials.Count == 0)
+            throw new InvalidOperationException("자재가 없는 BOM은 생산할 수 없습니다. BOM에 자재를 넣어 주세요.");
 
         // §절대원칙 #20 (워크플로우 무결성) — 자재/반제품 재고가 부족하면 완제품 +반영 절대 금지.
         // 사장님 헌법 (2026-04-26): "자재가 들어오기 전에 완제품이 +되는 일은 절대 없어야 함."
@@ -564,11 +628,33 @@ public class BomService : IBomService
             itemDefaultWarehouses: itemDefaultWarehouses,
             tenantDefaultWarehouseId: defaultWarehouseId);
 
+        // 20261231 DF-E-051-⑷ — 잠글 창고와 재고 줄 목록은 거래 앞에서 정한다. 잠그는 차례는 해체 · 판매 확정 · 이송과 같다(월마감 → 창고 → 재고).
+        var usedWarehouses = check.Materials.Select(m => WarehouseResolver.Resolve(null, m.ItemId, itemDefaultWarehouses, defaultWarehouseId))
+            .Append(productWarehouseId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var stockRows = await StockRowLock.ReadRowsAsync(_db, null, tenantId, warehouseItemIds, ct).ConfigureAwait(false);
+
         // ── 트랜잭션 감싸기 (자재차감 + 완성품증가 + stock_ledger 일괄 atomicity 보장) ──
         // 이전 버그: 중간 실패 시 자재는 차감됐는데 완성품 안 올라가거나, 이중 처리되는 현상
         using var tx = _db.BeginTransaction();
         try
         {
+            // 20261230 결함 60 — 자재 단가가 모두 0이면 분개가 없어 분개 쪽 검사에 안 걸린다. 재고를 적기 전에 막는다.
+            await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tx, tenantId, workDate, ct).ConfigureAwait(false);
+            // 조립은 다시 셈하지 않으므로 창고가 그사이 지워졌는지 여기서 본다. 안 보면 완제품이 지운 창고에 들어간다.
+            var openWarehouses = await LockOpenWarehousesAsync(tx, tenantId, usedWarehouses, ct).ConfigureAwait(false);
+            if (!usedWarehouses.All(openWarehouses.Contains))
+                throw new InvalidOperationException("조금 전에 지운 창고가 있습니다. 다시 해 주세요.");
+            await EnsureNotDeletedForAssembleAsync(tx, tenantId, bom.BomId, ct).ConfigureAwait(false);
+            // 20270101 — 회사 합산은 거래 앞에서만 봤다. 그 사이 다른 창고에서 팔렸으면 자재가 회사 전체로 0 아래가 되므로, 잠근 뒤의 수량으로 한 번 더 본다.
+            var companyStock = await StockRowLock.LockAndSumAsync(stockRows, _db, tx, _db, tx, tenantId, warehouseItemIds, ct).ConfigureAwait(false);
+            foreach (var need in check.Materials.GroupBy(m => m.ItemId, StringComparer.OrdinalIgnoreCase))
+            {
+                var (have, want) = (companyStock.GetValueOrDefault(need.Key), need.Sum(m => m.RequiredQty));
+                if (have < want)
+                    throw new InvalidOperationException(
+                        $"자재 재고 부족: 「{need.First().ItemName}」 있는 수량 {have:#,0.###}, 필요한 수량 {want:#,0.###}. BOM 생산을 중단합니다.");
+            }
+
             // 봉합 (2026-06-22, 11차 전수조사 BOM-RUN P0): stock_ledger UNIQUE 키
             //   (tenant, source_type='bom_production', source_id, item_id, move_type) 에서 종전엔 source_id 로
             //   dto.BomId(BOM 정의 ID, 생산 회차 불변)를 써, 같은 BOM 을 두 번째 생산하면 1차와 동일 키로
@@ -583,7 +669,7 @@ public class BomService : IBomService
             //   단독(36자)으로도 충분히 달성(UNIQUE 키 회피 목적 동일). BomId 역추적은 doc_no(=bom.BomName)
             //   원장 기록 + 회계 기표·감사로그의 dto.BomId 직접 참조로 보존되므로 source_id 에 BomId 불필요.
             //   DDL 무변경(헌법 #36 단일진실원 동기화 불필요), strict 안전.
-            var productionRunId = Guid.NewGuid().ToString();
+            var productionRunId = dto.WorkId ?? Guid.NewGuid().ToString();
 
             // 봉합 (2026-06-22, 12차 1단 교차검증 BOM-DOCNO P1, 선재결함): stock_ledger.doc_no 는 varchar(20)
             //   인데 bom_name 은 varchar(100) → 한글 21자+ BOM명이면 strict ERROR 1406 으로 생산 롤백.
@@ -597,8 +683,8 @@ public class BomService : IBomService
             foreach (var mat in check.Materials)
             {
                 var unitCost = await _db.QueryFirstOrDefaultAsync<decimal>(new CommandDefinition(
-                    "SELECT COALESCE(purchase_price, cost_price, 0) FROM items WHERE item_id=@ItemId",
-                    new { ItemId = mat.ItemId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+                    "SELECT COALESCE(purchase_price, cost_price, 0) FROM items WHERE item_id=@ItemId AND tenant_id=@TenantId",
+                    new { ItemId = mat.ItemId, TenantId = tenantId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
                 productionCost += unitCost * mat.RequiredQty;
                 materials.Add(new BomMaterialUsedEvent(mat.ItemId, mat.RequiredQty, unitCost));
 
@@ -660,7 +746,8 @@ public class BomService : IBomService
             }
 
             // 완성품 재고 증가 로그
-            var unitProductionCost = productionCost / Math.Max(dto.ProduceQty, 1);
+            // 20261231 — 옛 글은 1보다 작은 수량을 1로 바꿔 나눠, 0.5개에 1,000원이면 500원으로 적혔다. 0 이하는 맨 앞에서 거절한다.
+            var unitProductionCost = productionCost / dto.ProduceQty;
             await _db.ExecuteAsync(new CommandDefinition(
                 """
                 INSERT INTO stock_adjust_logs (
@@ -726,21 +813,21 @@ public class BomService : IBomService
             }
             // 완성품 입고
             // 옛 값: ledger_date = CURDATE() → workDate (자재 출고 줄 · 분개와 같은 값)
+            // 20261231 DF-E-051-⑶ — memo 에 BOM 번호를 남긴다. 해체가 이 표시로 어느 조립을 푸는지 찾는다. 금액은 자재 금액의 합 그대로다.
             await _db.ExecuteAsync(new CommandDefinition(
                 """
                 INSERT INTO stock_ledger (tenant_id, item_id, warehouse_id, ledger_date, ym,
-                  move_type, source_type, source_id, doc_no, qty_in, qty_out, unit_cost, supply_amount)
+                  move_type, source_type, source_id, doc_no, qty_in, qty_out, unit_cost, supply_amount, memo)
                 VALUES (@TenantId, @ItemId, @WarehouseId, @LedgerDate, DATE_FORMAT(@LedgerDate,'%Y-%m'),
-                  'in', 'bom_production', @BomId, @DocNo, @Qty, 0, @Cost, @Qty * @Cost)
+                  'in', 'bom_production', @BomId, @DocNo, @Qty, 0, @Cost, @Supply, @Memo)
                 """,
                 new { TenantId = tenantId, ItemId = bom.ProductItemId, WarehouseId = productWarehouseId,
                       BomId = productionRunId, DocNo = ledgerDocNo, Qty = dto.ProduceQty, Cost = unitProductionCost,
-                      LedgerDate = workDate },
+                      Supply = productionCost, Memo = AssembleMark + bom.BomId, LedgerDate = workDate },
                 transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
 
             // 회계 기표 — BOM 생산 원가 반영 (INSERT ONLY)
-            // 차변: 재공품(제품) — 완성품 원가 전입
-            // 대변: 원재료 — 자재 원가 출고
+            // 20261229 결함 47 — 차변: 제품(자재 금액 합) / 대변: 자재별 집 계정(원재료 · 상품매입 · 제품)
             var totalMaterialCost = productionCost;
             if (totalMaterialCost != 0m)
             {
@@ -757,7 +844,8 @@ public class BomService : IBomService
                     $"{bom.BomName}(BOM:{dto.BomId})",
                     // DateTime.UtcNow,   ← 옛 값. 한국 오전 0~9시에 분개 번호 · 날짜 · 월이 전날이 됐다(DF-E-050-④)
                     workDate,
-                    totalMaterialCost,
+                    bom.ProductItemId,
+                    materials.Select(m => (m.ItemId, m.UsedQty * m.UnitCost)).ToList(),
                     userId,
                     ct);
             }
@@ -769,16 +857,25 @@ public class BomService : IBomService
             await _audit.LogAsync("assemble", "bom", dto.BomId, afterJson: assembleJson, ct: ct);
 
             // 이벤트 발행은 커밋 이후 (롤백 시 외부 알림 없어야 함)
-            await _events.PublishAsync(
-                "bom.assembled",
-                new BomAssembledEvent(
-                    tenantId,
-                    dto.BomId,
-                    bom.ProductItemId,
-                    dto.ProduceQty,
-                    unitProductionCost,
-                    materials),
-                ct).ConfigureAwait(false);
+            try
+            {
+                await _events.PublishAsync(
+                    "bom.assembled",
+                    new BomAssembledEvent(
+                        tenantId,
+                        dto.BomId,
+                        bom.ProductItemId,
+                        dto.ProduceQty,
+                        unitProductionCost,
+                        materials),
+                    ct).ConfigureAwait(false);
+            }
+            catch (Exception evtEx)
+            {
+                // 20270101 — 생산은 이미 끝났다. 부족 알림이 안 됐다고 실패로 답하면 다시 눌러 두 번 생산된다. 판매 · 매입 확정과 같다.
+                _logger.LogWarning(evtEx, "생산 뒤 부족 알림을 만들지 못했습니다. bom={BomId}", dto.BomId);
+                await _audit.LogAsync("event_failed", "bom", dto.BomId, reason: $"bom.assembled: {evtEx.Message}", ct: ct);
+            }
         }
         catch (Exception)
         {
@@ -789,15 +886,19 @@ public class BomService : IBomService
     }
 
     /// <summary>
-    /// 조립 해체 — AssembleAsync 의 정확한 Reverse.
+    /// 조립 해체 — 조립할 때 실제로 쓴 자재와 그때 금액으로 되돌린다.
     /// 사장님 지시 (2026-04-26): "조립 해체(삭제) 시 반대로 가격·재고는 원래대로 회귀".
-    ///   - 완제품 재고 OUT + stock_ledger out 원장 INSERT
-    ///   - 자재 재고 IN + stock_ledger in 원장 INSERT
-    ///   - 조립 시 사용된 수량(BOM.qty * (1+loss%) * produceQty) 그대로 자재로 복귀
+    ///   - 최근 조립부터 푼다. 조립 하나에 한 벌(완제품 OUT · 자재 IN · 분개)이고 모두 한 거래다.
+    ///   - 조립 기록이 없는 몫(사 온 것 · 이번 판 앞에서 만든 것)은 지금 BOM 에 적힌 수량과 지금 단가로 푼다. 버리는 몫은 더하지 않는다.
     ///   - INSERT ONLY 원칙 유지(원본 원장 수정/삭제 안 함, 역행 원장만 추가)
     /// </summary>
+    /// <remarks>
+    /// 잠그는 차례는 「월마감 → 창고 → 창고 재고(상품 → 창고)」다. 판매 확정 · 재고 이송과 같다(20261231 DF-E-051-⑷).
+    /// 거래 안의 첫 보통 읽기가 잠근 뒤에 오게 한다. 앞에서 하나라도 읽으면 앞사람이 끝낸 값이 아니라 옛 값이 온다.
+    /// </remarks>
     public async Task DisassembleAsync(BomAssembleDto dto, string tenantId, string userId, CancellationToken ct = default)
     {
+        EnsureRunQty(dto.ProduceQty);
         await EnsureOpenAsync(ct).ConfigureAwait(false);
         // 🔴 20261227 A-2 묶음 1 (DF-E-050-④ · DF-E-051-⑵) — 이 회차의 업무 날짜를 **한 번만** 정한다(조립과 같은 규칙).
         //    종전엔 재고 원장 = CURDATE()(DB 서버 시간대), 분개 = DateTime.UtcNow(UTC) 라 두 장부의 날짜가 갈렸다.
@@ -807,202 +908,25 @@ public class BomService : IBomService
         var bom = await GetAsync(dto.BomId, tenantId, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException("BOM을 찾을 수 없습니다.");
 
-        var defaultWarehouseId = await WarehouseLookup
-            .ResolveTenantDefaultWarehouseAsync(_db, tenantId, ct: ct).ConfigureAwait(false)
-            ?? throw new InvalidOperationException("활성 창고가 없습니다.");
-
-        // 🔴 20260904작20 — 해체도 생산과 같은 창고결정을 쓴다.
-        //    생산만 고치면 완제품은 A창고에 쌓이는데 해체는 MAIN 을 뒤져 "재고 부족" 이 난다
-        //    (한쪽만 고쳐 비대칭을 만드는 사고 — 히트판이 여러 번 겪었다).
-        //    해체는 생산의 정확한 역방향이므로 같은 창고를 봐야 짝이 맞는다.
-        var disassembleItemIds = bom.Items.Select(x => x.MaterialItemId).ToList();
-        disassembleItemIds.Add(bom.ProductItemId);
-        var itemDefaultWarehouses = await WarehouseLookup
-            .LoadItemDefaultWarehousesAsync(_db, tenantId, disassembleItemIds, ct: ct).ConfigureAwait(false);
-
-        var productWarehouseId = WarehouseResolver.Resolve(
-            userSpecifiedWarehouseId: null,
-            itemId: bom.ProductItemId,
-            itemDefaultWarehouses: itemDefaultWarehouses,
-            tenantDefaultWarehouseId: defaultWarehouseId);
-
-        // 완제품 재고 ≥ 해체 수량 검증
-        var productStock = await _db.QueryFirstOrDefaultAsync<decimal>(new CommandDefinition(
-            "SELECT COALESCE(current_qty, 0) FROM item_stock WHERE tenant_id=@Tid AND item_id=@Pid AND warehouse_id=@Wh",
-            new { Tid = tenantId, Pid = bom.ProductItemId, Wh = productWarehouseId },
-            cancellationToken: ct)).ConfigureAwait(false);
-        if (productStock < dto.ProduceQty)
-        {
-            throw new InvalidOperationException($"완제품 재고가 부족합니다. 현재고 {productStock:N1} < 해체 요청 {dto.ProduceQty:N1}.");
-        }
+        // 거래 앞의 1차 셈 — 모자라거나 막힐 것을 먼저 거르고, 무엇을 잠글지 정한다. 적는 것은 잠근 뒤의 2차 셈이다.
+        var first = await PlanDisassembleAsync(bom, dto.ProduceQty, tenantId, null, ct).ConfigureAwait(false);
+        var stockRows = await StockRowLock.ReadRowsAsync(_db, null, tenantId, first.ItemsToLock, ct).ConfigureAwait(false);
 
         using var tx = _db.BeginTransaction();
         try
         {
-            // 봉합 (2026-06-22, 11차 전수조사 BOM-RUN P0): AssembleAsync 와 동일 — 종전 source_id=dto.BomId
-            //   (회차 불변)라 같은 BOM 두 번째 해체부터 stock_ledger UNIQUE 위반→전체 롤백. 해체 회차마다
-            //   고유 source_id 부여(완제품 OUT·자재 IN 공유). bom_disassemble 타입도 같은 회차 ID 로 묶인다.
-            // 재봉합 (2026-06-22, 12차 전수조사 BOM-RUN-REGRESS P0): AssembleAsync 와 동일 — 11차의
-            //   "{BomId}:{GUID}"(73자)가 source_id varchar(36) 초과로 ERROR 1406. GUID 단독(36자)으로 회차
-            //   고유성 확보, BomId 역추적은 doc_no + 회계 역분개·감사로그의 dto.BomId 로 보존. DDL 무변경.
-            var disassembleRunId = Guid.NewGuid().ToString();
+            // 20261230 결함 60 — 생산과 같다. 재고를 적기 전에 막는다.
+            await ApprovalTriggerHelper.EnsureNotClosedAsync(_db, tx, tenantId, workDate, ct).ConfigureAwait(false);
+            await LockOpenWarehousesAsync(tx, tenantId, first.Warehouses, ct).ConfigureAwait(false);
+            await StockRowLock.LockRowsAsync(_db, tx, tenantId, stockRows, ct).ConfigureAwait(false);
 
-            // 봉합 (2026-06-22, 12차 1단 교차검증 BOM-DOCNO P1): AssembleAsync 와 동일 — doc_no varchar(20)
-            //   초과(한글 21자+ BOM명) ERROR 1406 방지. 표시용 20자 절단, 전체명·BomId 는 회계 description 보존.
-            var ledgerDocNo = bom.BomName.Length > 20 ? bom.BomName[..20] : bom.BomName;
+            var plan = await PlanDisassembleAsync(bom, dto.ProduceQty, tenantId, tx, ct).ConfigureAwait(false);
+            if (!plan.Warehouses.All(first.Warehouses.Contains) || !plan.ItemsUsed.All(first.ItemsToLock.Contains))
+                throw new InvalidOperationException("조금 전에 다른 사람이 이 BOM을 바꿨습니다. 다시 해 주세요.");
 
-            // 완제품의 현재 매입단가 = unit cost (Reverse 시 자재 단가 복원에 사용)
-            // 🔴 20261227 A-2 묶음 1 (DF-E-051-⑵) — items 표에는 avg_cost 칸이 없다(그 칸은 item_stock 에 있다).
-            //    그래서 해체가 늘 "Unknown column 'avg_cost'" 로 실패했다. 자재 쪽 글과 같게 맞춘다.
-            // "SELECT COALESCE(purchase_price, cost_price, avg_cost, 0) FROM items WHERE item_id=@Pid",   ← 옛 글
-            var unitProductionCost = await _db.QueryFirstOrDefaultAsync<decimal>(new CommandDefinition(
-                "SELECT COALESCE(purchase_price, cost_price, 0) FROM items WHERE item_id=@Pid",
-                new { Pid = bom.ProductItemId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
-
-            // 1) 완제품 재고 차감 (OUT)
-            // 🔴 20261227 A-2 묶음 1 — 조정 기록에 창고 조건을 더했다(조립 · 자재 쪽에는 이미 있던 조건).
-            //    없으면 완제품이 창고 둘에 있을 때 기록이 두 줄 생기고 한 줄은 다른 창고의 수량을 적는다.
-            await _db.ExecuteAsync(new CommandDefinition(
-                """
-                INSERT INTO stock_adjust_logs (
-                  adjust_id, tenant_id, item_id, warehouse_id, before_qty, after_qty, adjust_qty,
-                  before_cost, after_cost, reason, user_id, created_at)
-                SELECT
-                  UUID(), @TenantId, @ItemId, @WarehouseId,
-                  COALESCE(current_qty, 0), COALESCE(current_qty, 0) - @Qty, @Qty * -1,
-                  COALESCE(avg_cost, 0), COALESCE(avg_cost, 0), @Reason, @UserId, NOW(6)
-                FROM item_stock
-                WHERE tenant_id=@TenantId AND item_id=@ItemId AND warehouse_id=@WarehouseId
-                """,
-                new
-                {
-                    TenantId = tenantId, ItemId = bom.ProductItemId, WarehouseId = productWarehouseId,
-                    Qty = dto.ProduceQty, Reason = $"BOM해체:{bom.BomName} {dto.ProduceQty}개",
-                    UserId = userId
-                }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
-
-            // BOM 해체 시 완제품 차감 — 재고 부족 시 음수 방지
-            var disassembleUpdated = await _db.ExecuteAsync(new CommandDefinition(
-                """
-                UPDATE item_stock
-                SET current_qty = current_qty - @Qty, last_updated_at = NOW(6)
-                WHERE tenant_id=@TenantId AND item_id=@ItemId AND warehouse_id=@WarehouseId AND current_qty >= @Qty
-                """,
-                new { TenantId = tenantId, ItemId = bom.ProductItemId, WarehouseId = productWarehouseId, Qty = dto.ProduceQty },
-                transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
-            if (disassembleUpdated == 0)
-                throw new InvalidOperationException(
-                    $"완제품 재고 부족: 품목 {bom.ProductItemId}, 필요 수량 {dto.ProduceQty}. BOM 해체를 중단합니다.");
-
-            // 완제품 OUT 원장 (Reverse IN)
-            // 옛 값: ledger_date = CURDATE() → workDate (자재 복귀 줄 · 역분개와 같은 값)
-            await _db.ExecuteAsync(new CommandDefinition(
-                """
-                INSERT INTO stock_ledger (tenant_id, item_id, warehouse_id, ledger_date, ym,
-                  move_type, source_type, source_id, doc_no, qty_in, qty_out, unit_cost, supply_amount, memo)
-                VALUES (@TenantId, @ItemId, @WarehouseId, @LedgerDate, DATE_FORMAT(@LedgerDate,'%Y-%m'),
-                  'out', 'bom_disassemble', @BomId, @DocNo, 0, @Qty, @Cost, @Qty * @Cost, 'BOM 해체 (Reverse IN)')
-                """,
-                new { TenantId = tenantId, ItemId = bom.ProductItemId, WarehouseId = productWarehouseId,
-                      BomId = disassembleRunId, DocNo = ledgerDocNo, Qty = dto.ProduceQty, Cost = unitProductionCost,
-                      LedgerDate = workDate },
-                transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
-
-            // 2) 각 자재 재고 복귀 (IN)
-            // 봉합 (2026-06-21, 7차 전수조사 B-1 P0): 해체 자재 IN 원장도 stock_ledger UNIQUE 키
-            //   (tenant, source_type=bom_disassemble, source_id=BomId, item_id, move_type=in) 단위 유일.
-            //   한 BOM 에 같은 자재가 2줄이면 자재 IN 이 같은 키로 2번 INSERT → UNIQUE 위반 → 해체 전체 롤백
-            //   (헌법 #20). bom.Items 를 material_item_id 로 합산(복귀수량 합)한 뒤 자재당 1회만 로그·재고·원장 기록.
-            var disassembleGroups = bom.Items
-                .GroupBy(i => i.MaterialItemId)
-                .Select(g => new
-                {
-                    MaterialItemId = g.Key,
-                    RequiredQty = g.Sum(i => Math.Ceiling(i.Qty * (1 + i.LossRate / 100m) * dto.ProduceQty))
-                })
-                .ToList();
-            foreach (var item in disassembleGroups)
-            {
-                var requiredQty = item.RequiredQty;
-                var matUnitCost = await _db.QueryFirstOrDefaultAsync<decimal>(new CommandDefinition(
-                    "SELECT COALESCE(purchase_price, cost_price, 0) FROM items WHERE item_id=@ItemId",
-                    new { ItemId = item.MaterialItemId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
-
-                // 🔴 자재가 돌아갈 창고 — 생산 때 뺀 곳과 같은 규칙으로 정한다(작20).
-                //    ② 상품마스터 기본창고 → ③ 테넌트 기본창고.
-                var matWarehouseId = WarehouseResolver.Resolve(
-                    userSpecifiedWarehouseId: null,
-                    itemId: item.MaterialItemId,
-                    itemDefaultWarehouses: itemDefaultWarehouses,
-                    tenantDefaultWarehouseId: defaultWarehouseId);
-
-                // 자재 재고 복귀 로그
-                await _db.ExecuteAsync(new CommandDefinition(
-                    """
-                    INSERT INTO stock_adjust_logs (
-                      adjust_id, tenant_id, item_id, warehouse_id, before_qty, after_qty, adjust_qty,
-                      before_cost, after_cost, reason, user_id, created_at)
-                    SELECT
-                      UUID(), @TenantId, @ItemId, @WarehouseId,
-                      COALESCE(current_qty, 0), COALESCE(current_qty, 0) + @Qty, @Qty,
-                      COALESCE(avg_cost, 0), COALESCE(avg_cost, 0), @Reason, @UserId, NOW(6)
-                    FROM item_stock
-                    WHERE tenant_id=@TenantId AND item_id=@ItemId AND warehouse_id=@WarehouseId
-                    """,
-                    new
-                    {
-                        TenantId = tenantId, ItemId = item.MaterialItemId, WarehouseId = matWarehouseId,
-                        Qty = requiredQty, Reason = $"BOM해체:{bom.BomName} {dto.ProduceQty}개 자재복귀",
-                        UserId = userId
-                    }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
-
-                // 자재 재고 실제 증가 (없으면 row 생성)
-                await _db.ExecuteAsync(new CommandDefinition(
-                    """
-                    INSERT INTO item_stock (stock_id, tenant_id, item_id, warehouse_id, current_qty, avg_cost, last_updated_at)
-                    VALUES (UUID(), @TenantId, @ItemId, @WarehouseId, @Qty, @UnitCost, NOW(6))
-                    ON DUPLICATE KEY UPDATE
-                      current_qty = current_qty + @Qty,
-                      last_updated_at = NOW(6)
-                    """,
-                    new { TenantId = tenantId, ItemId = item.MaterialItemId, WarehouseId = matWarehouseId,
-                          Qty = requiredQty, UnitCost = matUnitCost },
-                    transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
-
-                // 자재 IN 원장 (Reverse OUT)
-                // 옛 값: ledger_date = CURDATE() → workDate
-                await _db.ExecuteAsync(new CommandDefinition(
-                    """
-                    INSERT INTO stock_ledger (tenant_id, item_id, warehouse_id, ledger_date, ym,
-                      move_type, source_type, source_id, doc_no, qty_in, qty_out, unit_cost, supply_amount, memo)
-                    VALUES (@TenantId, @ItemId, @WarehouseId, @LedgerDate, DATE_FORMAT(@LedgerDate,'%Y-%m'),
-                      'in', 'bom_disassemble', @BomId, @DocNo, @Qty, 0, @Cost, @Qty * @Cost, 'BOM 해체 자재복귀 (Reverse OUT)')
-                    """,
-                    new { TenantId = tenantId, ItemId = item.MaterialItemId, WarehouseId = matWarehouseId,
-                          BomId = disassembleRunId, DocNo = ledgerDocNo, Qty = requiredQty, Cost = matUnitCost,
-                          LedgerDate = workDate },
-                    transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
-            }
-
-            // 회계 역분개 — BOM 해체 (생산 기표의 정확한 Reverse, INSERT ONLY)
-            // 차변: 원재료 — 자재 원가 복귀
-            // 대변: 재공품(제품) — 완성품 원가 역산
-            if (unitProductionCost != 0m)
-            {
-                // 재봉합 (2026-06-22, 12차 2단 교차검증 BOM-RUN-JOURNAL P0): AssembleAsync 와 동일 —
-                //   journal uq_je_source 회차 충돌 방지. source_id 를 회차 GUID(disassembleRunId)로,
-                //   BomId 역추적은 description 에 보존. stock_ledger 봉합과 대칭.
-                await AutoJournalHelper.RecordBomDisassembleAsync(
-                    _db, tx,
-                    tenantId,
-                    disassembleRunId,
-                    $"{bom.BomName}(BOM:{dto.BomId})",
-                    // DateTime.UtcNow,   ← 옛 값. 한국 오전 0~9시에 분개 번호 · 날짜 · 월이 전날이 됐다(DF-E-050-④)
-                    workDate,
-                    unitProductionCost * dto.ProduceQty,
-                    userId,
-                    ct);
-            }
+            // 20270101 — 첫 벌이 이 일의 번호를 쓴다. 벌은 한 거래라 첫 벌이 있으면 모두 있다.
+            foreach (var (set, n) in plan.Sets.Select((s, n) => (s, n)))
+                await WriteDisassembleAsync(tx, bom, set, n == 0 && dto.WorkId is not null ? dto.WorkId : Guid.NewGuid().ToString(), tenantId, userId, workDate, ct).ConfigureAwait(false);
 
             tx.Commit();
 
@@ -1018,6 +942,340 @@ public class BomService : IBomService
         }
     }
 
+    private const string AssembleMark = "BOM:";        // 조립으로 들어온 완제품 줄의 memo = BOM:{BOM 번호}
+    private const string DisassembleMark = "조립:";     // 해체로 나간 완제품 줄의 memo = 조립:{푼 조립의 source_id}
+
+    /// <summary>해체로 돌아올 자재 하나.</summary>
+    private sealed record DisassembleMaterial(string ItemId, string WarehouseId, decimal Qty, decimal Amount);
+
+    /// <summary>해체 한 벌 — 조립 하나를 푸는 몫. <paramref name="RunId"/> 가 비면 조립 기록이 없는 몫이다.</summary>
+    private sealed record DisassembleSet(string? RunId, string WarehouseId, decimal Qty, List<DisassembleMaterial> Materials);
+
+    private sealed record DisassemblePlan(List<DisassembleSet> Sets, HashSet<string> ItemsToLock)
+    {
+        public HashSet<string> Warehouses { get; } =
+            Sets.SelectMany(s => s.Materials.Select(m => m.WarehouseId).Append(s.WarehouseId)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        public IEnumerable<string> ItemsUsed => Sets.SelectMany(s => s.Materials.Select(m => m.ItemId));
+    }
+
+    /// <summary>조립 · 해체 수량 — 재고 칸이 소수 둘째 자리라 셋째 자리까지 받으면 재고와 수불부가 갈린다(20261231 DF-E-050-⑥).</summary>
+    private static void EnsureRunQty(decimal qty)
+    {
+        if (qty <= 0m) throw new InvalidOperationException("수량은 0보다 커야 합니다.");
+        if (decimal.Round(qty, 2) != qty) throw new InvalidOperationException("수량은 소수 둘째 자리까지 적어 주세요.");
+    }
+
+    /// <summary>쓸 창고를 번호순으로 나눠 잠그고, 지금 쓰는 창고만 돌려준다. 지우는 중이면 끝나기를 기다렸다가 본다.</summary>
+    private async Task<HashSet<string>> LockOpenWarehousesAsync(IDbTransaction tx, string tenantId, IReadOnlyCollection<string> warehouseIds, CancellationToken ct)
+        => (await _db.QueryAsync<string>(new CommandDefinition(
+            "SELECT warehouse_id FROM warehouses WHERE tenant_id = @TenantId AND warehouse_id IN @Ids AND is_active = 1 ORDER BY warehouse_id LOCK IN SHARE MODE",
+            new { TenantId = tenantId, Ids = warehouseIds }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>지운 BOM · 지운 완제품이면 조립을 막는다. 안 막으면 지운 상품에 재고가 생긴다. 지우는 중이면 끝나기를 기다렸다가 본다.</summary>
+    /// <remarks>
+    /// 「중지」한 완제품은 막지 않는다. 해체에서는 부르지 않는다. 막으면 지운 BOM 으로 만든 것을 풀 길이 없다.
+    /// BOM 지우기는 BOM 한 줄만, 상품 지우기는 상품 한 줄만 잠그고 재고는 잠그지 않으므로 여기서 둘을 잡아도 서로 물리지 않는다.
+    /// </remarks>
+    private async Task EnsureNotDeletedForAssembleAsync(IDbTransaction tx, string tenantId, string bomId, CancellationToken ct)
+    {
+        var rows = (await _db.QueryAsync<(string Bom, bool Active, string Product, bool Deleted)>(new CommandDefinition(
+            """
+            SELECT h.bom_name, h.is_active, i.item_name, i.is_deleted
+              FROM bom_headers h JOIN items i ON i.tenant_id = h.tenant_id AND i.item_id = h.product_item_id
+             WHERE h.tenant_id = @TenantId AND h.bom_id = @BomId
+              LOCK IN SHARE MODE
+            """,
+            new { TenantId = tenantId, BomId = bomId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false)).ToList();
+        if (rows.Count == 0) throw new InvalidOperationException("BOM을 찾을 수 없습니다.");
+        if (!rows[0].Active) throw new InvalidOperationException($"「{rows[0].Bom}」은(는) 지운 BOM이라 생산할 수 없습니다. BOM 목록에서 다시 골라 주세요.");
+        if (rows[0].Deleted) throw new InvalidOperationException($"「{rows[0].Product}」은(는) 지운 상품이라 생산할 수 없습니다. 쓰는 상품으로 BOM을 다시 만들어 주세요.");
+    }
+
+    /// <summary>
+    /// 어느 조립에서 몇 개를 풀고 어떤 자재가 얼마에 어느 창고로 돌아가는지 셈한다. 읽기만 한다(20261231 DF-E-051-⑶).
+    /// </summary>
+    /// <remarks>
+    /// 돌려줄 수량 = 내림(쓴 양 × 지금까지 푼 수량 ÷ 만든 수량) − 이미 돌려준 수량. 다 풀면 쓴 양 · 쓴 금액과 똑같다.
+    /// 판매로 나간 수량은 조립 기록에서 빼지 않는다. 어느 것이 팔렸는지 자료가 없다. 그래도 돌려준 합은 쓴 양을 못 넘는다.
+    /// </remarks>
+    private async Task<DisassemblePlan> PlanDisassembleAsync(BomDetailDto bom, decimal qty, string tenantId, IDbTransaction? tx, CancellationToken ct)
+    {
+        CommandDefinition Sql(string text, object args) => new(text, args, transaction: tx, cancellationToken: ct);
+
+        // 1) 이 완제품의 표시 있는 조립과, 그 조립을 푼 해체. 최근 것부터.
+        var lines = (await _db.QueryAsync<(string SourceId, string WarehouseId, decimal QtyIn, decimal QtyOut, string Memo)>(Sql(
+            """
+            SELECT source_id, warehouse_id, qty_in, qty_out, memo
+              FROM stock_ledger
+             WHERE tenant_id = @TenantId AND item_id = @ItemId
+               AND ((source_type = 'bom_production' AND move_type = 'in' AND memo LIKE 'BOM:%')
+                 OR (source_type = 'bom_disassemble' AND move_type = 'out' AND memo LIKE '조립:%'))
+             ORDER BY ledger_id DESC
+            """, new { TenantId = tenantId, ItemId = bom.ProductItemId })).ConfigureAwait(false)).ToList();
+        var undone = lines.Where(x => x.Memo.StartsWith(DisassembleMark, StringComparison.Ordinal))
+            .ToLookup(x => x.Memo[DisassembleMark.Length..], StringComparer.OrdinalIgnoreCase);
+        var runs = lines.Where(x => x.Memo.StartsWith(AssembleMark, StringComparison.Ordinal))
+            .Select(x => (x.SourceId, x.WarehouseId, BomId: x.Memo[AssembleMark.Length..], Made: x.QtyIn, Left: x.QtyIn - undone[x.SourceId].Sum(u => u.QtyOut)))
+            .Where(x => x.Left > 0m).ToList();
+        var mine = runs.Where(x => string.Equals(x.BomId, bom.BomId, StringComparison.OrdinalIgnoreCase)).ToList();
+        var others = runs.Where(x => !string.Equals(x.BomId, bom.BomId, StringComparison.OrdinalIgnoreCase)).ToList();
+
+        // 2) 그 조립들이 쓴 자재. 뺀 창고를 그사이 지웠으면 OpenWarehouse 가 빈다.
+        var used = mine.Count == 0 ? [] : (await _db.QueryAsync<(string RunId, string ItemId, string? OpenWarehouse, decimal Qty, decimal Amount)>(Sql(
+            """
+            SELECT l.source_id, l.item_id, w.warehouse_id, l.qty_out, COALESCE(l.supply_amount, 0)
+              FROM stock_ledger l
+              LEFT JOIN warehouses w ON w.warehouse_id = l.warehouse_id AND w.tenant_id = l.tenant_id AND w.is_active = 1
+             WHERE l.tenant_id = @TenantId AND l.source_type = 'bom_production' AND l.move_type = 'out' AND l.source_id IN @Runs
+             ORDER BY l.ledger_id
+            """, new { TenantId = tenantId, Runs = mine.Select(x => x.SourceId).ToList() })).ConfigureAwait(false)).ToList();
+        var usedByRun = used.ToLookup(x => x.RunId, StringComparer.OrdinalIgnoreCase);
+
+        // 3) 이번에 풀 조립을 고르고, 거기서 이미 돌려준 자재를 읽는다.
+        var picks = new List<(string RunId, string WarehouseId, decimal Made, decimal Take)>();
+        var rest = qty;
+        foreach (var run in mine)
+        {
+            if (rest <= 0m) break;
+            var take = Math.Min(rest, run.Left);
+            picks.Add((run.SourceId, run.WarehouseId, run.Made, take));
+            rest -= take;
+        }
+        var runOfUndone = picks.SelectMany(p => undone[p.RunId].Select(u => (u.SourceId, p.RunId)))
+            .ToDictionary(x => x.SourceId, x => x.RunId, StringComparer.OrdinalIgnoreCase);
+        var returned = (runOfUndone.Count == 0 ? [] : await _db.QueryAsync<(string SourceId, string ItemId, decimal Qty, decimal Amount)>(Sql(
+            """
+            SELECT source_id, item_id, qty_in, COALESCE(supply_amount, 0)
+              FROM stock_ledger
+             WHERE tenant_id = @TenantId AND source_type = 'bom_disassemble' AND move_type = 'in' AND source_id IN @Ids
+            """, new { TenantId = tenantId, Ids = runOfUndone.Keys.ToList() })).ConfigureAwait(false))
+            .ToLookup(x => (runOfUndone[x.SourceId], x.ItemId));
+
+        // 4) 창고 — 완제품이 창고마다 몇 개 있나, 조립 때 창고를 못 쓸 때의 지금 규칙(상품 기본 창고 → 회사 기본 창고).
+        var stock = (await _db.QueryAsync<(string WarehouseId, decimal Qty)>(Sql(
+            "SELECT warehouse_id, current_qty FROM item_stock WHERE tenant_id = @TenantId AND item_id = @ItemId",
+            new { TenantId = tenantId, ItemId = bom.ProductItemId })).ConfigureAwait(false))
+            .ToDictionary(x => x.WarehouseId, x => x.Qty, StringComparer.OrdinalIgnoreCase);
+        var defaultWarehouseId = await WarehouseLookup.ResolveTenantDefaultWarehouseAsync(_db, tenantId, tx, ct).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("활성 창고가 없습니다.");
+        var itemsToLock = bom.Items.Select(x => x.MaterialItemId).Concat(used.Select(x => x.ItemId)).Append(bom.ProductItemId)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var itemDefaultWarehouses = await WarehouseLookup.LoadItemDefaultWarehousesAsync(_db, tenantId, itemsToLock, tx, ct).ConfigureAwait(false);
+        string RuleWarehouse(string itemId) => WarehouseResolver.Resolve(
+            userSpecifiedWarehouseId: null, itemId: itemId, itemDefaultWarehouses: itemDefaultWarehouses, tenantDefaultWarehouseId: defaultWarehouseId);
+        var productRuleWarehouse = RuleWarehouse(bom.ProductItemId);
+
+        // 완제품을 뺄 창고 — 한 벌을 두 창고에서 나눠 빼지 않는다. 앞 벌이 뺀 만큼은 없는 것으로 보고 다음 벌을 본다.
+        var takenFrom = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
+        string TakeProduct(decimal need, params string[] warehouses)
+        {
+            foreach (var wh in warehouses)
+            {
+                if (stock.GetValueOrDefault(wh) - takenFrom.GetValueOrDefault(wh) < need) continue;
+                takenFrom[wh] = takenFrom.GetValueOrDefault(wh) + need;
+                return wh;
+            }
+            // 앞쪽 확인과 잠근 뒤의 거절은 글머리가 다르다.
+            throw new InvalidOperationException(
+                (tx is null ? "완제품 재고가 부족합니다." : "완제품 재고 부족:")
+                + $" 한 창고에 {warehouses.Max(wh => stock.GetValueOrDefault(wh)):#,0.##}개라 {qty:#,0.##}개를 풀 수 없습니다. 다른 창고에 있으면 재고 이송 뒤 다시 해 주세요.");
+        }
+
+        // 5) 조립 기록이 있는 몫 — 그때 쓴 자재 · 그때 금액 · 그때 창고.
+        var sets = new List<DisassembleSet>();
+        foreach (var pick in picks)
+        {
+            var warehouse = TakeProduct(pick.Take, pick.WarehouseId, productRuleWarehouse);
+            var total = undone[pick.RunId].Sum(u => u.QtyOut) + pick.Take;
+            var materials = new List<DisassembleMaterial>();
+            foreach (var mat in usedByRun[pick.RunId])
+            {
+                var before = returned[(pick.RunId, mat.ItemId)].ToList();
+                var (doneQty, doneAmount) = (before.Sum(x => x.Qty), before.Sum(x => x.Amount));
+                var give = Math.Floor(mat.Qty * total / pick.Made) - doneQty;   // 곱셈을 먼저 한다
+                if (give <= 0m) continue;                                       // 한 개가 안 되면 다음 해체 때 모아서 돌려준다
+                var amount = doneQty + give >= mat.Qty
+                    ? mat.Amount - doneAmount
+                    : Math.Min(Won(mat.Amount * give / mat.Qty), mat.Amount - doneAmount);
+                materials.Add(new(mat.ItemId, mat.OpenWarehouse ?? RuleWarehouse(mat.ItemId), give, amount));
+            }
+            sets.Add(new(pick.RunId, warehouse, pick.Take, materials));
+        }
+
+        // 6) 조립 기록이 없는 몫 — 지금 BOM 에 적힌 수량 · 지금 단가. 버리는 몫(Loss)은 실제로 썼는지 모르므로 더하지 않는다.
+        if (rest > 0m)
+        {
+            var warehouse = TakeProduct(rest, productRuleWarehouse);
+            await EnsureNotOtherBomAsync().ConfigureAwait(false);
+            var materials = new List<DisassembleMaterial>();
+            foreach (var group in bom.Items.GroupBy(x => x.MaterialItemId, StringComparer.OrdinalIgnoreCase))
+            {
+                var give = Math.Floor(group.Sum(x => x.Qty) * rest * 100m) / 100m;   // 재고 칸이 소수 둘째 자리다
+                if (give <= 0m) continue;
+                var unitCost = await _db.QueryFirstOrDefaultAsync<decimal>(Sql(
+                    "SELECT COALESCE(purchase_price, cost_price, 0) FROM items WHERE item_id = @ItemId AND tenant_id = @TenantId",
+                    new { ItemId = group.Key, TenantId = tenantId })).ConfigureAwait(false);
+                materials.Add(new(group.Key, RuleWarehouse(group.Key), give, Won(unitCost * give)));
+            }
+            sets.Add(new(null, warehouse, rest, materials));
+        }
+
+        // 20270101 — 창고만 보면, 다른 창고가 0 아래일 때 이미 판 몫까지 풀어 회사 합산이 0 아래로 가고 없는 자재가 생긴다. 판매 확정과 같은 잣대(회사 합산)도 본다.
+        if (stock.Values.Sum() < qty)
+            throw new InvalidOperationException(
+                (tx is null ? "완제품 재고가 부족합니다." : "완제품 재고 부족:")
+                + $" 모든 창고를 더하면 {stock.Values.Sum():#,0.##}개라 {qty:#,0.##}개를 풀 수 없습니다. 0 아래인 창고를 먼저 맞춰 주세요.");
+
+        return new(sets, itemsToLock);
+
+        static decimal Won(decimal amount) => Math.Round(amount, 2, MidpointRounding.AwayFromZero);
+
+        // 다른 BOM 으로 만든 것까지 이 BOM 의 자재로 풀면 없던 자재가 생긴다. 다른 BOM 의 안 푼 조립이 있을 때만 본다.
+        async Task EnsureNotOtherBomAsync()
+        {
+            decimal ours = mine.Sum(x => x.Left), theirs = others.Sum(x => x.Left);
+            var unrecorded = Math.Max(0m, stock.Values.Sum() - ours - theirs);
+            if (theirs <= 0m || rest <= unrecorded) return;
+
+            var names = (await _db.QueryAsync<(string BomId, string Name, bool Active)>(Sql(
+                "SELECT bom_id, bom_name, is_active FROM bom_headers WHERE tenant_id = @TenantId AND bom_id IN @Ids",
+                new { TenantId = tenantId, Ids = others.Select(x => x.BomId).Distinct(StringComparer.OrdinalIgnoreCase).ToList() })).ConfigureAwait(false))
+                .ToDictionary(x => x.BomId, StringComparer.OrdinalIgnoreCase);
+            // 풀 수 있는 BOM 을 먼저 알려 준다. 모두 지웠으면 지운 BOM 이라고 알려 준다.
+            var other = others.Select(x => names.GetValueOrDefault(x.BomId)).OrderByDescending(x => x.Active).First();
+            throw new InvalidOperationException(
+                $"이 BOM으로는 지금 {ours + unrecorded:#,0.##}개까지 풀 수 있습니다. "
+                + (other.Active
+                    ? $"나머지는 「{other.Name}」으로 조립한 것이라 그 BOM에서 풀어 주세요."
+                    : $"나머지는 지운 BOM 「{other.Name}」으로 조립한 것입니다. 재고 실사로 고쳐 주세요."));
+        }
+    }
+
+    /// <summary>해체 한 벌을 적는다 — 완제품 1줄 · 자재 줄 · 분개 1건. 완제품이 나간 금액은 돌아온 자재 금액의 합이다.</summary>
+    private async Task WriteDisassembleAsync(
+        IDbTransaction tx, BomDetailDto bom, DisassembleSet set, string disassembleRunId, string tenantId, string userId, DateTime workDate, CancellationToken ct)
+    {
+        // 봉합 (2026-06-22, 11차 · 12차 전수조사 BOM-RUN P0): source_id(disassembleRunId)는 벌마다 다른 GUID(36자)다. BOM 번호를 쓰면
+        //   두 번째 해체부터 stock_ledger · journal_entries 의 유일 키에 걸린다. BOM 번호는 회계 description 에 남는다.
+
+        // 봉합 (2026-06-22, 12차 1단 교차검증 BOM-DOCNO P1): AssembleAsync 와 동일 — doc_no varchar(20)
+        //   초과(한글 21자+ BOM명) ERROR 1406 방지. 표시용 20자 절단, 전체명·BomId 는 회계 description 보존.
+        var ledgerDocNo = bom.BomName.Length > 20 ? bom.BomName[..20] : bom.BomName;
+        var totalCost = set.Materials.Sum(m => m.Amount);
+        var reason = $"BOM해체:{bom.BomName} {set.Qty:0.##}개";
+
+        // 1) 완제품 재고 차감 (OUT)
+        // 🔴 20261227 A-2 묶음 1 — 조정 기록에 창고 조건을 더했다(조립 · 자재 쪽에는 이미 있던 조건).
+        //    없으면 완제품이 창고 둘에 있을 때 기록이 두 줄 생기고 한 줄은 다른 창고의 수량을 적는다.
+        await _db.ExecuteAsync(new CommandDefinition(
+            """
+            INSERT INTO stock_adjust_logs (
+              adjust_id, tenant_id, item_id, warehouse_id, before_qty, after_qty, adjust_qty,
+              before_cost, after_cost, reason, user_id, created_at)
+            SELECT
+              UUID(), @TenantId, @ItemId, @WarehouseId,
+              COALESCE(current_qty, 0), COALESCE(current_qty, 0) - @Qty, @Qty * -1,
+              COALESCE(avg_cost, 0), COALESCE(avg_cost, 0), @Reason, @UserId, NOW(6)
+            FROM item_stock
+            WHERE tenant_id=@TenantId AND item_id=@ItemId AND warehouse_id=@WarehouseId
+            """,
+            new { TenantId = tenantId, ItemId = bom.ProductItemId, set.WarehouseId, set.Qty, Reason = reason, UserId = userId },
+            transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+
+        // BOM 해체 시 완제품 차감 — 잠근 뒤의 셈이 먼저 막는다. 이 조건은 둘째 막이다.
+        var disassembleUpdated = await _db.ExecuteAsync(new CommandDefinition(
+            """
+            UPDATE item_stock
+            SET current_qty = current_qty - @Qty, last_updated_at = NOW(6)
+            WHERE tenant_id=@TenantId AND item_id=@ItemId AND warehouse_id=@WarehouseId AND current_qty >= @Qty
+            """,
+            new { TenantId = tenantId, ItemId = bom.ProductItemId, set.WarehouseId, set.Qty },
+            transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+        if (disassembleUpdated == 0)
+            throw new InvalidOperationException(
+                $"완제품 재고 부족: 품목 {bom.ProductItemId}, 필요 수량 {set.Qty:0.##}. BOM 해체를 중단합니다.");
+
+        // 완제품 OUT 원장 (Reverse IN) — 금액은 단가 × 수량으로 다시 셈하지 않고 자재 금액의 합을 그대로 적는다.
+        await _db.ExecuteAsync(new CommandDefinition(
+            """
+            INSERT INTO stock_ledger (tenant_id, item_id, warehouse_id, ledger_date, ym,
+              move_type, source_type, source_id, doc_no, qty_in, qty_out, unit_cost, supply_amount, memo)
+            VALUES (@TenantId, @ItemId, @WarehouseId, @LedgerDate, DATE_FORMAT(@LedgerDate,'%Y-%m'),
+              'out', 'bom_disassemble', @RunId, @DocNo, 0, @Qty, @Cost, @Supply, @Memo)
+            """,
+            new { TenantId = tenantId, ItemId = bom.ProductItemId, set.WarehouseId,
+                  RunId = disassembleRunId, DocNo = ledgerDocNo, set.Qty, Cost = totalCost / set.Qty, Supply = totalCost,
+                  Memo = set.RunId is null ? "BOM 해체 (Reverse IN)" : DisassembleMark + set.RunId,
+                  LedgerDate = workDate },
+            transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+
+        // 2) 각 자재 재고 복귀 (IN) — 자재는 셈에서 이미 품목마다 한 줄이다(원장의 유일 키).
+        foreach (var item in set.Materials)
+        {
+            var unitCost = item.Amount / item.Qty;
+
+            // 자재 재고 복귀 로그
+            await _db.ExecuteAsync(new CommandDefinition(
+                """
+                INSERT INTO stock_adjust_logs (
+                  adjust_id, tenant_id, item_id, warehouse_id, before_qty, after_qty, adjust_qty,
+                  before_cost, after_cost, reason, user_id, created_at)
+                SELECT
+                  UUID(), @TenantId, @ItemId, @WarehouseId,
+                  COALESCE(current_qty, 0), COALESCE(current_qty, 0) + @Qty, @Qty,
+                  COALESCE(avg_cost, 0), COALESCE(avg_cost, 0), @Reason, @UserId, NOW(6)
+                FROM item_stock
+                WHERE tenant_id=@TenantId AND item_id=@ItemId AND warehouse_id=@WarehouseId
+                """,
+                new { TenantId = tenantId, item.ItemId, item.WarehouseId, item.Qty, Reason = reason + " 자재복귀", UserId = userId },
+                transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+
+            // 자재 재고 실제 증가 (없으면 row 생성)
+            await _db.ExecuteAsync(new CommandDefinition(
+                """
+                INSERT INTO item_stock (stock_id, tenant_id, item_id, warehouse_id, current_qty, avg_cost, last_updated_at)
+                VALUES (UUID(), @TenantId, @ItemId, @WarehouseId, @Qty, @UnitCost, NOW(6))
+                ON DUPLICATE KEY UPDATE
+                  current_qty = current_qty + @Qty,
+                  last_updated_at = NOW(6)
+                """,
+                new { TenantId = tenantId, item.ItemId, item.WarehouseId, item.Qty, UnitCost = unitCost },
+                transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+
+            // 자재 IN 원장 (Reverse OUT)
+            await _db.ExecuteAsync(new CommandDefinition(
+                """
+                INSERT INTO stock_ledger (tenant_id, item_id, warehouse_id, ledger_date, ym,
+                  move_type, source_type, source_id, doc_no, qty_in, qty_out, unit_cost, supply_amount, memo)
+                VALUES (@TenantId, @ItemId, @WarehouseId, @LedgerDate, DATE_FORMAT(@LedgerDate,'%Y-%m'),
+                  'in', 'bom_disassemble', @RunId, @DocNo, @Qty, 0, @Cost, @Supply, 'BOM 해체 자재복귀 (Reverse OUT)')
+                """,
+                new { TenantId = tenantId, item.ItemId, item.WarehouseId,
+                      RunId = disassembleRunId, DocNo = ledgerDocNo, item.Qty, Cost = unitCost, Supply = item.Amount,
+                      LedgerDate = workDate },
+                transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+        }
+
+        // 회계 역분개 — BOM 해체 (생산 기표의 정확한 Reverse, INSERT ONLY)
+        // 20261229 결함 47 — 차변: 자재별 집 계정 / 대변: 제품. 금액은 돌아온 자재 금액의 합이다.
+        //   20261231 — 옛 재공품을 먼저 빼는 것은 조립 기록이 없는 몫뿐이다. 표시가 있는 조립은 제품 계정에 적혀 있다.
+        if (set.Materials.Any(m => m.Amount != 0m))
+        {
+            await AutoJournalHelper.RecordBomDisassembleAsync(
+                _db, tx,
+                tenantId,
+                disassembleRunId,
+                $"{bom.BomName}(BOM:{bom.BomId})",
+                workDate,
+                set.RunId is null ? bom.BomId : null,
+                bom.ProductItemId,
+                set.Materials.Select(m => (m.ItemId, m.Amount)).ToList(),
+                userId,
+                ct);
+        }
+    }
+
     public async Task<List<StockAlertDto>> GetAlertsAsync(string tenantId, CancellationToken ct = default)
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
@@ -1026,29 +1284,28 @@ public class BomService : IBomService
         // 평소에 감지되어야 함. GetAlertsAsync 호출 시점에 즉석으로 안전재고 미달 자재를
         // 직접 조회하여 stock_alerts 'pending' 으로 자동 보충.
         // (이미 'pending'이 있으면 SyncEventPublisher의 가드와 동일 로직으로 SKIP.)
-        await _db.ExecuteAsync(new CommandDefinition(
-            """
-            INSERT INTO stock_alerts
-              (alert_id, tenant_id, item_id,
-               alert_type, current_qty, safety_qty, shortage_qty,
-               partner_id, order_qty, status, created_at, updated_at)
-            SELECT
-              UUID(), i.tenant_id, i.item_id,
-              'safety_stock',
-              COALESCE(s.current_qty, 0),
-              COALESCE(i.safety_stock, i.safe_stock, 0),
-              COALESCE(i.safety_stock, i.safe_stock, 0) - COALESCE(s.current_qty, 0),
-              i.auto_order_partner_id,
-              COALESCE(i.auto_order_qty, 0),
-              'pending', NOW(6), NOW(6)
+        // 20261230 결함 94 — 지금 수량은 모든 창고를 더한 한 식(StockQty)으로 본다. 창고 줄마다 견주면
+        //   전체는 넉넉한데 알림이 생기고, 같은 상품이 창고 수만큼 나왔다.
+        //   먼저 이제 넉넉해진 것 · 중지하거나 지운 상품 · 겹친 것을 닫는다. 'ordered' 는 매입할 때까지 남긴다.
+        // 20261231 — 살아 있는 자동발주가 없는 'ordered'(발주를 취소 · 삭제한 것)는 다시 부족으로 알린다.
+        //   잠그지 않고 읽어 무엇을 바꿀지 정한 뒤 알림 표의 그 줄만 바꾼다. 재고 · 발주 표까지 잠그며 바꾸면
+        //   매입확정과 서로 기다리다 한쪽이 밀려난다. 바꾸지 못해도 보이는 목록은 아래에서 맞춘다.
+        var plan = await PlanAlertsAsync(tenantId, ct).ConfigureAwait(false);
+        await SetAlertStatusAsync(tenantId, plan.ClosePending, "pending", "dismissed", ct).ConfigureAwait(false);
+        await SetAlertStatusAsync(tenantId, plan.CloseOrdered, "ordered", "dismissed", ct).ConfigureAwait(false);
+        await SetAlertStatusAsync(tenantId, plan.Reopen, "ordered", "pending", ct).ConfigureAwait(false);
+
+        // 새로 모자란 상품. 넣다가 막히면(함께 연 사람 · 매입확정) 한 번 더 해 보고, 그래도 안 되면 그대로 알린다.
+        //   빠진 채로 보이면 모자란 것이 없는 줄 안다.
+        const string newlyShort =
+            $"""
             FROM items i
-            LEFT JOIN item_stock s
-              ON s.tenant_id = i.tenant_id AND s.item_id = i.item_id
+            LEFT JOIN ({StockQty.NowByItem}) q
+              ON q.tenant_id = i.tenant_id AND q.item_id = i.item_id
             WHERE i.tenant_id = @TenantId
               AND i.is_deleted = 0
               AND i.is_active = 1
-              AND COALESCE(i.safety_stock, i.safe_stock, 0) > 0
-              AND COALESCE(s.current_qty, 0) <= COALESCE(i.safety_stock, i.safe_stock, 0)
+              AND {StockQty.IsShort}
               AND COALESCE(i.auto_order_enabled, 0) = 1
               -- 봉합 (2026-08-25, 20260825작1 W1, 사장님 실측 지적): 재삽입 루프 차단.
               --   종전 가드는 status='pending' 만 봤다. 그래서 발주로 알림이 'ordered' 로 넘어간 직후
@@ -1058,27 +1315,59 @@ public class BomService : IBomService
               --   'ordered' 를 가드에 포함해 "이미 조치된 품목"을 다시 만들지 않는다.
               --   · 'dismissed' 는 넣지 않는다 — 사용자가 닫은 뒤 다시 미달이면 알려야 한다
               --   · 'received' 도 넣지 않는다 — 입고로 닫힌 뒤 재차 미달이면 새 알림이 맞다
-              --   (매입확정 시 PurchaseService:398-408 이 pending·ordered 를 'received' 로 닫는다)
+              --   (매입을 확정하면 자동발주한 알림('ordered')만 'received' 로 닫고, 그 밖의 알림('pending')은 'dismissed' 로 닫는다)
               AND NOT EXISTS (
                 SELECT 1 FROM stock_alerts sa
                 WHERE sa.tenant_id = i.tenant_id
                   AND sa.item_id = i.item_id
                   AND sa.status IN ('pending', 'ordered')
               )
-            """,
-            new { TenantId = tenantId }, cancellationToken: ct)).ConfigureAwait(false);
+            """;
+        for (var attempt = 1; ; attempt++)
+        {
+            if (await _db.ExecuteScalarAsync<int>(new CommandDefinition(
+                    $"SELECT COUNT(*) {newlyShort}", new { TenantId = tenantId }, cancellationToken: ct)).ConfigureAwait(false) == 0) break;
+            try
+            {
+                await _db.ExecuteAsync(new CommandDefinition(
+                    $"""
+                    INSERT INTO stock_alerts
+                      (alert_id, tenant_id, item_id,
+                       alert_type, current_qty, safety_qty, shortage_qty,
+                       partner_id, order_qty, status, created_at, updated_at)
+                    SELECT
+                      UUID(), i.tenant_id, i.item_id,
+                      'safety_stock',
+                      COALESCE(q.qty, 0),
+                      {StockQty.SafetyValue},
+                      {StockQty.SafetyValue} - COALESCE(q.qty, 0),
+                      i.auto_order_partner_id,
+                      COALESCE(i.auto_order_qty, 0),
+                      'pending', NOW(6), NOW(6)
+                    {newlyShort}
+                    """,
+                    new { TenantId = tenantId }, commandTimeout: AlertWriteTimeoutSeconds, cancellationToken: ct)).ConfigureAwait(false);
+                break;
+            }
+            catch (DbException ex) when (attempt == 1 && !ct.IsCancellationRequested)
+            {
+                _logger.LogWarning(ex, "안전재고 알림을 새로 적지 못해 한 번 더 해 봅니다.");
+            }
+        }
 
+        // 결함 94 — 수량 셋은 알림을 만들 때 적은 값이 아니라 지금 값이다.
         var rows = await _db.QueryAsync<StockAlertDto>(new CommandDefinition(
-            """
+            $"""
             SELECT
               sa.alert_id AS AlertId, sa.item_id AS ItemId, i.item_name AS ItemName,
-              sa.alert_type AS AlertType, sa.current_qty AS CurrentQty, sa.safety_qty AS SafetyQty,
-              sa.shortage_qty AS ShortageQty, sa.partner_id AS PartnerId, p.partner_name AS PartnerName,
+              sa.alert_type AS AlertType, COALESCE(q.qty, 0) AS CurrentQty, {StockQty.SafetyValue} AS SafetyQty,
+              GREATEST({StockQty.SafetyValue} - COALESCE(q.qty, 0), 0) AS ShortageQty, sa.partner_id AS PartnerId, p.partner_name AS PartnerName,
               sa.order_qty AS OrderQty, sa.status AS Status, sa.created_at AS CreatedAt,
               sa.updated_at AS UpdatedAt
             FROM stock_alerts sa
-            LEFT JOIN items i ON i.item_id = sa.item_id
-            LEFT JOIN partners p ON p.partner_id = sa.partner_id
+            LEFT JOIN items i ON i.item_id = sa.item_id AND i.tenant_id = sa.tenant_id
+            LEFT JOIN ({StockQty.NowByItem}) q ON q.tenant_id = sa.tenant_id AND q.item_id = sa.item_id
+            LEFT JOIN partners p ON p.partner_id = sa.partner_id AND p.tenant_id = sa.tenant_id
             -- 변경 (2026-08-25, 20260825작1 W3, 사장님 지시): 'pending' 외 두 가지를 더 내려보낸다.
             --   화면이 세 가지 안내를 구분해 띄워야 하기 때문이다:
             --   · pending  → 🔴 미달 경고 (조치 필요)
@@ -1095,7 +1384,85 @@ public class BomService : IBomService
             ORDER BY sa.created_at DESC
             """,
             new { TenantId = tenantId }, cancellationToken: ct)).ConfigureAwait(false);
-        return rows.ToList();
+        // 위에서 상태를 못 바꿨어도 화면에는 정한 대로 보인다. 부족은 상품마다 한 줄이다.
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var list = new List<StockAlertDto>();
+        foreach (var row in rows)
+        {
+            if ((row.Status == "pending" && plan.ClosePending.Contains(row.AlertId)) || (row.Status == "ordered" && plan.CloseOrdered.Contains(row.AlertId))) continue;
+            if (row.Status == "ordered" && plan.Reopen.Contains(row.AlertId)) row.Status = "pending";
+            if (row.Status == "pending" && !seen.Add(row.ItemId)) continue;
+            list.Add(row);
+        }
+        return list;
+    }
+
+    /// <summary>알림 상태를 바꾸는 문장이 기다리는 가장 긴 시간(초). 못 바꿔도 목록은 보여야 하므로 짧게 둔다.</summary>
+    private const int AlertWriteTimeoutSeconds = 5;
+
+    private sealed class AlertNow
+    {
+        public string AlertId { get; set; } = "";
+        public string ItemId { get; set; } = "";
+        public string Status { get; set; } = "";
+        public bool Short { get; set; }
+        public bool Usable { get; set; }
+        public bool OnOrder { get; set; }
+    }
+
+    private sealed record AlertPlan(HashSet<string> ClosePending, HashSet<string> CloseOrdered, HashSet<string> Reopen);
+
+    /// <summary>지금 재고와 발주를 읽어 어느 알림을 닫고 어느 알림을 다시 「부족」으로 둘지 정한다. 읽기만 한다.</summary>
+    private async Task<AlertPlan> PlanAlertsAsync(string tenantId, CancellationToken ct)
+    {
+        var now = (await _db.QueryAsync<AlertNow>(new CommandDefinition(
+            $"""
+            SELECT sa.alert_id AS AlertId, sa.item_id AS ItemId, sa.status AS Status,
+                   CASE WHEN i.is_deleted = 0 AND i.is_active = 1 THEN 1 ELSE 0 END AS Usable,
+                   CASE WHEN {StockQty.IsShort} THEN 1 ELSE 0 END AS Short,
+                   -- 살아 있는 자동발주가 있나 — 판매 쪽 자동발주 후보(SalesService.GetAutoOrderCandidatesAsync)와 같은 조건이다.
+                   EXISTS (SELECT 1
+                             FROM purchase_order_items poi
+                             JOIN purchase_orders po ON po.po_id = poi.po_id AND po.tenant_id = poi.tenant_id
+                            WHERE poi.tenant_id = sa.tenant_id
+                              AND poi.item_id   = sa.item_id
+                              AND po.is_auto    = 1
+                              AND po.is_deleted = 0
+                              AND po.status IN ('draft','ordered','partial')) AS OnOrder
+              FROM stock_alerts sa
+              LEFT JOIN items i ON i.tenant_id = sa.tenant_id AND i.item_id = sa.item_id
+              LEFT JOIN ({StockQty.NowByItem}) q ON q.tenant_id = sa.tenant_id AND q.item_id = sa.item_id
+             WHERE sa.tenant_id = @TenantId
+               AND sa.status IN ('pending', 'ordered')
+            """,
+            new { TenantId = tenantId }, cancellationToken: ct)).ConfigureAwait(false)).ToList();
+
+        var pending = now.Where(a => a.Status == "pending").ToList();
+        var ordersGone = now.Where(a => a.Status == "ordered" && a.Usable && a.Short && !a.OnOrder).ToList();
+        // 상품마다 남길 한 줄 — 이미 「부족」인 것이 먼저다.
+        var keep = pending.Where(a => a.Usable && a.Short).OrderBy(a => a.AlertId, StringComparer.Ordinal).Concat(ordersGone.OrderBy(a => a.AlertId, StringComparer.Ordinal))
+            .DistinctBy(a => a.ItemId, StringComparer.OrdinalIgnoreCase).Select(a => a.AlertId).ToHashSet();
+        return new AlertPlan(
+            pending.Select(a => a.AlertId).Where(id => !keep.Contains(id)).ToHashSet(),
+            ordersGone.Select(a => a.AlertId).Where(id => !keep.Contains(id)).ToHashSet(),
+            ordersGone.Select(a => a.AlertId).Where(keep.Contains).ToHashSet());
+    }
+
+    /// <summary>알림 몇 줄의 상태만 바꾼다. 그 사이 남이 바꾼 줄은 건드리지 않는다. 막히면 기록만 남긴다 — 다음에 열 때 다시 한다.</summary>
+    private async Task SetAlertStatusAsync(string tenantId, HashSet<string> alertIds, string from, string to, CancellationToken ct)
+    {
+        if (alertIds.Count == 0) return;
+        try
+        {
+            await _db.ExecuteAsync(new CommandDefinition(
+                "UPDATE stock_alerts SET status=@To, updated_at=NOW(6) WHERE tenant_id=@TenantId AND alert_id IN @Ids AND status=@From",
+                new { TenantId = tenantId, Ids = alertIds, From = from, To = to },
+                commandTimeout: AlertWriteTimeoutSeconds, cancellationToken: ct)).ConfigureAwait(false);
+        }
+        catch (DbException ex) when (!ct.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "안전재고 알림 {Count}줄의 상태를 {From}에서 {To}로 바꾸지 못했습니다. 목록은 그대로 보입니다.", alertIds.Count, from, to);
+        }
     }
 
     public async Task DismissAlertAsync(string alertId, string tenantId, CancellationToken ct = default)
@@ -1113,21 +1480,27 @@ public class BomService : IBomService
 
         // 1) 알림에서 item_id·부족수량 조회 — bom_items 에는 auto_order_* 컬럼이 없으므로
         //    items.auto_order_partner_id / auto_order_qty 만 사용 (사장님 보고 2026-04-26 회귀 수정).
-        var alert = await _db.QueryFirstOrDefaultAsync<(string ItemId, string ItemName, decimal ShortageQty, string? AutoOrderPartnerId, decimal AutoOrderQty, decimal PurchasePrice, string Status, string ItemType, bool AutoReceiveOnOrder)>(
+        var alert = await _db.QueryFirstOrDefaultAsync<(string ItemId, string ItemName, decimal ShortageQty, string? AutoOrderPartnerId, decimal AutoOrderQty, decimal PurchasePrice, string Status, string ItemType, bool AutoReceiveOnOrder, string? TaxType, decimal NowQty, decimal SafetyQty, bool StillShort)>(
             new CommandDefinition(
-                """
+                $"""
                 SELECT sa.item_id AS ItemId,
                        COALESCE(i.item_name, '') AS ItemName,
-                       sa.shortage_qty AS ShortageQty,
+                       -- 결함 94 — 살 양은 지금 모자란 만큼이다(알림을 만들 때 적은 값이 아니다).
+                       GREATEST({StockQty.SafetyValue} - COALESCE(q.qty, 0), 0) AS ShortageQty,
                        i.auto_order_partner_id AS AutoOrderPartnerId,
-                       COALESCE(NULLIF(i.auto_order_qty, 0), sa.shortage_qty) AS AutoOrderQty,
+                       COALESCE(NULLIF(i.auto_order_qty, 0), GREATEST({StockQty.SafetyValue} - COALESCE(q.qty, 0), 0)) AS AutoOrderQty,
                        COALESCE(i.purchase_price, i.cost_price, 0) AS PurchasePrice,
                        sa.status AS Status,
                        -- 신규 (2026-08-25, 20260825작1 W2): 사슬 판정에 필요한 두 칸.
                        COALESCE(i.item_type, 'material') AS ItemType,
-                       COALESCE(i.auto_receive_on_order, 0) AS AutoReceiveOnOrder
+                       COALESCE(i.auto_receive_on_order, 0) AS AutoReceiveOnOrder,
+                       i.tax_type AS TaxType,
+                       COALESCE(q.qty, 0) AS NowQty,
+                       {StockQty.SafetyValue} AS SafetyQty,
+                       CASE WHEN {StockQty.IsShort} THEN 1 ELSE 0 END AS StillShort
                 FROM stock_alerts sa
                 LEFT JOIN items i ON i.item_id = sa.item_id AND i.tenant_id = sa.tenant_id
+                LEFT JOIN ({StockQty.NowByItem}) q ON q.tenant_id = sa.tenant_id AND q.item_id = sa.item_id
                 WHERE sa.alert_id = @AlertId AND sa.tenant_id = @TenantId
                 LIMIT 1
                 """,
@@ -1141,13 +1514,23 @@ public class BomService : IBomService
         if (alert.Status != "pending")
             throw new InvalidOperationException($"이미 처리된 알림입니다. (현재 상태: {alert.Status})");
 
+        // 결함 94 — 화면을 열어 둔 사이 재고가 찼으면 사지 않는다.
+        if (!alert.StillShort)
+            throw new InvalidOperationException($"이제 재고가 충분합니다. 지금 {alert.NowQty:#,0.##}개, 안전재고 {alert.SafetyQty:#,0.##}개.");
+
         if (string.IsNullOrWhiteSpace(alert.AutoOrderPartnerId))
             throw new InvalidOperationException("자동발주 공급처가 설정되지 않았습니다. BOM 자재에서 '자동발주 공급처'를 먼저 지정하세요.");
+        await PartnerTenantGuard.EnsurePartnersNotDeletedAsync(
+            _db, tenantId, [alert.AutoOrderPartnerId], null, ct, PartnerTenantGuard.DeletedAutoOrderSupplierMessage).ConfigureAwait(false);   // 20261231
 
         var orderQty = alert.AutoOrderQty > 0 ? alert.AutoOrderQty : alert.ShortageQty;
+        // 결함 94 — 지금 재고가 안전재고와 똑같으면 모자란 수량이 0이다. 0개짜리 발주서는 만들지 않는다.
+        if (orderQty <= 0)
+            throw new InvalidOperationException($"{alert.ItemName}은(는) 재고가 안전재고와 같아 살 수량을 정할 수 없습니다. 상품에서 「기본 발주수량」을 넣어 주세요.");
         var unitPrice = alert.PurchasePrice;
-        var supply = orderQty * unitPrice;
-        var vat = Math.Round(supply * 0.1m, 0, MidpointRounding.AwayFromZero);
+        var supply = LineTax.SupplyOf(orderQty, unitPrice);
+        // 20261229 결함 49 — 면세 · 영세 품목은 0. 20261230 D9 2번 — 1원 미만은 회사의 끝전 설정대로.
+        var vat = LineTax.VatOf(supply, alert.TaxType, await VatRoundingSetting.ReadAsync(_db, null, tenantId, ct).ConfigureAwait(false));
 
         // 사슬을 태워도 되는지 여기서 정한다 (20260825작1 W2, 사장님 결재).
         //   세 조건이 모두 맞아야 한다 — 하나라도 아니면 발주서만 만든다.
@@ -1233,9 +1616,12 @@ public class BomService : IBomService
                 }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
 
             // 4) 알림 상태 ordered + 발주 ID 연결
-            await _db.ExecuteAsync(new CommandDefinition(
-                "UPDATE stock_alerts SET status='ordered', updated_at=NOW(6) WHERE alert_id=@AlertId AND tenant_id=@TenantId",
+            //    20270101 — 위에서 상태를 읽은 뒤 다른 사람이 먼저 처리했으면 발주서까지 되돌린다. 자리는 여기여야 한다(앞으로 옮기면 CreateAutoOrdersAsync 와 잠그는 차례가 엇갈린다).
+            var marked = await _db.ExecuteAsync(new CommandDefinition(
+                "UPDATE stock_alerts SET status='ordered', updated_at=NOW(6) WHERE alert_id=@AlertId AND tenant_id=@TenantId AND status='pending'",
                 new { AlertId = alertId, TenantId = tenantId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+            if (marked == 0)
+                throw new InvalidOperationException("그 사이 이미 처리된 알림입니다. 목록을 새로 고친 뒤 확인해 주세요.");
 
             tx.Commit();
         }
@@ -1337,12 +1723,12 @@ public class BomService : IBomService
     /// 체인 전파: 이 완제품이 다른 BOM 의 자재이기도 하면(반제품 케이스)
     /// 그 상위 BOM 도 재귀 재계산. 순환은 CreateAsync 시 HasCircularRefAsync 가 차단.
     /// </summary>
-    private async Task UpdateCostCacheAsync(string bomId, string tenantId, CancellationToken ct)
+    private async Task UpdateCostCacheAsync(string bomId, string tenantId, CancellationToken ct, IDbTransaction? tx = null)
     {
-        await UpdateCostCacheRecursiveAsync(bomId, tenantId, new HashSet<string>(StringComparer.OrdinalIgnoreCase), ct);
+        await UpdateCostCacheRecursiveAsync(bomId, tenantId, new HashSet<string>(StringComparer.OrdinalIgnoreCase), ct, tx);
     }
 
-    private async Task UpdateCostCacheRecursiveAsync(string bomId, string tenantId, HashSet<string> visited, CancellationToken ct)
+    private async Task UpdateCostCacheRecursiveAsync(string bomId, string tenantId, HashSet<string> visited, CancellationToken ct, IDbTransaction? tx = null)
     {
         if (!visited.Add(bomId)) return; // 순환 안전망
 
@@ -1352,14 +1738,14 @@ public class BomService : IBomService
               bi.qty * (1 + bi.loss_rate/100) * COALESCE(i.purchase_price, i.cost_price, 0)
             ),0)
             FROM bom_items bi
-            LEFT JOIN items i ON i.item_id = bi.material_item_id
+            LEFT JOIN items i ON i.item_id = bi.material_item_id AND i.tenant_id = bi.tenant_id
             WHERE bi.bom_id=@BomId AND bi.tenant_id=@TenantId
             """,
-            new { BomId = bomId, TenantId = tenantId }, cancellationToken: ct)).ConfigureAwait(false);
+            new { BomId = bomId, TenantId = tenantId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
 
         var productItemId = await _db.QueryFirstOrDefaultAsync<string>(new CommandDefinition(
             "SELECT product_item_id FROM bom_headers WHERE bom_id=@BomId AND tenant_id=@TenantId",
-            new { BomId = bomId, TenantId = tenantId }, cancellationToken: ct)).ConfigureAwait(false);
+            new { BomId = bomId, TenantId = tenantId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(productItemId)) return;
 
         await _db.ExecuteAsync(new CommandDefinition(
@@ -1371,7 +1757,7 @@ public class BomService : IBomService
             ON DUPLICATE KEY UPDATE
               calculated_cost=@Cost, is_dirty=0, last_calculated_at=NOW(6)
             """,
-            new { TenantId = tenantId, ProductItemId = productItemId, Cost = cost }, cancellationToken: ct)).ConfigureAwait(false);
+            new { TenantId = tenantId, ProductItemId = productItemId, Cost = cost }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
 
         // items 테이블 매입단가/원가/표준가 동기화 — 사장님 지시 핵심.
         await _db.ExecuteAsync(new CommandDefinition(
@@ -1385,21 +1771,23 @@ public class BomService : IBomService
              WHERE item_id   = @ProductItemId
                AND tenant_id = @TenantId
             """,
-            new { TenantId = tenantId, ProductItemId = productItemId, Cost = cost }, cancellationToken: ct)).ConfigureAwait(false);
+            new { TenantId = tenantId, ProductItemId = productItemId, Cost = cost }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
 
         // 체인 전파: 이 완제품을 자재로 쓰는 상위 BOM 모두 재계산.
         var parents = await _db.QueryAsync<string>(new CommandDefinition(
             """
             SELECT DISTINCT bi.bom_id
               FROM bom_items bi
+              JOIN bom_headers bh ON bh.bom_id = bi.bom_id AND bh.tenant_id = bi.tenant_id AND bh.is_active = 1   -- 20270101 지운 BOM 이 원가를 덮지 않게
              WHERE bi.material_item_id = @ProductItemId
                AND bi.tenant_id        = @TenantId
+             ORDER BY bi.bom_id
             """,
-            new { ProductItemId = productItemId, TenantId = tenantId }, cancellationToken: ct)).ConfigureAwait(false);
+            new { ProductItemId = productItemId, TenantId = tenantId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
 
         foreach (var parentBomId in parents)
         {
-            await UpdateCostCacheRecursiveAsync(parentBomId, tenantId, visited, ct);
+            await UpdateCostCacheRecursiveAsync(parentBomId, tenantId, visited, ct, tx);
         }
     }
 
@@ -1421,6 +1809,7 @@ public class BomService : IBomService
             """
             SELECT DISTINCT bi.bom_id
               FROM bom_items bi
+              JOIN bom_headers bh ON bh.bom_id = bi.bom_id AND bh.tenant_id = bi.tenant_id AND bh.is_active = 1   -- 20270101 지운 BOM 이 원가를 덮지 않게
              WHERE bi.material_item_id = @ItemId
                AND bi.tenant_id        = @Tid
             """,
@@ -1443,7 +1832,7 @@ public class BomService : IBomService
         //  재고가 자동발주수량보다는 부족하지 않을 경우 = 자동발주 수량으로 발주."
         //
         // 한 줄 룰: SuggestedOrderQty = MAX(부족분, 자동발주수량).
-        //   부족분 = CEIL(bi.qty * (1 + bi.loss_rate/100) * produceQty) - 현재고
+        //   부족분 = SUM(CEIL(qty * (1 + loss_rate/100) * produceQty)) - 현재고 — 같은 자재가 두 줄이면 합친다(20270101).
         //
         // 이유: 자동발주수량은 평소 단위(MOQ 역할)일 뿐, 큰 생산 1회를 50회로 쪼개 누르게 만들면 자동화 의미 없음.
         // 정식 버전에선 moq_qty 별도 컬럼으로 분리 예정 (사장님 지시 2026-04-26).
@@ -1455,17 +1844,23 @@ public class BomService : IBomService
                 COALESCE(s.qty, 0) AS CurrentQty,
                 COALESCE(i.safety_stock, i.safe_stock, 0) AS SafetyQty,
                 GREATEST(
-                    CEIL(bi.qty * (1 + bi.loss_rate/100) * @ProduceQty) - COALESCE(s.qty, 0),
+                    bi.need_qty - COALESCE(s.qty, 0),
                     COALESCE(i.auto_order_qty, 0)
                 ) AS SuggestedOrderQty,
-                i.auto_order_partner_id AS PartnerId,
+                bi.need_qty      AS NeedQty,
+                -- 20261231 — 지운 업체는 「공급처 없음」으로 보인다(아래 업체 이음에서 빠진다). 판매 쪽 후보와 같다.
+                p.partner_id     AS PartnerId,
                 p.partner_name   AS PartnerName,
                 COALESCE(i.purchase_price, i.cost_price, 0) AS UnitPrice,
                 CASE
                   WHEN COALESCE(s.qty, 0) <= 0 THEN 'out_of_stock'
                   ELSE 'below_safety'
                 END AS Reason
-              FROM bom_items bi
+              FROM (
+                   SELECT tenant_id, material_item_id, SUM(CEIL(qty * (1 + loss_rate/100) * @ProduceQty)) AS need_qty
+                     FROM bom_items WHERE bom_id = @BomId AND tenant_id = @Tid
+                    GROUP BY tenant_id, material_item_id
+              ) bi
               JOIN items i
                 ON i.item_id = bi.material_item_id AND i.tenant_id = bi.tenant_id
               LEFT JOIN (
@@ -1473,14 +1868,10 @@ public class BomService : IBomService
                      FROM item_stock GROUP BY tenant_id, item_id
               ) s ON s.tenant_id = i.tenant_id AND s.item_id = i.item_id
               LEFT JOIN partners p
-                ON p.partner_id = i.auto_order_partner_id AND p.tenant_id = i.tenant_id
-             WHERE bi.bom_id     = @BomId
-               AND bi.tenant_id  = @Tid
-               AND IFNULL(i.auto_order_enabled, 0) = 1
-               AND (
-                     COALESCE(s.qty, 0) < CEIL(bi.qty * (1 + bi.loss_rate/100) * @ProduceQty)
-                  OR COALESCE(s.qty, 0) <= COALESCE(i.safety_stock, i.safe_stock, 0)
-                   )
+                ON p.partner_id = i.auto_order_partner_id AND p.tenant_id = i.tenant_id AND p.is_deleted = 0
+             WHERE IFNULL(i.auto_order_enabled, 0) = 1
+               -- 20270101 — 이번 생산에 모자란 자재만. 생산 창이 보여 준 것과 같아야, 사람이 못 본 자재까지 매입되지 않는다. 안전재고 이하는 부족 알림이 따로 알린다.
+               AND COALESCE(s.qty, 0) < bi.need_qty
             """;
 
         var rows = await _db.QueryAsync<DTOs.Sales.AutoOrderCandidateDto>(new CommandDefinition(

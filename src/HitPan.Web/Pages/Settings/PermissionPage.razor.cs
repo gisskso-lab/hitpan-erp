@@ -39,6 +39,7 @@ public partial class PermissionPage : ComponentBase
     private static readonly List<(string Code, string Name)> ErpMenus = new()
     {
         ("DELIVERY", "거래명세서"),
+        ("TAX_INVOICE", "세금계산서"), // 20261230 결함 97
         ("QUOTATION", "견적서"),
         ("SALES_ORDER", "수주서"),
         ("PURCHASE_ORDER", "발주서"),
@@ -51,7 +52,9 @@ public partial class PermissionPage : ComponentBase
         ("COLLECTION", "수금"),
         ("PAYMENT", "지급"),
         ("ACCOUNTING", "회계"),
+        ("PAYROLL", "급여"), // 20261229 결함 11
         ("APPROVAL", "결재"),
+        ("APPROVAL_OVERRIDE", "직권 결재"),
         ("HR", "인사"),
         ("HR_PROXY", "근태 대리입력"),
         // 작(2026-08-24) 작2 [3][4] — 백엔드 MenuList 와 같은 코드여야 한다(CI 정합 검사).
@@ -102,11 +105,20 @@ public partial class PermissionPage : ComponentBase
         //   → 갈래 3 반영(10/5): PermissionPage.razor 표에서 세 줄을 빼고 한 줄 MudSelect(UsersLevelOf·SetUsersLevel).
         "USERS_ACCOUNT", "USERS_SEAT",
         // 20261227 DC-753 · DF-E-048-⑵ · DF-E-044-— — 서버가 강제한다(BomController = BOM · ItemController · ItemSpecController = ITEM).
-        "BOM", "ITEM"
+        "BOM", "ITEM",
+        // 20261229 결함 20 — 서버가 강제한다(ApprovalController 직권 주소 + ApprovalService).
+        "APPROVAL_OVERRIDE",
+        // 20261229 결함 11 — 서버가 강제한다(PayrollController · const Menu = "PAYROLL").
+        "PAYROLL",
+        // 20261229 결함 3 — 서버가 강제한다(PurchaseController 21곳 · ReportController 매입 쪽 5곳).
+        "PURCHASE_ORDER", "PURCHASE",
+        // 20261230 결함 97 — 서버가 강제한다(판매 · 견적 · 계산서 · 재고 · 업체 특별단가 · 현황).
+        "QUOTATION", "SALES_ORDER", "DELIVERY", "TAX_INVOICE", "STOCK", "PARTNER"
     };
 
     /// <summary>화면에 보여줄 메뉴 — 실제로 먹는 것만.</summary>
-    private static IEnumerable<(string Code, string Name)> VisibleMenus =>
+    /// <remarks>20261229 결함 11 — 사원관리 권한표도 이 목록을 그대로 쓴다(목록을 두 벌 두지 않는다).</remarks>
+    internal static IEnumerable<(string Code, string Name)> VisibleMenus =>
         ErpMenus.Where(m => EnforcedMenus.Contains(m.Code));
 
     // 현재 선택된 직원
@@ -181,14 +193,8 @@ public partial class PermissionPage : ComponentBase
         if (_selectedUser is null) return;
         // ⬛ [낡은 줄 · 20261225 직원 권한 갈래 B §3-1] foreach (var p in _selectedUser.Permissions)
         //   「직원 계정 관리」 세 줄은 표에 체크 칸이 없는데 함께 켜져, 전체허용만 눌러도 계정 관리가 3단계가 됐다(대표 결재 DC-753).
-        foreach (var p in _selectedUser.Permissions.Where(p => !IsUsersLevelCode(p.MenuCode)))
-        {
-            p.CanView = value;
-            p.CanCreate = value;
-            p.CanUpdate = value;
-            p.CanDelete = value;
-            p.CanExport = value;
-        }
+        // 20261229 결함 11 · 20 — 켜고 끄는 일은 두 권한 화면이 함께 쓰는 함수 하나로(「급여」 · 「직권 결재」는 전체허용이 건드리지 않는다).
+        HitPan.Web.Helpers.StaffViewRule.SetAllMenus(_selectedUser.Permissions.Where(p => !IsUsersLevelCode(p.MenuCode)), value);
         // 전체허용 · 전체해제 둘 다 「직원 계정 관리 = 없음」. 필요하면 대표님이 그 한 줄에서 따로 고른다.
         SetUsersLevel(_selectedUser, 0);
     }
@@ -205,7 +211,7 @@ public partial class PermissionPage : ComponentBase
             $"{_selectedUser.EmpName ?? _selectedUser.UserName} 권한 변경").ConfigureAwait(false);
         if (!stepUp) return;
 
-        var ok = await PermSvc.SaveAsync(new SavePermissionsModel
+        var (ok, message) = await PermSvc.SaveAsync(new SavePermissionsModel
         {
             UserId = _selectedUser.UserId,
             Permissions = _selectedUser.Permissions
@@ -217,7 +223,7 @@ public partial class PermissionPage : ComponentBase
         }
         else
         {
-            Snackbar.Add("권한 저장 실패. 다시 시도해주세요.", Severity.Error);
+            Snackbar.Add(message ?? "권한 저장 실패.", Severity.Error);
         }
     }
 
@@ -266,14 +272,14 @@ public partial class PermissionPage : ComponentBase
     private static readonly string[] UsersLevelCodes = { "USERS", "USERS_ACCOUNT", "USERS_SEAT" };
 
     /// <summary>표에서 따로 그리지 않는 코드(「직원 계정 관리」 한 줄로 묶음).</summary>
-    private static bool IsUsersLevelCode(string code) =>
+    internal static bool IsUsersLevelCode(string code) =>
         UsersLevelCodes.Contains(code, StringComparer.OrdinalIgnoreCase);
 
     private static bool ViewOf(UserPermissionModel user, string code) =>
         user.Permissions.Any(p => string.Equals(p.MenuCode, code, StringComparison.OrdinalIgnoreCase) && p.CanView);
 
     /// <summary>지금 단계 — 서버 판정(GetUsersLevelAsync)과 같은 순서: 위 단계가 켜져 있으면 아래 줄과 상관없이 그 단계.</summary>
-    private static int UsersLevelOf(UserPermissionModel user) =>
+    internal static int UsersLevelOf(UserPermissionModel user) =>
         ViewOf(user, "USERS_SEAT") ? 3
         : ViewOf(user, "USERS_ACCOUNT") ? 2
         : ViewOf(user, "USERS") ? 1

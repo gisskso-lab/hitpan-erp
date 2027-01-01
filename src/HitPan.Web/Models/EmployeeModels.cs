@@ -58,7 +58,7 @@ public sealed class EmployeeListItemModel
 
     // ── 작20260822작1 G1 결재자 후보 판정 (사장님 결재 2026-08-23) ──
     // 서버 EmployeeListDto 와 짝이다. 한쪽만 고치면 값이 안 실려 온다(헌법 #12).
-    // 결재자 후보 조회에서만 채워진다 — 일반 사원 목록에서는 둘 다 false 다.
+    // 대표 표시는 결재자 후보와 일반 사원 목록이 모두 채운다(20261230 결함 19). 결재 권한은 후보 조회만 채운다.
 
     /// <summary>부모계정(대표이사)인가. 서버가 <c>users.is_parent</c> 로 판정해 내려준다.</summary>
     public bool IsParentAccount { get; set; }
@@ -76,6 +76,10 @@ public sealed class EmployeeListItemModel
     /// 🔴 <c>Position</c> 문자열로 판정하지 않는다 — 실측에서 대표인데도 <c>null</c> 이었다.
     /// </summary>
     public bool CanBeFinalApprover => IsParentAccount;
+
+    /// <summary>이 사람을 결재선 마지막에 놓았을 때 보일 글. 대표면 없다. 저장을 막지는 않는다.</summary>
+    public string? FinalApproverNotice => CanBeFinalApprover ? null
+        : $"마지막 결재자가 대표님이 아닙니다(현재: {EmpName}). 이대로 저장하면 전결로 보아 이 분의 결재로 끝나고 바로 반영됩니다.";
 }
 
 /// <summary>
@@ -215,6 +219,13 @@ public sealed class LeaveRequestModel
     public string? Reason { get; set; }
     public string? RejectReason { get; set; }
     public DateTime CreatedAt { get; set; }
+
+    /// <summary>대기 중인 결재 문서가 걸려 있는가(서버가 내려준다).</summary>
+    public bool InApproval { get; set; }
+    /// <summary>결재 중이어도 이 화면에서 처리할 수 있는가(서버가 내려준다).</summary>
+    public bool CanProcess { get; set; }
+    /// <summary>승인 · 반려 단추 대신 「결재 중」으로 보일 줄인가. 막는 것은 서버다.</summary>
+    public bool ShowInApproval => Status == "pending" && InApproval && !CanProcess;
 }
 
 /// <summary>
@@ -301,9 +312,50 @@ public sealed class EmployeeResignPrecheckModel
     /// <summary>이 사원이 올린 진행 중 결재 건수.</summary>
     public int PendingRequestCount { get; set; }
 
+    /// <summary>이 사원이 결재자로 든 종류의 진행 중 결재 건수(결함 24). 퇴사하면 회수된다.</summary>
+    public int PendingToApproveCount { get; set; }
+
+    /// <summary>이 사원이 빠진 뒤의 결재선(결함 24).</summary>
+    public List<ResignApprovalLineModel> ApprovalLines { get; set; } = new();
+
+    /// <summary>퇴사 창에 보이는 회수 안내. 회수될 문서가 없으면 null.</summary>
+    public string? RecallNotice => PendingToApproveCount == 0 ? null
+        : $"이 사람이 결재할 문서 {PendingToApproveCount}건은 회수됩니다. 신청자가 다시 올려야 합니다.";
+
+    /// <summary>퇴사한 뒤 묻는 글(결함 24 · DC-267). 결재자로 든 결재선이 없었으면 null.</summary>
+    /// <remarks>누가 마지막 결재자가 됐는지 보이고, 바꿀지 그대로 둘지는 대표가 고른다. 자동으로 바꾸지 않는다.</remarks>
+    public string? ApprovalLineQuestion => ApprovalLines.Count == 0 ? null
+        : "결재자가 퇴사했습니다. 결재선을 변경하시겠습니까? 유지하시겠습니까?\n\n"
+          + string.Join("\n", ApprovalLines.GroupBy(l => l.AfterText)
+              .Select(g => $"· {string.Join(", ", g.Select(l => l.DocTypeLabel))} — {g.Key}"));
+
     /// <summary>로그인 계정 보유 여부. 있으면 퇴사 시 함께 차단된다.</summary>
     public bool HasUserAccount { get; set; }
 
     /// <summary>알릴 것이 있는가.</summary>
     public bool HasWarning => ApprovalLineCount > 0 || PendingRequestCount > 0;
+}
+
+/// <summary>결재자가 퇴사한 뒤 결재선 하나의 모습(결함 24). 서버 ResignApprovalLineDto 와 짝(#12).</summary>
+public sealed class ResignApprovalLineModel
+{
+    public string DocTypeLabel { get; set; } = string.Empty;
+    public string? FinalApproverName { get; set; }
+    public bool FinalIsOwner { get; set; }
+
+    public string AfterText => string.IsNullOrWhiteSpace(FinalApproverName)
+        ? "남은 결재자가 없습니다. 결재자를 정해야 새 문서를 결재에 올릴 수 있습니다."
+        : $"이제 마지막 결재자는 {FinalApproverName}입니다."
+          + (FinalIsOwner ? "" : " 대표님이 아니므로, 유지하면 이 분의 결재로 끝나고 바로 반영됩니다.");
+}
+
+/// <summary>내 연차 한 줄(GET api/employees/me · 20261229 결함 5). 서버 MyLeaveSummaryDto 와 짝(#12).</summary>
+public sealed class MyLeaveSummaryModel
+{
+    public string EmpNo { get; set; } = string.Empty;
+    public string EmpName { get; set; } = string.Empty;
+    public string? DeptName { get; set; }
+    public decimal AnnualLeaveTotal { get; set; }
+    public decimal AnnualLeaveUsed { get; set; }
+    public decimal AnnualLeaveRemaining => AnnualLeaveTotal - AnnualLeaveUsed;
 }

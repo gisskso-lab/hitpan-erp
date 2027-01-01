@@ -42,15 +42,25 @@ public sealed class LaborContractService(HttpClient http)
         }
     }
 
+    /// <summary>마지막 상세 조회가 「볼 권한 없음」이었나(20261229 결함 1 · 권한 확인).</summary>
+    public bool LastGetDenied { get; private set; }
+
     /// <summary>
     /// 근로계약서 상세를 조회한다.
     /// </summary>
     public async Task<LaborContractDetailModel?> GetAsync(string id, CancellationToken ct = default)
     {
+        LastGetDenied = false;
         try
         {
             return await http.GetFromJsonAsync<LaborContractDetailModel>(
                 $"api/labor-contracts/{Uri.EscapeDataString(id)}", ct).ConfigureAwait(false);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Forbidden)
+        {
+            Console.Error.WriteLine($"[LaborContractService.GetAsync] {ex.GetType().Name}: {ex.Message}");
+            LastGetDenied = true;
+            return null;
         }
         catch (Exception)
         {

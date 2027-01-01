@@ -67,11 +67,14 @@ public sealed class WorkReportListModel
     /// <summary>반려 사유. 🔴 이걸 안 보여주면 반려된 사람이 이유를 모른다.</summary>
     public string? RejectReason { get; set; }
 
+    /// <summary>「결재중」인데 살아 있는 결재가 없는가(결함 27). 서버가 내려준다.</summary>
+    public bool ApprovalMissing { get; set; }
+
     public string ReportTypeLabel => WorkReportTypes.DisplayName(ReportType);
     public string StatusLabel => WorkReportStatuses.DisplayName(Status);
 
     /// <summary>고칠 수 있는 상태인가. 결재중·완료는 못 고친다.</summary>
-    public bool CanEdit => Status is WorkReportStatuses.Draft or WorkReportStatuses.Rejected;
+    public bool CanEdit => Status is WorkReportStatuses.Draft or WorkReportStatuses.Rejected || ApprovalMissing;
 }
 
 /// <summary>업무보고서 상세.</summary>
@@ -95,9 +98,70 @@ public sealed class WorkReportDetailModel
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 
+    /// <summary>「결재중」인데 살아 있는 결재가 없는가(결함 27). 서버가 내려준다.</summary>
+    public bool ApprovalMissing { get; set; }
+
     public string ReportTypeLabel => WorkReportTypes.DisplayName(ReportType);
     public string StatusLabel => WorkReportStatuses.DisplayName(Status);
-    public bool CanEdit => Status is WorkReportStatuses.Draft or WorkReportStatuses.Rejected;
+    public bool CanEdit => Status is WorkReportStatuses.Draft or WorkReportStatuses.Rejected || ApprovalMissing;
+}
+
+/// <summary>보고서 작성 창이 들고 있는 값. 화면에서 옮겨 왔다(20261231).</summary>
+/// <remarks>종류는 창을 열 때 정해진다. 창을 연 채 다른 탭을 눌러도 바뀌지 않는다. 바뀌면 경위서의 원인 · 대책이 지워진다.</remarks>
+public sealed class WorkReportEditModel
+{
+    public string? ReportId { get; set; }
+
+    /// <summary>창을 열 때의 종류. 저장 · 올리기 · 창의 칸이 모두 이것을 따른다.</summary>
+    public string ReportType { get; init; } = WorkReportTypes.Daily;
+    public DateTime? PeriodStart { get; set; } = DateTime.Today;
+    public DateTime? PeriodEnd { get; set; } = DateTime.Today;
+    public string? Title { get; set; }
+    public string? Content { get; set; }
+    public string? Cause { get; set; }
+    public string? ActionPlan { get; set; }
+
+    /// <summary>반려됐을 때만 채운다. 사유를 화면 위에 띄운다.</summary>
+    public string? RejectReasonView { get; set; }
+
+    /// <summary>일일보고서·경위서는 하루짜리다.</summary>
+    public bool IsSinglePeriod => ReportType is WorkReportTypes.Daily or WorkReportTypes.Incident;
+
+    /// <summary>사람이 적은 것 모두. 창을 연 뒤 바뀌었는지 볼 때 쓴다.</summary>
+    public string Written => string.Join('|', PeriodStart, PeriodEnd, Title, Content, Cause, ActionPlan);
+
+    /// <summary>새로 쓰기.</summary>
+    public static WorkReportEditModel New(string reportType) => new() { ReportType = reportType };
+
+    /// <summary>있는 보고서 열기.</summary>
+    public static WorkReportEditModel From(WorkReportDetailModel detail) => new()
+    {
+        ReportId = detail.ReportId,
+        ReportType = detail.ReportType,
+        PeriodStart = detail.PeriodStart,
+        PeriodEnd = detail.PeriodEnd,
+        Title = detail.Title,
+        Content = detail.Content,
+        Cause = detail.Cause,
+        ActionPlan = detail.ActionPlan,
+        RejectReasonView = detail.Status == WorkReportStatuses.Rejected
+            ? detail.RejectReason
+            : null
+    };
+
+    public SaveWorkReportModel ToSave(bool submit) => new()
+    {
+        ReportType = ReportType,
+        PeriodStart = PeriodStart ?? DateTime.Today,
+        PeriodEnd = IsSinglePeriod
+            ? (PeriodStart ?? DateTime.Today)
+            : (PeriodEnd ?? PeriodStart ?? DateTime.Today),
+        Title = Title ?? string.Empty,
+        Content = Content ?? string.Empty,
+        Cause = Cause,
+        ActionPlan = ActionPlan,
+        Submit = submit
+    };
 }
 
 /// <summary>업무보고서 저장 요청.</summary>

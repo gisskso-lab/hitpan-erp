@@ -305,6 +305,23 @@ public sealed class SettingsService : ISettingsService
         }
     }
 
+    /// <summary>「반올림」 · 「버림」 밖의 값을 받았을 때 보이는 글.</summary>
+    public const string VatRoundingChoiceMessage = "「반올림」과 「버림」 중 하나를 골라 주세요.";
+
+    /// <inheritdoc/>
+    public async Task<VatRoundingDto> GetVatRoundingAsync(string tenantId, CancellationToken ct = default) =>
+        new() { VatRoundType = await VatRoundingSetting.ReadAsync(_db, null, tenantId, ct).ConfigureAwait(false) };
+
+    /// <inheritdoc/>
+    public Task SaveVatRoundingAsync(string tenantId, string mode, CancellationToken ct = default) =>
+        _db.ExecuteAsync(new CommandDefinition(
+            """
+            INSERT INTO tenant_settings (tenant_id, vat_round_type)
+            VALUES (@TenantId, @Mode)
+            ON DUPLICATE KEY UPDATE vat_round_type = @Mode
+            """,
+            new { TenantId = tenantId, Mode = mode }, cancellationToken: ct));
+
     /// <summary>
     /// 쿨타임 세 칸 저장 — 🆕 11/27 설계 §E E-2 · E-3(PM 결재 §271) 로 한 트랜잭션이 되었다.
     /// <list type="number">

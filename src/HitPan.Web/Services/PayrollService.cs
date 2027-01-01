@@ -37,6 +37,22 @@ public sealed class PayrollService(HttpClient http, ILogger<PayrollService> logg
         }
     }
 
+    /// <summary>20261229 결함 11 — <b>내</b> 명세만. 대표 · 급여 담당이 불러도 서버가 본인으로 좁힌다(그룹웨어 「급여조회」).</summary>
+    public async Task<List<PayrollSlipModel>?> GetMySlipsAsync(int year, int month, CancellationToken ct = default)
+    {
+        try
+        {
+            return await http.GetFromJsonAsync<List<PayrollSlipModel>>(
+                       $"api/payroll/slips?year={year}&month={month}&mine=true", ct).ConfigureAwait(false)
+                   ?? new List<PayrollSlipModel>();
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "내 급여 명세 조회 실패 ({Year}-{Month})", year, month);
+            return null;
+        }
+    }
+
     public async Task<PayrollSlipModel?> GetSlipAsync(string slipId, CancellationToken ct = default)
     {
         try
@@ -152,6 +168,25 @@ public sealed class PayrollService(HttpClient http, ILogger<PayrollService> logg
         CancellationToken ct = default)
         => PostAsync($"api/payroll/severance/{severanceId}/confirm", null, ct);
 
+    public Task<(bool Ok, string? Message)> CancelSeveranceAsync(string severanceId,
+        CancellationToken ct = default)
+        => PostAsync($"api/payroll/severance/{severanceId}/cancel", null, ct);
+
+    /// <summary>퇴직금 창의 사원 고르기(퇴사자 포함). 실패는 <c>null</c>.</summary>
+    public async Task<List<SeveranceEmployeeModel>?> GetSeveranceEmployeesAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            return await http.GetFromJsonAsync<List<SeveranceEmployeeModel>>("api/payroll/severance/employees", ct).ConfigureAwait(false)
+                   ?? new List<SeveranceEmployeeModel>();
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "퇴직금 사원 목록 조회 실패");
+            return null;
+        }
+    }
+
     // ───────────────────────────────────────────────────────────────
 
     private async Task<(bool Ok, string? Message)> PostAsync(string url, object? body,
@@ -163,9 +198,9 @@ public sealed class PayrollService(HttpClient http, ILogger<PayrollService> logg
                 ? await http.PostAsync(url, null, ct).ConfigureAwait(false)
                 : await http.PostAsJsonAsync(url, body, ct).ConfigureAwait(false);
 
-            if (res.IsSuccessStatusCode) return (true, null);
-
             var msg = await ReadMessageAsync(res, ct).ConfigureAwait(false);
+            if (res.IsSuccessStatusCode) return (true, msg);   // 됐어도 알릴 글이 있을 수 있다
+
             logger.LogWarning("급여 요청 실패 (url={Url}, status={Status})", url, (int)res.StatusCode);
             return (false, msg ?? Describe(res));
         }

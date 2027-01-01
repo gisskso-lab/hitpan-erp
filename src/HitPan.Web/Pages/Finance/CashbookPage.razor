@@ -6,9 +6,14 @@
 @inject FinanceClientService FinSvc
 @inject GridExportService GridExport
 @inject ISnackbar Snackbar
+@inject IDialogService Dialog
+@inject HttpClient Http
+@inject ILogger<AccountLinkApi> LinkLog
+@inject AuthenticationStateProvider AuthState
 
 <PageTitle>현금출납장</PageTitle>
-<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+@* 결함 96 — 인쇄에는 표와 머리글(이름 · 기간)만 나온다. no-print 를 단 자리는 종이에 안 나온다. *@
+<div class="no-print" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
     <MudText Typo="Typo.h6">현금출납장</MudText>
     @* 사장님 지시 2026-08-12 — 자료를 뽑을 수 있어야 한다. 종전 이 화면에는 없었다. *@
     <div style="display:flex;gap:8px">
@@ -18,61 +23,156 @@
 </div>
 
 @* 입력 폼 *@
-<MudPaper Elevation="0" Class="pa-4 mb-3 hitpan-card">
+<MudPaper Elevation="0" Class="pa-4 mb-3 no-print hitpan-card">
     <MudGrid Spacing="2">
         <MudItem xs="12" md="2">
             <MudDatePicker Label="일자" @bind-Date="_editDate" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width:160px" />
         </MudItem>
         <MudItem xs="12" md="2">
-            <MudSelect T="string" Label="구분" @bind-Value="_edit.TxType" Variant="Variant.Outlined" Margin="Margin.Dense">
+            <MudSelect T="string" Label="구분" @bind-Value="_edit.TxType" @bind-Value:after="LoadAccountsAsync" Variant="Variant.Outlined" Margin="Margin.Dense">
                 <MudSelectItem Value="@("income")">입금</MudSelectItem>
                 <MudSelectItem Value="@("expense")">출금</MudSelectItem>
             </MudSelect>
         </MudItem>
-        <MudItem xs="12" md="2">
+        <MudItem xs="12" md="4">
             <MudTextField T="string" Label="적요" @bind-Value="_edit.Description" Variant="Variant.Outlined" Margin="Margin.Dense" />
         </MudItem>
         <MudItem xs="12" md="2">
             <MudNumericField T="decimal" Label="금액" @bind-Value="_edit.Amount" Variant="Variant.Outlined" Margin="Margin.Dense" Format="N0" />
         </MudItem>
         <MudItem xs="12" md="2">
-            <MudSelect T="string" Label="결제수단" @bind-Value="_edit.PaymentMethod" Variant="Variant.Outlined" Margin="Margin.Dense">
+            <MudSelect T="string" Label="결제수단" @bind-Value="_edit.PaymentMethod" @bind-Value:after="LoadAccountsAsync" Variant="Variant.Outlined" Margin="Margin.Dense">
                 <MudSelectItem Value="@("cash")">현금</MudSelectItem>
-                <MudSelectItem Value="@("bank_transfer")">계좌이체</MudSelectItem>
-                <MudSelectItem Value="@("card")">카드</MudSelectItem>
+                @* 20261231 — 나가는 돈은 신용카드만 결제일에 빠진다. 체크카드는 바로 빠지므로 계좌이체와 같다. *@
+                <MudSelectItem Value="@("bank_transfer")">@(_edit.TxType == "expense" ? "계좌이체 · 체크카드" : "계좌이체")</MudSelectItem>
+                <MudSelectItem Value="@("card")">@(_edit.TxType == "expense" ? "신용카드" : "카드")</MudSelectItem>
             </MudSelect>
         </MudItem>
+        @* 20261231 결함 48-나 — 고를 것은 서버가 정한다. 저장할 때도 같은 규칙으로 다시 본다. *@
+        <MudItem xs="12" md="4">
+            <MudSelect T="string" Label="무슨 돈" @bind-Value="_moneyKey" Variant="Variant.Outlined" Margin="Margin.Dense">
+                <MudSelectItem Value="@("")">나중에 정함</MudSelectItem>
+                @foreach (var a in _accounts)
+                {
+                    <MudSelectItem Value="@a.Key">@a.Label</MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="12" md="6">
+            @if (Guide is not null)
+            {
+                <MudText Typo="Typo.body2">@Guide</MudText>
+            }
+            <MudText Typo="Typo.caption" Style="color:var(--hitpan-text-faint)">
+                경비 화면에 이미 올린 경비를 갚는 돈은 「직원에게 갚은 경비」, 카드 값은 「카드 대금」을 고르세요. 비용을 다시 고르면 비용이 두 번 적힙니다. 부가세를 돌려받을 지출은 경비 화면에 적어 주세요.
+            </MudText>
+            <MudText Typo="Typo.caption" Style="color:var(--hitpan-text-faint)">
+                카드로 받은 수금과 어음 · 수표로 주고받은 돈은 수금 · 지급에 적은 날 이미 통장에 적혔습니다. 여기에 또 적지 마세요.
+            </MudText>
+        </MudItem>
         <MudItem xs="12" md="2">
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Class="mt-1" FullWidth="true">등록</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Disabled="_busy" Class="mt-1" FullWidth="true">등록</MudButton>
         </MudItem>
     </MudGrid>
 </MudPaper>
 
+@* 20261229 결함 48 — 이미 장부에 적힌 돈인지 묻는 창 *@
+<MudDialog @bind-Visible="_askOpen">
+    <TitleContent><MudText Typo="Typo.h6">이미 적힌 돈입니까</MudText></TitleContent>
+    <DialogContent>
+        <MudText Class="mb-2">같은 날 같은 금액이 이미 적혀 있습니다. 같은 돈이면 그 줄을 골라 주세요. 장부에 두 번 적히지 않습니다.</MudText>
+        @foreach (var s in _same)
+        {
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" FullWidth="true" Class="mb-2" Disabled="_busy"
+                       OnClick="@(() => SaveSameAsync(s))">같은 돈 — @s.Label</MudButton>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _askOpen = false)">취소</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy" OnClick="SaveDifferentAsync">다른 돈 — 따로 적기</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@* 20261231 — 이미 비용으로 적힌 직원 경비를 갚은 돈인지 묻는 창 *@
+<MudDialog @bind-Visible="_repaidOpen">
+    <TitleContent><MudText Typo="Typo.h6">직원 경비를 갚은 돈입니까</MudText></TitleContent>
+    <DialogContent>
+        <MudText Class="mb-2">아직 안 갚은 직원 경비가 있습니다. 이 돈이 그 경비를 갚은 돈이면 골라 주세요. 여러 건을 한 번에 갚았으면 모두 고르세요. 일부만 갚았으면 그 경비 하나만 고르세요.</MudText>
+        <div style="max-height:320px;overflow-y:auto">
+            @foreach (var u in _ask.UnpaidExpenses)
+            {
+                <MudCheckBox T="bool" Value="@_picked.Contains(u.ExpenseId)" ValueChanged="@(on => Pick(u.ExpenseId, on))"
+                             Label="@u.Label" Dense="true" Disabled="_busy" />
+            }
+        </div>
+        <MudText Typo="Typo.body2" Class="mt-2">고른 경비의 합 @PickedSum.ToString("N0")원 / 적은 금액 @_edit.Amount.ToString("N0")원</MudText>
+        @if (Choice.Note is { } note)
+        {
+            <MudText Typo="Typo.body2">@note</MudText>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _repaidOpen = false)">취소</MudButton>
+        @if (_edit.MoneyKind == CashbookMoneyKinds.ExpenseRepaid)
+        {
+            <MudButton Variant="Variant.Outlined" Disabled="_busy" OnClick="SaveWithoutPickingAsync">고르지 않고 적기 — 목록에 없는 경비</MudButton>
+        }
+        else
+        {
+            <MudButton Variant="Variant.Outlined" Disabled="_busy" OnClick="SaveNewMoneyAsync">새로 쓴 돈 — 고른 대로 적기</MudButton>
+        }
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_busy || !Choice.CanSave)" OnClick="SaveRepaidAsync">@Choice.Button</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@* 20261231 — 카드 대금을 비용으로 고른 것 같을 때 묻는 창 *@
+<MudDialog @bind-Visible="_cardOpen">
+    <TitleContent><MudText Typo="Typo.h6">카드 대금입니까</MudText></TitleContent>
+    <DialogContent>
+        <MudText>카드로 쓴 돈은 쓴 날 이미 비용으로 적혔습니다. 카드 값이 빠진 돈이면 「카드 대금」을 눌러 주세요. 비용이 두 번 적히지 않습니다.</MudText>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _cardOpen = false)">취소</MudButton>
+        <MudButton Variant="Variant.Outlined" Disabled="_busy" OnClick="SaveNotCardBillAsync">카드 대금 아님 — 고른 대로 적기</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy" OnClick="SaveCardBillAsync">카드 대금</MudButton>
+    </DialogActions>
+</MudDialog>
+
 @* 필터 + 목록 *@
 <MudPaper Elevation="0" Class="pa-2 hitpan-card">
-    <MudGrid Spacing="2" Class="pa-2 mb-2">
+    <MudGrid Spacing="2" Class="pa-2 mb-2 no-print">
         <MudItem xs="6" md="2"><MudDatePicker Label="시작일" @bind-Date="_from" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width:160px" /></MudItem>
         <MudItem xs="6" md="2"><MudDatePicker Label="종료일" @bind-Date="_to" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width:160px" /></MudItem>
         <MudItem xs="12" md="2"><MudButton Variant="Variant.Outlined" OnClick="LoadAsync">조회</MudButton></MudItem>
     </MudGrid>
-    <MudTable Items="_items" Dense="true" Hover="true" Striped="true"
-              FixedHeader="true" Height="520px" Virtualize="true">
+    @* 결함 96 — 화면에 보이는 줄만 그리면(Virtualize) 인쇄에서 나머지가 빠진다. 쪽을 나누므로 없어도 무겁지 않다. *@
+    <MudTable @ref="_table" Items="_items" Dense="true" Hover="true" Striped="true"
+              FixedHeader="true" Height="520px">
         <HeaderContent>
-            <MudTh>일자</MudTh><MudTh>구분</MudTh><MudTh>적요</MudTh><MudTh>거래처</MudTh>
+            <MudTh>일자</MudTh><MudTh>구분</MudTh><MudTh>적요</MudTh><MudTh>무슨 돈</MudTh><MudTh>거래처</MudTh>
             <MudTh Style="text-align:right">입금</MudTh><MudTh Style="text-align:right">출금</MudTh>
             <MudTh Style="text-align:right;font-weight:600">잔액</MudTh>
+            <MudTh Class="no-print" Style="text-align:center">관리</MudTh>
         </HeaderContent>
         <RowTemplate>
             <MudTd>@context.TxDate.ToString("yyyy-MM-dd")</MudTd>
             <MudTd><MudChip T="string" Size="Size.Small" Color="@(context.TxType=="income"?Color.Success:Color.Error)" Variant="Variant.Text">@(context.TxType=="income"?"입금":"출금")</MudChip></MudTd>
             <MudTd>@context.Description</MudTd>
+            <MudTd>@context.MoneyText</MudTd>
             <MudTd>@(context.PartnerName ?? "-")</MudTd>
             <MudTd Style="text-align:right;color:var(--hitpan-income)">@(context.IncomeAmount > 0 ? context.IncomeAmount.ToString("N0") : "")</MudTd>
             <MudTd Style="text-align:right;color:var(--hitpan-expense)">@(context.ExpenseAmount > 0 ? context.ExpenseAmount.ToString("N0") : "")</MudTd>
             <MudTd Style="text-align:right;font-weight:600">@context.Balance.ToString("N0")</MudTd>
+            <MudTd Class="no-print" Style="text-align:center">
+                @if (_actions.Delete)
+                {
+                    <MudButton Variant="Variant.Text" Color="Color.Error" Size="Size.Small" Disabled="_busy"
+                               OnClick="@(() => DeleteAsync(context))">삭제</MudButton>
+                }
+            </MudTd>
         </RowTemplate>
         <PagerContent>
-            <MudTablePager PageSizeOptions="new[]{50,100,200,500}" />
+            <MudTablePager RowsPerPageString="@HitPan.Web.Helpers.PagerText.RowsPerPage" InfoFormat="@HitPan.Web.Helpers.PagerText.Info" PageSizeOptions="new[]{50,100,200,500}" />
         </PagerContent>
     </MudTable>
 </MudPaper>
@@ -84,18 +184,140 @@
     private DateTime? _from = DateTime.Today.AddDays(-30);
     private DateTime? _to = DateTime.Today;
 
-    protected override async Task OnInitializedAsync() => await LoadAsync();
+    // 결함 48 — 삭제 단추를 그릴지(「회계」 삭제). 서버와 같은 권한이고, 못 읽으면 감춘다.
+    private MenuActionsModel _actions = new();
 
-    private async Task LoadAsync() { _items = await FinSvc.GetCashbookAsync(_from, _to); }
+    protected override async Task OnInitializedAsync()
+    {
+        _actions = await new AccountLinkApi(Http, LinkLog).GetMenuActionsAsync(AuthState, "ACCOUNTING");
+        await LoadAccountsAsync();
+        await LoadAsync();
+    }
+
+    // ── 20261231 결함 48-나 「무슨 돈」 ──
+    private List<CashbookAccountModel> _accounts = new();
+    private string _moneyKey = "";
+    private CashbookAccountModel? Picked => _accounts.FirstOrDefault(a => a.Key == _moneyKey);
+    private string? Guide => Picked?.Guide;
+
+    /// <summary>구분이나 결제수단이 바뀌면 고를 것도 바뀐다. 새 목록에 없는 것을 골라 두었으면 「나중에 정함」으로 돌린다.</summary>
+    private async Task LoadAccountsAsync()
+    {
+        var (type, method) = (_edit.TxType, _edit.PaymentMethod);
+        var list = await FinSvc.GetCashbookAccountsAsync(type, method);
+        if (type != _edit.TxType || method != _edit.PaymentMethod) return;   // 그 사이 또 바꿨으면 뒤의 답을 쓴다
+        if (list is null) Snackbar.Add("「무슨 돈」 목록을 불러오지 못했습니다. 화면을 다시 열어 주세요.", Severity.Warning);
+        _accounts = list ?? new();
+        if (Picked is null) _moneyKey = "";
+    }
+
+    private MudTable<CashbookModel>? _table;
+    private readonly HitPan.Web.Helpers.ShownPeriod _shown = new();
+
+    /// <summary>못 읽으면 앞서 읽은 표와 그 기간을 그대로 둔다.</summary>
+    private async Task LoadAsync()
+    {
+        var asked = (_from, _to);
+        var rows = await FinSvc.LoadCashbookAsync(asked._from, asked._to);
+        if (rows is null) { Snackbar.Add("현금출납장을 불러오지 못했습니다. 잠시 후 다시 조회해 주세요.", Severity.Warning); return; }
+        _items = rows;
+        _shown.Loaded(asked);
+    }
 
     private async Task SaveAsync()
     {
         if (string.IsNullOrWhiteSpace(_edit.Description)) { Snackbar.Add("적요를 입력해주세요.", Severity.Warning); return; }
         if (_edit.Amount <= 0) { Snackbar.Add("금액을 입력해주세요.", Severity.Warning); return; }
         _edit.TxDate = _editDate ?? DateTime.Today;
-        var ok = await FinSvc.CreateCashbookAsync(_edit);
-        if (ok) { Snackbar.Add("등록됨", Severity.Success); _edit = new(); _editDate = DateTime.Today; await LoadAsync(); }
-        else Snackbar.Add("등록 실패", Severity.Error);
+        _edit.ClearAnswers();
+        (_edit.AccountCode, _edit.MoneyKind) = (Picked?.AccountCode ?? "", Picked?.Kind);
+        await SendAsync();
+    }
+
+    // ── 20261231 갚은 직원 경비 · 카드 대금 물음 ──
+    private bool _repaidOpen;
+    private bool _cardOpen;
+    private CashbookQuestionModel _ask = new();
+    private readonly HashSet<string> _picked = new();
+    private decimal PickedSum => _ask.UnpaidExpenses.Where(u => _picked.Contains(u.ExpenseId)).Sum(u => u.Amount);
+    private (bool CanSave, string Button, string? Note) Choice => _ask.RepaidChoice(_picked, _edit.Amount);
+
+    private void Pick(string id, bool on) { if (on) _picked.Add(id); else _picked.Remove(id); }
+
+    private Task SaveRepaidAsync() { _edit.RepaidExpenseIds = _picked.ToList(); return SendAsync(); }
+    private Task SaveNewMoneyAsync() { _edit.NewMoney = true; return SendAsync(); }
+    private Task SaveWithoutPickingAsync() { _edit.WithoutPicking = true; return SendAsync(); }
+    private Task SaveNotCardBillAsync() { _edit.NotCardBill = true; return SendAsync(); }
+
+    private Task SaveCardBillAsync()
+    {
+        var bill = _accounts.FirstOrDefault(a => a.Kind == CashbookMoneyKinds.CardBill);
+        if (bill is null) { Snackbar.Add("계정과목에서 미지급금을 찾지 못했습니다. 계정과목 화면을 확인해 주세요.", Severity.Warning); return Task.CompletedTask; }
+        _moneyKey = bill.Key;
+        (_edit.AccountCode, _edit.MoneyKind) = (bill.AccountCode, bill.Kind);
+        return SendAsync();
+    }
+
+    // ── 20261229 결함 48 — 같은 돈 두 번 적기 막기 · 지우기 ──
+    private bool _busy;
+    private bool _askOpen;
+    private List<CashbookSameMoneyModel> _same = new();
+
+    private Task SaveSameAsync(CashbookSameMoneyModel same)
+    {
+        _edit.DifferentMoney = false;
+        _edit.SameDocType = same.DocType;
+        _edit.SameDocId = same.DocId;
+        return SendAsync();
+    }
+
+    private Task SaveDifferentAsync()
+    {
+        _edit.DifferentMoney = true;
+        _edit.SameDocType = _edit.SameDocId = null;
+        return SendAsync();
+    }
+
+    private async Task SendAsync()
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            var (ok, message, same, ask) = await FinSvc.CreateCashbookDetailedAsync(_edit);
+            _same = same;
+            _askOpen = same.Count > 0;
+            _ask = ask;
+            _picked.Clear();
+            _repaidOpen = ask.UnpaidExpenses.Count > 0;
+            _cardOpen = ask.AskCardBill;
+            // 남은 경비가 한 건뿐이고 금액도 같으면 골라 둔다. 누르는 것은 사람이다.
+            if (ask.UnpaidExpenses is [var only] && only.Amount == _edit.Amount) _picked.Add(only.ExpenseId);
+            if (ok) { Snackbar.Add("등록됨", Severity.Success); _edit = new(); _moneyKey = ""; _editDate = DateTime.Today; await LoadAccountsAsync(); await LoadAsync(); }
+            else if (!_askOpen && !ask.Any)
+            {
+                Snackbar.Add(ApiErrorText.Notice("등록하지 못했습니다.", message), Severity.Error);
+                // 등록됐는지 모를 때는 목록을 다시 읽어 있는지 보게 한다. 적던 것은 남긴다.
+                if (message == ApiErrorText.NewSaveUnknownText) await LoadAsync();
+            }
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task DeleteAsync(CashbookModel item)
+    {
+        var go = await Dialog.ShowMessageBoxAsync("삭제 확인",
+            $"{item.TxDate:yyyy-MM-dd} {item.Description} — 이 줄을 지우면 잔액과 회계장부에서도 빠집니다. 지울까요?",
+            yesText: "삭제", cancelText: "취소");
+        if (go != true || _busy) return;
+        _busy = true;
+        try
+        {
+            var (ok, message) = await FinSvc.DeleteCashbookDetailedAsync(item.CashbookId);
+            if (ok) { Snackbar.Add("삭제됨", Severity.Success); await LoadAsync(); }
+            else Snackbar.Add(message ?? "삭제하지 못했습니다.", Severity.Error);
+        }
+        finally { _busy = false; }
     }
 
     /// <summary>화면 자료를 엑셀로 내보낸다 (사장님 지시 2026-08-12).</summary>
@@ -105,7 +327,7 @@
     /// </remarks>
     private async Task ExportExcelAsync()
     {
-        var headers = new[] { "일자", "구분", "적요", "거래처", "입금", "출금", "잔액" };
+        var headers = new[] { "일자", "구분", "적요", "무슨 돈", "거래처", "입금", "출금", "잔액" };
 
         var rows = _items.Select(r => (IReadOnlyList<object?>)new object?[]
         {
@@ -114,6 +336,7 @@
             //   고객이 무슨 뜻인지 모른다(헌법 — 고객 노출 영역 개발용어 금지).
             r.TxType == "income" ? "입금" : "출금",
             r.Description,
+            r.MoneyText,
             r.PartnerName ?? "",
             // 화면은 0 을 빈칸으로 보여준다 — 파일도 같게 해야 합계·눈대중이 맞는다.
             r.IncomeAmount > 0 ? r.IncomeAmount : (decimal?)null,
@@ -122,7 +345,7 @@
         }).ToList();
 
         await GridExport.ExportExcelAsync("현금출납장", headers, rows,
-            $"{_from:yyyy-MM-dd} ~ {_to:yyyy-MM-dd} · 총 {rows.Count:N0}건");
+            $"{_shown} · 총 {rows.Count:N0}건");
     }
 
     /// <summary>화면을 인쇄한다. 인쇄창에서 "PDF로 저장" 을 고르면 PDF 가 된다.</summary>
@@ -131,6 +354,8 @@
     /// 거래처·세무사가 무슨 자료인지 알 수 없다 (사장님 지시 2026-08-12).
     /// </remarks>
     private async Task PrintAsync()
-        => await GridExport.PrintAsync("현금출납장",
-            $"{_from:yyyy-MM-dd} ~ {_to:yyyy-MM-dd} · 총 {_items.Count:N0}건");
+    {
+        if (_table is null) return;
+        await GridExport.PrintAllRowsAsync(_table, _items.Count, "현금출납장", $"{_shown} · 총 {_items.Count:N0}건");
+    }
 }

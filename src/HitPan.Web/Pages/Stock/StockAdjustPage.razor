@@ -6,7 +6,16 @@
 @inject HttpClient Http
 @inject IJSRuntime Js
 @inject ISnackbar Snackbar
+@inject AuthenticationStateProvider AuthState
+@inject ILogger<AccountLinkApi> LinkLog
 @inject ItemMasterService ItemsApi
+
+@if (!_stock.CanOpen)
+{
+    @* 20261230 결함 97 — 볼 권한이 없으면 부르지 않고 켤 칸을 알리는 안내 한 장만 보인다. *@
+    <HitPan.Web.Components.Common.NoPermissionView Text="@(HitPan.Web.Helpers.MenuDenied.View("STOCK"))" />
+    return;
+}
 
 <PageTitle>재고 실사·조정</PageTitle>
 <PageHeader Title="재고 실사·조정" Subtitle="장부재고와 실재고 차이 조정 · 조정 원장 기록" />
@@ -15,15 +24,17 @@
 <MudPaper Class="pa-3 mb-3" Elevation="0" Style="border:0.5px solid var(--mud-palette-lines-default);border-radius:12px">
     <MudGrid Spacing="2" Class="align-center">
         <MudItem xs="12" sm="3">
-            <MudAutocomplete T="string" Value="_selectedItem" ValueChanged="OnItemChanged"
+            <MudAutocomplete T="ItemListModel" Value="_selectedItem" ValueChanged="OnItemChanged"
+                ToStringFunc="@(i => i is null ? "" : StockTransferPick.ItemLabel(i, _sameNames))"
                 SearchFunc="SearchItemAsync" Label="품목 검색" Variant="Variant.Outlined" Margin="Margin.Dense"
                 Placeholder="품명 입력" />
         </MudItem>
         <MudItem xs="12" sm="2">
             <MudSelect T="string" @bind-Value="_selectedWarehouse" Label="창고" Variant="Variant.Outlined" Margin="Margin.Dense">
+                @* 지웠지만 재고가 남은 창고도 고른다. 거기 남은 지운 상품은 여기서만 0으로 맞출 수 있다. *@
                 @foreach (var wh in _warehouses)
                 {
-                    <MudSelectItem Value="@wh.Code">@wh.Name</MudSelectItem>
+                    <MudSelectItem Value="@wh.Code">@wh.FromLabel</MudSelectItem>
                 }
             </MudSelect>
         </MudItem>
@@ -31,10 +42,14 @@
             <MudNumericField T="decimal" @bind-Value="_actualQty" Label="실사수량" Variant="Variant.Outlined" Margin="Margin.Dense" Format="N1" />
         </MudItem>
         <MudItem xs="12" sm="3">
-            <MudTextField @bind-Value="_reason" Label="조정 사유" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            <MudTextField @bind-Value="_reason" Label="조정 사유 (200자까지)" MaxLength="200" Variant="Variant.Outlined" Margin="Margin.Dense" />
         </MudItem>
         <MudItem xs="12" sm="2">
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="AdjustAsync" Disabled="_isProcessing">조정</MudButton>
+            @* 결함 97 — 「재고현황」 등록이 있을 때만 *@
+            @if (_stock.Actions.Create)
+            {
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="AdjustAsync" Disabled="_isProcessing">조정</MudButton>
+            }
         </MudItem>
     </MudGrid>
 </MudPaper>
@@ -60,9 +75,15 @@
     <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="mb-2" />
 }
 
+@if (!_stock.CanView)
+{
+    <HitPan.Web.Components.Common.NoPermissionView Text="@(HitPan.Web.Helpers.MenuDenied.View("STOCK"))" InDialog="true" />
+    return;
+}
+
 @* 조정 이력 테이블 *@
 <MudPaper Elevation="0" Style="border:0.5px solid var(--mud-palette-lines-default);border-radius:12px;overflow:hidden">
-    <MudTable T="AdjustHistoryRow" Items="_history" Dense="true" Hover="true" Striped="true" FixedHeader="true" Height="calc(100vh - 420px)">
+    <MudTable T="StockAdjustRow" Items="_history" Dense="true" Hover="true" Striped="true" FixedHeader="true" Height="calc(100vh - 420px)">
         <HeaderContent>
             <MudTh>일자</MudTh>
             <MudTh>품목</MudTh>
@@ -74,13 +95,13 @@
             <MudTh>사유</MudTh>
         </HeaderContent>
         <RowTemplate>
-            <MudTd>@context.AdjustDate</MudTd>
+            <MudTd>@context.AdjustedAt.ToString("yyyy-MM-dd")</MudTd>
             <MudTd>@context.ItemName</MudTd>
             <MudTd>@context.WarehouseName</MudTd>
-            <MudTd Style="text-align:right">@context.BookQty.ToString("N1")</MudTd>
-            <MudTd Style="text-align:right">@context.ActualQty.ToString("N1")</MudTd>
-            <MudTd Style="@($"text-align:right;color:{(context.Diff > 0 ? "var(--hitpan-info)" : context.Diff < 0 ? "var(--hitpan-expense)" : "inherit")}")">@context.Diff.ToString("N1")</MudTd>
-            <MudTd>@context.AdjustType</MudTd>
+            <MudTd Style="text-align:right">@StockAdjustRow.QtyText(context.BeforeQty)</MudTd>
+            <MudTd Style="text-align:right">@StockAdjustRow.QtyText(context.ActualQty)</MudTd>
+            <MudTd Style="@($"text-align:right;color:{(context.DiffQty > 0 ? "var(--hitpan-info)" : context.DiffQty < 0 ? "var(--hitpan-expense)" : "inherit")}")">@StockAdjustRow.QtyText(context.DiffQty)</MudTd>
+            <MudTd>@context.AdjustTypeText</MudTd>
             <MudTd>@context.Reason</MudTd>
         </RowTemplate>
         <NoRecordsContent><MudText Class="pa-4" Style="color:#9CA3AF">조정 이력이 없습니다.</MudText></NoRecordsContent>
@@ -89,7 +110,7 @@
 
 @code {
     // --- 입력 필드 ---
-    private string _selectedItem = "";
+    private ItemListModel? _selectedItem;
     private string _selectedWarehouse = "";
     private decimal _actualQty;
     private string _reason = "";
@@ -101,12 +122,17 @@
     private DateTime? _to = DateTime.Today;
 
     // --- 데이터 ---
-    private List<WarehouseOption> _warehouses = new();
-    private List<AdjustHistoryRow> _history = new();
+    private List<TransferWarehouse> _warehouses = new();
+    private List<StockAdjustRow> _history = new();
     private List<ItemListModel>? _itemCache;
+    private HashSet<string> _sameNames = new();
+
+    private MenuAccessModel _stock = new(); // 결함 97 — 「재고현황」 칸
 
     protected override async Task OnInitializedAsync()
     {
+        _stock = (await new AccountLinkApi(Http, LinkLog).GetMenuAccessAsync(AuthState, "STOCK"))[0];
+        if (!_stock.CanOpen) return;
         await LoadWarehousesAsync();
         await LoadHistoryAsync();
     }
@@ -116,7 +142,7 @@
     {
         try
         {
-            _warehouses = await Http.GetFromJsonAsync<List<WarehouseOption>>("api/warehouses") ?? new();
+            _warehouses = await Http.GetFromJsonAsync<List<TransferWarehouse>>("api/warehouses?includeStocked=true") ?? new();
         }
         catch (Exception _hp15Ex)
         {
@@ -128,26 +154,34 @@
     }
 
     /// <summary>품목 자동완성 검색을 수행한다.</summary>
-    private async Task<IEnumerable<string>> SearchItemAsync(string value, CancellationToken ct)
+    /// <remarks>
+    /// 결함 91 — 삭제했지만 재고가 남은 상품도 나온다. 0으로 맞춰야 그 창고를 지울 수 있다.
+    /// 삭제한 상품과 새 상품의 이름이 같을 수 있어 이름이 아니라 상품을 고른다(이송 화면과 같다).
+    /// </remarks>
+    private async Task<IEnumerable<ItemListModel>> SearchItemAsync(string value, CancellationToken ct)
     {
-        _itemCache ??= await ItemsApi.GetListAsync() ?? new();
-        if (string.IsNullOrWhiteSpace(value))
-            return _itemCache.Select(i => i.ItemName).Distinct();
-        return _itemCache
-            .Where(i => i.ItemName.Contains(value, StringComparison.OrdinalIgnoreCase))
-            .Select(i => i.ItemName).Distinct();
+        if (_itemCache is null)
+        {
+            _itemCache = await ItemsApi.GetListAsync(includeDeletedStocked: true) ?? new();
+            _sameNames = StockTransferPick.SameNames(_itemCache);
+        }
+        return string.IsNullOrWhiteSpace(value)
+            ? _itemCache
+            : _itemCache.Where(i => StockTransferPick.ItemLabel(i, _sameNames).Contains(value, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>품목 선택 시 처리한다.</summary>
-    private void OnItemChanged(string value)
+    private void OnItemChanged(ItemListModel? value)
     {
-        _selectedItem = value ?? "";
+        _selectedItem = value;
     }
+
+    private OneTimePost? _adjustPost; // 답이 끊긴 실사의 번호를 들고 있다
 
     /// <summary>재고 조정을 실행한다.</summary>
     private async Task AdjustAsync()
     {
-        if (string.IsNullOrWhiteSpace(_selectedItem))
+        if (_selectedItem is null || string.IsNullOrEmpty(_selectedItem.ItemId))
         {
             Snackbar.Add("품목을 선택해주세요.", Severity.Warning);
             return;
@@ -163,38 +197,41 @@
         //   AdjustStock 이 item_id='' AND warehouse_id='' 로 현재고 0 산출 → 빈 item_id 로 stock_ledger 오염
         //   + item_stock 0행 UPDATE("조정했는데 재고 그대로", 헌법 #20). 자매 화면 StockTransferPage(커밋
         //   4c4f8fc) 정정 패턴 그대로: autocomplete 품목명을 ItemId 로 해석하고, 창고는 _selectedWarehouse 가
-        //   이미 warehouseId(WarehouseOption.Code = JSON warehouseId) 이므로 WarehouseId 로 직접 전송한다.
-        _itemCache ??= await ItemsApi.GetListAsync() ?? new();
-        var matchedItem = _itemCache.FirstOrDefault(i =>
-            string.Equals(i.ItemName, _selectedItem, StringComparison.OrdinalIgnoreCase));
-        if (matchedItem is null || string.IsNullOrEmpty(matchedItem.ItemId))
-        {
-            Snackbar.Add("품목을 다시 선택해주세요.", Severity.Warning);
-            return;
-        }
-
+        //   이미 warehouseId(TransferWarehouse.Code = JSON warehouseId) 이므로 WarehouseId 로 직접 전송한다.
+        //   12-31 — 이제 상품을 바로 고르므로 이름으로 다시 찾지 않는다.
         _isProcessing = true;
         try
         {
             var payload = new
             {
-                ItemId = matchedItem.ItemId,
+                ItemId = _selectedItem.ItemId,
                 WarehouseId = _selectedWarehouse,
                 ActualQty = _actualQty,
                 Reason = _reason
             };
-            var resp = await Http.PostAsJsonAsync("api/stock/adjust", payload);
-            if (resp.IsSuccessStatusCode)
+            var (ok, text) = await (_adjustPost ??= new OneTimePost(Http, LinkLog)).SendAsync("api/stock/adjust", payload, ApiErrorText.AdjustUnknownText);
+            if (ok && text is not null)
+            {
+                // 앞의 조정이 이미 돼 있어 이번 것은 하지 않았다. 그 사이 재고가 바뀌었을 수 있으니 칸을 비우지 않고 이력을 보인다.
+                Snackbar.Add(text, Severity.Warning);
+                await LoadHistoryAsync();
+            }
+            else if (ok)
             {
                 Snackbar.Add("재고 조정이 완료되었습니다.", Severity.Success);
-                _selectedItem = "";
+                _selectedItem = null;
+                _itemCache = null; // 0으로 맞춘 삭제된 상품은 품목 칸에서 빠진다
                 _actualQty = 0;
                 _reason = "";
+                await LoadWarehousesAsync(); // 0으로 맞춰 재고가 없어진 삭제된 창고는 창고 칸에서 빠진다
+                if (_warehouses.All(w => w.Code != _selectedWarehouse)) _selectedWarehouse = "";
                 await LoadHistoryAsync();
             }
             else
             {
-                Snackbar.Add("조정 처리에 실패했습니다.", Severity.Error);
+                // 서버가 알려 준 까닭을 그대로 보여 준다(마감한 달 · 음수 수량 등).
+                Snackbar.Add(ApiErrorText.Notice("조정하지 못했습니다.", text), Severity.Error);
+                if (text == ApiErrorText.AdjustUnknownText) await LoadHistoryAsync(); // 됐는지 바로 볼 수 있게
             }
         }
         catch (Exception ex)
@@ -210,6 +247,7 @@
     /// <summary>조정 이력을 조회한다.</summary>
     private async Task LoadHistoryAsync()
     {
+        if (!_stock.CanView) return; // 결함 97 — 등록만 켠 직원: 이력은 부르지 않는다
         _isLoading = true;
         StateHasChanged();
         try
@@ -218,7 +256,7 @@
             if (_from.HasValue) qs.Add($"from={_from:yyyy-MM-dd}");
             if (_to.HasValue) qs.Add($"to={_to:yyyy-MM-dd}");
             var path = "api/stock/adjust/history" + (qs.Any() ? "?" + string.Join("&", qs) : "");
-            _history = await Http.GetFromJsonAsync<List<AdjustHistoryRow>>(path) ?? new();
+            _history = await Http.GetFromJsonAsync<List<StockAdjustRow>>(path) ?? new();
         }
         catch (Exception _hp15Ex)
         {
@@ -230,27 +268,5 @@
             _isLoading = false;
             StateHasChanged();
         }
-    }
-
-    // --- 내부 모델 ---
-    private class WarehouseOption
-    {
-        [System.Text.Json.Serialization.JsonPropertyName("warehouseId")]
-        public string Code { get; set; } = "";
-
-        [System.Text.Json.Serialization.JsonPropertyName("whName")]
-        public string Name { get; set; } = "";
-    }
-
-    private class AdjustHistoryRow
-    {
-        public string AdjustDate { get; set; } = "";
-        public string ItemName { get; set; } = "";
-        public string WarehouseName { get; set; } = "";
-        public decimal BookQty { get; set; }
-        public decimal ActualQty { get; set; }
-        public decimal Diff { get; set; }
-        public string AdjustType { get; set; } = "";
-        public string Reason { get; set; } = "";
     }
 }

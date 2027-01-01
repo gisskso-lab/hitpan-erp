@@ -18,6 +18,13 @@
 @inject DeliveryService DeliveryService
 @inject ILogger<SalesOrderPage> Logger
 
+@if (!_order.CanOpen)
+{
+    @* 20261230 결함 97 — 볼 권한이 없으면 부르지 않고 켤 칸을 알리는 안내 한 장만 보인다. *@
+    <HitPan.Web.Components.Common.NoPermissionView Text="@(HitPan.Web.Helpers.MenuDenied.View("SALES_ORDER"))" />
+    return;
+}
+
 <!-- 미저장 데이터가 있을 때 브라우저/내부 이동을 제어한다. -->
 <NavigationLock ConfirmExternalNavigation="@_hasUnsavedChanges" OnBeforeInternalNavigation="OnBeforeInternalNavigationAsync" />
 
@@ -39,6 +46,8 @@
                 <MudItem xs="12" md="4">
                     <MudAutocomplete T="string" Label="거래처" Value="_draft.SalesCompany"
                         ValueChanged="OnSalesCompanyChangedAsync" SearchFunc="SearchPartnerAsync"
+                        ReadOnly="@_draft.PartnerLocked"
+                        HelperText="@(_draft.PartnerLocked ? "견적서에서 넘어온 수주서라 업체를 바꿀 수 없습니다. 다른 업체에 주려면 견적서를 [복사]하세요." : null)"
                         Margin="Margin.Dense" Placeholder="거래처 검색" />
                 </MudItem>
                 <MudItem xs="12" md="5">
@@ -53,19 +62,34 @@
 
         <MudToolBar Dense="true" Style="overflow-x:auto;flex-wrap:nowrap" Class="pa-1 gap-1 sales-order-toolbar">
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Add" OnClick="AddNewAsync">추가</MudButton>
+            @if (_order.CanSave(_isNew))
+            {
             <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" OnClick="SaveAsync">저장</MudButton>
+            }
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Undo" OnClick="CancelAsync">취소</MudButton>
+            @if (_order.CanDelete(_isNew))
+            {
             <MudButton Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.Delete" OnClick="DeleteConfirmAsync">삭제</MudButton>
+            }
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.ContentCopy" OnClick="CopyAsync" Disabled="@_isNew">복사</MudButton>
             <MudDivider Vertical="true" FlexItem="true" />
+            @if (_canConvertToDelivery)
+            {
             <MudButton Variant="Variant.Outlined" Color="Color.Success" StartIcon="@Icons.Material.Filled.SwapHoriz" OnClick="ConvertToDeliveryAsync" Disabled="@(_isNew || _draft?.Id is null)">판매전환</MudButton>
+            }
             <MudDivider Vertical="true" FlexItem="true" />
+            @if (_order.CanSendOut) @* 결함 98 *@
+            {
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Print" OnClick="PrintAsync">인쇄</MudButton>
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.TableChart" OnClick="DownloadExcelAsync">엑셀</MudButton>
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.PictureAsPdf" OnClick="DownloadPdfAsync">PDF</MudButton>
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Email" OnClick="EmailAsync">이메일</MudButton>
+            }
             <MudSpacer />
+            @if (_order.CanView)
+            {
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.FormatListBulleted" OnClick="OpenListAsync">목록</MudButton>
+            }
         </MudToolBar>
 
         <div class="sales-order-grid-wrap">

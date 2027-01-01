@@ -24,7 +24,7 @@ namespace HitPan.Tests.Integrity;
 /// <remarks>
 /// <para>
 /// 🔴 <b>무엇을 재나</b> — 초기화는 보존 목록 밖을 전부 비우므로 신규 설치 때 깔리던
-/// <b>표준 계정과목 27 · 대표 사원 1 · 직급 6 · 근로 기준값 16 · 기본창고 1</b> 이 사라진다.
+/// <b>표준 계정과목 32 · 대표 사원 1 · 직급 6 · 근로 기준값 16 · 기본창고 1</b> 이 사라진다.
 /// 되살리는 코드가 <b>0건</b>이었고(선행검증 20260909검1 §2-1), 사장님이 2026-09-10 재시드를 허락하셨다.
 /// 이 게이트는 <b>「불렀나」가 아니라 「깔렸나」</b> 를 센다 — 반환값이 아니라 표의 행수를 읽는다.
 /// </para>
@@ -42,7 +42,7 @@ public sealed class MdbOverwriteReseedGateTests
     private const string TestDb = "hitpan_e2e";
 
     // 신규 설치 기준 수 — CompanyBootstrapProvisioner 의 시드 목록과 같아야 한다.
-    private const int ExpectedAccounts = 27;
+    private const int ExpectedAccounts = 32;   // 20261229 결함 47 · 48 · 51: 제품 · 가지급금 · 가수금 · 재고자산감모손실 넷을 더함(27 → 31) · 20261230 결함 65: 퇴직급여를 더함(31 → 32)
     private const int ExpectedPositions = 6;
     private const int ExpectedLaborPolicies = 16;
 
@@ -51,7 +51,7 @@ public sealed class MdbOverwriteReseedGateTests
     // ────────────────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// 🔴 G-OW1 — 초기화 직후와 같은 빈 회사에 재시드하면 계정과목 27 · 직급 6 · 근로기준 16 · 창고 1 · 대표 사원 1 이 선다.
+    /// 🔴 G-OW1 — 초기화 직후와 같은 빈 회사에 재시드하면 계정과목 32 · 직급 6 · 근로기준 16 · 창고 1 · 대표 사원 1 이 선다.
     /// <para>무력화: <c>ReseedCompanySkeletonAsync</c> 안의 시드 호출을 하나라도 빼면 그 숫자가 빨간불.</para>
     /// </summary>
     [Fact]

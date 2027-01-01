@@ -175,7 +175,7 @@
             }
             else
             {
-                Snackbar.Add($"발송 실패: {result.Error}", Severity.Error);
+                Snackbar.Add(ApiErrorText.Notice("발송 실패:", result.Error), Severity.Error);
             }
         }
         finally { _busy = false; }

@@ -205,7 +205,8 @@ public sealed class BomService(HttpClient http)
                 // 20261227 (DC-753 · 설계 §4-2) — 권한 거절은 공급처 문제가 아니다. 화면이 가를 수 있게 표시한다.
                 if (res.StatusCode == System.Net.HttpStatusCode.Forbidden)
                     return new OrderAlertResultModel { Denied = true };
-                return null;
+                // 결함 94 — 까닭을 버리면 화면이 늘 「공급처를 확인해 주세요」라고만 한다.
+                return new OrderAlertResultModel { FailReason = ApiErrorText.ExtractOr(ApiErrorText.AutoOrderUnknownText, body, (int)res.StatusCode) };
             }
 
             return await res.Content
@@ -218,7 +219,8 @@ public sealed class BomService(HttpClient http)
             //   서버가 "자동발주 공급처가 설정되지 않았습니다" 라고 알려줘도 통째로 버려져,
             //   화면엔 "1건 실패" 라는 노란 알림만 떴다 — 사장님이 이유를 알 방법이 없었다.
             Console.Error.WriteLine($"[WARN] 자동발주 호출 실패 — {ex.GetType().Name}: {ex.Message}");
-            return null;
+            // 20261231 — 답을 못 받은 것은 안 된 것이 아니다. 발주서가 이미 만들어졌을 수 있다.
+            return new OrderAlertResultModel { FailReason = ApiErrorText.AutoOrderUnknownText };
         }
     }
 
@@ -243,32 +245,11 @@ public sealed class BomService(HttpClient http)
         return ok;
     }
 
-    /// <summary>조립 실행. 실패 시 서버 응답 본문을 함께 반환.</summary>
+    /// <summary>조립 실행. 안 됐으면 화면에 보일 글을 함께 준다. 됐는데 글이 있으면 앞서 누른 것이 이미 반영돼 있던 것이다.</summary>
     public async Task<(bool Ok, string? Error)> AssembleWithErrorAsync(string bomId, decimal produceQty, string? memo = null, CancellationToken ct = default)
     {
-        try
-        {
-            // 멱등 헤더 필수 (작6, 2026-06-26): assemble 엔드포인트가 [IdempotencyKey] 라 헤더 없으면 400.
-            //   메서드 1회 호출 = 키 1개 → 같은 요청 재전송(타임아웃 재시도)은 같은 키 유지 → 중복 차단.
-            //   새 생산 클릭 = 새 호출 = 새 키 → 정상 반복생산 보존(헌법 #20). TaxInvoiceApiService 패턴.
-            using var req = new HttpRequestMessage(HttpMethod.Post, "api/bom/assemble")
-            {
-                Content = JsonContent.Create(new { bomId, produceQty, memo })
-            };
-            req.Headers.Add(IdempotencyConstants.HeaderName, Guid.NewGuid().ToString("N"));
-            using var res = await http.SendAsync(req, ct).ConfigureAwait(false);
-            if (!res.IsSuccessStatusCode)
-            {
-                var body = await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-                // ⬛ [낡은 줄 · 20261227] return (false, string.IsNullOrWhiteSpace(body) ? $"HTTP {(int)res.StatusCode}" : body);
-                return (false, ApiErrorText.Extract(body, (int)res.StatusCode));
-            }
-            return (true, null);
-        }
-        catch (Exception ex)
-        {
-            return (false, ex.Message);
-        }
+        // 20270101 — 번호를 누를 때마다 새로 만들면, 답이 끊긴 뒤 다시 누를 때 한 번 더 생산된다. 답을 받을 때까지 같은 번호를 쓴다.
+        return await _once.SendAsync("api/bom/assemble", new { bomId, produceQty, memo }, ApiErrorText.ProduceUnknownText, ct);
     }
 
     /// <summary>
@@ -276,26 +257,20 @@ public sealed class BomService(HttpClient http)
     /// </summary>
     public async Task<(bool Ok, string? Error)> DisassembleWithErrorAsync(string bomId, decimal produceQty, string? memo = null, CancellationToken ct = default)
     {
-        try
-        {
-            // 멱등 헤더 필수 (작6, 2026-06-26): disassemble 도 [IdempotencyKey]. 생산과 동일 패턴.
-            using var req = new HttpRequestMessage(HttpMethod.Post, "api/bom/disassemble")
-            {
-                Content = JsonContent.Create(new { bomId, produceQty, memo })
-            };
-            req.Headers.Add(IdempotencyConstants.HeaderName, Guid.NewGuid().ToString("N"));
-            using var res = await http.SendAsync(req, ct).ConfigureAwait(false);
-            if (!res.IsSuccessStatusCode)
-            {
-                var body = await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-                // ⬛ [낡은 줄 · 20261227] return (false, string.IsNullOrWhiteSpace(body) ? $"HTTP {(int)res.StatusCode}" : body);
-                return (false, ApiErrorText.Extract(body, (int)res.StatusCode));
-            }
-            return (true, null);
-        }
-        catch (Exception ex)
-        {
-            return (false, ex.Message);
-        }
+        return await _once.SendAsync("api/bom/disassemble", new { bomId, produceQty, memo }, ApiErrorText.DisassembleUnknownText, ct);
     }
+
+    /// <summary>
+    /// 같은 내용의 생산 가운데 답을 못 받은 것이 있으면 그것부터 다시 보낸다(20270101). 자재 재고를 보기 전에 부른다.
+    /// 앞의 생산이 됐다면 자재가 줄어 모자라 보이고, 자동발주로 이어 가면 자재를 한 번 더 산다.
+    /// </summary>
+    /// <returns>그런 생산이 없거나 서버가 거절했으면(앞의 것이 안 됐으면) null — 처음 누른 것처럼 이어 간다.</returns>
+    public async Task<(bool Ok, string? Text)?> ResendAssembleAsync(string bomId, decimal produceQty, string? memo = null, CancellationToken ct = default)
+    {
+        if (!_once.IsUnanswered("api/bom/assemble", new { bomId, produceQty, memo })) return null;
+        var (ok, text) = await AssembleWithErrorAsync(bomId, produceQty, memo, ct);
+        return ok || _once.IsUnanswered("api/bom/assemble", new { bomId, produceQty, memo }) ? (ok, text) : null;
+    }
+
+    private readonly OneTimePost _once = new(http);
 }

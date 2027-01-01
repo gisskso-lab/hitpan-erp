@@ -16,6 +16,15 @@
 @inject PartnerMasterService PartnersApi
 @inject ItemMasterService ItemsApi
 @inject DeliveryService DeliveryService
+@inject AuthenticationStateProvider AuthState
+@inject ILogger<AccountLinkApi> LinkLog
+
+@if (!_order.CanOpen)
+{
+    @* 20261229 결함 3 — 볼 권한이 없으면 부르지 않고 안내 한 장만 보인다. *@
+    <HitPan.Web.Components.Common.NoPermissionView />
+    return;
+}
 
 <PageTitle>발주서</PageTitle>
 
@@ -57,19 +66,34 @@
 
         <MudToolBar Dense="true" Style="overflow-x:auto;flex-wrap:nowrap" Class="pa-1 gap-1 purchase-order-toolbar">
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Add" OnClick="AddNewAsync">추가</MudButton>
+            @if (_order.CanSave(_isNew))
+            {
             <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" OnClick="SaveAsync">저장</MudButton>
+            }
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Undo" OnClick="CancelAsync">취소</MudButton>
+            @if (_order.CanDelete(_isNew))
+            {
             <MudButton Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.Delete" OnClick="DeleteConfirmAsync">삭제</MudButton>
+            }
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.ContentCopy" OnClick="CopyAsync" Disabled="@_isNew">복사</MudButton>
             <MudDivider Vertical="true" FlexItem="true" />
+            @if (_purchase.Actions.Create)
+            {
             <MudButton Variant="Variant.Outlined" Color="Color.Success" StartIcon="@Icons.Material.Filled.SwapHoriz" OnClick="ConvertToReceiptAsync" Disabled="@(_isNew || _draft?.Id is null || _status == "Closed")">매입전환</MudButton>
+            }
             <MudDivider Vertical="true" FlexItem="true" />
+            @if (_order.CanSendOut) @* 결함 98 *@
+            {
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Print" OnClick="PrintAsync">인쇄</MudButton>
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.TableChart" OnClick="DownloadExcelAsync">엑셀</MudButton>
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.PictureAsPdf" OnClick="DownloadPdfAsync">PDF</MudButton>
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Email" OnClick="EmailAsync">이메일</MudButton>
+            }
             <MudSpacer />
+            @if (_order.CanView)
+            {
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.FormatListBulleted" OnClick="OpenListAsync">목록</MudButton>
+            }
         </MudToolBar>
 
         <div class="purchase-order-grid-wrap">

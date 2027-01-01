@@ -37,6 +37,55 @@ public static class ApiErrorText
     /// </summary>
     public const string NewSaveUnknownText = "저장되었는지 확인하지 못했습니다. 목록을 먼저 본 뒤 없을 때만 다시 저장해 주세요.";
 
+    /// <summary>고친 뒤 저장하지 않고 전환을 눌렀을 때. 그대로 넘기면 저장돼 있던 옛 수량과 금액으로 전표가 생긴다.</summary>
+    public const string UnsavedBeforeConvertText = "저장하지 않은 내용이 있습니다. 먼저 [저장]을 누른 뒤 다시 눌러 주세요. 고친 것을 버리려면 목록에서 다시 여세요.";
+
+    /// <summary>
+    /// 20261230 — <b>매입전환</b>이 끊겼을 때 쓰는 글. 이미 만들어졌을 수 있으므로 목록부터 보게 한다.
+    /// </summary>
+    public const string ConvertUnknownText = "매입명세서가 만들어졌는지 확인하지 못했습니다. 매입명세서 목록을 먼저 본 뒤 없을 때만 다시 눌러 주세요.";
+
+    /// <summary>20261230 결함 36 — <b>확정</b>이 끊겼을 때 쓰는 글. 이미 확정됐을 수 있으므로 상태부터 보게 한다.</summary>
+    public const string ConfirmUnknownText = "확정되었는지 확인하지 못했습니다. 전표를 다시 열어 확정 전일 때만 다시 눌러 주세요.";
+
+    /// <summary>20261230 — <b>삭제</b>가 끊겼을 때 쓰는 글.</summary>
+    public const string DeleteUnknownText = "삭제되었는지 확인하지 못했습니다. 목록에 남아 있는지 본 뒤 남아 있을 때만 다시 시도해 주세요.";
+
+    /// <summary>20261230 — <b>판매전환</b>(수주 → 거래명세서)이 끊겼을 때 쓰는 글.</summary>
+    public const string ConvertDeliveryUnknownText = "거래명세서가 만들어졌는지 확인하지 못했습니다. 거래명세서 목록을 먼저 본 뒤 없을 때만 다시 눌러 주세요.";
+
+    /// <summary>20261230 — <b>반품전환</b>(매입명세서 → 매입반품)이 끊겼을 때 쓰는 글.</summary>
+    public const string ConvertReturnUnknownText = "반품이 만들어졌는지 확인하지 못했습니다. 반품 목록을 먼저 본 뒤 없을 때만 다시 눌러 주세요.";
+
+    /// <summary>20261230 — 확정한 전표의 <b>취소</b>가 끊겼을 때 쓰는 글.</summary>
+    public const string CancelUnknownText = "취소되었는지 확인하지 못했습니다. 전표를 다시 열어 아직 확정 상태일 때만 다시 눌러 주세요.";
+
+    /// <summary>20261231 — <b>재고 이송</b>이 끊겼을 때 쓰는 글. 두 번 옮기지 않도록 이력부터 보게 한다.</summary>
+    public const string TransferUnknownText = "재고가 옮겨졌는지 확인하지 못했습니다. 이송 이력을 먼저 본 뒤 없을 때만 다시 눌러 주세요.";
+
+    /// <summary>20270101 — <b>재고 실사</b>가 끊겼을 때 쓰는 글.</summary>
+    public const string AdjustUnknownText = "재고가 조정되었는지 확인하지 못했습니다. 조정 이력을 먼저 본 뒤 없을 때만 다시 눌러 주세요.";
+
+    /// <summary>20270101 — <b>BOM 생산</b>이 끊겼을 때 쓰는 글.</summary>
+    public const string ProduceUnknownText = "생산되었는지 확인하지 못했습니다. 재고를 먼저 본 뒤 그대로일 때만 다시 눌러 주세요.";
+
+    /// <summary>20270101 — <b>BOM 해체</b>가 끊겼을 때 쓰는 글.</summary>
+    public const string DisassembleUnknownText = "해체되었는지 확인하지 못했습니다. 재고를 먼저 본 뒤 그대로일 때만 다시 눌러 주세요.";
+
+    /// <summary>20270101 — 답이 끊긴 뒤 다시 눌렀는데 앞의 것이 이미 돼 있을 때 쓰는 글.</summary>
+    public const string AlreadyDoneText = "앞서 누른 것이 이미 반영돼 있어 다시 하지 않았습니다. 한 번 더 하려면 다시 눌러 주세요.";
+
+    /// <summary>자동 발주 · 매입까지 된 뒤 생산이 안 된 알림 한 줄.</summary>
+    public static string ProduceAfterBuyNotice(string? error) => error == ProduceUnknownText
+        ? $"자재는 들어왔습니다. {error}"
+        : $"자재 입고는 완료됐으나 BOM 생산 단계에서 실패: {error}\n발주·매입 발자국은 남아있으니 BOM 생산을 다시 시도해주세요.";
+
+    /// <summary>20261231 — <b>자동발주</b>(알림의 발주 포함)가 끊겼을 때 쓰는 글.</summary>
+    public const string AutoOrderUnknownText = "발주서가 만들어졌는지 확인하지 못했습니다. 발주서 목록을 먼저 본 뒤 없을 때만 다시 눌러 주세요.";
+
+    /// <summary>20261231 — <b>메일 · 팩스 보내기</b>가 끊겼을 때 쓰는 글. 두 번 보내지 않도록 받는 분께 먼저 확인하게 한다.</summary>
+    public const string SendUnknownText = "보냈는지 확인하지 못했습니다. 받는 분께 먼저 확인하고, 못 받으셨을 때만 다시 보내 주세요.";
+
     /// <summary>서버 PC 가 꺼졌거나 중간에서 끊겨, 서버가 아닌 곳이 답했을 때 쓰는 글.</summary>
     public const string ServerUnreachableText = "서버에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.";
 
@@ -122,6 +171,7 @@ public static class ApiErrorText
     private static string NoReadableText(int? statusCode) => statusCode switch
     {
         null => "요청을 처리하지 못했습니다.",
+        403 => ForbiddenText,   // 20261230 결함 97 — 권한 거절인데 읽을 까닭이 없으면 늘 쓰던 글(빈 객체 · 영문 이름표 포함)
         502 or 503 or 504 or (>= 520 and <= 530) => ServerUnreachableText,
         _ => $"요청을 처리하지 못했습니다. ({statusCode})"
     };
@@ -137,7 +187,42 @@ public static class ApiErrorText
     /// <see cref="NewSaveUnknownText"/>, 나머지는 <see cref="Extract"/> 와 같다.
     /// </summary>
     public static string ExtractNewSave(string? body, int statusCode) =>
-        MayHaveReachedServer(statusCode) ? NewSaveUnknownText : Extract(body, statusCode);
+        ExtractOr(NewSaveUnknownText, body, statusCode);
+
+    /// <summary>
+    /// 20261231 — <b>돈 기록 새로 등록</b>(현금출납장 · 경비 · 어음 · 카드 · 은행)의 실패 본문 → 표시 문장. <see cref="ExtractNewSave"/> 와 같고,
+    /// 읽을 까닭이 없는 503 도 「모름」으로 본다. 두 건이 되면 돈이 두 번 적히므로 다시 누르라고 하지 않는다.
+    /// </summary>
+    public static string ExtractNewMoney(string? body, int statusCode)
+    {
+        if (statusCode != 503) return ExtractNewSave(body, statusCode);
+        var said = Extract(body, statusCode);
+        return said == ServerUnreachableText || string.IsNullOrWhiteSpace(body) ? NewSaveUnknownText : said;
+    }
+
+    /// <summary>실패 본문 → 표시 문장. 서버가 일을 끝냈을 수 있으면(<see cref="MayHaveReachedServer"/>) 안 됐다고 하지 않고 <paramref name="unknown"/> 을 준다.</summary>
+    public static string ExtractOr(string unknown, string? body, int statusCode) =>
+        MayHaveReachedServer(statusCode) ? unknown : Extract(body, statusCode);
+
+    /// <summary>안 된 알림 한 줄. 됐는지 모르는 글이면 앞에 「못 했습니다」를 붙이지 않는다.</summary>
+    public static string Notice(string failedTitle, string? error) =>
+        error is NewSaveUnknownText or ConvertUnknownText or ConvertDeliveryUnknownText or ConvertReturnUnknownText
+            or ConfirmUnknownText or CancelUnknownText or DeleteUnknownText
+            or TransferUnknownText or AdjustUnknownText or ProduceUnknownText or DisassembleUnknownText
+            or AutoOrderUnknownText or SendUnknownText
+            ? error
+            : $"{failedTitle} {error ?? "알 수 없는 오류"}";
+
+    /// <summary>여러 건의 까닭을 앞의 몇 건만 잇고 나머지는 「외 N건」으로 줄인다.</summary>
+    public static string Few(IReadOnlyCollection<string> reasons, int shown = 3) =>
+        string.Join(" / ", reasons.Take(shown)) + (reasons.Count > shown ? $" 외 {reasons.Count - shown}건" : "");
+
+    /// <summary>같은 저장이 이미 끝나 있을 때 서버가 주는 글(AutoSourceDoc). 답이 끊긴 뒤 다시 누르면 온다.</summary>
+    public const string AlreadySavedText = "이미 저장한 전표입니다. 목록에서 확인해 주세요.";
+
+    /// <summary>저장이 안 된 알림 한 줄. 이미 저장된 것이면 「저장되지 않았습니다」를 붙이지 않는다 — 또 쓰면 두 장이 된다.</summary>
+    public static string NotSavedNotice(string failedTitle, string reason) =>
+        reason == AlreadySavedText ? reason : $"{failedTitle} — {reason} 저장되지 않았습니다.";
 
     /// <summary>새로 저장이 안 된 알림 한 줄. 됐는지 모를 때는 앞에 「저장 실패」를 붙이지 않는다.</summary>
     public static string NewSaveNotice(string failedTitle, string? error) =>
@@ -194,7 +279,7 @@ public static class ApiErrorText
         if (raw.StartsWith('{') || raw.StartsWith('[') || raw.StartsWith('<'))
             return NoReadableText(statusCode);
         if (!HasHangul(raw))
-            return statusCode == 403 ? ForbiddenText : NoReadableText(statusCode);
+            return NoReadableText(statusCode);
 
         return raw.Length > 200 ? raw[..200] : raw;
     }

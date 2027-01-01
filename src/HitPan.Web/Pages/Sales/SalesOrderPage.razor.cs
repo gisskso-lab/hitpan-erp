@@ -3,6 +3,7 @@ using System.Security.Claims;
 using HitPan.Web.Components.Common;
 using HitPan.Web.Components.Sales; // ShowAsync<SalesOrderList> 등 코드비하인드에서 컴포넌트 타입을 인식한다(_Imports.razor 는 .cs 에 적용되지 않음).
 using HitPan.Web.Models;
+using Microsoft.AspNetCore.Components.Authorization;
 using HitPan.Web.Services;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Routing;
@@ -18,6 +19,17 @@ namespace HitPan.Web.Pages.SalesOrderUi;
 /// </summary>
 public partial class SalesOrderPage : ComponentBase
 {
+    // 20261230 결함 97 — 권한 읽기에 쓴다.
+    [Inject] private HttpClient Http { get; set; } = default!;
+    [Inject] private ILogger<AccountLinkApi> LinkLog { get; set; } = default!;
+    [Inject] private AuthenticationStateProvider AuthState { get; set; } = default!;
+
+    // 「수주서」 칸 — 저장 = 등록(새 수주) · 수정, 삭제 = 삭제, 목록 = 조회(결함 97)
+    private MenuAccessModel _order = new();
+
+    // 판매전환 — 새 거래명세서를 만드는 일이라 「거래명세서」 등록이다(결함 97)
+    private bool _canConvertToDelivery;
+
     // 거래처 캐시
     private List<PartnerListRow>? _partnerCache;
 
@@ -45,11 +57,21 @@ public partial class SalesOrderPage : ComponentBase
     // 신규 문서 여부다.
     private bool _isNew = true;
 
+    // 저장의 답을 기다리는 중이다.
+    private bool _isSaving;
+    private int _edits;   // 저장하는 사이에 고쳤는지 센다
+
+    [Inject] private SettingsService SettingsSvc { get; set; } = default!;
+
     /// <summary>
     /// 페이지 초기 진입 시 수주 초안을 만든다.
     /// </summary>
     protected override async Task OnInitializedAsync()
     {
+        await SettingsSvc.LoadVatRoundingAsync();   // 화면의 세금 셈을 회사 설정에 맞춘다(20261230 D9 2번)
+        var access = await new AccountLinkApi(Http, LinkLog).GetMenuAccessAsync(AuthState, "SALES_ORDER", "DELIVERY");
+        (_order, _canConvertToDelivery) = (access[0], access[1].Actions.Create);
+        if (!_order.CanOpen) return;
         _itemCache = await ItemsApi.GetListAsync() ?? new();
         _draft = new DeliveryDraftModel
         {
@@ -99,7 +121,8 @@ public partial class SalesOrderPage : ComponentBase
     /// <param name="value">사용자가 선택한 주문일</param>
     private async Task OnOrderDateChangedAsync(DateTime? value)
     {
-        if (_draft is null)
+        // 날짜 칸은 전표를 열어 값이 바뀌기만 해도 이 함수를 부른다. 같은 값이면 사람이 고친 것이 아니다.
+        if (_draft is null || value == _draft.SalesDate)
         {
             return;
         }
@@ -194,8 +217,7 @@ public partial class SalesOrderPage : ComponentBase
     private async Task CopyAsync()
     {
         if (_draft is null) return;
-        _draft.Id = Guid.NewGuid().ToString();
-        _draft.DocumentNumber = null;
+        _draft.ResetForCopy();
         _draft.SalesDate = DateTime.Today;
         _isNew = true;
         _hasUnsavedChanges = true;
@@ -228,13 +250,15 @@ public partial class SalesOrderPage : ComponentBase
     /// </summary>
     private async Task SaveAsync()
     {
-        if (_draft is null)
+        if (_draft is null || _isSaving)
         {
             return;
         }
 
         _draft.DocumentType = "수주";
 
+        var sent = _edits;
+        _isSaving = true;   // 답이 오기 전에 다시 누르면 같은 수주서가 두 장 된다
         try
         {
             if (_isNew)
@@ -277,13 +301,17 @@ public partial class SalesOrderPage : ComponentBase
             Snackbar.Add(_isNew ? ApiErrorText.NewSaveUnknownText : ApiErrorText.SaveConnectionText, Severity.Error);
             return;
         }
+        finally
+        {
+            _isSaving = false;
+        }
 
-        _hasUnsavedChanges = false;
+        _hasUnsavedChanges = _edits != sent;   // 답을 기다리는 사이에 고친 것은 아직 저장 안 됐다
         _status = "Draft";
 
         if (TabService.ActiveTabId is { } tabId)
         {
-            TabService.SetTabDirty(tabId, false);
+            TabService.SetTabDirty(tabId, _hasUnsavedChanges);
             TabService.UpdateSubTitle(tabId, _draft.SalesCompany);
         }
 
@@ -299,45 +327,21 @@ public partial class SalesOrderPage : ComponentBase
     {
         if (!_isNew && _draft is not null && !string.IsNullOrWhiteSpace(_draft.Id))
         {
-            // 서버에서 다시 로드한다.
-            var detail = await DeliveryService.GetAsync(_draft.Id);
-            if (detail is not null)
-            {
-                _draft = new DeliveryDraftModel
-                {
-                    Id = detail.DeliveryId,
-                    DocumentNumber = detail.DeliveryNo,
-                    SalesDate = detail.OrderDate,
-                    PartnerId = detail.PartnerId,
-                    SalesCompany = detail.PartnerName,
-                    Memo = detail.Memo,
-                    ManagerName = detail.EmployeeName ?? "",
-                    DocumentType = "수주",
-                    Lines = detail.Items.Count > 0
-                        ? detail.Items.OrderBy(x => x.RowNo).Select((x, i) => new DeliveryLineModel
-                        {
-                            ItemId = x.ItemId, No = x.RowNo > 0 ? x.RowNo : i + 1,
-                            IsPlaceholder = false, ItemName = x.ItemName,
-                            Spec = x.Spec ?? "", Unit = string.IsNullOrEmpty(x.Unit) ? "EA" : x.Unit!,
-                            Quantity = x.Qty, UnitPrice = x.UnitPrice, Note = x.Memo ?? ""
-                        }).ToList()
-                        : new List<DeliveryLineModel> { new() { No = 1, IsPlaceholder = true } }
-                };
-            }
+            // 저장된 수주서는 목록에서 열 때와 같은 길로 다시 읽는다. 못 읽으면 고치던 내용을 그대로 둔다.
+            await LoadOrderAsync(_draft.Id, "변경사항을 취소했습니다.");
+            return;
         }
-        else
+
+        // 신규 상태로 초기화한다.
+        _draft = new DeliveryDraftModel
         {
-            // 신규 상태로 초기화한다.
-            _draft = new DeliveryDraftModel
-            {
-                Id = Guid.NewGuid().ToString(),
-                DocumentType = "수주",
-                SalesDate = DateTime.Today,
-                ManagerName = "담당자",
-                Lines = new List<DeliveryLineModel> { new() { No = 1, IsPlaceholder = true } }
-            };
-            _isNew = true;
-        }
+            Id = Guid.NewGuid().ToString(),
+            DocumentType = "수주",
+            SalesDate = DateTime.Today,
+            ManagerName = "담당자",
+            Lines = new List<DeliveryLineModel> { new() { No = 1, IsPlaceholder = true } }
+        };
+        _isNew = true;
 
         _hasUnsavedChanges = false;
         if (TabService.ActiveTabId is { } tabId)
@@ -415,6 +419,12 @@ public partial class SalesOrderPage : ComponentBase
             return;
         }
 
+        if (_hasUnsavedChanges)
+        {
+            Snackbar.Add(ApiErrorText.UnsavedBeforeConvertText, Severity.Warning);
+            return;
+        }
+
         var confirm = await DialogService.ShowMessageBoxAsync(
             "판매전환 확인",
             "현재 수주서를 거래명세서로 전환하시겠습니까?",
@@ -428,10 +438,10 @@ public partial class SalesOrderPage : ComponentBase
 
         try
         {
-            var result = await DeliveryService.ConvertOrderToDeliveryAsync(_draft.Id);
+            var (result, error) = await DeliveryService.ConvertOrderToDeliveryWithErrorAsync(_draft.Id);
             if (result is null)
             {
-                Snackbar.Add("판매전환에 실패했습니다.", Severity.Error);
+                Snackbar.Add(ApiErrorText.Notice("거래명세서로 전환하지 못했습니다.", error), Severity.Error); // 결함 97 — 까닭을 버리지 않는다
                 return;
             }
 
@@ -439,7 +449,8 @@ public partial class SalesOrderPage : ComponentBase
         }
         catch (Exception ex)
         {
-            Snackbar.Add($"판매전환 중 오류: {ex.Message}", Severity.Error);
+            LinkLog.LogWarning(ex, "판매전환 중 오류");
+            Snackbar.Add(ApiErrorText.ConvertDeliveryUnknownText, Severity.Error);
         }
     }
 
@@ -513,7 +524,8 @@ public partial class SalesOrderPage : ComponentBase
     /// <summary>
     /// 서버에서 수주서 단건을 읽어 편집 화면(_draft)에 주입한다.
     /// </summary>
-    private async Task LoadOrderAsync(string orderId)
+    /// <param name="done">다 읽은 뒤 알릴 글. 비우면 「불러왔습니다」.</param>
+    private async Task LoadOrderAsync(string orderId, string? done = null)
     {
         var detail = await DeliveryService.GetSalesOrderDetailAsync(orderId);
         if (detail is null)
@@ -537,8 +549,9 @@ public partial class SalesOrderPage : ComponentBase
                 Unit = string.IsNullOrWhiteSpace(it.Unit) ? "EA" : it.Unit!,
                 Quantity = it.Qty,
                 UnitPrice = it.UnitPrice,
+                TaxType = LineTaxType.OfVoucher(detail.Status, it.VatAmount),
                 IsPlaceholder = false
-            });
+            }.WithSaved(it.SupplyAmount, it.VatAmount));
         }
         lines.Add(new DeliveryLineModel { No = no, IsPlaceholder = true });
 
@@ -553,6 +566,9 @@ public partial class SalesOrderPage : ComponentBase
             SalesCompany = detail.PartnerName,
             Memo = detail.Memo,
             Status = detail.Status,
+            PartnerLocked = detail.PartnerLocked,
+            SourceDocNo = detail.SourceDocNo,
+            SourcePartnerId = detail.SourcePartnerId,
             Lines = lines
         };
         _status = string.Equals(detail.Status, "confirmed", StringComparison.OrdinalIgnoreCase)
@@ -570,7 +586,7 @@ public partial class SalesOrderPage : ComponentBase
             TabService.UpdateSubTitle(tabId, _draft.SalesCompany);
         }
 
-        Snackbar.Add($"[{detail.OrderNo}] 불러왔습니다.", Severity.Info);
+        Snackbar.Add(done ?? $"[{detail.OrderNo}] 불러왔습니다.", Severity.Info);
         await InvokeAsync(StateHasChanged);
     }
 
@@ -597,6 +613,7 @@ public partial class SalesOrderPage : ComponentBase
             return;
         }
 
+        LineTaxType.Fill(_draft.Lines, _itemCache);   // 20261229 결함 49 — 면세 · 영세 줄의 세금을 0으로
         var lines = _draft.Lines.Where(x => !x.IsPlaceholder).ToList();
         _summary.SupplyAmount = lines.Sum(x => x.Amount);
         _summary.VatAmount = lines.Sum(x => x.VatAmount);
@@ -610,6 +627,7 @@ public partial class SalesOrderPage : ComponentBase
     /// </summary>
     private void MarkDirty()
     {
+        _edits++;
         _hasUnsavedChanges = true;
         if (TabService.ActiveTabId is { } tabId)
         {

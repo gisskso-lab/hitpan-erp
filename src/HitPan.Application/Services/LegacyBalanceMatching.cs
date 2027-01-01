@@ -14,7 +14,7 @@ namespace HitPan.Application.Services;
 /// <list type="bullet">
 /// <item>L0 = 이관 이월잔액(미수 = + 잔액 · 미지급 = − 잔액 절대값).</item>
 /// <item>M = 이관 뒤 이월 쪽에 맞춘 돈 — 수금 <c>ref_doc_type='legacy_balance'</c>(ref = 거래처) · 지급 <c>payment_type='legacy_balance'</c>(ref = 거래처)
-///   + (갈래 E 호환) 사람이 이관 명세서·매입에 붙인 수금·지급 · 이관 매입의 확정 반품.</item>
+///   + (갈래 E 호환) 사람이 이관 명세서·매입에 붙인 수금·지급 · 이관 명세서·매입의 확정 반품(판매 쪽은 20261230 결함 55).</item>
 /// <item>R = L0 − M. <b>클램프 없음</b>(R&lt;0 은 대사표 경고 · 숨김 금지).</item>
 /// <item>🔴 이관 수금·지급 줄(<c>source_type='migration'</c>)은 <b>M 계산에서만</b> 빠진다. 목록 조회에서는 절대 빼지 않는다(사장님 원칙).</item>
 /// <item>키 = <c>partner_id</c>(balance_id 아님 — 이월잔액 행 재삽입에도 M 이 유지된다 · G8-g).</item>
@@ -57,8 +57,8 @@ public static class LegacyBalanceMatching
         SELECT plb.partner_id AS partner_id,
                plb.base_date AS base_date,
                GREATEST(plb.balance_amount, 0) AS legacy_amount,
-               IFNULL(lm.amt, 0) + IFNULL(em.amt, 0) AS matched_amount,
-               GREATEST(plb.balance_amount, 0) - IFNULL(lm.amt, 0) - IFNULL(em.amt, 0) AS remaining_amount
+               IFNULL(lm.amt, 0) + IFNULL(em.amt, 0) + IFNULL(rm.amt, 0) AS matched_amount,
+               GREATEST(plb.balance_amount, 0) - IFNULL(lm.amt, 0) - IFNULL(em.amt, 0) - IFNULL(rm.amt, 0) AS remaining_amount
           FROM partner_legacy_balances plb
           LEFT JOIN (
             SELECT lc.partner_id, SUM(lc.amount) AS amt
@@ -77,6 +77,15 @@ public static class LegacyBalanceMatching
                AND COALESCE(sd.source_type, '') = 'migration'
              GROUP BY sd.partner_id
           ) em ON em.partner_id = plb.partner_id
+          LEFT JOIN (
+            SELECT sd.partner_id, SUM(rti.supply_amount + rti.vat_amount) AS amt
+              FROM sales_returns rt
+              JOIN sales_return_items rti ON rti.return_id = rt.return_id AND rti.tenant_id = rt.tenant_id
+              JOIN sales_deliveries sd ON sd.delivery_id = rt.delivery_id AND sd.tenant_id = rt.tenant_id
+             WHERE rt.tenant_id = @TenantId AND rt.is_deleted = 0 AND rt.status = 'confirmed'
+               AND COALESCE(sd.source_type, '') = 'migration'
+             GROUP BY sd.partner_id
+          ) rm ON rm.partner_id = plb.partner_id
          WHERE plb.tenant_id = @TenantId
         """;
 

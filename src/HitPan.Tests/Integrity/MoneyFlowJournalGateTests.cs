@@ -169,7 +169,7 @@ public sealed class MoneyFlowJournalGateTests
         using var db = FreshDb();
 
         var id = SeedExpense(db, "접대비", 50000m, 0m, "card");
-        await NewFinance(db).ApproveExpenseAsync(id, Tid, "rejected");
+        await NewFinance(db).ApproveExpenseAsync(id, Tid, "rejected", reason: "잘못 올림");
 
         Assert.Empty(Lines(db, "expense", id));
     }
@@ -187,7 +187,8 @@ public sealed class MoneyFlowJournalGateTests
         var id = SeedExpense(db, "통신비", 22000m, 0m, "bank_transfer");
         var svc = NewFinance(db);
         await svc.ApproveExpenseAsync(id, Tid, "approved");
-        await svc.ApproveExpenseAsync(id, Tid, "approved");
+        // 20261229 결함 17 — 두 번째 승인은 조용히 지나가지 않고 이미 처리됐다고 알린다.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => svc.ApproveExpenseAsync(id, Tid, "approved"));
 
         Assert.Equal(2, Lines(db, "expense", id).Count);   // 4줄이면 이중기표
         Assert.Equal(1, Entries(db, "expense", id));
@@ -438,7 +439,7 @@ public sealed class MoneyFlowJournalGateTests
               pay_date date NULL, total_payment decimal(15,2) NOT NULL DEFAULT 0,
               total_deduct decimal(15,2) NOT NULL DEFAULT 0,
               net_payment decimal(15,2) NOT NULL DEFAULT 0,
-              status varchar(20) NOT NULL DEFAULT 'draft',
+              status varchar(20) NOT NULL DEFAULT 'draft', void_key varchar(36) NOT NULL DEFAULT '',
               confirmed_by varchar(36) NULL, confirmed_at datetime(6) NULL,
               created_at datetime(6) NOT NULL DEFAULT current_timestamp(6),
               updated_at datetime(6) NULL
@@ -459,6 +460,26 @@ public sealed class MoneyFlowJournalGateTests
               `year_month` char(6) NOT NULL, status varchar(20) NOT NULL DEFAULT 'open'
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
             """);
+        // 결함 61 — 수금 · 지급이 월 집계에도 적는다. 임시 표가 없으면 실제 표에 쓰게 된다.
+        Exec(db, """
+            CREATE TEMPORARY TABLE monthly_summary (
+              summary_id varchar(36) NOT NULL PRIMARY KEY, tenant_id varchar(36) NOT NULL,
+              `year_month` char(6) NOT NULL,
+              total_sales decimal(15,2) NOT NULL DEFAULT 0, total_purchase decimal(15,2) NOT NULL DEFAULT 0,
+              total_receipt decimal(15,2) NOT NULL DEFAULT 0, total_payment decimal(15,2) NOT NULL DEFAULT 0,
+              last_updated_at datetime(6) NOT NULL DEFAULT current_timestamp(6),
+              UNIQUE KEY uk_tenant_month (tenant_id, `year_month`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+            """);
+        Exec(db, """
+            CREATE TEMPORARY TABLE monthly_summary_sources (
+              id bigint unsigned NOT NULL AUTO_INCREMENT PRIMARY KEY, tenant_id varchar(36) NOT NULL,
+              `year_month` char(6) NOT NULL, source_type varchar(32) NOT NULL, source_id varchar(64) NOT NULL,
+              field_name varchar(32) NOT NULL, amount_delta decimal(15,2) NOT NULL,
+              applied_at datetime(6) NOT NULL DEFAULT current_timestamp(6),
+              UNIQUE KEY uk_source (tenant_id, source_type, source_id, field_name)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+            """);
 
         // 계정과목 — DB-111 이 심는 것과 같은 코드
         Exec(db, $"""
@@ -472,6 +493,14 @@ public sealed class MoneyFlowJournalGateTests
               ('84100','{Tid}','잡비','expense',13);
             """);
         Exec(db, $"INSERT INTO employees (employee_id,tenant_id,user_id,emp_name) VALUES ('E1','{Tid}','U1','시험직원');");
+        // 20270101 — 수금 · 지급이 등록된 업체인지 보므로 업체도 하나 둔다.
+        Exec(db, """
+            CREATE TEMPORARY TABLE partners (
+              partner_id varchar(36) NOT NULL PRIMARY KEY, tenant_id varchar(36) NOT NULL,
+              partner_name varchar(100) NOT NULL, is_deleted tinyint(1) NOT NULL DEFAULT 0
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+            """);
+        Exec(db, $"INSERT INTO partners (partner_id,tenant_id,partner_name) VALUES ('{Pid}','{Tid}','시험 업체');");
 
         return db;
     }

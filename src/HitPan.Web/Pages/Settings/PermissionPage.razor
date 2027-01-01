@@ -31,6 +31,13 @@
     </div>
 </div>
 
+@* 20261230 결함 97 — 업데이트 안내. 다 읽었으면 접는다. *@
+<MudExpansionPanels Dense="true" Elevation="0" Outlined="true" Class="mb-3">
+    <MudExpansionPanel Text="업데이트 안내" Expanded="true">
+        <MudText Typo="Typo.body2">@HitPan.Web.Helpers.StaffViewRule.UpdateGuide</MudText>
+    </MudExpansionPanel>
+</MudExpansionPanels>
+
 @if (_loading)
 {
     <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
@@ -106,6 +113,7 @@ else
                             <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync">저장</MudButton>
                         </div>
                     </div>
+                    <MudText Typo="Typo.caption" Class="mb-2" Style="display:block;color:var(--mud-palette-text-secondary)">@HitPan.Web.Helpers.StaffViewRule.SelectAllNote</MudText>
                     <MudPaper Elevation="0" Style="border:0.5px solid var(--mud-palette-lines-default);border-radius:8px;overflow:hidden">
                         <table style="width:100%;border-collapse:collapse;font-size:12px">
                             <thead>
@@ -124,12 +132,18 @@ else
                                 {
                                     <tr style="border-bottom:0.5px solid var(--mud-palette-lines-default)">
                                         <td style="padding:6px 12px;font-weight:500">@perm.MenuName</td>
-                                        <td style="text-align:center;padding:6px"><MudCheckBox T="bool" @bind-Value="perm.CanView" Color="Color.Primary" Dense="true" /></td>
-                                        <td style="text-align:center;padding:6px"><MudCheckBox T="bool" @bind-Value="perm.CanCreate" Color="Color.Primary" Dense="true" /></td>
-                                        <td style="text-align:center;padding:6px"><MudCheckBox T="bool" @bind-Value="perm.CanUpdate" Color="Color.Primary" Dense="true" /></td>
-                                        <td style="text-align:center;padding:6px"><MudCheckBox T="bool" @bind-Value="perm.CanDelete" Color="Color.Primary" Dense="true" /></td>
-                                        <td style="text-align:center;padding:6px"><MudCheckBox T="bool" @bind-Value="perm.CanExport" Color="Color.Primary" Dense="true" /></td>
+                                        <td style="text-align:center;padding:6px">@if (HitPan.Web.Helpers.StaffViewRule.ShowCell(perm.MenuCode, "view")) { <MudCheckBox T="bool" @bind-Value="perm.CanView" Color="Color.Primary" Dense="true" /> }</td>
+                                        <td style="text-align:center;padding:6px">@if (HitPan.Web.Helpers.StaffViewRule.ShowCell(perm.MenuCode, "create")) { <MudCheckBox T="bool" @bind-Value="perm.CanCreate" Color="Color.Primary" Dense="true" /> }</td>
+                                        <td style="text-align:center;padding:6px">@if (HitPan.Web.Helpers.StaffViewRule.ShowCell(perm.MenuCode, "update")) { <MudCheckBox T="bool" @bind-Value="perm.CanUpdate" Color="Color.Primary" Dense="true" /> }</td>
+                                        <td style="text-align:center;padding:6px">@if (HitPan.Web.Helpers.StaffViewRule.ShowCell(perm.MenuCode, "delete")) { <MudCheckBox T="bool" @bind-Value="perm.CanDelete" Color="Color.Primary" Dense="true" /> }</td>
+                                        <td style="text-align:center;padding:6px">@if (HitPan.Web.Helpers.StaffViewRule.ShowCell(perm.MenuCode, "export")) { <MudCheckBox T="bool" @bind-Value="perm.CanExport" Color="Color.Primary" Dense="true" /> }</td>
                                     </tr>
+                                    @if (HitPan.Web.Helpers.StaffViewRule.MenuRowNote(perm.MenuCode) is { } rowNote)
+                                    {
+                                        <tr style="border-bottom:0.5px solid var(--mud-palette-lines-default)">
+                                            <td colspan="6" style="padding:2px 12px 8px;color:var(--mud-palette-text-secondary)">@rowNote</td>
+                                        </tr>
+                                    }
                                 }
                                 @* 20261005작5 §5-1·§5-4 — 「직원 계정 관리」 한 줄 4선택(없음·조회·계정설정·구독계정추가).
                                    위 단계는 아래 단계를 품는다. 저장 때 USERS·USERS_ACCOUNT·USERS_SEAT 세 줄을 늘 함께 보낸다(V5-05).

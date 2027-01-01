@@ -163,11 +163,31 @@ public sealed class HitPanApiAuthHandler(
             else
             {
                 logger.LogWarning("403 Forbidden on {Method} {Path}", request.Method, path);
-                snackbar.Add("이 기능에 접근할 권한이 없습니다. 관리자에게 문의하세요.", Severity.Warning);
+                // 20261230 결함 97 — 서버가 준 까닭(어느 줄의 어느 칸)을 그대로 보인다. 까닭이 없으면 늘 쓰던 글(ApiErrorText.ForbiddenText).
+                //   열쇠를 달아 두어, 화면이 같은 까닭을 보이면 이 알림은 거둔다(HitPanSnackbar) — 두 번 뜨지 않는다.
+                var reason = await ForbiddenReasonAsync(response).ConfigureAwait(false);
+                snackbar.Add(reason, Severity.Warning, key: ForbiddenNotice.KeyPrefix + reason);
             }
         }
 
+        // 20261230 결함 97 — 목록을 빈 것으로 돌려주는 자리에서도 화면이 「0건」과 「볼 권한 없음」을 가를 수 있게 적어 둔다.
+        ForbiddenNotice.Record(request.Method, path, response.StatusCode == HttpStatusCode.Forbidden);
+
         return response;
+    }
+
+    /// <summary>20261230 결함 97 — 거절 응답에서 사람이 읽을 까닭. 본문이 없거나 못 읽으면 늘 쓰던 글.</summary>
+    private async Task<string> ForbiddenReasonAsync(HttpResponseMessage response)
+    {
+        try
+        {
+            return ApiErrorText.Extract(await response.Content.ReadAsStringAsync().ConfigureAwait(false), 403);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "거절 까닭 읽기 실패 — 늘 쓰던 글로 알립니다.");
+            return ApiErrorText.ForbiddenText;
+        }
     }
 
     /// <summary>

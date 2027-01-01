@@ -21,6 +21,9 @@
    🔴 보호는 권한 계층이 한다("권한 계층분리로 급여를 관리해도 충분히 됨").
       권한 없는 직원은 이 화면을 열어도 목록이 안 나오고 사유가 뜬다. *@
 
+<MudTabs Elevation="0" Rounded="true" ApplyEffectsToContainer="true" PanelClass="pt-3">
+<MudTabPanel Text="급여">
+
 <MudPaper Elevation="0" Class="pa-3 mb-3 hitpan-card">
     <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
         <MudNumericField T="int" Label="귀속 연도" @bind-Value="_year" Min="2000" Max="2100"
@@ -56,8 +59,9 @@
 
         @if (_slips is { Count: > 0 })
         {
+            var live = _slips.Where(s => s.Status != "cancelled").ToList();   // 취소한 명세는 안 센다(결함 64)
             <MudText Typo="Typo.caption" Color="Color.Secondary">
-                @_slips.Count 명 · 실지급 합계 <b>@_slips.Sum(s => s.NetPayment).ToString("#,0")</b>원
+                @live.Count 명 · 실지급 합계 <b>@live.Sum(s => s.NetPayment).ToString("#,0")</b>원
             </MudText>
         }
     </div>
@@ -120,12 +124,25 @@ else
             <MudTd DataLabel="진행">
                 <MudChip T="string" Size="Size.Small" Variant="Variant.Text"
                          Color="@ToColor(context.StatusColor)">@context.StatusDisplay</MudChip>
+                @if (context.PayBlock is not null)
+                {
+                    <MudText Typo="Typo.caption" Color="Color.Warning">@context.PayBlockDisplay</MudText>
+                }
             </MudTd>
             <MudTd DataLabel="비고">
                 @if (context.HasAbsence)
                 {
                     @* 휴직이 걸린 달은 표시한다 — 담당자가 그냥 지나치면 안 된다. *@
                     <MudText Typo="Typo.caption" Color="Color.Warning">휴직 있음</MudText>
+                }
+                @if (!string.IsNullOrWhiteSpace(context.PayBlockText))
+                {
+                    @* 지급이 막히면 [지급완료]가 없으므로 다음에 할 일을 여기서 알린다(20261229 결함 64). *@
+                    <MudText Typo="Typo.caption" Color="Color.Warning">@context.PayBlockText</MudText>
+                }
+                @if (context.IsVoided)
+                {
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">지급했다가 취소한 명세</MudText>
                 }
                 @if (!string.IsNullOrWhiteSpace(context.Memo))
                 {
@@ -161,8 +178,9 @@ else
                         }
                     </div>
                 }
-                else
+                @if (context.CanDownload)
                 {
+                    @* 20261229 결함 67 — 급여를 관리하는 사람에게도 보인다. 전에는 관리 권한이 없을 때만 그렸다. *@
                     @* 🔴 여기는 ★회계★ 화면이다 — 경리가 전 직원 명세서를 다룬다.
                          직원 본인 조회는 그룹웨어 /hr/payroll 이 따로 한다(그 화면은 본인 것만 나온다).
 
@@ -180,6 +198,13 @@ else
         </RowTemplate>
     </MudTable>
 }
+
+</MudTabPanel>
+@* 20261230 결함 65 — 퇴직금. 메뉴를 새로 만들지 않고 이 화면의 탭으로 둔다. *@
+<MudTabPanel Text="퇴직금">
+    <SeverancePanel CanManage="@_canManage" />
+</MudTabPanel>
+</MudTabs>
 
 @* ───────────── 등록·수정 ───────────── *@
 <MudDialog @bind-Visible="_editorOpen" Options="_dialogOptions">
@@ -221,6 +246,22 @@ else
                     </MudText>
                     <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Inherit"
                                OnClick="ApplyAbsencePay">이 금액으로 지급 항목 추가</MudButton>
+                </MudAlert>
+            }
+
+            @if (_selectedContext?.OvertimesToAdd(_edit) is { Count: > 0 } overtimes)
+            {
+                @* 20261230 결함 66 — 승인된 초과근무를 보여만 준다. 눌러야 들어가고 금액은 고칠 수 있다(반자동). *@
+                <MudAlert Severity="Severity.Info" Dense="true">
+                    <MudText Typo="Typo.body2">아직 안 넣은 승인 초과근무 <b>@overtimes.Count</b>건 — 손으로 적지 말고 여기서 넣어 주세요.</MudText>
+                    @foreach (var o in overtimes)
+                    {
+                        <div style="display:flex;gap:8px;align-items:center">
+                            <MudText Typo="Typo.body2">@o.WorkDate.ToString("yyyy-MM-dd") · @o.Hours.ToString("0.#")시간 · <b>@o.Amount.ToString("#,0")원</b></MudText>
+                            <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary"
+                                       OnClick="@(() => _edit.Lines.Add(o.ToLine()))">지급 항목으로 추가</MudButton>
+                        </div>
+                    }
                 </MudAlert>
             }
 
@@ -565,6 +606,7 @@ else
     private void OnEmployeeChanged(string employeeId)
     {
         _edit.EmployeeId = employeeId;
+        _edit.Lines.RemoveAll(l => l.OvertimeId is not null);   // 앞에 고른 직원의 초과근무는 같이 넘어가지 않는다(결함 66)
         _selectedContext = _context.FirstOrDefault(c => c.EmployeeId == employeeId);
         StateHasChanged();
     }
@@ -638,7 +680,7 @@ else
     {
         var confirmed = await DialogService.ShowMessageBoxAsync("급여 확정",
             $"{item.EmployeeName} 님의 {item.PeriodDisplay} 급여를 확정합니까? "
-            + $"실지급 {item.NetPayment:#,0}원. 확정하면 고칠 수 없습니다.",
+            + $"실지급 {item.NetPayment:#,0}원. 확정하면 고칠 수 없습니다." + LeftOvertimeText(item),
             yesText: "확정", cancelText: "취소");
 
         if (confirmed != true) return;
@@ -646,6 +688,7 @@ else
         var (ok, message) = await PayrollSvc.ConfirmSlipAsync(item.SlipId);
         Snackbar.Add(ok ? "확정했습니다." : message ?? "확정하지 못했습니다.",
             ok ? Severity.Success : Severity.Error);
+        if (ok && message is not null) Snackbar.Add(message, Severity.Warning);   // 안 넣은 초과근무(결함 66)
 
         if (ok) await LoadAsync();
     }
@@ -653,7 +696,7 @@ else
     private async Task PayAsync(PayrollSlipModel item)
     {
         var confirmed = await DialogService.ShowMessageBoxAsync("지급 완료",
-            $"{item.EmployeeName} 님의 급여를 오늘({DateTime.Today:yyyy-MM-dd}) 자로 지급 처리합니까?",
+            $"{item.EmployeeName} 님의 급여를 오늘({DateTime.Today:yyyy-MM-dd}) 자로 지급 처리합니까?" + LeftOvertimeText(item),
             yesText: "지급 처리", cancelText: "취소");
 
         if (confirmed != true) return;
@@ -661,6 +704,7 @@ else
         var (ok, message) = await PayrollSvc.MarkPaidAsync(item.SlipId, DateTime.Today);
         Snackbar.Add(ok ? "지급 처리했습니다." : message ?? "지급 처리하지 못했습니다.",
             ok ? Severity.Success : Severity.Error);
+        if (ok && message is not null) Snackbar.Add(message, Severity.Warning);   // 안 넣은 초과근무(결함 66)
 
         if (ok) await LoadAsync();
     }
@@ -668,16 +712,33 @@ else
     private async Task CancelAsync(PayrollSlipModel item)
     {
         var confirmed = await DialogService.ShowMessageBoxAsync("급여 취소",
-            $"{item.EmployeeName} 님의 {item.PeriodDisplay} 급여 명세를 취소합니까?",
+            item.Status == "paid"
+                ? $"{item.EmployeeName} 님의 {item.PeriodDisplay} 급여는 이미 지급 처리했습니다. 취소하면 회계장부에 반대 기록이 남고, "
+                  + "이 달은 새 명세로 다시 등록합니다. 취소합니까?"
+                : $"{item.EmployeeName} 님의 {item.PeriodDisplay} 급여 명세를 취소합니까?",
             yesText: "취소하기", cancelText: "돌아가기");
 
         if (confirmed != true) return;
 
+        // 매출취소 · 반품취소와 같은 확인 — 장부가 이미 움직인 명세다(20261229 결함 64).
+        if (item.Status == "paid" && !await StepUpDialog.RequestAsync(DialogService,
+                "지급한 급여입니다. 취소하시려면 패스워드 입력이 필요합니다"))
+        {
+            return;
+        }
+
         var (ok, message) = await PayrollSvc.CancelSlipAsync(item.SlipId);
-        Snackbar.Add(ok ? "취소했습니다." : message ?? "취소하지 못했습니다.",
+        Snackbar.Add(message ?? (ok ? "취소했습니다." : "취소하지 못했습니다."),
             ok ? Severity.Success : Severity.Error);
 
         if (ok) await LoadAsync();
+    }
+
+    /// <summary>확정 · 지급을 누르기 전에 안 넣은 초과근무를 먼저 알린다. 막지는 않는다(20261230 결함 66).</summary>
+    private string LeftOvertimeText(PayrollSlipModel item)
+    {
+        var left = _context.FirstOrDefault(c => c.EmployeeId == item.EmployeeId)?.Overtimes.Count(o => o.SlipId is null) ?? 0;
+        return left == 0 ? "" : $" (넣지 않은 승인 초과근무 {left}건이 있습니다.)";
     }
 
     private static Color ToColor(string name) => name switch

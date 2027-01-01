@@ -1,5 +1,6 @@
 using System.Data;
 using Dapper;
+using HitPan.API.Security;
 using HitPan.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -68,6 +69,8 @@ public sealed class UnifiedCalendarController : ControllerBase
 
         // 20261225 DC-753 · DF-E-241-⑶ — 못 보는 축은 읽지 않는다(WHERE 조건). 조회문 순서 · 개수는 그대로.
         var (canCollection, canPayment) = await GetVisibleMoneyAxesAsync(tenantId, ct).ConfigureAwait(false);
+        // 20261229 DC-773 결함 2 — 권한 확인
+        var leaveScope = await StaffScope.ResolveAsync(HttpContext, _permission, "HR", _logger, ct).ConfigureAwait(false);
 
         // §#16: MySqlConnection + Task.WhenAll 금지 → QueryMultipleAsync 단일 커넥션 직렬 실행.
         const string sql = @"
@@ -92,6 +95,7 @@ public sealed class UnifiedCalendarController : ControllerBase
             FROM leave_requests
             WHERE tenant_id=@TenantId
               AND status IN ('approved','pending')
+              AND (@AllLeave = 1 OR employee_id = @Me)
               AND start_date <= @MonthEnd AND end_date >= @MonthStart
             GROUP BY start_date;
         ";
@@ -113,7 +117,9 @@ public sealed class UnifiedCalendarController : ControllerBase
                     MonthStart = monthStart.Date,
                     MonthEnd = monthEnd.Date,
                     CanCollection = canCollection ? 1 : 0,
-                    CanPayment = canPayment ? 1 : 0
+                    CanPayment = canPayment ? 1 : 0,
+                    AllLeave = leaveScope.SeesAll ? 1 : 0,
+                    Me = leaveScope.EmployeeId
                 },
                 cancellationToken: ct)).ConfigureAwait(false);
 
@@ -216,6 +222,8 @@ public sealed class UnifiedCalendarController : ControllerBase
         //   누구에게도 보내지 않는다(DC-174 「인사 조회 = 본인 + 권한 받은 사람」).
         // ⬛ 이전 연차 조회 끝 칸: lr.start_date AS StartDate, lr.end_date AS EndDate, lr.status AS Status, lr.reason AS Reason
         var (canCollection, canPayment) = await GetVisibleMoneyAxesAsync(tenantId, ct).ConfigureAwait(false);
+        // 20261229 DC-773 결함 2 — 권한 확인
+        var leaveScope = await StaffScope.ResolveAsync(HttpContext, _permission, "HR", _logger, ct).ConfigureAwait(false);
 
         const string sql = @"
             SELECT c.collection_id AS Id, c.partner_id AS PartnerId, p.partner_name AS PartnerName,
@@ -240,6 +248,7 @@ public sealed class UnifiedCalendarController : ControllerBase
             LEFT JOIN employees e ON e.employee_id = lr.employee_id AND e.tenant_id = lr.tenant_id
             WHERE lr.tenant_id=@TenantId
               AND lr.status IN ('approved','pending')
+              AND (@AllLeave = 1 OR lr.employee_id = @Me)
               AND lr.start_date <= @Day AND lr.end_date >= @Day;
         ";
 
@@ -249,7 +258,15 @@ public sealed class UnifiedCalendarController : ControllerBase
             if (_db.State != ConnectionState.Open) ((System.Data.Common.DbConnection)_db).Open();
             using var multi = await _db.QueryMultipleAsync(new CommandDefinition(
                 sql,
-                new { TenantId = tenantId, Day = dayStart, CanCollection = canCollection ? 1 : 0, CanPayment = canPayment ? 1 : 0 },
+                new
+                {
+                    TenantId = tenantId,
+                    Day = dayStart,
+                    CanCollection = canCollection ? 1 : 0,
+                    CanPayment = canPayment ? 1 : 0,
+                    AllLeave = leaveScope.SeesAll ? 1 : 0,
+                    Me = leaveScope.EmployeeId
+                },
                 cancellationToken: ct)).ConfigureAwait(false);
 
             collections.AddRange((await multi.ReadAsync().ConfigureAwait(false)).Cast<object>());

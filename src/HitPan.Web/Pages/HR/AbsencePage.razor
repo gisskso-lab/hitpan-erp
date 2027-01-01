@@ -122,6 +122,12 @@ else
                         반려: @context.RejectReason
                     </MudText>
                 }
+                @if (context.ApprovalMissing)
+                {
+                    <MudText Typo="Typo.caption" Style="color:var(--mud-palette-warning-darken)">
+                        결재에 올라가지 않은 휴직입니다. 대표님이 이 화면에서 승인하거나, [수정]에서 다시 올려 주세요.
+                    </MudText>
+                }
             </MudTd>
             <MudTd DataLabel="처리">
                 <div style="display:flex;gap:4px;flex-wrap:wrap">
@@ -137,17 +143,27 @@ else
                     }
                     @if (_isAdmin && context.CanApprove)
                     {
-                        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Success"
-                                   OnClick="@(() => ApproveAsync(context))">승인</MudButton>
-                        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error"
-                                   OnClick="@(() => RejectAsync(context))">반려</MudButton>
+                        @* 결재 순서 — 결재가 진행 중이면 결재관리에서 결재선대로 처리한다. *@
+                        if (context.ShowInApproval)
+                        {
+                            <MudTooltip Text="결재관리에서 결재선대로 처리합니다">
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Info">결재 중</MudChip>
+                            </MudTooltip>
+                        }
+                        else
+                        {
+                            <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Success"
+                                       OnClick="@(() => ApproveAsync(context))">승인</MudButton>
+                            <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error"
+                                       OnClick="@(() => OpenReject(context))">반려</MudButton>
+                        }
                     }
                     @if (_isAdmin && context.CanReturn)
                     {
                         <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Success"
                                    OnClick="@(() => ReturnAsync(context))">복직</MudButton>
                     }
-                    @if (context.CanCancel)
+                    @if (context.ShowCancel(_myEmployeeId))
                     {
                         <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Default"
                                    OnClick="@(() => CancelAsync(context))">취소</MudButton>
@@ -218,12 +234,31 @@ else
     </DialogActions>
 </MudDialog>
 
+@* ───────────── 반려 사유 — 신청한 사람의 휴직 화면에 「반려: 사유」로 보인다 ───────────── *@
+<MudDialog @bind-Visible="_showReject" Options="_dialogOptions">
+    <TitleContent><MudText Typo="Typo.h6">휴직 반려</MudText></TitleContent>
+    <DialogContent>
+        <MudText Class="mb-3">@_rejectTarget?.EmployeeName 님의 휴직 신청을 반려합니다.</MudText>
+        <MudTextField T="string" @bind-Value="_rejectReason" Label="반려 사유" Variant="Variant.Outlined"
+                      Lines="3" MaxLength="200" Placeholder="예: 기간을 다시 정해 올려 주세요." />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _showReject = false)">취소</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Error" OnClick="ConfirmRejectAsync">반려</MudButton>
+    </DialogActions>
+</MudDialog>
+
 @code {
+    private bool _showReject;
+    private AbsenceModel? _rejectTarget;
+    private string _rejectReason = "";
+
     private List<AbsenceModel>? _items;
     private List<EmployeeListItemModel> _employees = new();
     private bool _loading;
     private bool _saving;
     private bool _isAdmin;
+    private string? _myEmployeeId;
     private string _filterStatus = "";
     private int _activeToday;
 
@@ -248,6 +283,7 @@ else
         {
             var auth = await AuthStateProvider.GetAuthenticationStateAsync();
             _isAdmin = AccountTypeHelper.IsTenantAdmin(auth.User);
+            _myEmployeeId = auth.User.FindFirst("employee_id")?.Value;
         }
         catch (Exception ex)
         {
@@ -391,10 +427,8 @@ else
         if (!ok)
         {
             Snackbar.Add(message ?? "결재에 올리지 못했습니다.", Severity.Error);
-            return;
         }
-
-        if (result?.ApprovalCreated != true)
+        else if (result?.ApprovalCreated != true)
         {
             Snackbar.Add(result?.ApprovalSkipReason ?? "결재가 올라가지 않았습니다.", Severity.Warning);
         }
@@ -419,22 +453,22 @@ else
         Snackbar.Add(ok ? "승인했습니다." : message ?? "승인하지 못했습니다.",
             ok ? Severity.Success : Severity.Error);
 
-        if (ok) await LoadAsync();
+        await LoadAsync();
     }
 
-    private async Task RejectAsync(AbsenceModel item)
+    private void OpenReject(AbsenceModel item) => (_rejectTarget, _rejectReason, _showReject) = (item, "", true);
+
+    private async Task ConfirmRejectAsync()
     {
-        var confirmed = await DialogService.ShowMessageBoxAsync("휴직 반려",
-            $"{item.EmployeeName} 님의 휴직 신청을 반려합니까?",
-            yesText: "반려", cancelText: "취소");
+        if (_rejectTarget is null) return;
+        if (string.IsNullOrWhiteSpace(_rejectReason)) { Snackbar.Add("반려 사유를 입력해 주세요.", Severity.Warning); return; }
+        _showReject = false;
 
-        if (confirmed != true) return;
-
-        var (ok, message) = await AbsenceSvc.RejectAsync(item.AbsenceId, "관리자 반려");
+        var (ok, message) = await AbsenceSvc.RejectAsync(_rejectTarget.AbsenceId, _rejectReason.Trim());
         Snackbar.Add(ok ? "반려했습니다." : message ?? "반려하지 못했습니다.",
             ok ? Severity.Success : Severity.Error);
 
-        if (ok) await LoadAsync();
+        await LoadAsync();
     }
 
     private async Task CancelAsync(AbsenceModel item)
@@ -448,7 +482,7 @@ else
         Snackbar.Add(ok ? "취소했습니다." : message ?? "취소하지 못했습니다.",
             ok ? Severity.Success : Severity.Error);
 
-        if (ok) await LoadAsync();
+        await LoadAsync();
     }
 
     /// <summary>
@@ -473,7 +507,7 @@ else
         Snackbar.Add(ok ? "복직 처리했습니다." : message ?? "복직 처리하지 못했습니다.",
             ok ? Severity.Success : Severity.Error);
 
-        if (ok) await LoadAsync();
+        await LoadAsync();
     }
 
     private async Task SyncAsync()

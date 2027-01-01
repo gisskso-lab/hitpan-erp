@@ -1,3 +1,4 @@
+using HitPan.API.Services;
 using HitPan.Application.DTOs.Leave;
 using HitPan.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
@@ -40,7 +41,7 @@ public sealed class AbsenceController : ControllerBase
         // 🔴 일반 직원이 employeeId 를 바꿔 보내도 본인 것만 나가게 **서버가 덮는다.**
         var scoped = IsAdmin() ? employeeId : CurrentEmployeeId();
 
-        var list = await _service.GetListAsync(tenantId, scoped, status, from, to, ct).ConfigureAwait(false);
+        var list = await _service.GetListAsync(tenantId, scoped, status, from, to, ct, CurrentEmployeeId(), CurrentUserId()).ConfigureAwait(false);
         return Ok(list);
     }
 
@@ -105,9 +106,14 @@ public sealed class AbsenceController : ControllerBase
         try
         {
             var result = await _service
-                .SaveAsync(tenantId, CurrentEmployeeId() ?? "unknown", CurrentEmployeeName(), request, ct)
+                .SaveAsync(tenantId, CurrentEmployeeId() ?? "unknown", CurrentEmployeeName(), request, ct, IsAdmin())
                 .ConfigureAwait(false);
             return Ok(result);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // 상신 · 취소의 거절과 같은 답을 준다.
+            return Forbid();
         }
         catch (InvalidOperationException ex)
         {
@@ -143,15 +149,16 @@ public sealed class AbsenceController : ControllerBase
     /// <summary>승인 — 관리자만.</summary>
     [HttpPost("{absenceId}/approve")]
     [Authorize(Policy = "TenantAdminOnly")]
-    public async Task<IActionResult> Approve(string absenceId, CancellationToken ct)
+    public async Task<IActionResult> Approve(string absenceId, [FromServices] ApprovalResultNotifier resultNotifier, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
         if (string.IsNullOrEmpty(tenantId)) return Forbid();
 
         try
         {
-            await _service.ApproveAsync(tenantId, CurrentEmployeeId() ?? "unknown", absenceId, ct)
+            await _service.ApproveAsync(tenantId, CurrentEmployeeId(), absenceId, ct, CurrentUserId())
                 .ConfigureAwait(false);
+            await resultNotifier.NotifyAsync(tenantId, "absence", absenceId, CurrentEmployeeId(), approved: true).ConfigureAwait(false);   // 결함 22
             return Ok(new { ok = true });
         }
         catch (InvalidOperationException ex)
@@ -164,14 +171,22 @@ public sealed class AbsenceController : ControllerBase
     [HttpPost("{absenceId}/reject")]
     [Authorize(Policy = "TenantAdminOnly")]
     public async Task<IActionResult> Reject(string absenceId, [FromBody] RejectBody body,
-        CancellationToken ct)
+        [FromServices] ApprovalResultNotifier resultNotifier, CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
         if (string.IsNullOrEmpty(tenantId)) return Forbid();
 
-        await _service.RejectAsync(tenantId, CurrentEmployeeId() ?? "unknown", absenceId, body?.Reason, ct)
-            .ConfigureAwait(false);
-        return Ok(new { ok = true });
+        try
+        {
+            await _service.RejectAsync(tenantId, CurrentEmployeeId(), absenceId, body?.Reason, ct, CurrentUserId())
+                .ConfigureAwait(false);
+            await resultNotifier.NotifyAsync(tenantId, "absence", absenceId, CurrentEmployeeId(), approved: false).ConfigureAwait(false);   // 결함 22
+            return Ok(new { ok = true });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
     }
 
     /// <summary>취소(신청 철회).</summary>
@@ -187,7 +202,7 @@ public sealed class AbsenceController : ControllerBase
 
         try
         {
-            await _service.CancelAsync(tenantId, CurrentEmployeeId() ?? "unknown", absenceId, ct)
+            await _service.CancelAsync(tenantId, CurrentEmployeeId(), absenceId, ct, CurrentUserId())
                 .ConfigureAwait(false);
             return Ok(new { ok = true });
         }
@@ -236,7 +251,10 @@ public sealed class AbsenceController : ControllerBase
         public string? Reason { get; set; }
     }
 
-    private string? CurrentEmployeeId() => User.FindFirstValue("employee_id");
+    private string? CurrentEmployeeId() => User.FindFirstValue("employee_id") is { Length: > 0 } id ? id : null;
+
+    /// <summary>누른 계정 번호. 사원과 이어지지 않은 대표를 알아보는 데 쓴다(20261231).</summary>
+    private string? CurrentUserId() => HttpContext.Items["UserId"]?.ToString();
 
     private string CurrentEmployeeName()
         => User.FindFirstValue("emp_name") ?? User.Identity?.Name ?? "";

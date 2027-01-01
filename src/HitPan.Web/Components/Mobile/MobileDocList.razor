@@ -81,7 +81,7 @@
                         <span class="hpm-doc-date">@GetDate(row).ToString("M월 d일")</span>
                     </div>
                     <div class="hpm-doc-card-bot">
-                        <span class="hpm-status-badge hpm-status-@GetStatus(row)">@StatusLabel(GetStatus(row))</span>
+                        <span class="hpm-status-badge hpm-status-@GetStatus(row)">@StatusText(row)</span>
                         @if (!string.IsNullOrEmpty(DocType))
                         {
                             <div class="hpm-doc-actions">
@@ -122,6 +122,8 @@
     [Parameter, EditorRequired] public Func<TItem, DateTime> GetDate    { get; set; } = _ => DateTime.Today;
     [Parameter, EditorRequired] public Func<TItem, decimal>  GetAmount  { get; set; } = _ => 0m;
     [Parameter, EditorRequired] public Func<TItem, string>   GetStatus  { get; set; } = _ => "";
+    // 화면에 보일 상태 글. 이름표는 여기 두지 않고 부르는 화면이 PC 와 같은 이름(StatusLabel)을 넘긴다.
+    [Parameter, EditorRequired] public Func<TItem, string>   StatusText { get; set; } = _ => "";
 
     // PDF 연동: DocType + GetId 둘 다 지정하면 카드 탭 시 PDF 열림
     [Parameter] public string? DocType { get; set; }
@@ -137,8 +139,8 @@
         ("today",     "오늘"),
         ("week",      "이번 주"),
         ("month",     "이번 달"),
-        ("draft",     "초안"),
-        ("confirmed", "확정"),
+        ("draft",     HitPan.Web.Helpers.StatusLabel.Document("draft")),
+        ("confirmed", HitPan.Web.Helpers.StatusLabel.Document("confirmed")),
     };
 
     protected override void OnParametersSet() => ApplyFilter();
@@ -196,17 +198,4 @@
             Snackbar.Add("PDF 준비 중입니다. 잠시 후 다시 시도해주세요.", Severity.Info);
         }
     }
-
-    private static string StatusLabel(string s) => s switch
-    {
-        "confirmed"  => "확정",
-        "draft"      => "초안",
-        "cancelled"  => "취소",
-        "invoiced"   => "발행",
-        "e-issued"   => "전자발행",
-        "received"   => "입고완료",
-        "ordered"    => "발주",
-        "partial"    => "일부입고",
-        _            => s
-    };
 }

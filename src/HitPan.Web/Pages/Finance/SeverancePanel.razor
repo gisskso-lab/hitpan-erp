@@ -1,0 +1,363 @@
+@namespace HitPan.Web.Pages.FinanceUi
+@using HitPan.Web.Models
+@using HitPan.Web.Services
+@inject PayrollService PayrollSvc
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+@* 20261230 결함 65 — 급여 관리의 「퇴직금」 탭.
+   평균임금 · 퇴직금 · 세금은 시스템이 셈하지 않는다. 비워 두고 사람이 적는다.
+   제안하는 것은 입사일 · 퇴사일 · 근속일수뿐이고 모두 고칠 수 있다.
+   지급 방식은 둘이다. 자사관리만 확정할 때 회계장부에 적힌다.
+   볼 수 있는 범위와 단추를 누를 수 있는지는 서버가 정한다. *@
+
+<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap" class="mb-3">
+    @if (CanManage)
+    {
+        <MudButton Variant="Variant.Filled" Color="Color.Secondary" StartIcon="@Icons.Material.Filled.Add"
+                   Disabled="@_loading" OnClick="@(() => OpenEditorAsync(null))">퇴직금 등록</MudButton>
+    }
+    <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Refresh"
+               Disabled="@_loading" OnClick="LoadAsync">다시 조회</MudButton>
+</div>
+
+@if (_loading)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+else if (_rows is null)
+{
+    @* 실패와 「0건」을 가른다. 있는데 없다고 보이면 두 번 준다. *@
+    <MudAlert Severity="Severity.Error" Class="ma-2">
+        퇴직금을 불러오지 못했습니다. 권한이 없거나 연결에 문제가 있을 수 있습니다.
+        <MudButton Variant="Variant.Text" Color="Color.Inherit" OnClick="LoadAsync">다시 시도</MudButton>
+    </MudAlert>
+}
+else if (_rows.Count == 0)
+{
+    <MudAlert Severity="Severity.Info" Class="ma-2">
+        @(CanManage ? "등록한 퇴직금이 없습니다. [퇴직금 등록] 으로 만드세요." : "본인 퇴직금 내역이 없습니다.")
+    </MudAlert>
+}
+else
+{
+    <MudTable Items="_rows" Dense="true" Hover="true" Striped="true" Elevation="0" Class="hitpan-card">
+        <HeaderContent>
+            <MudTh Style="width:140px">직원</MudTh>
+            <MudTh Style="width:190px">근속</MudTh>
+            <MudTh Style="width:120px">퇴직금</MudTh>
+            <MudTh Style="width:110px">공제</MudTh>
+            <MudTh Style="width:130px">실지급</MudTh>
+            <MudTh Style="width:120px">지급일</MudTh>
+            <MudTh Style="width:90px">진행</MudTh>
+            <MudTh>비고</MudTh>
+            <MudTh Style="width:170px">처리</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="직원">
+                @context.EmployeeName
+                @if (!string.IsNullOrWhiteSpace(context.DeptName))
+                {
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">@context.DeptName</MudText>
+                }
+            </MudTd>
+            <MudTd DataLabel="근속">
+                @context.JoinDate.ToString("yyyy-MM-dd") ~ @context.ResignDate.ToString("yyyy-MM-dd")
+                <MudText Typo="Typo.caption" Color="Color.Secondary">@context.ServiceDays.ToString("#,0")일</MudText>
+            </MudTd>
+            <MudTd DataLabel="퇴직금">@context.SeveranceAmount.ToString("#,0")</MudTd>
+            <MudTd DataLabel="공제">@context.TaxAmount.ToString("#,0")</MudTd>
+            <MudTd DataLabel="실지급"><b>@context.NetAmount.ToString("#,0")</b></MudTd>
+            <MudTd DataLabel="지급일">@(context.PayDate?.ToString("yyyy-MM-dd") ?? "-")</MudTd>
+            <MudTd DataLabel="진행">
+                <MudChip T="string" Size="Size.Small" Variant="Variant.Text"
+                         Color="@(context.Status switch { "draft" => Color.Warning, "cancelled" => Color.Default, _ => Color.Info })">@context.StatusDisplay</MudChip>
+            </MudTd>
+            <MudTd DataLabel="비고">
+                <MudText Typo="Typo.caption" Color="Color.Secondary">@context.PayTypeDisplay</MudText>
+                @if (!string.IsNullOrWhiteSpace(context.Memo))
+                {
+                    <MudText Typo="Typo.body2">@context.Memo</MudText>
+                }
+            </MudTd>
+            <MudTd DataLabel="처리">
+                @if (CanManage)
+                {
+                    <div style="display:flex;gap:4px;flex-wrap:wrap">
+                        @if (context.CanEdit)
+                        {
+                            <MudButton Size="Size.Small" Variant="Variant.Text"
+                                       OnClick="@(() => OpenEditorAsync(context))">수정</MudButton>
+                        }
+                        @if (context.CanConfirm)
+                        {
+                            <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary" Disabled="@_busy"
+                                       OnClick="@(() => ConfirmAsync(context))">확정</MudButton>
+                        }
+                        @if (context.CanCancel)
+                        {
+                            <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Default" Disabled="@_busy"
+                                       OnClick="@(() => CancelAsync(context))">확정 취소</MudButton>
+                        }
+                    </div>
+                }
+            </MudTd>
+        </RowTemplate>
+    </MudTable>
+}
+
+<MudDialog @bind-Visible="_editorOpen" Options="_dialogOptions">
+    <TitleContent>
+        <MudText Typo="Typo.h6">@(_isNew ? "퇴직금 등록" : "퇴직금 수정")</MudText>
+    </TitleContent>
+    <DialogContent>
+        <div style="display:flex;flex-direction:column;gap:12px;min-width:560px">
+            @if (_isNew)
+            {
+                <MudSelect T="string" Label="직원 (퇴사한 직원 포함)" Value="_edit.EmployeeId" Dense="true"
+                           Variant="Variant.Outlined" Margin="Margin.Dense" Required="true"
+                           ValueChanged="OnEmployeeChanged">
+                    @foreach (var e in _employees)
+                    {
+                        <MudSelectItem T="string" Value="@e.EmployeeId">
+                            @e.EmployeeName@(string.IsNullOrWhiteSpace(e.DeptName) ? "" : $" · {e.DeptName}")@(e.IsActive ? "" : " (퇴사)")@(e.LiveCount > 0 ? " (퇴직금 있음)" : "")
+                        </MudSelectItem>
+                    }
+                </MudSelect>
+            }
+            else
+            {
+                <MudText Typo="Typo.subtitle2">@_editName</MudText>
+            }
+
+            <div style="display:flex;gap:8px">
+                <MudDatePicker Label="입사일" Date="_joinDate" DateChanged="@(d => OnDatesChanged(d, _resignDate))"
+                               Variant="Variant.Outlined" Margin="Margin.Dense" DateFormat="yyyy-MM-dd" />
+                <MudDatePicker Label="퇴사일" Date="_resignDate" DateChanged="@(d => OnDatesChanged(_joinDate, d))"
+                               Variant="Variant.Outlined" Margin="Margin.Dense" DateFormat="yyyy-MM-dd"
+                               HelperText="중간정산이면 정산하는 날" />
+                <MudNumericField T="int" Label="근속일수" @bind-Value="_edit.ServiceDays" Min="0" HideSpinButtons="true"
+                                 Variant="Variant.Outlined" Margin="Margin.Dense" HelperText="고칠 수 있습니다." />
+            </div>
+
+            @if (Selected is { RecentMonths: > 0 } pay)
+            {
+                <MudText Typo="Typo.caption" Color="Color.Secondary">
+                    참고 — 최근 급여 명세 @pay.RecentMonths 건(@pay.RecentFrom ~ @pay.RecentTo)의 총지급 합계 <b>@pay.RecentPayTotal.ToString("#,0")원</b>. 아래 금액에 저절로 들어가지 않습니다.
+                </MudText>
+            }
+
+            <div style="display:flex;gap:8px">
+                <MudNumericField T="decimal?" Label="평균임금(1일)" @bind-Value="_avgWage" Min="0" Format="N0" HideSpinButtons="true"
+                                 Variant="Variant.Outlined" Margin="Margin.Dense" HelperText="비워 두어도 됩니다." />
+                <MudNumericField T="decimal?" Label="퇴직금" @bind-Value="_amount" Min="0" Format="N0" HideSpinButtons="true"
+                                 Variant="Variant.Outlined" Margin="Margin.Dense" HelperText="셈한 금액을 직접 적습니다." />
+                <MudNumericField T="decimal?" Label="세금 등 공제액" @bind-Value="_tax" Min="0" Format="N0" HideSpinButtons="true"
+                                 Variant="Variant.Outlined" Margin="Margin.Dense" HelperText="없으면 비워 둡니다." />
+            </div>
+
+            <MudPaper Elevation="0" Class="pa-2" Style="background:var(--mud-palette-background-grey)">
+                <MudText Typo="Typo.body2">실지급 <b>@(((_amount ?? 0m) - (_tax ?? 0m)).ToString("#,0"))</b>원 (퇴직금 − 공제액)</MudText>
+            </MudPaper>
+
+            <div style="display:flex;gap:8px">
+                <MudSelect T="string" Label="지급 방식" @bind-Value="_edit.PayType" Dense="true"
+                           Variant="Variant.Outlined" Margin="Margin.Dense">
+                    @foreach (var p in SeverancePayTypeLabels.All)
+                    {
+                        <MudSelectItem T="string" Value="@p.Key">@p.Value</MudSelectItem>
+                    }
+                </MudSelect>
+                <MudDatePicker Label="지급일" @bind-Date="_payDate" Variant="Variant.Outlined" Margin="Margin.Dense"
+                               DateFormat="yyyy-MM-dd" HelperText="@(FundPicked ? "비워 두어도 됩니다." : "확정하면 이 날짜로 회계장부에 적힙니다.")" />
+            </div>
+
+            <MudAlert Severity="Severity.Info" Dense="true">
+                <div><b>자사관리</b> — 회사 통장에서 나간 돈입니다. 회사가 직원의 IRP 계좌로 보낸 것도 여기입니다. 확정하면 회계장부에 저절로 적힙니다.</div>
+                <div><b>운용기관관리</b> — 퇴직연금(DB · DC) 운용기관이 준 돈입니다. 운용기관이 직원의 IRP 계좌로 보낸 것도 여기입니다. 기록만 남고 회계장부에는 적지 않습니다. 적립금이 모자라 회사가 보탠 돈은 「자사관리」로 한 건 더 등록해 주세요.</div>
+            </MudAlert>
+
+            <MudTextField T="string" Label="산정 근거" @bind-Value="_edit.CalcBasis" MaxLength="500" Lines="2"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" Placeholder="어떻게 셈한 금액인지 적어 두면 나중에 설명하기 쉽습니다." />
+            <MudTextField T="string" Label="비고" @bind-Value="_edit.Memo" MaxLength="500"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" />
+        </div>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _editorOpen = false)">닫기</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@_busy" OnClick="SaveAsync">저장</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    /// <summary>등록 · 확정 · 취소 단추를 그리나. 부모 화면이 서버의 답으로 정한 값이고, 진짜 확인은 서버가 다시 한다.</summary>
+    [Parameter] public bool CanManage { get; set; }
+
+    private List<SeverancePaymentModel>? _rows;
+    private List<SeveranceEmployeeModel> _employees = new();
+    private bool _loading;
+    private bool _busy;
+
+    private bool _editorOpen;
+    private bool _isNew = true;
+    private string _editName = "";
+    private SaveSeveranceModel _edit = new();
+    private DateTime? _joinDate;
+    private DateTime? _resignDate;
+    private DateTime? _payDate;
+    private decimal? _avgWage;
+    private decimal? _amount;
+    private decimal? _tax;
+
+    private readonly DialogOptions _dialogOptions = new() { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseOnEscapeKey = true };
+
+    private bool FundPicked => SeverancePayTypeLabels.IsCompanyPaid(_edit.PayType) == false;
+
+    private SeveranceEmployeeModel? Selected => _employees.FirstOrDefault(e => e.EmployeeId == _edit.EmployeeId);
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            _rows = await PayrollSvc.GetSeveranceAsync();
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task OpenEditorAsync(SeverancePaymentModel? row)
+    {
+        // 열 때마다 새로 읽는다 — 다른 사람이 방금 등록한 퇴직금도 알려야 한다.
+        var employees = await PayrollSvc.GetSeveranceEmployeesAsync();
+        if (employees is null)
+        {
+            Snackbar.Add("직원 목록을 불러오지 못했습니다.", Severity.Error);
+            return;
+        }
+        _employees = employees;
+
+        _isNew = row is null;
+        _editName = row?.EmployeeName ?? "";
+        _edit = row is null
+            ? new SaveSeveranceModel()
+            : new SaveSeveranceModel
+            {
+                SeveranceId = row.SeveranceId,
+                EmployeeId = row.EmployeeId,
+                ServiceDays = row.ServiceDays,
+                PayType = SeverancePayTypeLabels.Normalize(row.PayType) ?? row.PayType,   // 옛 값은 이은 이름이 골라져 있게
+                CalcBasis = row.CalcBasis,
+                Memo = row.Memo,
+            };
+        _joinDate = row?.JoinDate;
+        _resignDate = row?.ResignDate;
+        _payDate = row?.PayDate;
+        _avgWage = row is { AvgWage: > 0m } ? row.AvgWage : null;
+        _amount = row?.SeveranceAmount;
+        _tax = row is { TaxAmount: > 0m } ? row.TaxAmount : null;
+        _editorOpen = true;
+    }
+
+    private void OnEmployeeChanged(string employeeId)
+    {
+        _edit.EmployeeId = employeeId;
+        OnDatesChanged(Selected?.JoinDate, Selected?.ResignDate);
+    }
+
+    private void OnDatesChanged(DateTime? join, DateTime? resign)
+    {
+        (_joinDate, _resignDate) = (join, resign);
+        _edit.ServiceDays = SeveranceEmployeeModel.SuggestServiceDays(join, resign);
+    }
+
+    private async Task SaveAsync()
+    {
+        var missing = string.IsNullOrWhiteSpace(_edit.EmployeeId) ? "직원을 선택해 주세요."
+            : _joinDate is null || _resignDate is null ? "입사일과 퇴사일을 넣어 주세요."
+            : _amount is null ? "퇴직금 금액을 적어 주세요."
+            : null;
+        if (missing is not null)
+        {
+            Snackbar.Add(missing, Severity.Warning);
+            return;
+        }
+
+        if (_isNew && Selected is { LiveCount: > 0 } same)
+        {
+            var go = await DialogService.ShowMessageBoxAsync("퇴직금이 이미 있습니다",
+                $"{same.EmployeeName} 님에게는 등록한 퇴직금이 {same.LiveCount}건 있습니다. 하나 더 등록합니까?",
+                yesText: "더 등록", cancelText: "돌아가기");
+            if (go != true) return;
+        }
+
+        _edit.JoinDate = _joinDate!.Value;
+        _edit.ResignDate = _resignDate!.Value;
+        _edit.PayDate = _payDate;
+        _edit.AvgWage = _avgWage ?? 0m;
+        _edit.SeveranceAmount = _amount!.Value;
+        _edit.TaxAmount = _tax ?? 0m;
+
+        _busy = true;
+        try
+        {
+            var (ok, message) = await PayrollSvc.SaveSeveranceAsync(_edit);
+            Snackbar.Add(ok ? "저장했습니다." : message ?? "저장하지 못했습니다.", ok ? Severity.Success : Severity.Error);
+            if (!ok) return;
+            _editorOpen = false;
+            await LoadAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ConfirmAsync(SeverancePaymentModel item)
+    {
+        if (item.PayDate is null && !item.IsFundPaid)
+        {
+            Snackbar.Add("지급일이 비어 있습니다. [수정] 에서 지급일을 넣어 주세요.", Severity.Warning);
+            return;
+        }
+
+        var confirmed = await DialogService.ShowMessageBoxAsync("퇴직금 확정",
+            item.ConfirmQuestion,
+            yesText: "확정", cancelText: "돌아가기");
+        if (confirmed != true) return;
+
+        await RunAsync(() => PayrollSvc.ConfirmSeveranceAsync(item.SeveranceId), "확정했습니다.", "확정하지 못했습니다.");
+    }
+
+    private async Task CancelAsync(SeverancePaymentModel item)
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync("퇴직금 확정 취소",
+            item.CancelQuestion,
+            yesText: "취소하기", cancelText: "돌아가기");
+        if (confirmed != true) return;
+
+        // 급여 취소와 같은 확인 — 장부가 이미 움직인 건이다.
+        if (!await StepUpDialog.RequestAsync(DialogService, "확정한 퇴직금입니다. 취소하시려면 패스워드 입력이 필요합니다")) return;
+
+        await RunAsync(() => PayrollSvc.CancelSeveranceAsync(item.SeveranceId), "취소했습니다.", "취소하지 못했습니다.");
+    }
+
+    private async Task RunAsync(Func<Task<(bool Ok, string? Message)>> act, string done, string failed)
+    {
+        _busy = true;
+        try
+        {
+            var (ok, message) = await act();
+            Snackbar.Add(message ?? (ok ? done : failed), ok ? Severity.Success : Severity.Error);
+            await LoadAsync();   // 막혔어도 다시 읽는다. 다른 사람이 먼저 처리했을 수 있다.
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

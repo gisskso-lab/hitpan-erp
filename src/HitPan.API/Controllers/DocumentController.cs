@@ -1,6 +1,7 @@
 using System.Data;
 using System.Security.Claims;
 using Dapper;
+using HitPan.API.Authorization;
 using HitPan.API.Security;
 using HitPan.Application.DTOs.Document;
 using HitPan.Application.Interfaces;
@@ -51,10 +52,11 @@ public class DocumentController : ControllerBase
     }
 
     [HttpPost("{type}/{id}/download-token")]
+    [RequireDocumentPermission("type")] // 결함 98
     public IActionResult IssueDownloadToken(string type, string id)
     {
         // 2시간 유효 · doc_id 바인딩된 다운로드 전용 토큰 발급.
-        // 로그인된 사용자(Authorize)만 이 엔드포인트 호출 가능.
+        // 로그인된 사용자(Authorize) 가운데 그 문서의 「조회」와 「출력」이 켜진 사람만 이 엔드포인트 호출 가능(결함 98).
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
         var userId = HttpContext.Items["UserId"]?.ToString();
         if (string.IsNullOrEmpty(tenantId) || string.IsNullOrEmpty(userId))
@@ -473,7 +475,7 @@ public class DocumentController : ControllerBase
     ///
     /// 품목·거래처·합계는 <b>거래명세서가 정본</b>이다. <c>tax_invoice_items</c> 는
     /// 발행이 채우지 않으므로(설계 §13 D-3) 읽지 않는다 — 읽으면 품목 0줄이 된다.
-    /// 그 위에 발행된 계산서의 머리값(승인번호·작성일자)만 덮는다.
+    /// 그 위에 발행된 계산서의 번호만 덮는다. 작성일자는 거래명세서 날짜다(D9 1번).
     /// </remarks>
     private async Task<DocumentDto> LoadTaxInvoiceDocumentAsync(string id, string tenantId, TenantInfo tenantInfo)
     {
@@ -485,6 +487,7 @@ public class DocumentController : ControllerBase
             SELECT invoice_no AS InvoiceNo, issued_at AS IssuedAt
             FROM tax_invoices
             WHERE delivery_id = @Id AND tenant_id = @TenantId AND status = 'issued'
+              AND COALESCE(source_type, '') <> 'sales_return'   -- 결함 34: 반품의 마이너스 계산서 번호로 나가지 않게
             ORDER BY issued_at DESC
             LIMIT 1
             """;
@@ -494,8 +497,8 @@ public class DocumentController : ControllerBase
 
         if (head is not null)
         {
+            // D9 1번 — 작성일은 거래명세서 날짜 그대로 둔다. 발행한 날로 덮지 않는다.
             doc.Header.DocNo = head.InvoiceNo;
-            doc.Header.OrderDate = head.IssuedAt;
         }
 
         return doc;
@@ -691,7 +694,7 @@ public class DocumentController : ControllerBase
             return "";
 
         return await _db.QueryFirstOrDefaultAsync<string>(
-            "SELECT employee_name FROM employees WHERE employee_id = @EmpId AND tenant_id = @TenantId",
+            "SELECT emp_name FROM employees WHERE employee_id = @EmpId AND tenant_id = @TenantId",
             new { EmpId = employeeId, TenantId = tenantId }) ?? "";
     }
 
@@ -815,6 +818,7 @@ public class DocumentController : ControllerBase
     /// </remarks>
     [HttpPost("{type}/{id}/preview-pdf")]
     [Authorize]
+    [RequireDocumentPermission("type")] // 결함 98
     public async Task<IActionResult> PreviewPdf(string type, string id,
         [FromBody] DocumentPreviewRequest? req,
         // 🔴 기록기는 **이 문만** 받는다 — 생성자를 건드리면 다른 문 전부가 영향을 받는다(#1).

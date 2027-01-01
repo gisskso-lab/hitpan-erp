@@ -24,6 +24,9 @@ public class ItemListDto
 
     public decimal StandardPrice { get; set; }
 
+    /// <summary>완제품인가 — BOM 이 있는 품목(D9 4번). <c>item_type</c> 은 사람이 바꿀 수 있어 대신 쓰지 않는다.</summary>
+    public bool IsBomProduct { get; set; }
+
     public decimal CurrentStock { get; set; }
 
     public decimal SafetyStock { get; set; }
@@ -31,6 +34,9 @@ public class ItemListDto
     public string TaxType { get; set; } = "taxable";
 
     public bool IsActive { get; set; } = true;
+
+    /// <summary>삭제했지만 재고가 남은 상품인가 — 재고 실사의 품목 칸에만 온다(20261231 결함 91).</summary>
+    public bool IsDeleted { get; set; }
 
     public DateTime CreatedAt { get; set; }
 }

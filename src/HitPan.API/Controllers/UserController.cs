@@ -417,9 +417,21 @@ public sealed class UserController : ControllerBase
             Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(logger, ex, "[my-level] 볼 수 있는 메뉴 읽기 실패 — 칸을 비워 둔다(화면은 옛 동작)");
             viewMenus = null;
         }
+        // 20261229 결함 13 · 15 — 단추를 그릴 재료(menuActions). 판정이 던지면 null = 화면은 단추를 감춘다(막는 것은 늘 서버).
+        Dictionary<string, HitPan.Application.DTOs.Permission.MenuActionsDto>? menuActions;
+        try
+        {
+            menuActions = await permission.GetMenuActionsAsync(userId, tenantId, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(logger, ex, "[my-level] 할 수 있는 동작 읽기 실패 — 칸을 비워 둔다(화면은 단추를 감춤)");
+            menuActions = null;
+        }
         // ⬛ 20261128작 B2 이전 응답: return Ok(new { level, isAdmin, dataResetGate });
         // ⬛ 20261225 갈래 B 이전 응답: return Ok(new { level, isAdmin, dataResetGate, approvalView });
-        return Ok(new { level, isAdmin, dataResetGate, approvalView, viewMenus });
+        // ⬛ 20261229 이전 응답: return Ok(new { level, isAdmin, dataResetGate, approvalView, viewMenus });
+        return Ok(new { level, isAdmin, dataResetGate, approvalView, viewMenus, menuActions });
     }
 
     /// <summary>계정을 만들 수 있는 사원(재직 · 계정 없음 · 2단계 직원이면 일반 직무만). 「기존 사원 고르기」(§4).</summary>

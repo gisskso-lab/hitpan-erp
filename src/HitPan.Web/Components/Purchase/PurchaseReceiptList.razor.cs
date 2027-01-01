@@ -2,6 +2,8 @@ using System.Net.Http.Json;
 using HitPan.Web.Models;
 using HitPan.Web.Services;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.Extensions.Logging;
 using MudBlazor;
 
 namespace HitPan.Web.Components.Purchase;
@@ -65,6 +67,11 @@ public partial class PurchaseReceiptList : ComponentBase
     [Inject]
     private HttpClient Http { get; set; } = default!;
 
+    // 20261229 결함 3 — 단추를 그릴 판정(막는 것은 서버). 이 목록은 창으로 열려 AuthorizeView 를 쓸 수 없어 값만 읽는다.
+    [Inject] private AuthenticationStateProvider AuthState { get; set; } = default!;
+    [Inject] private ILogger<AccountLinkApi> LinkLog { get; set; } = default!;
+    private MenuAccessModel _purchase = new();
+
     /// <summary>
     /// 다이얼로그 호스트 — 행 클릭 시 선택 ID를 결과로 Close한다.
     /// 페이지에 직접 임베드될 때는 null이므로 OnOrderSelected 콜백도 병행한다.
@@ -90,6 +97,7 @@ public partial class PurchaseReceiptList : ComponentBase
     /// <returns>비동기 초기화</returns>
     protected override async Task OnInitializedAsync()
     {
+        _purchase = (await new AccountLinkApi(Http, LinkLog).GetMenuAccessAsync(AuthState, "PURCHASE"))[0];
         await LoadAsync(CancellationToken.None);
     }
 
@@ -174,7 +182,7 @@ public partial class PurchaseReceiptList : ComponentBase
     /// <returns>비동기 조회</returns>
     private async Task LoadAsync(CancellationToken ct = default)
     {
-        _rows = await DeliveryService.GetPurchaseReceiptListAsync(
+        (_rows, _, _) = await DeliveryService.GetPurchaseReceiptListAsync(
             from: _startDate,
             to: _endDate,
             status: _status,
@@ -261,6 +269,9 @@ public partial class PurchaseReceiptList : ComponentBase
     /// <summary>확정 진행 중인 행 — 더블클릭으로 두 번 나가는 것을 막는다.</summary>
     private string? _confirmingId;
 
+    /// <summary>일괄 확정이 도는 중 — 두 번 눌러 같은 전표를 또 보내지 않게 단추를 잠근다(20261230).</summary>
+    private bool _isBulkConfirming;
+
     /// <summary>
     /// 🔴 <b>단건 매입확정 (20260825작16).</b> 사장님 지시:
     /// <i>"선택일괄확정버튼 옆에 매입확정 버튼 만들기"</i>.
@@ -284,7 +295,7 @@ public partial class PurchaseReceiptList : ComponentBase
             Snackbar.Add("이미 확정된 매입입니다.", Severity.Warning);
             return;
         }
-        if (_confirmingId is not null) return;
+        if (_confirmingId is not null || _isBulkConfirming) return;
 
         var confirm = await DialogService.ShowMessageBoxAsync(
             "매입 확정",
@@ -296,15 +307,8 @@ public partial class PurchaseReceiptList : ComponentBase
         await InvokeAsync(StateHasChanged);
         try
         {
-            using var req = new HttpRequestMessage(HttpMethod.Post,
-                $"api/purchase/receipts/{Uri.EscapeDataString(row.ReceiptId)}/confirm")
-            {
-                Content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json")
-            };
-            req.Headers.TryAddWithoutValidation("Idempotency-Key", row.ReceiptId);
-            using var resp = await Http.SendAsync(req, CancellationToken.None);
-
-            if (resp.IsSuccessStatusCode)
+            var (success, error) = await DeliveryService.ConfirmPurchaseReceiptAsync(row.ReceiptId);
+            if (success)
             {
                 row.Status = "confirmed";
                 Snackbar.Add($"{row.ReceiptNo} 매입 확정 완료 (재고 반영됨)", Severity.Success);
@@ -312,14 +316,8 @@ public partial class PurchaseReceiptList : ComponentBase
             else
             {
                 // 실패를 성공으로 위장하지 않는다 — 일괄확정과 같은 정책.
-                var body = await resp.Content.ReadAsStringAsync();
-                var reason = string.IsNullOrWhiteSpace(body) ? $"HTTP {(int)resp.StatusCode}" : body;
-                Snackbar.Add($"확정 실패: {reason[..Math.Min(200, reason.Length)]}", Severity.Error);
+                Snackbar.Add($"{row.ReceiptNo} 을(를) 확정하지 못했습니다. {error}", Severity.Error);
             }
-        }
-        catch (Exception ex)
-        {
-            Snackbar.Add($"확정 실패: {ex.Message}", Severity.Error);
         }
         finally
         {
@@ -331,48 +329,37 @@ public partial class PurchaseReceiptList : ComponentBase
 
     private async Task BulkConfirmAsync()
     {
-        var draftIds = _selectedRows
+        if (_isBulkConfirming || _confirmingId is not null) return;
+        var drafts = _selectedRows
             .Where(x => !string.IsNullOrWhiteSpace(x.ReceiptId)
                         && string.Equals(x.Status, "draft", StringComparison.OrdinalIgnoreCase))
-            .Select(x => x.ReceiptId)
             .ToList();
 
-        if (draftIds.Count == 0)
+        if (drafts.Count == 0)
         {
-            Snackbar.Add("확정 가능한 draft 상태 매입이 없습니다.", Severity.Warning);
+            Snackbar.Add("고른 것 가운데 확정 전인 매입이 없습니다.", Severity.Warning);
             return;
         }
 
         // 단건 confirm 엔드포인트를 순차 호출. 성공/실패 분리 집계 — 헌법 §20에 따라
         // 실패를 성공 Snackbar로 위장하지 않는다(거래명세서 bulk-confirm과 동일 정책).
         var success = new List<string>();
-        var failed = new List<(string Id, string Reason)>();
+        var failed = new List<string>();
 
-        foreach (var id in draftIds)
+        _isBulkConfirming = true;
+        await InvokeAsync(StateHasChanged);
+        try
         {
-            try
+            foreach (var row in drafts)
             {
-                using var req = new HttpRequestMessage(HttpMethod.Post,
-                    $"api/purchase/receipts/{Uri.EscapeDataString(id)}/confirm")
-                {
-                    Content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json")
-                };
-                req.Headers.TryAddWithoutValidation("Idempotency-Key", id);
-                using var resp = await Http.SendAsync(req, CancellationToken.None);
-                if (resp.IsSuccessStatusCode)
-                {
-                    success.Add(id);
-                }
-                else
-                {
-                    var body = await resp.Content.ReadAsStringAsync();
-                    failed.Add((id, string.IsNullOrWhiteSpace(body) ? $"HTTP {(int)resp.StatusCode}" : body));
-                }
+                var (ok, error) = await DeliveryService.ConfirmPurchaseReceiptAsync(row.ReceiptId);
+                if (ok) success.Add(row.ReceiptId);
+                else failed.Add($"{row.ReceiptNo}: {error}");
             }
-            catch (Exception ex)
-            {
-                failed.Add((id, ex.Message));
-            }
+        }
+        finally
+        {
+            _isBulkConfirming = false;
         }
 
         // 성공 행 상태 갱신 — 화면 즉시 반영
@@ -390,11 +377,11 @@ public partial class PurchaseReceiptList : ComponentBase
         }
         else if (success.Count == 0)
         {
-            Snackbar.Add($"전건 확정 실패 ({failed.Count}건): {failed[0].Reason[..Math.Min(200, failed[0].Reason.Length)]}", Severity.Error);
+            Snackbar.Add($"{failed.Count}건을 확정하지 못했습니다. {ApiErrorText.Few(failed)}", Severity.Error);
         }
         else
         {
-            Snackbar.Add($"성공 {success.Count}건 / 실패 {failed.Count}건. 첫 실패: {failed[0].Reason[..Math.Min(200, failed[0].Reason.Length)]}", Severity.Warning);
+            Snackbar.Add($"{success.Count}건 확정 · {failed.Count}건은 확정하지 못했습니다. {ApiErrorText.Few(failed)}", Severity.Warning);
         }
 
         await InvokeAsync(StateHasChanged);
@@ -405,16 +392,13 @@ public partial class PurchaseReceiptList : ComponentBase
     /// </summary>
     private async Task BulkConvertToReturnAsync()
     {
-        var ids = _selectedRows
-            .Where(x => !string.IsNullOrWhiteSpace(x.ReceiptId))
-            .Select(x => x.ReceiptId)
-            .ToList();
+        var receipts = _selectedRows.Where(x => !string.IsNullOrWhiteSpace(x.ReceiptId)).ToList();
 
-        if (ids.Count == 0) return;
+        if (receipts.Count == 0) return;
 
         var confirm = await DialogService.ShowMessageBoxAsync(
             "반품 전환",
-            $"선택한 {ids.Count}건을 반품으로 전환하시겠습니까?",
+            $"선택한 {receipts.Count}건을 반품으로 전환하시겠습니까?",
             yesText: "전환", cancelText: "취소");
         if (confirm != true) return;
 
@@ -422,11 +406,11 @@ public partial class PurchaseReceiptList : ComponentBase
         //   전환이 왜 안 됐는지 담당자가 알 길이 없었다 (헌법 #15).
         var success = 0;
         var failed = new List<string>();
-        foreach (var id in ids)
+        foreach (var row in receipts)
         {
-            var (ok, _, _, error) = await DeliveryService.ConvertReceiptToReturnAsync(id);
+            var (ok, _, _, error) = await DeliveryService.ConvertReceiptToReturnAsync(row.ReceiptId);
             if (ok) success++;
-            else failed.Add(string.IsNullOrWhiteSpace(error) ? "알 수 없는 오류" : error);
+            else failed.Add($"{row.ReceiptNo}: {(string.IsNullOrWhiteSpace(error) ? "알 수 없는 오류" : error)}");
         }
 
         if (failed.Count == 0)
@@ -435,7 +419,7 @@ public partial class PurchaseReceiptList : ComponentBase
         }
         else
         {
-            Snackbar.Add($"{success}건 전환 · {failed.Count}건 실패: {failed[0]}", Severity.Warning);
+            Snackbar.Add($"{success}건 전환 · {failed.Count}건은 반품으로 전환하지 못했습니다. {ApiErrorText.Few(failed)}", Severity.Warning);
         }
 
         await LoadAsync();
@@ -449,12 +433,6 @@ public partial class PurchaseReceiptList : ComponentBase
     {
         _selectedTotal = _selectedRows.Sum(x => x.TotalAmount);
         _selectedVat = _selectedRows.Sum(x => x.VatAmount);
-
-        // 부가세가 모두 0이면 합계에서 10% 역산한다.
-        if (_selectedTotal > 0m && _selectedVat == 0m)
-        {
-            _selectedVat = Math.Round(_selectedTotal / 11m, 0);
-        }
 
         _selectedSupply = _selectedTotal - _selectedVat;
     }
@@ -576,11 +554,12 @@ public partial class PurchaseReceiptList : ComponentBase
             using var resp = await Http.DeleteAsync($"api/purchase/receipts/{Uri.EscapeDataString(receiptId)}");
             if (resp.IsSuccessStatusCode) return (true, null);
             var body = await resp.Content.ReadAsStringAsync();
-            return (false, string.IsNullOrWhiteSpace(body) ? $"HTTP {(int)resp.StatusCode}" : body);
+            return (false, ApiErrorText.ExtractOr(ApiErrorText.DeleteUnknownText, body, (int)resp.StatusCode));
         }
         catch (Exception ex)
         {
-            return (false, ex.Message);
+            LinkLog.LogWarning(ex, "매입명세서 삭제의 답을 받지 못했습니다");
+            return (false, ApiErrorText.DeleteUnknownText);
         }
     }
 

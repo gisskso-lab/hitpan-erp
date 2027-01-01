@@ -94,7 +94,8 @@
         public static readonly BottomNavEntry[] All =
         {
             new("홈",     Icons.Material.Filled.Home,        "/dashboard",  null, null),
-            new("판매",   Icons.Material.Filled.Receipt,     "/m/sales",    new[] { "TenantAdmin", "Manager", "User" }, null),
+            // 20261230 결함 97 — 판매는 역할 이름으로 가리지 않는다. 볼 권한이 없으면 화면이 켤 칸을 알려 준다(재고와 같게).
+            new("판매",   Icons.Material.Filled.Receipt,     "/m/sales",    null, null),
             new("수금",   Icons.Material.Filled.AttachMoney, "/collections", new[] { "TenantAdmin", "Manager" }, null),
             new("재고",   Icons.Material.Filled.Inventory,   "/stock",      null, null),
             new("전체메뉴", Icons.Material.Filled.GridView,  "/more",       null, null)

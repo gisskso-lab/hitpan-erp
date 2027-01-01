@@ -9,11 +9,25 @@ namespace HitPan.Application.Interfaces;
 /// </summary>
 public interface IESignatureService
 {
-    /// <summary>전자서명 기록 목록 조회.</summary>
+    /// <summary>
+    /// 전자서명 기록 목록 조회. <paramref name="seesAll"/> 이 거짓이면 내가 한 서명과 내 근로계약서의 서명만.
+    /// </summary>
+    // 20261229 결함 1 — 권한 확인. 새 인자에는 기본값을 주지 않는다(빠뜨린 호출은 빌드에서 걸린다).
     Task<List<ESignRecordDto>> GetListAsync(
         string tenantId,
-        string? documentType = null,
-        string? documentId = null,
+        string? documentType,
+        string? documentId,
+        bool seesAll,
+        string? viewerUserId,
+        string? viewerEmployeeId,
+        CancellationToken ct = default);
+
+    /// <summary>내가 한 서명이거나 내 근로계약서의 서명인가.</summary>
+    Task<bool> IsOwnRecordAsync(
+        string esignId,
+        string tenantId,
+        string? viewerUserId,
+        string? viewerEmployeeId,
         CancellationToken ct = default);
 
     /// <summary>전자서명 기록 단건 조회.</summary>
@@ -46,11 +60,14 @@ public interface IESignatureService
 /// </summary>
 public interface ILaborContractService
 {
-    /// <summary>근로계약서 목록 조회.</summary>
+    /// <summary>근로계약서 목록 조회. <paramref name="seesAll"/> 이 거짓이면 본인의 발송 뒤 계약서만.</summary>
+    // 20261229 결함 1 — 권한 확인. 새 인자에는 기본값을 주지 않는다.
     Task<List<LaborContractDto>> GetListAsync(
         string tenantId,
-        string? employeeId = null,
-        string? status = null,
+        string? employeeId,
+        string? status,
+        bool seesAll,
+        string? viewerEmployeeId,
         CancellationToken ct = default);
 
     /// <summary>근로계약서 단건 조회.</summary>
@@ -73,10 +90,16 @@ public interface ILaborContractService
         string userId,
         CancellationToken ct = default);
 
-    /// <summary>서명 기록 첨부 (signed 상태로 전환).</summary>
+    /// <summary>
+    /// 서명 기록 첨부 (signed 상태로 전환). 그 계약서에 한 서명만 붙는다.
+    /// <paramref name="isOwner"/> 가 거짓이면 발송된 본인 계약서만.
+    /// </summary>
+    // 20261229 결함 1 — 권한 확인
     Task AttachSignatureAsync(
         string contractId,
         string esignId,
         string tenantId,
+        bool isOwner,
+        string? viewerEmployeeId,
         CancellationToken ct = default);
 }

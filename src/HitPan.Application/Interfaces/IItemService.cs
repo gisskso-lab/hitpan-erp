@@ -12,6 +12,9 @@ public interface IItemService
         bool excludeBom = false,
         CancellationToken ct = default);
 
+    /// <summary>삭제했지만 재고(마이너스 포함)가 남은 상품. 재고 실사로 0에 맞출 때만 쓴다(20261231 결함 91).</summary>
+    Task<List<ItemListDto>> GetDeletedStockedAsync(string tenantId, CancellationToken ct = default);
+
     Task<ItemDetailDto?> GetAsync(string itemId, string tenantId, CancellationToken ct = default);
 
     Task<string> CreateAsync(CreateItemDto dto, string tenantId, CancellationToken ct = default);

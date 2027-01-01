@@ -1,6 +1,19 @@
+using HitPan.Application.DTOs.Approval;
+
 namespace HitPan.Application.DTOs.Employee;
 
 // ── 출퇴근 ──
+
+/// <summary>20261229 결함 13 — 근태 대리입력에서 고를 직원 한 명. 연락처 · 급여 · 연차는 싣지 않는다.</summary>
+public sealed class AttendanceProxyCandidateDto
+{
+    public string EmployeeId { get; set; } = string.Empty;
+    public string EmpNo { get; set; } = string.Empty;
+    public string EmpName { get; set; } = string.Empty;
+    public string? DeptName { get; set; }
+    public bool HasUserAccount { get; set; }
+}
+
 public class AttendanceDto
 {
     public string AttendanceId { get; set; } = string.Empty;
@@ -49,6 +62,17 @@ public enum EditCheckOutOutcome
 /// <summary>퇴근 고치기 결과와 화면에 보여 줄 문구.</summary>
 public sealed record EditCheckOutResult(EditCheckOutOutcome Outcome, string Message);
 
+/// <summary>20261230 결함 70 — 지각 · 결근 표시 요청. 회사와 표시한 사람은 로그인 정보로만 정한다(#2).</summary>
+public class MarkAttendanceRequest
+{
+    public string EmployeeId { get; set; } = string.Empty;
+    public DateTime? WorkDate { get; set; }
+    /// <summary><c>normal</c>(정상) · <c>late</c>(지각) · <c>absent</c>(결근).</summary>
+    public string Status { get; set; } = string.Empty;
+    /// <summary>사유 — 필수.</summary>
+    public string? Reason { get; set; }
+}
+
 /// <summary>퇴근 고치기 이력 한 줄 — <c>audit_trail</c>(entity_type='attendance') 을 화면 말로 풀어 둔 것.</summary>
 public class AttendanceEditHistoryDto
 {
@@ -59,6 +83,9 @@ public class AttendanceEditHistoryDto
     public DateTime? AfterCheckOut { get; set; }
     /// <summary>고치기 전 출처(<c>cooltime</c> · <c>cooltime_blank</c>).</summary>
     public string? BeforeSource { get; set; }
+    /// <summary>지각 · 결근 표시를 바꾼 줄이면 바꾸기 전과 뒤의 표시. 퇴근을 고친 줄이면 둘 다 빈 값(20261230 결함 70).</summary>
+    public string? BeforeStatus { get; set; }
+    public string? AfterStatus { get; set; }
     public string? Reason { get; set; }
 }
 
@@ -88,7 +115,7 @@ public class ProxyCheckOutRequest
 }
 
 // ── 초과근무 ──
-public class OvertimeDto
+public class OvertimeDto : IApprovalRow
 {
     public string OvertimeId { get; set; } = string.Empty;
     public string EmployeeId { get; set; } = string.Empty;
@@ -100,6 +127,14 @@ public class OvertimeDto
     public string OvertimeType { get; set; } = string.Empty;
     public string? Reason { get; set; }
     public string Status { get; set; } = string.Empty;
+
+    /// <summary>수당 금액. 0 = 적지 않음. null = 보는 사람에게 급여 조회 권한이 없어 서버가 비운 것(20261230 결함 66).</summary>
+    public decimal? Amount { get; set; }
+
+    /// <inheritdoc/>
+    public bool InApproval { get; set; }
+    /// <inheritdoc/>
+    public bool CanProcess { get; set; }
 }
 
 public class CreateOvertimeRequest
@@ -109,6 +144,9 @@ public class CreateOvertimeRequest
     public TimeSpan EndTime { get; set; }
     public string OvertimeType { get; set; } = "weekday";
     public string? Reason { get; set; }
+
+    /// <summary>수당 금액. 사람이 적는다. 안 적으면 0이고 회계장부에 안 적힌다(20261230 결함 66).</summary>
+    public decimal Amount { get; set; }
 }
 
 // ── HR 경비신청 ──
@@ -122,6 +160,12 @@ public class HrExpenseRequestDto
     public string Description { get; set; } = string.Empty;
     public decimal Amount { get; set; }
     public string Status { get; set; } = string.Empty;
+    /// <summary>반려 사유. 신청한 사람이 왜 반려됐는지 안다(20261230 결함 26).</summary>
+    public string? RejectReason { get; set; }
+    /// <summary>영수증 파일이 실제로 있는가(20261230 결함 71).</summary>
+    public bool HasReceipt { get; set; }
+    /// <summary>한 단계라도 승인돼 영수증을 못 바꾸는가. 화면이 단추를 숨기는 데 쓰고, 막는 것은 <c>ExpenseReceiptService</c> 다.</summary>
+    public bool ReceiptLocked { get; set; }
 }
 
 public class CreateHrExpenseRequest

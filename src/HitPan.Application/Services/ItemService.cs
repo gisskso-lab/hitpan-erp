@@ -22,6 +22,27 @@ public sealed class ItemService : IItemService
         _services = services;
     }
 
+    /// <remarks>창고마다 본다 — 한 창고는 3개, 다른 창고는 -3개여도 남은 것이다.</remarks>
+    public async Task<List<ItemListDto>> GetDeletedStockedAsync(string tenantId, CancellationToken ct = default)
+    {
+        await EnsureOpenAsync(ct).ConfigureAwait(false);
+        var rows = await _db.QueryAsync<ItemListDto>(new CommandDefinition(
+            $"""
+            SELECT i.item_id AS ItemId, IFNULL(i.item_code, '') AS ItemCode, i.item_name AS ItemName, i.item_group AS ItemGroup,
+                   LOWER(IFNULL(i.item_type, 'product')) AS ItemType, IFNULL(i.unit, 'EA') AS Unit, i.spec AS Spec,
+                   COALESCE(q.qty, 0) AS CurrentStock, i.is_active AS IsActive, 1 AS IsDeleted, i.created_at AS CreatedAt
+              FROM items i
+              LEFT JOIN ({StockQty.NowByItem}) q ON q.tenant_id = i.tenant_id AND q.item_id = i.item_id
+             WHERE i.tenant_id = @TenantId
+               AND i.is_deleted = 1
+               AND EXISTS (SELECT 1 FROM item_stock s
+                            WHERE s.tenant_id = i.tenant_id AND s.item_id = i.item_id AND s.current_qty <> 0)
+             ORDER BY i.item_name
+            """,
+            new { TenantId = tenantId }, cancellationToken: ct)).ConfigureAwait(false);
+        return rows.ToList();
+    }
+
     public async Task<List<ItemListDto>> GetListAsync(
         string tenantId,
         string? search = null,
@@ -48,6 +69,8 @@ public sealed class ItemService : IItemService
                              COALESCE(i.sale_price, i.std_price, 0) AS SalePrice,
                              COALESCE(i.purchase_price, i.cost_price, 0) AS PurchasePrice,
                              COALESCE(i.standard_price, i.std_price, 0) AS StandardPrice,
+                             EXISTS (SELECT 1 FROM bom_headers bh
+                                      WHERE bh.tenant_id = i.tenant_id AND bh.product_item_id = i.item_id) AS IsBomProduct,
                              COALESCE(s.qty, 0) AS CurrentStock,
                              COALESCE(i.safety_stock, i.safe_stock, 0) AS SafetyStock,
                              LOWER(IFNULL(i.tax_type, 'taxable')) AS TaxType,
@@ -108,6 +131,8 @@ public sealed class ItemService : IItemService
                              COALESCE(i.sale_price, i.std_price, 0) AS SalePrice,
                              COALESCE(i.purchase_price, i.cost_price, 0) AS PurchasePrice,
                              COALESCE(i.standard_price, i.std_price, 0) AS StandardPrice,
+                             EXISTS (SELECT 1 FROM bom_headers bh
+                                      WHERE bh.tenant_id = i.tenant_id AND bh.product_item_id = i.item_id) AS IsBomProduct,
                              COALESCE(s.qty, 0) AS CurrentStock,
                              COALESCE(i.safety_stock, i.safe_stock, 0) AS SafetyStock,
                              LOWER(IFNULL(i.tax_type, 'taxable')) AS TaxType,
@@ -349,8 +374,8 @@ public sealed class ItemService : IItemService
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
 
-        // 안내 글에 BOM 완제품 이름을 적을지. 권한 서비스가 같은 연결을 쓰므로 트랜잭션을 열기 전에 읽는다.
-        var showBomNames = await CanSeeBomAsync(tenantId, ct).ConfigureAwait(false);
+        // 안내 글에 BOM 완제품 이름 · 전표 번호를 적을지. 권한 서비스가 같은 연결을 쓰므로 트랜잭션을 열기 전에 읽는다.
+        var viewable = await ViewableNoticeMenusAsync(tenantId, ct).ConfigureAwait(false);
 
         // DF-E-042-— (20261227 · DC-174 K58) — 재고 · BOM · 진행 중인 전표가 남으면 지우지 않는다. 검사와 지움은 한 트랜잭션.
         // READ COMMITTED: 잠금을 기다리는 사이 들어온 전표를 다음 문장이 보게 한다.
@@ -362,7 +387,7 @@ public sealed class ItemService : IItemService
                 transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
             if (target is null || target.IsDeleted) return; // 없거나 다른 사람이 먼저 지웠다 — 바꿀 것이 없다.
 
-            await MasterDeleteGuard.EnsureItemDeletableAsync(_db, tx, tenantId, itemId, target.Name, showBomNames, ct).ConfigureAwait(false);
+            await MasterDeleteGuard.EnsureItemDeletableAsync(_db, tx, tenantId, itemId, target.Name, viewable, ct).ConfigureAwait(false);
 
             await _db.ExecuteAsync(new CommandDefinition(
                 """
@@ -384,22 +409,27 @@ public sealed class ItemService : IItemService
         await _audit.LogAsync("delete", "item", itemId, ct: ct);
     }
 
-    /// <summary>「BOM 자재명세서」 조회 권한 — 대표는 늘 참. 모르거나 못 읽으면 거짓(이름을 뺀다).</summary>
-    private async Task<bool> CanSeeBomAsync(string tenantId, CancellationToken ct)
+    /// <summary>삭제 안내에 이름 · 번호를 적어도 되는 권한 줄(「조회」) — 대표는 모두. 모르거나 못 읽으면 비운다(이름을 뺀다).</summary>
+    private async Task<IReadOnlySet<string>> ViewableNoticeMenusAsync(string tenantId, CancellationToken ct)
     {
+        var viewable = new HashSet<string>(StringComparer.Ordinal);
         try
         {
             var userId = _services.GetService<ICurrentTenant>()?.UserId;
             var permission = _services.GetService<IPermissionService>();
-            if (permission is null || string.IsNullOrEmpty(userId)) return false;
-            return await permission.HasPermissionAsync(userId, tenantId, "BOM", "view", ct).ConfigureAwait(false);
+            if (permission is null || string.IsNullOrEmpty(userId)) return viewable;
+            foreach (var menu in MasterDeleteGuard.ItemNoticeMenus)
+            {
+                if (await permission.HasPermissionAsync(userId, tenantId, menu, "view", ct).ConfigureAwait(false)) viewable.Add(menu);
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             var logger = _services.GetService<ILogger<ItemService>>() ?? (ILogger)NullLogger.Instance;
-            logger.LogWarning(ex, "[ItemService.DeleteAsync] BOM 조회 권한을 못 읽음 — 안내 글에서 BOM 이름을 뺀다 tenant={TenantId}", tenantId);
-            return false;
+            logger.LogWarning(ex, "[ItemService.DeleteAsync] 조회 권한을 못 읽음 — 안내 글에서 이름 · 번호를 뺀다 tenant={TenantId}", tenantId);
+            viewable.Clear();
         }
+        return viewable;
     }
 
     private sealed class DeleteTarget
@@ -459,6 +489,19 @@ public sealed class ItemService : IItemService
         if (priceType == "discount" && (discountRate < 0m || discountRate > 100m))
         {
             throw new InvalidOperationException("할인율은 0~100% 범위여야 합니다.");
+        }
+
+        // 20261231 — 첫 쓰기 전에 이 회사의 상품 · 업체인지 본다.
+        if (string.IsNullOrWhiteSpace(itemId)) throw new InvalidOperationException(ItemTenantGuard.NotThisTenantItemMessage);
+        await ItemTenantGuard.EnsureItemsBelongToTenantAsync(_db, tenantId, [itemId], null, ct).ConfigureAwait(false);
+        await PartnerTenantGuard.EnsurePartnerBelongsToTenantAsync(_db, tenantId, dto.PartnerId, null, ct).ConfigureAwait(false);
+        if (!string.IsNullOrWhiteSpace(dto.PriceId))
+        {
+            // 줄 번호를 받아 고칠 때 — 이 회사의 줄인지만 본다. 다른 회사의 줄이면 고치지 않는다. 새 번호면 앞과 같이 새 줄이 된다.
+            var others = await _db.ExecuteScalarAsync<int>(new CommandDefinition(
+                "SELECT COUNT(*) FROM item_special_prices WHERE price_id = @Id AND tenant_id <> @TenantId",
+                new { Id = priceId, TenantId = tenantId }, cancellationToken: ct)).ConfigureAwait(false);
+            if (others > 0) throw new InvalidOperationException("특별단가 행을 찾을 수 없습니다.");
         }
 
         await _db.ExecuteAsync(new CommandDefinition(

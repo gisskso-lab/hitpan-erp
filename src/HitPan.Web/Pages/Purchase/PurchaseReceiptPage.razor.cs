@@ -84,8 +84,17 @@ public partial class PurchaseReceiptPage : ComponentBase
     /// 초기 진입 시 신규 매입명세 초안을 구성한다.
     /// </summary>
     /// <returns>초기화 작업</returns>
+    // 20261229 결함 3 — 단추를 그릴 판정(막는 것은 서버).
+    private MenuAccessModel _purchase = new();
+
+    [Inject] private SettingsService SettingsSvc { get; set; } = default!;
+
     protected override async Task OnInitializedAsync()
     {
+        await SettingsSvc.LoadVatRoundingAsync();   // 화면의 세금 셈을 회사 설정에 맞춘다(20261230 D9 2번)
+        _purchase = (await new AccountLinkApi(Http, LinkLog).GetMenuAccessAsync(AuthState, "PURCHASE"))[0];
+        if (!_purchase.CanOpen) return;
+
         _itemCache = await ItemsApi.GetListAsync() ?? new();
         _draft = new DeliveryDraftModel
         {
@@ -153,6 +162,9 @@ public partial class PurchaseReceiptPage : ComponentBase
     /// <returns>UI 갱신</returns>
     private async Task OnReceiptDateChangedAsync(DateTime? value)
     {
+        // 날짜 칸은 전표를 열어 값이 바뀌기만 해도 이 함수를 부른다. 같은 값이면 사람이 고친 것이 아니다.
+        if (value == _receiptDate) return;
+
         // null 이면 당일로 두어 DatePicker 가 비지 않게 한다.
         _receiptDate = value ?? DateTime.Today;
         if (_draft is not null)
@@ -254,9 +266,9 @@ public partial class PurchaseReceiptPage : ComponentBase
     private async Task CopyAsync()
     {
         if (_draft is null) return;
-        _draft.Id = Guid.NewGuid().ToString();
-        _draft.DocumentNumber = null;
-        _draft.SalesDate = DateTime.Today;
+        _draft.ResetForCopy();
+        _receiptDate = DateTime.Today;   // 화면에 보이고 저장되는 입고일
+        _draft.SalesDate = _receiptDate.Value;
         _isNew = true;
         _hasUnsavedChanges = true;
         _status = "Draft";
@@ -295,6 +307,16 @@ public partial class PurchaseReceiptPage : ComponentBase
     /// </summary>
     /// <returns>HTTP 또는 스텁 처리</returns>
     private async Task SaveAsync()
+    {
+        // 20270101 — 저장이 끝나기 전에 또 누른 것은 받지 않는다. 안 되고 끝나도 풀린다.
+        if (_isSaving) return;
+        _isSaving = true;
+        try { await SaveReceiptAsync(); }
+        finally { _isSaving = false; }
+    }
+
+    private bool _isSaving;
+    private async Task SaveReceiptAsync()
     {
         if (_draft is null || _receiptDate is null)
         {
@@ -338,10 +360,16 @@ public partial class PurchaseReceiptPage : ComponentBase
             }
         }
 
+        // DC-786 — 발주 없이 저장하면 서버가 발주서를 함께 만든다. 모르고 지나가지 않게 먼저 알린다(판매와 같은 꼴).
+        if (_isNew && await DialogService.ShowMessageBoxAsync(
+                "발주서 자동 생성", "발주서가 없는 거래입니다. 발주서를 자동 생성합니다.", yesText: "저장", noText: "취소") != true)
+            return;
+
         // 추후 PurchaseService 연동 필요: Blazor WebAssembly 가 Application 을 참조하지 않으므로 현재는 JSON DTO 로만 직렬화한다.
         var request = new PurchaseReceiptCreateJsonRequest
         {
             PoId = null,
+            SaveKey = _draft.SaveKey,
             PartnerId = _draft.PartnerId!,
             ReceiptDate = _receiptDate.Value,
             Memo = _draft.Memo,
@@ -351,6 +379,7 @@ public partial class PurchaseReceiptPage : ComponentBase
                 return new PurchaseReceiptCreateItemJson
                 {
                     PoItemId = null,
+                    ReceiptItemId = x.DeliveryItemId,
                     ItemId = x.ItemId,
                     WarehouseId = warehouseId,
                     Qty = x.Qty,
@@ -363,17 +392,23 @@ public partial class PurchaseReceiptPage : ComponentBase
 
         try
         {
-            using var resp = await Http.PostAsJsonAsync("api/purchase/receipts", request);
-            // 성공 시 Created 이며 본문에 id 가 온다.
+            // 20261229 결함 30 — 불러온 전표는 고쳐 저장(PUT)한다. 늘 새로 저장하면 같은 전표가 두 장이 된다.
+            using var resp = _isNew
+                ? await Http.PostAsJsonAsync("api/purchase/receipts", request)
+                : await Http.PutAsJsonAsync($"api/purchase/receipts/{Uri.EscapeDataString(_draft.Id!)}", request);
             if (resp.IsSuccessStatusCode)
             {
-                var body = await resp.Content.ReadFromJsonAsync<PurchaseReceiptCreateJsonResponse>();
-                if (!string.IsNullOrWhiteSpace(body?.Id))
+                var created = _isNew;
+                if (_isNew)
                 {
-                    _draft.Id = body.Id;
+                    // 새로 저장했을 때만 본문에 id 가 온다.
+                    var body = await resp.Content.ReadFromJsonAsync<PurchaseReceiptCreateJsonResponse>();
+                    if (!string.IsNullOrWhiteSpace(body?.Id))
+                    {
+                        _draft.Id = body.Id;
+                    }
                 }
 
-                _draft.DocumentNumber ??= $"매-{_receiptDate:yyyyMMdd}-API"; // WO-11 한글 prefix
                 _isNew = false;
                 _hasUnsavedChanges = false;
                 _status = "Draft";
@@ -383,7 +418,11 @@ public partial class PurchaseReceiptPage : ComponentBase
                     TabService.UpdateSubTitle(tabId, _draft.SalesCompany);
                 }
 
+                // 서버가 정한 번호 · 줄 번호 · 세금을 화면에 담는다. 다시 저장해도 이 전표를 고친다.
+                await LoadReceiptAsync(_draft.Id!, announce: false);
                 Snackbar.Add("매입명세서가 서버에 저장되었습니다.", Severity.Success);
+                if (created && !string.IsNullOrWhiteSpace(_draft.SourceDocNo))
+                    Snackbar.Add($"발주서 {_draft.SourceDocNo} 가 자동 생성되었습니다.", Severity.Info);
                 return;
             }
 
@@ -391,12 +430,15 @@ public partial class PurchaseReceiptPage : ComponentBase
             //   가짜 채번('매-...-001')·dirty 해제로 미저장을 저장 성공처럼 위장했다. 매입은 확정 시 재고에
             //   반영되는 흐름(헌법 #20)이라 가짜 채번이면 실제 Id 없어 이후 확정도 불가 → 발주보다 위험.
             //   실패는 정직하게 dirty 유지·Error·return. 가짜 채번 제거.
-            Snackbar.Add($"매입명세서 저장 실패 (응답 {(int)resp.StatusCode}). 저장되지 않았습니다. 다시 시도해주세요.", Severity.Error);
+            // 20261229 결함 30 — 고칠 수 없는 까닭(확정됨 · 마감 · 남은 수량)은 서버 글 그대로 보인다.
+            var reason = ApiErrorText.Extract(await resp.Content.ReadAsStringAsync(), (int)resp.StatusCode);
+            Snackbar.Add(ApiErrorText.NotSavedNotice("매입명세서 저장 실패", reason), Severity.Error);
             return;
         }
         catch (Exception ex)
         {
-            Snackbar.Add($"매입명세서 저장 실패: {ex.Message}. 저장되지 않았습니다. 다시 시도해주세요.", Severity.Error);
+            LinkLog.LogWarning(ex, "매입명세서 저장의 답을 받지 못했습니다");
+            Snackbar.Add(_isNew ? ApiErrorText.NewSaveUnknownText : ApiErrorText.SaveConnectionText, Severity.Error);
         }
     }
 
@@ -409,7 +451,7 @@ public partial class PurchaseReceiptPage : ComponentBase
         if (!_isNew && _draft is not null && !string.IsNullOrWhiteSpace(_draft.Id))
         {
             // P0 #3 — 서버에서 다시 로드
-            await ReloadReceiptFromServerAsync(_draft.Id);
+            await LoadReceiptAsync(_draft.Id, announce: false);
         }
         else
         {
@@ -437,69 +479,6 @@ public partial class PurchaseReceiptPage : ComponentBase
 
         Snackbar.Add("변경사항을 취소했습니다.", Severity.Info);
         await InvokeAsync(StateHasChanged);
-    }
-
-    // P0 #3 — 매입명세서 단건 상세 조회 후 _draft 복원
-    private async Task ReloadReceiptFromServerAsync(string receiptId)
-    {
-        try
-        {
-            var detail = await Http.GetFromJsonAsync<PurchaseReceiptDetailResponse>($"api/purchase/receipts/{receiptId}");
-            if (detail is null) return;
-
-            _draft = new DeliveryDraftModel
-            {
-                Id = detail.ReceiptId,
-                DocumentNumber = detail.ReceiptNo,
-                DocumentType = "매입",
-                SalesDate = detail.ReceiptDate,
-                PartnerId = detail.PartnerId,
-                SalesCompany = detail.PartnerName,
-                ManagerName = "담당자",
-                Status = detail.Status,
-                Lines = detail.Items.Select((it, idx) => new DeliveryLineModel
-                {
-                    No = idx + 1,
-                    ItemId = it.ItemId,
-                    ItemName = it.ItemName,
-                    Spec = it.Spec ?? string.Empty,
-                    Unit = it.Unit ?? "EA",
-                    Quantity = it.Qty,
-                    UnitPrice = it.UnitPrice
-                }).ToList()
-            };
-            _receiptDate = detail.ReceiptDate;
-            _status = detail.Status;
-            RecalculateSummary();
-            RefreshWorkflow();
-        }
-        catch (Exception ex)
-        {
-            Snackbar.Add($"매입명세서 재로드 실패: {ex.Message}", Severity.Warning);
-        }
-    }
-
-    private class PurchaseReceiptDetailResponse
-    {
-        [JsonPropertyName("receiptId")] public string ReceiptId { get; set; } = string.Empty;
-        [JsonPropertyName("receiptNo")] public string ReceiptNo { get; set; } = string.Empty;
-        [JsonPropertyName("receiptDate")] public DateTime ReceiptDate { get; set; }
-        [JsonPropertyName("partnerId")] public string PartnerId { get; set; } = string.Empty;
-        [JsonPropertyName("partnerName")] public string PartnerName { get; set; } = string.Empty;
-        [JsonPropertyName("status")] public string Status { get; set; } = "Draft";
-        [JsonPropertyName("items")] public List<PurchaseReceiptDetailItem> Items { get; set; } = new();
-    }
-
-    private class PurchaseReceiptDetailItem
-    {
-        [JsonPropertyName("itemId")] public string ItemId { get; set; } = string.Empty;
-        [JsonPropertyName("itemName")] public string ItemName { get; set; } = string.Empty;
-        [JsonPropertyName("spec")] public string? Spec { get; set; }
-        [JsonPropertyName("unit")] public string? Unit { get; set; }
-        [JsonPropertyName("qty")] public decimal Qty { get; set; }
-        [JsonPropertyName("unitPrice")] public decimal UnitPrice { get; set; }
-        [JsonPropertyName("supplyAmount")] public decimal SupplyAmount { get; set; }
-        [JsonPropertyName("vatAmount")] public decimal VatAmount { get; set; }
     }
 
     /// <summary>
@@ -535,7 +514,7 @@ public partial class PurchaseReceiptPage : ComponentBase
                 {
                     // 🔴 20260827작8 W2 — 본문에 연결된 반품전표 번호가 실려 온다. 버리지 않는다.
                     var body = await resp.Content.ReadAsStringAsync();
-                    Snackbar.Add($"삭제 불가 — {ApiErrorText.Extract(body, (int)resp.StatusCode)}",
+                    Snackbar.Add(ApiErrorText.Notice("삭제 불가 —", ApiErrorText.ExtractOr(ApiErrorText.DeleteUnknownText, body, (int)resp.StatusCode)),
                         Severity.Error,
                         cfg => { cfg.RequireInteraction = true; cfg.ShowCloseIcon = true; });
                     return;
@@ -543,7 +522,8 @@ public partial class PurchaseReceiptPage : ComponentBase
             }
             catch (Exception ex)
             {
-                Snackbar.Add($"삭제 중 오류: {ex.Message}", Severity.Error);
+                LinkLog.LogWarning(ex, "매입명세서 삭제의 답을 받지 못했습니다");
+                Snackbar.Add(ApiErrorText.DeleteUnknownText, Severity.Error);
                 return;
             }
         }
@@ -592,7 +572,7 @@ public partial class PurchaseReceiptPage : ComponentBase
         var (ok, returnId, returnNo, error) = await DeliveryService.ConvertReceiptToReturnAsync(_draft.Id);
         if (!ok)
         {
-            Snackbar.Add($"반품 전환에 실패했습니다. {error}", Severity.Error);
+            Snackbar.Add(ApiErrorText.Notice("반품으로 전환하지 못했습니다.", error), Severity.Error);
             return;
         }
 
@@ -612,13 +592,18 @@ public partial class PurchaseReceiptPage : ComponentBase
     private bool _isConfirming;
     private async Task ConfirmAsync()
     {
-        if (_isConfirming) return;
+        if (_isConfirming || _isSaving) return;
         if (_draft is null || string.IsNullOrWhiteSpace(_draft.Id) || _isNew)
         {
             Snackbar.Add("먼저 매입명세서를 저장해주세요.", Severity.Warning);
             return;
         }
-        _isConfirming = true;
+        // 20261230 결함 36 — 확정은 서버에 저장된 줄로 한다. 고친 것이 남아 있으면 먼저 저장하게 한다(반품 확정과 같은 글).
+        if (_hasUnsavedChanges)
+        {
+            Snackbar.Add(ReturnConfirmGuard.UnsavedText, Severity.Warning);
+            return;
+        }
 
         var itemCount = _draft.Lines.Count(x => !x.IsPlaceholder);
         var totalQty = _draft.Lines.Where(x => !x.IsPlaceholder).Sum(x => x.Qty);
@@ -628,30 +613,24 @@ public partial class PurchaseReceiptPage : ComponentBase
             "매입 확정",
             $"공급처: {_draft.SalesCompany}\n문서번호: {_draft.DocumentNumber}\n품목: {itemCount}건 · 수량 {totalQty:N1}\n금액: {totalAmount:N0}원\n\n→ 재고 원장(IN) 기록 + 재고 증가\n→ 거래처 미지급금 증가\n→ 월요약 반영\n\n확정하시겠습니까?",
             yesText: "확정", cancelText: "취소");
-        if (confirm != true) return;
+        if (confirm != true || _isConfirming) return;
 
+        // 확인 창에서 [취소]하면 위에서 끝난다 — 잠금은 여기부터라 다시 누를 수 있다(결함 36).
+        _isConfirming = true;
         try
         {
-            using var content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json");
-            content.Headers.TryAddWithoutValidation("Idempotency-Key", _draft.Id);
-            using var req = new HttpRequestMessage(HttpMethod.Post,
-                $"api/purchase/receipts/{Uri.EscapeDataString(_draft.Id)}/confirm") { Content = content };
-            req.Headers.TryAddWithoutValidation("Idempotency-Key", _draft.Id);
-            using var resp = await Http.SendAsync(req);
-            if (!resp.IsSuccessStatusCode)
+            var (success, error) = await DeliveryService.ConfirmPurchaseReceiptAsync(_draft.Id);
+            if (!success)
             {
-                var body = await resp.Content.ReadAsStringAsync();
-                Snackbar.Add($"확정 실패: {(string.IsNullOrWhiteSpace(body) ? $"HTTP {(int)resp.StatusCode}" : body)}", Severity.Error);
+                Snackbar.Add($"매입을 확정하지 못했습니다. {error}", Severity.Error);
                 return;
             }
 
             _status = "Confirmed";
-            Snackbar.Add("매입 확정 완료 — 재고 반영되었습니다.", Severity.Success);
             RefreshWorkflow();
-        }
-        catch (Exception ex)
-        {
-            Snackbar.Add($"확정 중 오류: {ex.Message}", Severity.Error);
+            Snackbar.Add("매입 확정 완료 — 재고에 반영되었습니다.", Severity.Success);
+            // 확정하면서 서버가 정한 세금 · 상태를 화면에 담는다.
+            await LoadReceiptAsync(_draft.Id, announce: false);
         }
         finally
         {
@@ -724,7 +703,16 @@ public partial class PurchaseReceiptPage : ComponentBase
         var options = new DialogOptions { MaxWidth = MaxWidth.ExtraLarge, FullWidth = true, CloseButton = true };
         var dlg = await DialogService.ShowAsync<PurchaseReceiptList>("매입명세서 목록", options);
         var result = await dlg.Result;
-        if (result is null || result.Canceled) return;
+        if (result is null || result.Canceled)
+        {
+            // 20261230 결함 36 — 목록에서 확정한 것이 지금 연 전표일 수 있다. 고르지 않고 닫아도 다시 읽어 상태와 단추를 맞춘다.
+            if (!_isNew && !_hasUnsavedChanges && _status == "Draft" && !string.IsNullOrWhiteSpace(_draft?.Id))
+            {
+                await LoadReceiptAsync(_draft.Id, announce: false);
+            }
+
+            return;
+        }
 
         var receiptId = result.Data as string;
         if (string.IsNullOrWhiteSpace(receiptId)) return;
@@ -736,7 +724,7 @@ public partial class PurchaseReceiptPage : ComponentBase
     /// 서버에서 매입명세서 단건을 읽어 편집 화면(_draft)에 주입한다.
     /// 확정 전표도 열람용으로 로드하되 그리드는 _status 로 읽기전용 처리된다.
     /// </summary>
-    private async Task LoadReceiptAsync(string receiptId)
+    private async Task LoadReceiptAsync(string receiptId, bool announce = true)
     {
         var detail = await DeliveryService.GetPurchaseReceiptDetailAsync(receiptId);
         if (detail is null)
@@ -756,14 +744,16 @@ public partial class PurchaseReceiptPage : ComponentBase
             {
                 No = no++,
                 ItemId = it.ItemId,
+                DeliveryItemId = it.ReceiptItemId,   // 이 전표의 줄 번호 — 고쳐 저장할 때 되돌려 보낸다
                 ItemName = it.ItemName,
                 Spec = it.Spec ?? string.Empty,
                 Unit = string.IsNullOrWhiteSpace(it.Unit) ? "EA" : it.Unit!,
                 Quantity = it.Qty,
                 UnitPrice = it.UnitPrice,
+                TaxType = LineTaxType.OfVoucher(detail.Status, it.VatAmount),
                 Warehouse = it.WarehouseId ?? string.Empty,
                 IsPlaceholder = false
-            });
+            }.WithSaved(it.SupplyAmount, it.VatAmount));
         }
         // 편집 편의를 위해 placeholder 한 줄 추가.
         lines.Add(new DeliveryLineModel { No = no, IsPlaceholder = true });
@@ -779,13 +769,19 @@ public partial class PurchaseReceiptPage : ComponentBase
             SalesCompany = detail.PartnerName,
             Memo = detail.Memo,
             Status = detail.Status,
+            LinkedPurchaseOrderDocumentNo = detail.SourceDocNo,
+            PartnerLocked = detail.PartnerLocked,
+            SourceDocNo = detail.SourceDocNo,
+            SourcePartnerId = detail.SourcePartnerId,
             Lines = lines
         };
+        var aligned = _draft.AlignPartnerToSource(detail.SourcePartnerName);
         _receiptDate = detail.ReceiptDate;
         _status = string.Equals(detail.Status, "confirmed", StringComparison.OrdinalIgnoreCase)
             ? "Confirmed" : "Draft";
         _isNew = false;
-        _hasUnsavedChanges = false;
+        _hasUnsavedChanges = aligned;
+        if (aligned) Snackbar.Add("발주서의 업체와 달라 맞췄습니다. 단가를 확인하고 저장해 주세요.", Severity.Warning);
         _selectedLine = null;
 
         // 라인별 Warehouse 가 비어 있으면 헤더 기본 창고로 채우는 건 편집 시 적용.
@@ -794,11 +790,11 @@ public partial class PurchaseReceiptPage : ComponentBase
 
         if (TabService.ActiveTabId is { } tabId)
         {
-            TabService.SetTabDirty(tabId, false);
+            TabService.SetTabDirty(tabId, aligned);
             TabService.UpdateSubTitle(tabId, _draft.SalesCompany);
         }
 
-        Snackbar.Add($"[{detail.ReceiptNo}] 불러왔습니다.", Severity.Info);
+        if (announce) Snackbar.Add($"[{detail.ReceiptNo}] 불러왔습니다.", Severity.Info);
         await InvokeAsync(StateHasChanged);
     }
 
@@ -827,6 +823,7 @@ public partial class PurchaseReceiptPage : ComponentBase
             return;
         }
 
+        LineTaxType.Fill(_draft.Lines, _itemCache);   // 20261229 결함 49 — 면세 · 영세 줄의 세금을 0으로
         var lines = _draft.Lines.Where(x => !x.IsPlaceholder).ToList();
         _summary.SupplyAmount = lines.Sum(x => x.Amount);
         _summary.VatAmount = lines.Sum(x => x.VatAmount);
@@ -858,6 +855,10 @@ public sealed class PurchaseReceiptCreateJsonRequest
     [JsonPropertyName("poId")]
     public string? PoId { get; set; }
 
+    // 새 전표마다 하나인 저장 번호 — 같은 저장이 두 번 가도 한 장만 남는다
+    [JsonPropertyName("saveKey")]
+    public string? SaveKey { get; set; }
+
     // 공급처 Id
     [JsonPropertyName("partnerId")]
     public string PartnerId { get; set; } = string.Empty;
@@ -880,6 +881,10 @@ public sealed class PurchaseReceiptCreateJsonRequest
 /// </summary>
 public sealed class PurchaseReceiptCreateItemJson
 {
+    // 고쳐 저장할 때만 쓰는 줄 번호(불러올 때 받은 값)
+    [JsonPropertyName("receiptItemId")]
+    public string? ReceiptItemId { get; set; }
+
     // 발주 라인 Id(직접 입고 시 null)
     [JsonPropertyName("poItemId")]
     public string? PoItemId { get; set; }

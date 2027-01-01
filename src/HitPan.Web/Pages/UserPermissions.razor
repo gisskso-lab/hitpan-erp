@@ -49,6 +49,7 @@ else
           <MudButton Size="Size.Small" Variant="Variant.Outlined"
             OnClick="@(() => SelectAll(user, false))">전체 해제</MudButton>
         </div>
+        <MudText Typo="Typo.caption" Class="mb-2" Style="display:block;color:var(--mud-palette-text-secondary)">@HitPan.Web.Helpers.StaffViewRule.SelectAllNote</MudText>
 
         <MudPaper Elevation="0" Class="hitpan-card" Style="overflow:hidden">
           <table style="width:100%;border-collapse:collapse;font-size:12px">
@@ -68,11 +69,11 @@ else
               {
                 <tr style="border-bottom:0.5px solid var(--mud-palette-lines-default)">
                   <td style="padding:6px 12px;font-weight:500">@perm.MenuName</td>
-                  <td style="text-align:center;padding:6px"><MudCheckBox T="bool" @bind-Value="perm.CanView" Color="Color.Primary" Dense="true" /></td>
-                  <td style="text-align:center;padding:6px"><MudCheckBox T="bool" @bind-Value="perm.CanCreate" Color="Color.Primary" Dense="true" /></td>
-                  <td style="text-align:center;padding:6px"><MudCheckBox T="bool" @bind-Value="perm.CanUpdate" Color="Color.Primary" Dense="true" /></td>
-                  <td style="text-align:center;padding:6px"><MudCheckBox T="bool" @bind-Value="perm.CanDelete" Color="Color.Primary" Dense="true" /></td>
-                  <td style="text-align:center;padding:6px"><MudCheckBox T="bool" @bind-Value="perm.CanExport" Color="Color.Primary" Dense="true" /></td>
+                  <td style="text-align:center;padding:6px">@if (HitPan.Web.Helpers.StaffViewRule.ShowCell(perm.MenuCode, "view")) { <MudCheckBox T="bool" @bind-Value="perm.CanView" Color="Color.Primary" Dense="true" /> }</td>
+                  <td style="text-align:center;padding:6px">@if (HitPan.Web.Helpers.StaffViewRule.ShowCell(perm.MenuCode, "create")) { <MudCheckBox T="bool" @bind-Value="perm.CanCreate" Color="Color.Primary" Dense="true" /> }</td>
+                  <td style="text-align:center;padding:6px">@if (HitPan.Web.Helpers.StaffViewRule.ShowCell(perm.MenuCode, "update")) { <MudCheckBox T="bool" @bind-Value="perm.CanUpdate" Color="Color.Primary" Dense="true" /> }</td>
+                  <td style="text-align:center;padding:6px">@if (HitPan.Web.Helpers.StaffViewRule.ShowCell(perm.MenuCode, "delete")) { <MudCheckBox T="bool" @bind-Value="perm.CanDelete" Color="Color.Primary" Dense="true" /> }</td>
+                  <td style="text-align:center;padding:6px">@if (HitPan.Web.Helpers.StaffViewRule.ShowCell(perm.MenuCode, "export")) { <MudCheckBox T="bool" @bind-Value="perm.CanExport" Color="Color.Primary" Dense="true" /> }</td>
                 </tr>
               }
             </tbody>
@@ -96,7 +97,7 @@ protected override async Task OnInitializedAsync()
 
 private async Task SavePermissions(UserPermissionModel user)
 {
-    var ok = await PermSvc.SaveAsync(
+    var (ok, message) = await PermSvc.SaveAsync(
         new SavePermissionsModel
         {
             UserId = user.UserId,
@@ -109,21 +110,15 @@ private async Task SavePermissions(UserPermissionModel user)
     }
     else
     {
-        Snackbar.Add("저장 실패. 다시 시도해주세요.", Severity.Error);
+        Snackbar.Add(message ?? "권한 저장 실패.", Severity.Error);
     }
 }
 
 private static void SelectAll(UserPermissionModel user, bool value)
 {
     // ⬛ [작5 §8-5 U-1 전] foreach (var p in user.Permissions) — 안 보이는 두 줄까지 켜서 「구독계정추가」 단계로 조용히 올라갔다
-    foreach (var p in user.Permissions.Where(x => !IsHiddenUsersLevelCode(x.MenuCode)))
-    {
-        p.CanView = value;
-        p.CanCreate = value;
-        p.CanUpdate = value;
-        p.CanDelete = value;
-        p.CanExport = value;
-    }
+    // 20261229 결함 11 · 20 — 권한 설정과 같은 함수(「급여」 · 「직권 결재」는 전체허용이 건드리지 않는다)
+    HitPan.Web.Helpers.StaffViewRule.SetAllMenus(user.Permissions.Where(x => !IsHiddenUsersLevelCode(x.MenuCode)), value);
 }
 
 // 작5 §8-5 U-1 — 옛 화면은 새 두 코드를 그리지 않는다(V5-05 「옛 화면은 새 코드 미표시」). 단계를 바꾸는 곳은 권한설정 한 곳.

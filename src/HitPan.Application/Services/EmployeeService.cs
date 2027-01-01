@@ -17,10 +17,14 @@ public sealed class EmployeeService : IEmployeeService
     // 누가·언제 했는지 기록이 없으면 노무 분쟁에서 근거를 댈 수 없다.
     private readonly IAuditService _audit;
 
-    public EmployeeService(IDbConnection db, IAuditService audit)
+    // 결함 24 — 결재자가 퇴사해 회수된 문서를 올린 사람에게 알린다. 없으면 알림 없이 돈다.
+    private readonly INotificationService? _notifier;
+
+    public EmployeeService(IDbConnection db, IAuditService audit, INotificationService? notifier = null)
     {
         _db = db;
         _audit = audit;
+        _notifier = notifier;
     }
 
     /// <summary>
@@ -94,6 +98,8 @@ public sealed class EmployeeService : IEmployeeService
                    WHEN ua.is_parent = 1 THEN 'owner'
                    WHEN ua.is_active = 1 THEN 'active'
                    ELSE 'suspended' END AS AccountStatus,
+              -- 20261230 결함 19 — 대표인가. 위 u(살아 있는 계정)로 본다. 결재가 대표를 가리는 판정(ExpenseApproverGuard)과 같은 조건이다.
+              COALESCE(u.is_parent, 0) AS IsParentAccount,
               -- 퇴사 판별(C-1) — MDB 이관 퇴사자(is_active=1 · is_resigned=1)도 퇴사. [계정 만들기] 금지에만 쓴다.
               --   [3-V] P3-11 — MDB 이관은 SW_OUT(is_resigned)·SW_OUTDT(resign_date)를 따로 옮긴다(MdbMigrationService:1918-1919)
               --   ⇒ 퇴사일만 찬 사원이 있을 수 있다. 지난 퇴사일이면 퇴사로 본다(앞날 퇴사일 = 예정 · 아직 재직).
@@ -230,6 +236,32 @@ public sealed class EmployeeService : IEmployeeService
             cancellationToken: ct)).ConfigureAwait(false);
 
         return rows.ToList();
+    }
+
+    // 20261229 DC-773 결함 5 — 사원 목록과 같은 칸(annual_leave_total · annual_leave_used)을 읽는다.
+    public async Task<MyLeaveSummaryDto?> GetMyLeaveSummaryAsync(string tenantId, string employeeId, CancellationToken ct = default)
+    {
+        await EnsureOpenAsync(ct).ConfigureAwait(false);
+
+        const string sql = """
+            SELECT
+              e.emp_no AS EmpNo,
+              e.emp_name AS EmpName,
+              d.dept_name AS DeptName,
+              e.annual_leave_total AS AnnualLeaveTotal,
+              e.annual_leave_used  AS AnnualLeaveUsed
+            FROM employees e
+            LEFT JOIN departments d
+              ON d.dept_id = e.dept_id
+             AND d.tenant_id = e.tenant_id
+            WHERE e.tenant_id = @TenantId
+              AND e.employee_id = @EmployeeId
+            """;
+
+        return await _db.QueryFirstOrDefaultAsync<MyLeaveSummaryDto>(new CommandDefinition(
+            sql,
+            new { TenantId = tenantId, EmployeeId = employeeId },
+            cancellationToken: ct)).ConfigureAwait(false);
     }
 
     public async Task<EmployeeDetailDto?> GetAsync(string tenantId, string employeeId, CancellationToken ct = default)
@@ -821,6 +853,19 @@ public sealed class EmployeeService : IEmployeeService
             //
             // ⚠️ 결재선은 지우지 않고 is_active=0 으로 끈다(헌법 #1 — 기록 보존).
             //    누가 결재자였는지는 남아야 한다.
+            //
+            // 20261230 결함 24 — 차례는 ① 회수(지금 결재자로 든 종류만) ② 결재선에서 빼기 ③ 남은 순서를 1번부터 다시
+            //   ④ 대신 결재할 사람으로 든 자리 비우기. ②를 먼저 하면 지금 결재자였는지를 ①이 알 수 없다.
+            //   ③이 없으면 2번 줄만 남았을 때 새 문서(1번부터 시작)가 아무에게도 안 뜬다.
+            var lineDocTypes = (await _db.QueryAsync<string>(new CommandDefinition(
+                "SELECT DISTINCT doc_type FROM approval_doc_lines WHERE tenant_id = @TenantId AND approver_id = @EmployeeId AND is_active = 1",
+                new { TenantId = tenantId, EmployeeId = employeeId },
+                transaction: tx, cancellationToken: ct)).ConfigureAwait(false)).ToList();
+            var recalled = lineDocTypes.Count == 0 ? [] : (await _db.QueryAsync<(string RequesterId, string DocType, string Title)>(new CommandDefinition(
+                "SELECT requester_id, doc_type, title FROM approval_documents WHERE tenant_id = @TenantId AND status = 'pending' AND doc_type IN @DocTypes FOR UPDATE",
+                new { TenantId = tenantId, DocTypes = lineDocTypes },
+                transaction: tx, cancellationToken: ct)).ConfigureAwait(false)).ToList();
+
             const string approvalLineSql = """
                 UPDATE approval_doc_lines
                 SET is_active = 0,
@@ -829,11 +874,6 @@ public sealed class EmployeeService : IEmployeeService
                   AND approver_id = @EmployeeId
                   AND is_active = 1
                 """;
-
-            var linesRemoved = await _db.ExecuteAsync(new CommandDefinition(
-                approvalLineSql,
-                new { TenantId = tenantId, EmployeeId = employeeId },
-                transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
 
             // 🔴 결재선에서 빼는 것만으로는 부족하다 — ★이미 올라간 pending 문서★ 는 그대로 갇힌다.
             //    그것이 남아 있으면 ③(결재선 변경 차단)이 계속 걸려 새 결재자를 넣지도 못한다.
@@ -858,11 +898,40 @@ public sealed class EmployeeService : IEmployeeService
                       WHERE l.tenant_id = d.tenant_id
                         AND l.doc_type  = d.doc_type
                         AND l.approver_id = @EmployeeId
+                        AND l.is_active = 1
                   )
                 """;
 
             var docsRecalled = await _db.ExecuteAsync(new CommandDefinition(
                 approvalDocSql,
+                new { TenantId = tenantId, EmployeeId = employeeId },
+                transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+
+            var linesRemoved = await _db.ExecuteAsync(new CommandDefinition(
+                approvalLineSql,
+                new { TenantId = tenantId, EmployeeId = employeeId },
+                transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+
+            if (lineDocTypes.Count > 0)
+            {
+                await _db.ExecuteAsync(new CommandDefinition(
+                    """
+                    UPDATE approval_doc_lines l
+                      JOIN (SELECT line_id, ROW_NUMBER() OVER (PARTITION BY doc_type ORDER BY seq_no, created_at, line_id) AS new_seq
+                              FROM approval_doc_lines
+                             WHERE tenant_id = @TenantId AND is_active = 1 AND doc_type IN @DocTypes) n ON n.line_id = l.line_id
+                       SET l.seq_no = n.new_seq, l.updated_at = NOW(6)
+                    """,
+                    new { TenantId = tenantId, DocTypes = lineDocTypes },
+                    transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+            }
+
+            await _db.ExecuteAsync(new CommandDefinition(
+                """
+                UPDATE approval_doc_lines
+                   SET delegate_id = NULL, delegate_name = NULL, delegate_start = NULL, delegate_end = NULL, updated_at = NOW(6)
+                 WHERE tenant_id = @TenantId AND delegate_id = @EmployeeId AND is_active = 1
+                """,
                 new { TenantId = tenantId, EmployeeId = employeeId },
                 transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
 
@@ -886,6 +955,8 @@ public sealed class EmployeeService : IEmployeeService
 
             tx.Commit();
 
+            await NotifyRecalledAsync(tenantId, employeeId, recalled).ConfigureAwait(false);
+
             // 몇 행이 꺼졌는지 돌려준다. 화면이 "계정도 차단했다"고 단정하지 않게 하기 위해서다
             // (검증팀 P1-5 — 계정 없는 사원에게도 차단했다고 안내하던 거짓 표시).
             return accountBlocked > 0;
@@ -894,6 +965,31 @@ public sealed class EmployeeService : IEmployeeService
         {
             tx.Rollback();
             throw;
+        }
+    }
+
+    /// <summary>회수된 문서를 올린 사람에게 알린다(결함 24). 퇴사는 이미 저장됐으므로 알림이 실패해도 되돌리지 않는다.</summary>
+    /// <remarks>요청의 취소 표를 받지 않는다. 저장 직후 누른 사람의 연결이 끊겨도 알림은 간다(20261231).</remarks>
+    private async Task NotifyRecalledAsync(
+        string tenantId, string resignedId, List<(string RequesterId, string DocType, string Title)> recalled)
+    {
+        if (_notifier is null) return;
+        foreach (var doc in recalled.Where(d => d.RequesterId != resignedId))
+        {
+            try
+            {
+                await _notifier.NotifyEmployeeAsync(tenantId, doc.RequesterId, new AppNotification
+                {
+                    Type = "approval_recalled",
+                    Title = "결재자가 퇴사해 결재가 회수됐습니다",
+                    Body = $"{ApprovalService.GetDocTypeLabel(doc.DocType)} — {doc.Title}. 결재관리에서 [다시 올리기]를 눌러 주세요.",
+                    Link = "/approval"
+                }, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Trace.TraceWarning($"[EmployeeService] 결재 회수 알림 실패: {ex.GetType().Name}: {ex.Message}");
+            }
         }
     }
 
@@ -925,6 +1021,13 @@ public sealed class EmployeeService : IEmployeeService
                 WHERE d.tenant_id = @TenantId
                   AND d.status = 'pending'
                   AND d.requester_id = @EmployeeId) AS PendingRequestCount,
+              (SELECT COUNT(*)
+                 FROM approval_documents d
+                WHERE d.tenant_id = @TenantId
+                  AND d.status = 'pending'
+                  AND EXISTS (SELECT 1 FROM approval_doc_lines l
+                               WHERE l.tenant_id = d.tenant_id AND l.doc_type = d.doc_type
+                                 AND l.approver_id = @EmployeeId AND l.is_active = 1)) AS PendingToApproveCount,
               (SELECT CASE WHEN e.user_id IS NULL OR e.user_id = '' THEN 0 ELSE 1 END
                  FROM employees e
                 WHERE e.tenant_id = @TenantId
@@ -937,7 +1040,37 @@ public sealed class EmployeeService : IEmployeeService
                 new { TenantId = tenantId, EmployeeId = employeeId },
                 cancellationToken: ct)).ConfigureAwait(false);
 
-        return result ?? new EmployeeResignPrecheckDto();
+        result ??= new EmployeeResignPrecheckDto();
+        result.ApprovalLines = await GetLinesAfterResignAsync(tenantId, employeeId, ct).ConfigureAwait(false);
+        return result;
+    }
+
+    /// <summary>이 사람이 빠지면 결재선마다 누가 마지막 결재자가 되는지(결함 24). 줄 순서는 퇴사 처리와 같게 읽는다.</summary>
+    private async Task<List<ResignApprovalLineDto>> GetLinesAfterResignAsync(string tenantId, string employeeId, CancellationToken ct)
+    {
+        var lines = await _db.QueryAsync<(string DocType, string ApproverId, string ApproverName, bool IsOwner)>(new CommandDefinition(
+            """
+            SELECT l.doc_type, l.approver_id, COALESCE(NULLIF(TRIM(e.emp_name), ''), l.approver_name), COALESCE(u.is_parent, 0) = 1
+              FROM approval_doc_lines l
+              LEFT JOIN employees e ON e.tenant_id = l.tenant_id AND e.employee_id = l.approver_id
+              LEFT JOIN users u ON u.tenant_id = e.tenant_id AND u.user_id = e.user_id AND u.is_deleted = 0 AND u.is_active = 1
+             WHERE l.tenant_id = @TenantId AND l.is_active = 1
+               AND EXISTS (SELECT 1 FROM approval_doc_lines m
+                            WHERE m.tenant_id = l.tenant_id AND m.doc_type = l.doc_type AND m.is_active = 1 AND m.approver_id = @EmployeeId)
+             ORDER BY l.doc_type, l.seq_no, l.created_at, l.line_id
+            """,
+            new { TenantId = tenantId, EmployeeId = employeeId }, cancellationToken: ct)).ConfigureAwait(false);
+
+        return lines.GroupBy(l => l.DocType).Select(g =>
+        {
+            var left = g.Where(l => l.ApproverId != employeeId).ToList();
+            return new ResignApprovalLineDto
+            {
+                DocTypeLabel = ApprovalService.GetDocTypeLabel(g.Key),
+                FinalApproverName = left.Count == 0 ? null : left[^1].ApproverName,
+                FinalIsOwner = left.Count > 0 && left[^1].IsOwner
+            };
+        }).ToList();
     }
 
     private static int ParseNextEmpNo(string? maxEmpNo)

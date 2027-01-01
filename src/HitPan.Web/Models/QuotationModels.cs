@@ -58,6 +58,9 @@ public sealed class QuotationLineModel
     /// <summary>할인율(%)이다.</summary>
     public decimal DiscountRate { get; set; }
 
+    /// <summary>품목의 세금 구분이다. 비어 있으면 과세로 셈한다(20261229 결함 49).</summary>
+    public string? TaxType { get; set; }
+
     /// <summary>공급가액이다.</summary>
     public decimal Amount { get; set; }
 
@@ -70,19 +73,37 @@ public sealed class QuotationLineModel
     /// <summary>정렬 순서다.</summary>
     public int SortOrder { get; set; }
 
+    private SavedLineAmount? _saved;
+
+    /// <summary>서버에 저장된 공급가와 세금을 담는다. 품목 · 수량 · 단가 · 할인율을 고치면 다시 셈한다.</summary>
+    public QuotationLineModel WithSaved(decimal supply, decimal vat)
+    {
+        _saved = new SavedLineAmount(ItemId, Quantity, UnitPrice, DiscountRate, supply, vat);
+        return this;
+    }
+
     /// <summary>
     /// 수량/단가/할인율 기반 금액을 재계산한다.
     /// </summary>
     public void RecalculateAmount()
     {
+        if (_saved is { } saved && saved.Fits(ItemId, Quantity, UnitPrice, DiscountRate))
+        {
+            Amount = saved.Supply;
+            VatAmount = saved.VatFor(TaxType, HitPan.Web.Services.VatRounding.Current);
+            return;
+        }
+
+        _saved = null;   // 한 번 고친 줄은 되돌려도 다시 셈한다 — 앞 판이 옛 품목의 금액으로 저장한 줄을 고칠 수 있게
+
         var discountRatio = 1m - (DiscountRate / 100m);
         if (discountRatio < 0m)
         {
             discountRatio = 0m;
         }
 
-        Amount = decimal.Round(Qty * UnitPrice * discountRatio, 2, MidpointRounding.AwayFromZero);
-        VatAmount = decimal.Round(Amount * 0.1m, 2, MidpointRounding.AwayFromZero);
+        Amount = HitPan.Contracts.LineTax.WonSupply(Qty * UnitPrice * discountRatio);
+        VatAmount = HitPan.Contracts.LineTax.VatOf(Amount, TaxType, HitPan.Web.Services.VatRounding.Current);
     }
 }
 
@@ -91,6 +112,10 @@ public sealed class QuotationLineModel
 /// </summary>
 public sealed class QuotationDraftModel
 {
+    /// <summary>새 견적의 저장 번호(20270101). 답이 끊긴 뒤 다시 눌러도 두 장이 되지 않게 같은 번호를 보낸다. 복사하면 새로 짓는다.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string SaveKey { get; set; } = Guid.NewGuid().ToString();
+
     /// <summary>문서 식별자다.</summary>
     public string? Id { get; set; }
 

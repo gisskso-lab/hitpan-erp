@@ -7,6 +7,10 @@
 @inject GridExportService GridExport
 @inject ISnackbar Snackbar
 @inject NavigationManager Nav
+@inject IDialogService Dialog
+@inject HttpClient Http
+@inject ILogger<AccountLinkApi> LinkLog
+@inject AuthenticationStateProvider AuthState
 
 <PageTitle>지급</PageTitle>
 
@@ -61,7 +65,14 @@ else if (!_showHistory)
             </HeaderContent>
             <RowTemplate>
                 <MudTd><strong>@context.PartnerName</strong></MudTd>
-                <MudTd Style="text-align:right"><strong>@context.Outstanding.ToString("N0")</strong></MudTd>
+                <MudTd Style="text-align:right">
+                    <strong>@context.Outstanding.ToString("N0")</strong>
+                    @* 20261230 결함 55 — 기간별 칸을 더한 값과 합계가 다른 까닭을 그 자리에서 보인다. 0이면 안 보인다. *@
+                    @if (context.Unassigned != 0m)
+                    {
+                        <div style="font-size:12px;color:#6B7280">전표에 안 붙은 지급 · 반품 @context.Unassigned.ToString("N0")</div>
+                    }
+                </MudTd>
                 <MudTd Style="text-align:right">@context.Aging0_30.ToString("N0")</MudTd>
                 <MudTd Style="text-align:right">@context.Aging31_60.ToString("N0")</MudTd>
                 <MudTd Style="text-align:right">@(context.Aging61_90 > 0 ? context.Aging61_90.ToString("N0") : "0")</MudTd>
@@ -113,6 +124,10 @@ else
                 <MudTh>지급수단</MudTh>
                 <MudTh>참조 전표</MudTh>
                 <MudTh>비고</MudTh>
+                @if (_actions.Delete)
+                {
+                    <MudTh Class="no-print" Style="text-align:center;width:90px">삭제</MudTh>
+                }
             </HeaderContent>
             <RowTemplate>
                 <MudTd>@context.PaymentDate.ToString("yyyy-MM-dd")</MudTd>
@@ -132,6 +147,13 @@ else
                     }
                 </MudTd>
                 <MudTd>@context.Memo</MudTd>
+                @if (_actions.Delete)
+                {
+                    <MudTd Class="no-print" Style="text-align:center">
+                        <MudButton Variant="Variant.Text" Color="Color.Error" Size="Size.Small" Disabled="_processing"
+                                   OnClick="@(() => DeleteHistoryAsync(context))">삭제</MudButton>
+                    </MudTd>
+                }
             </RowTemplate>
             <NoRecordsContent>
                 @* 20261225 (DF-E-229-⑷) — 못 받은 것을 「없음」으로 보이지 않는다. *@
@@ -182,6 +204,10 @@ else
                 </div>
             </MudPaper>
         }
+        @if (_dialogUnassigned != 0m)
+        {
+            <MudText Typo="Typo.body2" Class="mb-3">전표에 안 붙은 지급 · 반품 <strong>@_dialogUnassigned.ToString("N0")원</strong>이 미지급금 합계에 이미 들어 있습니다.</MudText>
+        }
         <MudTable Items="_dialogDocs" Dense="true" Hover="true" T="PayableDocumentModel">
             <HeaderContent>
                 <MudTh Style="width:40px">
@@ -190,6 +216,7 @@ else
                 <MudTh>전표번호</MudTh>
                 <MudTh>일자</MudTh>
                 <MudTh Style="text-align:right">금액(부가세포함)</MudTh>
+                <MudTh Style="text-align:right">반품</MudTh>
                 <MudTh Style="text-align:right">기지급</MudTh>
                 <MudTh Style="text-align:right">미지급잔액</MudTh>
                 <MudTh Style="text-align:center">경과</MudTh>
@@ -203,6 +230,7 @@ else
                 <MudTd><strong>@context.ReceiptNo</strong></MudTd>
                 <MudTd>@context.ReceiptDate.ToString("yyyy-MM-dd")</MudTd>
                 <MudTd Style="text-align:right">@context.TotalWithVat.ToString("N0")</MudTd>
+                <MudTd Style="text-align:right">@context.Returned.ToString("N0")</MudTd>
                 <MudTd Style="text-align:right">@context.Paid.ToString("N0")</MudTd>
                 <MudTd Style="text-align:right"><strong>@context.Outstanding.ToString("N0")</strong></MudTd>
                 <MudTd Style="text-align:center">@AgingLabel(context.AgingBucket)</MudTd>
@@ -266,8 +294,8 @@ else
             <MudItem xs="12" sm="6">
                 <MudSelect T="string" Label="결제수단 (모두 동일)" @bind-Value="_bulkMethod" Variant="Variant.Outlined" Margin="Margin.Dense">
                     <MudSelectItem Value="@("cash")">현금</MudSelectItem>
-                    <MudSelectItem Value="@("bank_transfer")">계좌이체</MudSelectItem>
-                    <MudSelectItem Value="@("card")">카드</MudSelectItem>
+                    <MudSelectItem Value="@("bank_transfer")">계좌이체 · 체크카드</MudSelectItem>
+                    <MudSelectItem Value="@("card")">신용카드</MudSelectItem>
                     <MudSelectItem Value="@("note")">어음</MudSelectItem>
                     <MudSelectItem Value="@("check")">수표</MudSelectItem>
                 </MudSelect>
@@ -304,7 +332,7 @@ else
 
             <MudGrid Spacing="2">
                 <MudItem xs="12" sm="6">
-                    <MudNumericField T="decimal" Label="지급 금액" @bind-Value="_payAmount" Variant="Variant.Outlined" Margin="Margin.Dense" Format="N0" Max="_targetDoc.Outstanding" />
+                    <MudNumericField T="decimal" Label="지급 금액" @bind-Value="_payAmount" Variant="Variant.Outlined" Margin="Margin.Dense" Format="N0" />
                 </MudItem>
                 <MudItem xs="12" sm="6">
                     <MudDatePicker Label="지급일자" @bind-Date="_payDate" Variant="Variant.Outlined" Margin="Margin.Dense" />
@@ -312,8 +340,8 @@ else
                 <MudItem xs="12" sm="6">
                     <MudSelect T="string" Label="결제수단" @bind-Value="_payMethod" Variant="Variant.Outlined" Margin="Margin.Dense">
                         <MudSelectItem Value="@("cash")">현금</MudSelectItem>
-                        <MudSelectItem Value="@("bank_transfer")">계좌이체</MudSelectItem>
-                        <MudSelectItem Value="@("card")">카드</MudSelectItem>
+                        <MudSelectItem Value="@("bank_transfer")">계좌이체 · 체크카드</MudSelectItem>
+                        <MudSelectItem Value="@("card")">신용카드</MudSelectItem>
                         <MudSelectItem Value="@("note")">어음</MudSelectItem>
                         <MudSelectItem Value="@("check")">수표</MudSelectItem>
                     </MudSelect>
@@ -345,8 +373,8 @@ else
                 <MudItem xs="12" sm="6">
                     <MudSelect T="string" Label="결제수단" @bind-Value="_payMethod" Variant="Variant.Outlined" Margin="Margin.Dense">
                         <MudSelectItem Value="@("cash")">현금</MudSelectItem>
-                        <MudSelectItem Value="@("bank_transfer")">계좌이체</MudSelectItem>
-                        <MudSelectItem Value="@("card")">카드</MudSelectItem>
+                        <MudSelectItem Value="@("bank_transfer")">계좌이체 · 체크카드</MudSelectItem>
+                        <MudSelectItem Value="@("card")">신용카드</MudSelectItem>
                         <MudSelectItem Value="@("note")">어음</MudSelectItem>
                         <MudSelectItem Value="@("check")">수표</MudSelectItem>
                     </MudSelect>
@@ -367,6 +395,8 @@ else
     private bool _loading = true;
     private bool _processing;
     private bool _showHistory;
+    // 20261230 결함 58 — 이력의 삭제 단추를 그릴지(「지급」 삭제). 서버와 같은 권한이고, 못 읽으면 감춘다.
+    private MenuActionsModel _actions = new();
 
     private PayablesResponseModel _payables = new();
     // 20261225 (DF-E-229-⑷) — 미지급금 자료를 받았나 / 지급 이력을 못 받았나. 못 받은 것을 0 이나 「없음」으로 그리지 않는다.
@@ -391,6 +421,7 @@ else
 
     // 20260915작1 3판 R4 — 이전 프로그램 이월잔액 (펼친 거래처 한 줄 · 지급 대상)
     private LegacyBalanceRowModel? _dialogLegacy;
+    private decimal _dialogUnassigned;
     private LegacyBalanceRowModel? _targetLegacy;
 
     // 일괄 지급 처리
@@ -407,6 +438,7 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        _actions = await new AccountLinkApi(Http, LinkLog).GetMenuActionsAsync(AuthState, "PAYMENT");
         await ReloadAsync();
         var uri = Nav.ToAbsoluteUri(Nav.Uri);
         var qs = System.Web.HttpUtility.ParseQueryString(uri.Query);
@@ -425,15 +457,21 @@ else
     {
         _loading = true;
         StateHasChanged();
+        await LoadSummaryAsync();
+        // 이력을 못 받은 채 [다시 시도] · [새로고침]을 누르면 이력도 다시 받는다.
+        if (_showHistory && _historyFailed) await LoadHistoryAsync();
+        _loading = false;
+    }
+
+    /// <summary>미지급금 자료만 다시 받는다. 보고 있는 표를 지우지 않으므로 이력에서 한 줄을 삭제한 뒤에도 쓴다.</summary>
+    private async Task LoadSummaryAsync()
+    {
         // ⬛ [낡은 줄 · 20261225 고침] _payables = await CollSvc.GetPayablesAsync(); — 못 받아도 빈 자료라 「미지급금 없음」이 됐다.
         var loaded = await CollSvc.LoadPayablesAsync();
         _payablesOk = loaded.Ok;
         _payables = loaded.Data;
         _totalOutstanding = _payables.Summary.Sum(s => s.Outstanding);
         _overdueCount = _payables.Summary.Count(s => s.IsOverdue);
-        // 이력을 못 받은 채 [다시 시도] · [새로고침]을 누르면 이력도 다시 받는다.
-        if (_showHistory && _historyFailed) await LoadHistoryAsync();
-        _loading = false;
     }
 
     /// <summary>지급 이력을 받는다. 못 받았으면 표시만 남기고 「이력 없음」으로 그리지 않는다(DF-E-229-⑷).</summary>
@@ -492,10 +530,10 @@ else
             return;
         }
 
-        var sumHeaders = new[] { "거래처", "미지급금", "0~30일", "31~60일", "61~90일", "90일+", "연체" };
+        var sumHeaders = new[] { "거래처", "미지급금", "0~30일", "31~60일", "61~90일", "90일+", "전표에 안 붙은 지급 · 반품", "연체" };
         var sumRows = _payables.Summary.Select(s => (IReadOnlyList<object?>)new object?[]
         {
-            s.PartnerName, s.Outstanding, s.Aging0_30, s.Aging31_60, s.Aging61_90, s.Aging90Plus,
+            s.PartnerName, s.Outstanding, s.Aging0_30, s.Aging31_60, s.Aging61_90, s.Aging90Plus, s.Unassigned,
             s.IsOverdue ? "연체" : ""
         }).ToList();
 
@@ -520,12 +558,46 @@ else
                 : $"총 {_payables.Summary.Count:N0}개 업체 · 미지급 합계 {_payables.Summary.Sum(s => s.Outstanding):N0}원 · 연체 {_overdueCount:N0}개 업체");
     }
 
+    /// <summary>20261230 결함 58 — 이력 한 줄 삭제. 막을지는 서버가 정하고(마감한 달 · 이전 프로그램에서 넘어온 줄) 그 글을 그대로 보인다.</summary>
+    private async Task DeleteHistoryAsync(PaymentModel item)
+    {
+        if (_processing) return;
+        var go = await Dialog.ShowMessageBoxAsync("지급 삭제",
+            $"{item.PartnerName} · {item.PaymentDate:yyyy-MM-dd} · {item.Amount:N0}원 — 지우면 줄 돈이 다시 늘고 반대 전표가 적힙니다. 지울까요?",
+            yesText: "삭제", cancelText: "취소");
+        if (go != true || _processing) return;
+
+        _processing = true;
+        try
+        {
+            var result = await CollSvc.DeletePaymentWithMessageAsync(item.PaymentId);
+            if (!result.Ok)
+            {
+                Snackbar.Add(result.ErrorMessage ?? CollectionPaymentService.FallbackSaveError, Severity.Error);
+                return;
+            }
+            Snackbar.Add($"{item.PartnerName} {item.Amount:N0}원 지급을 삭제했습니다.", Severity.Success);
+            await RefreshAfterDeleteAsync();
+        }
+        finally
+        {
+            _processing = false;
+        }
+    }
+
+    private async Task RefreshAfterDeleteAsync()
+    {
+        await LoadSummaryAsync();
+        await LoadHistoryAsync();
+    }
+
     private void OpenDocsDialog(PayableSummaryModel summary)
     {
         _dialogPartnerId = summary.PartnerId;
         _dialogPartnerName = summary.PartnerName;
         _dialogDocs = _payables.Documents.Where(d => d.PartnerId == summary.PartnerId).ToList();
         _dialogLegacy = _payables.LegacyBalances.FirstOrDefault(l => l.PartnerId == summary.PartnerId);
+        _dialogUnassigned = summary.Unassigned;
         _checkedDocIds.Clear();
         _allChecked = false;
         _docsDialogVisible = true;

@@ -259,7 +259,7 @@ public sealed class PayrollGuardTests
         // 🔴 그 외에는 **본인 id 로 덮는다.** 화면이 보내온 값을 믿지 않는다 —
         //    주소창에 남의 id 를 넣으면 그대로 새 나간다.
         Assert.Contains("var me = CurrentEmployeeId();", code);
-        Assert.Contains("return (true, me);", code);
+        Assert.Contains("return (true, me, true);", code);   // 결함 9 — 끝 칸 = 본인 것만인가
 
         // 목록·퇴직금이 그 판정을 실제로 써야 한다(안 쓰면 만들어만 둔 것이다).
         foreach (var ep in new[] { "GetSlips", "GetSeverance" })
@@ -391,8 +391,15 @@ public sealed class PayrollGuardTests
     [Fact]
     public void 같은_달_명세는_하나뿐이다()
     {
-        var ddl = ReadSource("src", "HitPan.API", "Migrations", "SQL", "DB-100_payroll.sql");
-        Assert.Contains("UNIQUE KEY `uk_payroll_emp_month` (`tenant_id`, `employee_id`, `pay_year`, `pay_month`)", ddl);
+        // 20261229 결함 64 — 지급했다가 취소한 명세(void_key)만 따로 두고, 살아 있는 명세는 여전히 한 달에 하나다.
+        const string live = "`uk_payroll_emp_month_live` (`tenant_id`,`employee_id`,`pay_year`,`pay_month`,`void_key`)";
+        var mig = ReadSource("src", "HitPan.API", "Migrations", "SQL", "DB-154_payroll_void_key.sql");
+        Assert.True(mig.IndexOf("ADD UNIQUE KEY " + live, StringComparison.Ordinal) is var added and > 0
+                    && mig.IndexOf("DROP INDEX IF EXISTS `uk_payroll_emp_month`", StringComparison.Ordinal) > added,
+            "새 유일 조건을 먼저 만들고 옛 것을 지워야 한다");
+        var shipped = ReadSource("installer", "hitpan_db_clean.sql");
+        Assert.Contains("UNIQUE KEY " + live, shipped);
+        Assert.DoesNotContain("`uk_payroll_emp_month` (", shipped);
 
         // 서버도 미리 막고 사유를 말해 준다(DB 오류 그대로 보여주면 못 알아본다).
         var svc = StripComments(
@@ -554,10 +561,15 @@ public sealed class PayrollGuardTests
             Assert.Contains($"[\"{t}\"]", webModel);
         }
 
-        foreach (var p in new[] { "direct", "db", "dc", "irp" })
+        // 퇴직금 지급 방식 — 고르는 것은 둘뿐이고, 옛 값도 같은 이름으로 읽는다. 글자가 아니라 두 벌의 답을 견준다.
+        Assert.Equal(new[] { "direct=자사관리", "fund=운용기관관리" },
+            HitPan.Application.DTOs.Payroll.SeverancePayTypeLabels.All.Select(p => $"{p.Key}={p.Value}"));
+        Assert.Equal(HitPan.Application.DTOs.Payroll.SeverancePayTypeLabels.All, HitPan.Web.Models.SeverancePayTypeLabels.All);
+        foreach (var p in new[] { "direct", "fund", "irp", "db", "dc", "FUND", "", "모름", null })
         {
-            Assert.Contains($"\"{p}\"", appDto);
-            Assert.Contains($"[\"{p}\"]", webModel);
+            Assert.Equal(HitPan.Application.DTOs.Payroll.SeverancePayTypeLabels.Of(p), HitPan.Web.Models.SeverancePayTypeLabels.Of(p));
+            Assert.Equal(HitPan.Application.DTOs.Payroll.SeverancePayTypeLabels.IsCompanyPaid(p), HitPan.Web.Models.SeverancePayTypeLabels.IsCompanyPaid(p));
+            Assert.Equal(HitPan.Application.DTOs.Payroll.SeverancePayTypeLabels.Normalize(p), HitPan.Web.Models.SeverancePayTypeLabels.Normalize(p));
         }
 
         // 모르는 값은 그대로 보여준다 — 뭉개면 잘못된 값이 정상으로 보인다.

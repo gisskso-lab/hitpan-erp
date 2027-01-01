@@ -940,6 +940,7 @@ erDiagram
 | `approval_lines` | 8 | `ApprovalLineService` | `ApprovalLineService` · `ApprovalTriggerHelper` | 281 |
 | `approval_settings` | 11 | `ApprovalService` | `ApprovalService` · `ApprovalTriggerHelper` · `PayslipMailService` | 280 |
 | `attendance` | 12 | `CooltimeEngine` · `HrService` | `CooltimeEngine` · `HrService` | 304 · 288 · 289 |
+| `attendance_closing` | 11 | `AttendanceClosingService` | `ApprovalContentReader` · `ApprovalLinkHelper` · `AttendanceClosingService` | 288 · 289 |
 | `chat_file_settings` | 6 | `ChatService` | `ChatService` | 296 |
 | `chat_files` | 10 | `ChatService` | `ChatService` | 296 |
 | `chat_messages` | 11 | `ChatService` | `ChatService` | 296 |
@@ -1037,6 +1038,7 @@ erDiagram
 | `card_payments` | 17 | `BillsCardsBankService` · `MdbMigrationService` | `BillsCardsBankService` | 260 |
 | `cashbook` | 21 | `FinanceService` · `MdbMigrationService` | `FinanceService` · `MdbReconciliationService` · `MigrationController` | 255 |
 | `expenses` | 20 | `ApprovalService` · `FinanceService` · `MdbMigrationService` | `ChatService` · `FinanceService` · `MdbReconciliationService` · `MigrationController` | 284 · 250 · 258 · 259 |
+| `expense_receipts` | 10 | `ExpenseReceiptService` | `ExpenseReceiptService` · `FinanceService` · `HrService` | 258 · 295 |
 | `hr_expense_requests` | 14 | `ApprovalService` · `FinanceService` · `HrService` | `FinanceService` · `HrService` | 284 · 295 · 250 · 258 · 259 |
 | `journal_entries` | 13 | `AutoJournalHelper` · `MdbMigrationService` | `AutoJournalHelper` · `FinanceService` · `IntegrityCheckService` · `MdbReconciliationService` · `PayrollService` · `PurchaseService` 외 1 | 050 · 207 · 079 · 084 · 228 · 250 · 251 · 253 · 258 · 267 |
 | `journal_lines` | 10 | `AutoJournalHelper` · `MdbMigrationService` | `FinanceService` · `IntegrityCheckService` · `MdbMigrationService` · `MdbReconciliationService` | 050 · 207 · 079 · 084 · 228 · 250 · 251 · 253 · 258 · 267 · 367 |
@@ -1659,6 +1661,24 @@ erDiagram
 | `created_at` | datetime(6) | 불가 | current_timestamp(6) |  |
 | `updated_at` | datetime(6) | 불가 | current_timestamp(6) |  |
 | `check_out_source` | varchar(20) | 가능 |  | 퇴근 기록 출처. NULL=사람 · cooltime=자동 로그아웃(정시 퇴근) · cooltime_blank=자동 로그아웃·퇴근 빈칸 · edited=인사담당 고침 (DB-134) |
+
+#### `attendance_closing` — 근태 월마감(회계 월마감과 다르다)
+
+- 기본 키 `closing_id` · 유일 `tenant_id,close_month`
+
+| 칸 | 꼴 | 빈 값 | 기본 | 설명(DDL 주석) |
+|---|---|---|---|---|
+| `closing_id` | varchar(36) | 불가 |  |  |
+| `tenant_id` | varchar(36) | 불가 |  |  |
+| `close_month` | char(6) | 불가 |  | 마감하는 달 yyyyMM |
+| `status` | varchar(20) | 불가 | 'pending' | pending/closed/rejected |
+| `requested_by` | varchar(36) | 불가 |  | 올린 사원 |
+| `requested_at` | datetime(6) | 불가 |  |  |
+| `decided_by` | varchar(36) | 가능 |  | 마감 또는 반려한 사원 |
+| `decided_at` | datetime(6) | 가능 |  |  |
+| `reject_reason` | varchar(500) | 가능 |  |  |
+| `created_at` | datetime(6) | 불가 | current_timestamp(6) |  |
+| `updated_at` | datetime(6) | 불가 | current_timestamp(6) |  |
 
 #### `chat_file_settings` — 메신저 파일 한도 — 파일이 ERP를 넘어뜨리지 못하게. 업무 데이터는 무관
 
@@ -3110,6 +3130,23 @@ erDiagram
 | `source_type` | varchar(30) | 가능 |  |  |
 | `source_id` | varchar(80) | 가능 |  |  |
 | `migrated_source_hash` | varchar(64) | 가능 |  |  |
+
+#### `expense_receipts` — 경비 영수증 파일. 경비 한 건에 한 장
+
+- 기본 키 `receipt_id` · 유일 `tenant_id,source,expense_id`
+
+| 칸 | 꼴 | 빈 값 | 기본 | 설명(DDL 주석) |
+|---|---|---|---|---|
+| `receipt_id` | varchar(36) | 불가 |  |  |
+| `tenant_id` | varchar(36) | 불가 |  |  |
+| `source` | varchar(10) | 불가 |  | hr = hr_expense_requests, acc = expenses |
+| `expense_id` | varchar(36) | 불가 |  |  |
+| `original_name` | varchar(255) | 불가 |  |  |
+| `content_type` | varchar(50) | 불가 |  |  |
+| `file_size` | int(11) | 불가 |  |  |
+| `content` | longblob | 불가 |  | 파일 그대로. 한 장 3MB 까지 |
+| `uploaded_by` | varchar(36) | 불가 |  | 올린 사원 |
+| `uploaded_at` | datetime(6) | 불가 |  |  |
 
 #### `hr_expense_requests`
 

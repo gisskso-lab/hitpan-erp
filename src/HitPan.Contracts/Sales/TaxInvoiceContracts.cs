@@ -92,4 +92,11 @@ public sealed record TaxInvoiceListItem(
     decimal AmountTotal,
     decimal VatTotal,
     string Status,
-    string EtaxStatus);
+    string EtaxStatus,
+    // D9 1번 — 작성일(거래명세서 · 반품 날짜)과, 마이너스 계산서인지 가르는 값. 이 record 는 SELECT 칸의 차례와 형이 같아야 읽힌다.
+    DateTime WrittenDate,
+    string SourceType,
+    // 20261230 결함 44 — 비고와 원 계산서 번호(마이너스 계산서만). Sent = 국세청에 보낸 것이면 1(취소할 수 없다 · 서버의 취소 거절과 같은 조건).
+    string? Remark = null,
+    string? OriginalInvoiceNo = null,
+    int Sent = 0);

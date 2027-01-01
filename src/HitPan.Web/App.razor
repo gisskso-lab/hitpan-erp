@@ -11,10 +11,18 @@
     <Router AppAssembly="@typeof(App).Assembly">
         <Found Context="routeData">
             <AuthorizeRouteView RouteData="@routeData" DefaultLayout="@typeof(MainLayout)">
-                <NotAuthorized>
-                    <LayoutView Layout="@typeof(EmptyLayout)">
-                        <RedirectToLogin />
-                    </LayoutView>
+                <NotAuthorized Context="authState">
+                    @* 결함 10 — 이미 로그인한 분은 로그인 화면으로 보내지 않는다. 왼쪽 메뉴를 둔 채(DefaultLayout) 까닭만 알린다. *@
+                    @if (authState.User.Identity?.IsAuthenticated == true)
+                    {
+                        <HitPan.Web.Components.Common.NoPermissionView />
+                    }
+                    else
+                    {
+                        <LayoutView Layout="@typeof(EmptyLayout)">
+                            <RedirectToLogin />
+                        </LayoutView>
+                    }
                 </NotAuthorized>
             </AuthorizeRouteView>
             <FocusOnNavigate RouteData="@routeData" Selector="h1" />

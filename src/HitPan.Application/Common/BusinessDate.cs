@@ -31,8 +31,11 @@ public static class BusinessDate
     private static readonly TimeSpan KoreaOffset = TimeSpan.FromHours(9);
 
     /// <summary>업무 기준 '오늘' — 전표 일자·문서번호 채번에 쓴다.</summary>
-    public static DateTime Today => (DateTime.UtcNow + KoreaOffset).Date;
+    public static DateTime Today => Now.Date;
 
     /// <summary>업무 기준 현재 시각.</summary>
-    public static DateTime Now => DateTime.UtcNow + KoreaOffset;
+    public static DateTime Now => ToKorea(DateTime.UtcNow);
+
+    /// <summary>세계시 시각을 한국 시각으로 — 위 둘이 쓰는 셈. 시험이 시각을 넣어 볼 수 있게 떼어 냈다(결함 43).</summary>
+    public static DateTime ToKorea(DateTime utc) => utc + KoreaOffset;
 }

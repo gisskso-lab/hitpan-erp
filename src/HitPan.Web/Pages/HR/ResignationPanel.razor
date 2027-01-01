@@ -4,6 +4,9 @@
 @inject ResignationService ResignSvc
 @inject ISnackbar Snackbar
 @inject IDialogService DialogService
+@inject EmployeeService EmployeeSvc
+@inject NavigationManager Nav
+@inject Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider AuthState
 
 @*
     전자 퇴직서(사직서) — 작20260824작2 [4]
@@ -88,6 +91,9 @@ else
                         {
                             <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning"
                                        OnClick="@(() => WithdrawAsync(context))">철회</MudButton>
+                            @* 20261229 결함 25 — 왜 아직 수리할 수 없는지 보인다. *@
+                            <MudButton Size="Size.Small" Variant="Variant.Filled" Disabled="true">수리·퇴사처리</MudButton>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">결재가 끝난 뒤에 수리할 수 있습니다.</MudText>
                         }
                         else if (context.Status == "approved")
                         {
@@ -158,6 +164,10 @@ else
             수리하면 <b>@(_acceptTarget?.EmployeeName)</b> 님이 <b>퇴사 처리</b>됩니다.
             계정이 정지되고 결재선에서 빠집니다.
         </MudAlert>
+        @if (_acceptPrecheck?.RecallNotice is not null)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">@_acceptPrecheck.RecallNotice</MudAlert>
+        }
         @* 🔴 희망일을 그대로 쓰지 않는다. 인수인계가 늦어져 실제 날짜가 달라지는 일이 흔하다.
              반자동 원칙 — 시스템이 단정하지 않고 사람에게 받는다. *@
         <MudDatePicker @bind-Date="_acceptDate" Label="실제 퇴사일"
@@ -182,6 +192,8 @@ else
     private bool _acceptOpen;
     private ResignationLetterModel? _acceptTarget;
     private DateTime? _acceptDate = DateTime.Today;
+    // 결함 24 — 결재할 문서 수와 남는 결재선. 결재 설정은 대표만 바꾸므로 대표에게만 읽어 온다.
+    private EmployeeResignPrecheckModel? _acceptPrecheck;
 
     protected override async Task OnInitializedAsync() => await LoadAsync();
 
@@ -278,8 +290,11 @@ else
         else Snackbar.Add(msg ?? "철회에 실패했습니다.", Severity.Error);
     }
 
-    private void OpenAccept(ResignationLetterModel m)
+    private async Task OpenAccept(ResignationLetterModel m)
     {
+        _acceptPrecheck = null;
+        if (HitPan.Web.Helpers.AccountTypeHelper.IsTenantAdmin((await AuthState.GetAuthenticationStateAsync()).User))
+            _acceptPrecheck = await EmployeeSvc.GetResignPrecheckAsync(m.EmployeeId);
         _acceptTarget = m;
         _acceptDate = m.DesiredDate;
         _acceptOpen = true;
@@ -296,9 +311,10 @@ else
         var (ok, msg) = await ResignSvc.AcceptAsync(_acceptTarget.ResignationId, _acceptDate.Value, null);
         if (ok)
         {
-            Snackbar.Add("수리하고 퇴사 처리했습니다.", Severity.Success);
+            Snackbar.Add(msg ?? "수리하고 퇴사 처리했습니다.", Severity.Success);
             _acceptOpen = false;
             await LoadAsync();
+            await HitPan.Web.Pages.SettingsUi.EmployeeResignDialog.AskApprovalLineAsync(DialogService, Nav, _acceptPrecheck);
         }
         else Snackbar.Add(msg ?? "수리에 실패했습니다.", Severity.Error);
     }

@@ -278,11 +278,21 @@ public sealed class AutoChainPolicyGateTests
               tenant_id varchar(36) NOT NULL,
               item_name varchar(200) NOT NULL,
               item_type longtext NOT NULL,
+              tax_type varchar(20) NOT NULL DEFAULT 'taxable',
               auto_order_partner_id varchar(36) NULL,
               auto_order_qty decimal(10,2) NOT NULL DEFAULT 0,
               auto_receive_on_order tinyint(1) NOT NULL DEFAULT 0,
               purchase_price decimal(15,2) NULL,
-              cost_price decimal(15,2) NULL
+              cost_price decimal(15,2) NULL,
+              safety_stock decimal(10,2) NOT NULL DEFAULT 5,   -- 결함 94: 발주할 때 지금도 모자란지 다시 본다
+              safe_stock decimal(15,3) NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+            """);
+        Exec(db, """
+            CREATE TEMPORARY TABLE item_stock (
+              tenant_id varchar(36) NOT NULL,
+              item_id varchar(36) NOT NULL,
+              current_qty decimal(10,2) NOT NULL DEFAULT 0
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
             """);
         Exec(db, """
@@ -325,6 +335,16 @@ public sealed class AutoChainPolicyGateTests
               vat_amount decimal(15,2) NOT NULL DEFAULT 0,
               item_status varchar(20) NOT NULL DEFAULT 'pending'
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+            """);
+        // 20261231 — 발주하기 전에 공급처가 우리 회사 것이고 지우지 않은 것인지 본다.
+        Exec(db, $"""
+            CREATE TEMPORARY TABLE partners (
+              partner_id varchar(36) NOT NULL PRIMARY KEY,
+              tenant_id varchar(36) NOT NULL,
+              partner_name varchar(100) NOT NULL,
+              is_deleted tinyint(1) NOT NULL DEFAULT 0
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+            INSERT INTO partners (partner_id, tenant_id, partner_name) VALUES ('PT-1', '{Tid}', 'gate supplier');
             """);
         return db;
     }

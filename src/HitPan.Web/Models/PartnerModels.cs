@@ -14,6 +14,8 @@ public class SpecialPriceItem
     public string? Unit { get; set; }
     public decimal SpecialPrice { get; set; }
     public decimal StdPrice { get; set; }
+    /// <summary>완제품(BOM 이 있는 품목)인가. 할인 줄의 표준단가 칸에 판매단가를 보일지 가른다(D9 4번).</summary>
+    public bool IsBomProduct { get; set; }
     // 봉합 (2026-06-23, 19차 업체특별단가 할인율): 상품 특별단가와 대칭. 백엔드 PartnerSpecialPriceDto 와
     //   필드명(PriceType·DiscountRate) 일치 — 종전엔 이 둘이 없어 할인율 모드가 화면에서 통째 유실됐다.
     public string PriceType { get; set; } = "fixed";

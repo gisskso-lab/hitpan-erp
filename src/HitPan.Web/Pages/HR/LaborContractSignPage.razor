@@ -1,8 +1,6 @@
 @page "/hr/labor-contracts/{Id}/sign"
 @namespace HitPan.Web.Pages.HrUi
 @attribute [AllowAnonymous]
-@using System.Security.Cryptography
-@using System.Text
 @using HitPan.Web.Components.Common
 @using HitPan.Web.Models
 @using HitPan.Web.Services
@@ -11,6 +9,7 @@
 @inject ESignService ESignSvc
 @inject ISnackbar Snackbar
 @inject IDialogService DialogService
+@inject AuthenticationStateProvider AuthState
 
 <PageTitle>근로계약서 서명 — 히트판 ERP</PageTitle>
 
@@ -19,6 +18,12 @@
     @if (_loading)
     {
         <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+    else if (_contract is null && ContractSvc.LastGetDenied)
+    {
+        <EmptyState Icon="@Icons.Material.Outlined.Lock"
+                    Title="볼 권한이 없습니다"
+                    Subtitle="본인의 계약서만 볼 수 있습니다." />
     }
     else if (_contract is null)
     {
@@ -184,6 +189,20 @@
                 </MudStack>
             </MudPaper>
         }
+        else if (_contract.Status == "voided")
+        {
+            @* 20261230 결함 75 — 무효가 된 계약서에는 다시 서명할 수 없다 *@
+            <MudAlert Severity="Severity.Warning" Class="mb-3" Dense="true">
+                무효가 된 계약서입니다. 다시 계약하려면 새 계약서를 작성해 주세요.
+            </MudAlert>
+        }
+        else if (!_canSign)
+        {
+            @* 20261229 결함 1 — 권한 확인 *@
+            <MudAlert Severity="Severity.Info" Class="mb-3" Dense="true">
+                서명은 계약서를 받은 본인이나 대표님만 할 수 있습니다.
+            </MudAlert>
+        }
         else
         {
             @* ── 본인 확인 방법 선택 ── *@
@@ -245,11 +264,15 @@
                                OnClick="@(() => _showHandwritten = true)">
                         직접 서명(태블릿)
                     </MudButton>
-                    <MudButton Variant="Variant.Outlined" Size="Size.Small"
-                               StartIcon="@Icons.Material.Filled.AdminPanelSettings"
-                               OnClick="@(() => _showAdminVerified = true)">
-                        관리자 대리확인
-                    </MudButton>
+                    @* 20261229 결함 1 — 권한 확인 *@
+                    @if (_isTenantAdmin)
+                    {
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small"
+                                   StartIcon="@Icons.Material.Filled.AdminPanelSettings"
+                                   OnClick="@(() => _showAdminVerified = true)">
+                            관리자 대리확인
+                        </MudButton>
+                    }
                 </MudStack>
 
                 @* 서면 스캔 업로드 섹션 *@
@@ -414,11 +437,17 @@
     private string? _signedTxId;
 
     private bool _signing;
+    private bool _isTenantAdmin;
+    private bool _canSign;
 
     protected override async Task OnInitializedAsync()
     {
         _loading = true;
+        var state = await AuthState.GetAuthenticationStateAsync();
+        _isTenantAdmin = HitPan.Web.Helpers.AccountTypeHelper.IsTenantAdmin(state.User);
         _contract = await ContractSvc.GetAsync(Id);
+        _canSign = HitPan.Web.Helpers.StaffViewRule.CanSignLaborContract(_isTenantAdmin,
+            state.User.FindFirst("employee_id")?.Value, _contract?.EmployeeId, _contract?.Status);
         if (_contract?.Status == "signed")
         {
             _signed = true;
@@ -450,7 +479,7 @@
             DocumentType = "labor_contract",
             DocumentId = Id,
             DocumentTitle = $"{_contract?.EmployeeName} 근로계약서",
-            DocumentHash = ComputeDocumentHash(),
+            DocumentHash = HitPan.Web.Helpers.LaborContractHash.Of(_contract!),
             Provider = provider,
             SignerName = auth.Name,
             SignerPhone = auth.Phone,
@@ -516,7 +545,7 @@
             DocumentType = "labor_contract",
             DocumentId = Id,
             DocumentTitle = $"{_contract?.EmployeeName} 근로계약서",
-            DocumentHash = ComputeDocumentHash(),
+            DocumentHash = HitPan.Web.Helpers.LaborContractHash.Of(_contract!),
             Provider = provider,
             SignerName = _signerName,
             SignerPhone = _signerPhone,
@@ -552,24 +581,12 @@
 
         _signed = true;
         _signedProvider = esign.Provider;
-        _signedAt = esign.SignedAt;
+        _signedAt = esign.SignedAt.ToLocalTime();
         _signedTxId = esign.TxId;
         _signing = false;
 
         Snackbar.Add("계약이 완료되었습니다.", Severity.Success);
         StateHasChanged();
-    }
-
-    // ── 문서 해시 (간단한 SHA256) ──
-
-    private string ComputeDocumentHash()
-    {
-        if (_contract is null) return "";
-        var text = $"{_contract.ContractId}|{_contract.EmployeeId}|{_contract.StartDate:yyyy-MM-dd}|" +
-                   $"{_contract.EndDate:yyyy-MM-dd}|{_contract.Salary}|{_contract.SalaryType}";
-        using var sha = SHA256.Create();
-        var bytes = sha.ComputeHash(Encoding.UTF8.GetBytes(text));
-        return Convert.ToHexString(bytes).ToLowerInvariant();
     }
 
     // ── 라벨 ──

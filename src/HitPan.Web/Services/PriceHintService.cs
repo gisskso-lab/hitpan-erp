@@ -15,10 +15,9 @@ namespace HitPan.Web.Services;
 /// </para>
 ///
 /// <para>
-/// 🔴 <b>한 줄 캐시를 둔다.</b> 그리드에서 <b>줄마다 커서를 올릴 때마다</b> 부르는 자리라
-/// 같은 (업체·상품)을 다시 묻지 않는다. 캐시가 없으면 마우스를 몇 번만 움직여도 요청이 쌓인다.
-/// ⚠️ 캐시 열쇠에 <c>isPurchase</c> 를 <b>반드시 넣는다</b> — 안 넣으면 매입 화면에서 본 값이
-/// 판매 화면에 그대로 나온다(<b>판 값과 산 값은 다른 금액이다</b>).
+/// 🔴 <b>읽은 값을 담아 두지 않는다(20270101).</b> 전표에서 상품을 고르면 이 값이 단가 칸에 저절로 들어간다.
+/// 담아 두던 때는 특별단가를 지우거나 고친 뒤에도, 다른 사람이 바꾼 뒤에도 옛 단가가 들어갔다.
+/// 이 서비스는 브라우저 탭이 살아 있는 동안 하나라서, 담아 둔 값도 새로 고칠 때까지 남는다.
 /// </para>
 ///
 /// <para>
@@ -32,9 +31,6 @@ public sealed class PriceHintService(HttpClient http)
     {
         PropertyNameCaseInsensitive = true
     };
-
-    /// <summary>(업체·상품·매입여부) → 참고값. 화면을 벗어나면 같이 사라지는 짧은 캐시다.</summary>
-    private readonly Dictionary<string, PriceHint?> _cache = new();
 
     /// <summary>
     /// 참고값을 읽는다. 업체나 상품이 비어 있으면 <c>null</c>.
@@ -51,19 +47,11 @@ public sealed class PriceHintService(HttpClient http)
             return null;
         }
 
-        var key = $"{partnerId}|{itemId}|{isPurchase}";
-        if (_cache.TryGetValue(key, out var cached))
-        {
-            return cached;
-        }
-
         try
         {
             var path = $"api/partners/{Uri.EscapeDataString(partnerId)}"
                 + $"/price-hint/{Uri.EscapeDataString(itemId)}?purchase={(isPurchase ? "true" : "false")}";
-            var hint = await http.GetFromJsonAsync<PriceHint>(path, JsonOptions, ct);
-            _cache[key] = hint;
-            return hint;
+            return await http.GetFromJsonAsync<PriceHint>(path, JsonOptions, ct);
         }
         catch (Exception ex)
         {
@@ -73,13 +61,4 @@ public sealed class PriceHintService(HttpClient http)
             return null;
         }
     }
-
-    /// <summary>
-    /// 업체가 바뀌면 캐시를 버린다.
-    /// </summary>
-    /// <remarks>
-    /// 🔴 <b>안 버리면 앞 업체의 특별단가가 새 업체 줄에 그대로 뜬다.</b>
-    /// 명세서 화면은 업체를 도중에 바꿀 수 있는 자리다(<c>OnPartnerNameChangedAsync</c>).
-    /// </remarks>
-    public void Clear() => _cache.Clear();
 }

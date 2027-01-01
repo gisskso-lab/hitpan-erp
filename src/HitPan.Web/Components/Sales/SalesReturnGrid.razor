@@ -136,7 +136,7 @@
     /// </summary>
     /// <remarks>
     /// 🔴 <b>업체특별단가가 있으면 그 값이 이긴다</b> (20260820작4 · 설계2 C안 · 사장님 확정).
-    ///   없으면 종전대로 매입단가로 채운다 — <b>기존 동작을 없애지 않는다</b>(헌법 #1).
+    ///   없으면 판매단가로 채운다(20261229 결함 38).
     /// ⚠️ 자동 적용에 끼는 축은 <b>업체특별단가 하나뿐</b>이다(설계2 §4-4).
     /// ⚠️ 채운 값을 <b>잠그지 않는다.</b> 사람이 지우고 다시 칠 수 있다(게이트 G-4b).
     /// </remarks>
@@ -145,13 +145,16 @@
         if (ItemCache is null) return;
         var item = ItemCache.FirstOrDefault(i => i.ItemName == itemName);
         if (item is null) return;
-        line.ItemId = item.ItemId;
+        line.ChangeItem(item.ItemId);   // 다른 품목으로 바꾸면 옛 판매 줄 이음과 창고를 비운다
+        line.TaxType = item.TaxType;
         line.Spec = item.Spec ?? "";
         line.Unit = item.Unit;
-        line.UnitPrice = item.PurchasePrice;
+        line.UnitPrice = ReturnLineRule.UnitPrice(isSalesReturn: true, item);
 
-        var hint = await HintService.GetAsync(PartnerId, item.ItemId, isPurchase: true);
-        if (hint?.PartnerSpecialPrice is { } sp)
+        var (asked, filled) = (PartnerId, line.UnitPrice);
+        var hint = await HintService.GetAsync(PartnerId, item.ItemId, isPurchase: false);
+        // 답을 기다리는 사이 품목이나 업체를 바꿨거나 단가를 직접 쳤으면 덮지 않는다(20270101)
+        if (hint?.PartnerSpecialPrice is { } sp && (line.ItemId, line.UnitPrice, PartnerId) == (item.ItemId, filled, asked))
         {
             line.UnitPrice = sp;
         }
