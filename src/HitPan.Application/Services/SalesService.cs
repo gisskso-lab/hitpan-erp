@@ -3622,6 +3622,29 @@ public class SalesService : ISalesService
                 .OrderBy(g => g.ItemId, StringComparer.Ordinal).ThenBy(g => g.Wh, StringComparer.Ordinal)   // 창고 재고는 늘 같은 차례로 잠근다
                 .ToList();
 
+            // 20270101 — 돌려받은 물건을 이미 다시 팔았으면 이 취소로 재고가 0 아래로 간다. 음수를 안 쓰는 회사면 판매 확정과 같은 잣대(회사 합산)로 거절한다.
+            //   그 창고에만 모자란 것은 판매 확정처럼 막지 않는다. 재고 줄을 잠그고 읽어 겹친 판매가 끝난 뒤의 수량을 본다.
+            var negativeStock = await conn.ExecuteScalarAsync<string?>(new CommandDefinition(
+                "SELECT setting_value FROM workflow_settings WHERE tenant_id=@Tid AND setting_key='stock.negative_stock_allow' AND is_active=1",
+                new { Tid = tenantId }, transaction: dbTx, cancellationToken: ct));
+            if (returnGroups.Count > 0 && negativeStock != "true")
+            {
+                var have = (await conn.QueryAsync<(string ItemId, decimal Qty)>(new CommandDefinition(
+                    "SELECT item_id, current_qty FROM item_stock WHERE tenant_id=@Tid AND item_id IN @Ids ORDER BY item_id, warehouse_id FOR UPDATE",
+                    new { Tid = tenantId, Ids = returnGroups.Select(g => g.ItemId).Distinct().ToList() }, transaction: dbTx, cancellationToken: ct)))
+                    .ToLookup(x => x.ItemId, x => x.Qty, StringComparer.OrdinalIgnoreCase);
+                foreach (var g in returnGroups.GroupBy(g => g.ItemId, StringComparer.OrdinalIgnoreCase))
+                {
+                    var (current, back) = (have[g.Key].Sum(), g.Sum(x => x.Qty));
+                    if (current >= back) continue;
+                    var name = await conn.ExecuteScalarAsync<string?>(new CommandDefinition(
+                        "SELECT item_name FROM items WHERE tenant_id=@Tid AND item_id=@ItemId",
+                        new { Tid = tenantId, ItemId = g.Key }, transaction: dbTx, cancellationToken: ct));
+                    throw new InvalidOperationException(
+                        $"재고가 부족해 반품을 취소할 수 없습니다. 「{name ?? "품목"}」 있는 수량 {current:#,0.###}, 필요한 수량 {back:#,0.###}");
+                }
+            }
+
             // 1) 재고원장 Reverse OUT INSERT (확정 IN 되돌림 — 반품 취소로 재고 다시 감소)
             foreach (var g in returnGroups)
             {

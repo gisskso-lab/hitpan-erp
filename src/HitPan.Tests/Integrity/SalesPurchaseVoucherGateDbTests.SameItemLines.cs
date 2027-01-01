@@ -170,6 +170,38 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         await w.AssertStockAsync(item, main: 90m, second: 0m);
     }
 
+    [Theory(DisplayName = "판매반품 취소 — 돌려받은 물건을 다시 팔아 모자라면 거절하고 아무것도 안 바뀜. 다른 창고에 있거나 음수를 허용하는 회사면 됨")]
+    [InlineData(0, false, false)]
+    [InlineData(5, false, true)]
+    [InlineData(0, true, true)]
+    public async Task CancelSalesReturn_AlreadyResold_Refused(int elsewhere, bool allowNegative, bool ok)
+    {
+        await using var w = await World.OpenAsync(_fx, nameof(CancelSalesReturn_AlreadyResold_Refused));
+        if (w is null) return;
+        var (item, delivery, line) = await w.SoldAsync(10m);
+        var id = await w.CreateSalesReturnAsync(delivery, (item, line, 10m, false));
+        await w.Sales.ConfirmSalesReturnAsync(id, w.T, "u");
+        await w.ConfirmDeliveryAsync(await w.LinesAsync(purchase: false, (item, 95m, w.Main)));   // 100 → 5
+        if (elsewhere > 0) await w.StockAsync(item, w.Second, elsewhere);
+        if (allowNegative) await w.AllowNegativeStockAsync();
+        var before = await w.FootprintAsync();
+
+        var error = await Record.ExceptionAsync(() => w.Sales.CancelSalesReturnAsync(id, w.T, "u"));
+
+        if (ok)
+        {
+            Assert.Null(error);
+            await w.AssertStockAsync(item, main: -5m, second: elsewhere);
+            return;
+        }
+
+        Assert.Equal("재고가 부족해 반품을 취소할 수 없습니다. 「시험 품목」 있는 수량 5, 필요한 수량 10",
+            Assert.IsType<InvalidOperationException>(error).Message);
+        Assert.Equal(before, await w.FootprintAsync());
+        Assert.Equal("confirmed", await w.Db.ExecuteScalarAsync<string>("SELECT status FROM sales_returns WHERE return_id = @id", new { id }));
+        await w.AssertStockAsync(item, main: 5m, second: 0m);
+    }
+
     // ── 6. 매입 ───────────────────────────────────────────────────────
 
     [Fact(DisplayName = "매입 가 6 + 나 4 — 원장이 창고마다 한 줄. 모두 반품으로 바꿔 확정하면 창고마다 원장 · 재고가 0")]
