@@ -266,6 +266,36 @@ public sealed partial class ReadFailedIsNotZeroGateTests
         });
     }
 
+    /// <summary>답이 끊기면 「이력을 먼저 보라」고 안내하므로, 펼쳐 둔 이력도 [새로고침]에 지금 것이어야 한다.</summary>
+    [Theory(DisplayName = "지급 이력 — 펼친 채 [새로고침]하면 이력도 다시 받는다: 새 지급이 보이고, 못 받으면 옛 줄 대신 「불러오지 못함」. 접어 두었으면 부르지 않는다")]
+    [InlineData(200)]
+    [InlineData(500)]
+    [InlineData(0)]
+    public async Task PaymentHistory_Refresh(int status)
+    {
+        const string history = "api/payments", before = "앞의 지급", after = "방금 한 지급", failed = "불러오지 못했습니다";
+        static string Row(string memo) => $$"""{"paymentId":"{{memo}}","partnerName":"가나상사","paymentDate":"2027-01-02T00:00:00","amount":3000,"memo":"{{memo}}"}""";
+        await RunAsync(new Screen("Finance/PaymentPage.razor", "FinanceUi.PaymentPage", "api/finance/payables", ""), 200, async page =>
+        {
+            page.Web.Answers[history] = (200, $"[{Row(before)}]");
+            await page.CallAsync("ReloadAsync");   // 접어 둔 채 [새로고침]
+            Assert.Equal(0, page.Web.Paths.Count(p => p == history));
+
+            await page.CallAsync("ToggleHistory");
+            Assert.Equal(1, page.Web.Paths.Count(p => p == history));
+            Assert.Contains(before, page.Html());
+            Assert.DoesNotContain(after, page.Html());
+
+            page.Web.Answers[history] = (status, $"[{Row(after)},{Row(before)}]");
+            await page.CallAsync("ReloadAsync");   // 펼친 채 [새로고침]
+
+            Assert.Equal(2, page.Web.Paths.Count(p => p == history));
+            Assert.Equal(status == 200, page.Html().Contains(after));
+            Assert.Equal(status == 200, page.Html().Contains(before));
+            Assert.Equal(status != 200, page.Html().Contains(failed));
+        });
+    }
+
     // ── 재는 법 ─────────────────────────────────────────────────────
 
     private static List<string> Cards(string html) => Regex
@@ -425,6 +455,10 @@ public sealed partial class ReadFailedIsNotZeroGateTests
         public int Status { get; set; } = status;
         public int Asked { get; private set; }
         public List<string> Excels { get; } = [];
+        /// <summary>부른 주소를 차례대로.</summary>
+        public List<string> Paths { get; } = [];
+        /// <summary>따로 정한 답. 0은 끊김.</summary>
+        public Dictionary<string, (int Status, string Body)> Answers { get; } = [];
         /// <summary>다음 한 번의 답을 이것이 풀릴 때까지 붙든다.</summary>
         public TaskCompletionSource? Hold { get; set; }
 
@@ -437,6 +471,11 @@ public sealed partial class ReadFailedIsNotZeroGateTests
                 Excels.Add(Regex.Unescape(await request.Content!.ReadAsStringAsync(ct)));
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1]) };
             }
+            Paths.Add(path);
+            if (Answers.TryGetValue(path, out var set))
+                return set.Status == 0
+                    ? throw new HttpRequestException("Failed to fetch")
+                    : new HttpResponseMessage((HttpStatusCode)set.Status) { Content = new StringContent(set.Body, Encoding.UTF8, "application/json") };
             if (path == url)
             {
                 Asked++;
@@ -447,7 +486,7 @@ public sealed partial class ReadFailedIsNotZeroGateTests
             }
             var body = path switch
             {
-                "api/finance/vat" or "api/finance/dashboard" or "api/finance/profit/unposted" => "{}",
+                "api/finance/vat" or "api/finance/payables" or "api/finance/dashboard" or "api/finance/profit/unposted" => "{}",
                 "api/partners/paged" => """{"items":[{"partnerId":"p1","partnerCode":"C1","partnerName":"가나상사","balance":0,"isActive":true}],"totalCount":1,"page":1,"pageSize":500}""",
                 _ => "[]"
             };
