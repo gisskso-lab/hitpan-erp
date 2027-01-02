@@ -1,4 +1,4 @@
-# Build-Vendor-Emails.ps1 (v2 - ASCII safe for PowerShell 5.1)
+﻿# Build-Vendor-Emails.ps1 (v2 - ASCII safe for PowerShell 5.1)
 # Builds 5 vendor email send-versions by replacing placeholders.
 # Source files contain Korean placeholders; this script reads them as UTF-8.
 # Author: PM Brownkim (2026-05-29, v2 2026-05-31)

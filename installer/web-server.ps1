@@ -1,4 +1,4 @@
-# 히트판 ERP — 정적 파일 웹 서버 + API 프록시 (포트 5234)
+﻿# 히트판 ERP — 정적 파일 웹 서버 + API 프록시 (포트 5234)
 # WS-20260428-03 작3: /api/* 요청을 localhost:5257로 프록시 (외부 터널링 단일 도메인 라우팅)
 $webRoot = Join-Path $PSScriptRoot "web\wwwroot"
 $port = 5234
