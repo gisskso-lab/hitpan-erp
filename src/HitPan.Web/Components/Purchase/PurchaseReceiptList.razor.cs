@@ -182,23 +182,56 @@ public partial class PurchaseReceiptList : ComponentBase
     /// <returns>비동기 조회</returns>
     private async Task LoadAsync(CancellationToken ct = default)
     {
-        (_rows, _, _) = await DeliveryService.GetPurchaseReceiptListAsync(
-            from: _startDate,
-            to: _endDate,
-            status: _status,
-            ct: ct,
-            includeReturns: _includeReturns);
+        // 20270102 — 조건을 잇달아 바꾸면 답이 뒤바뀌어 올 수 있다. 앞 목록은 바로 비우고(옛 체크로 확정되지 않게),
+        //   마지막에 물은 것의 답만 목록에 넣는다.
+        var version = ++_listVersion;
+        _isLoading = true;
+        ShowRows(new());
+        await InvokeAsync(StateHasChanged);
 
-        foreach (var row in _rows)
+        List<PurchaseReceiptListItem> rows = new();
+        try
         {
-            // 조회 직후 체크 상태를 초기화한다.
-            row.IsChecked = false;
+            (rows, _, _) = await DeliveryService.GetPurchaseReceiptListAsync(
+                from: _startDate,
+                to: _endDate,
+                status: _status,
+                ct: ct,
+                includeReturns: _includeReturns,
+                partnerId: _partner?.PartnerId);
         }
+        finally
+        {
+            if (version == _listVersion)
+            {
+                _isLoading = false;
+                ShowRows(rows);
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+    }
 
+    /// <summary>목록을 바꿔 넣고 고른 것을 모두 푼다.</summary>
+    private void ShowRows(List<PurchaseReceiptListItem> rows)
+    {
+        _rows = rows;
+        foreach (var row in _rows) row.IsChecked = false;
         _selectedRows.Clear();
         _allSelected = false;
         RecalculateSelectionSummary();
-        await InvokeAsync(StateHasChanged);
+    }
+
+    // 목록을 다시 읽을 때마다 하나씩 는다 — 늦게 온 답과, 묻는 사이 바뀐 목록을 이것으로 가린다.
+    private int _listVersion;
+
+    private bool _isLoading;
+
+    /// <summary>묻는 사이 목록이 바뀌었으면 알리고 <c>true</c> — 부른 쪽은 아무것도 보내지 않는다.</summary>
+    private bool ListChangedSince(int version)
+    {
+        if (version == _listVersion) return false;
+        Snackbar.Add("묻는 사이 목록이 바뀌었습니다. 다시 골라 주세요.", Severity.Warning);
+        return true;
     }
 
     /// <summary>
@@ -297,11 +330,12 @@ public partial class PurchaseReceiptList : ComponentBase
         }
         if (_confirmingId is not null || _isBulkConfirming) return;
 
+        var version = _listVersion;
         var confirm = await DialogService.ShowMessageBoxAsync(
             "매입 확정",
             $"{row.ReceiptNo} 을(를) 확정하시겠습니까? 재고와 회계에 바로 반영됩니다.",
             yesText: "확정", cancelText: "취소");
-        if (confirm != true) return;
+        if (confirm != true || ListChangedSince(version)) return;
 
         _confirmingId = row.ReceiptId;
         await InvokeAsync(StateHasChanged);
@@ -340,6 +374,14 @@ public partial class PurchaseReceiptList : ComponentBase
             Snackbar.Add("고른 것 가운데 확정 전인 매입이 없습니다.", Severity.Warning);
             return;
         }
+
+        // 20270101 — 확정은 되돌리는 단추가 없다. 누구 것을 몇 건 · 얼마나 확정하는지 먼저 묻는다(확정 전인 것만 센다).
+        var version = _listVersion;
+        var confirm = await DialogService.ShowMessageBoxAsync(
+            "매입 확정",
+            BulkConfirmQuestion(drafts),
+            yesText: "확정", cancelText: "취소");
+        if (confirm != true || _isBulkConfirming || _confirmingId is not null || ListChangedSince(version)) return;
 
         // 단건 confirm 엔드포인트를 순차 호출. 성공/실패 분리 집계 — 헌법 §20에 따라
         // 실패를 성공 Snackbar로 위장하지 않는다(거래명세서 bulk-confirm과 동일 정책).
@@ -387,6 +429,16 @@ public partial class PurchaseReceiptList : ComponentBase
         await InvokeAsync(StateHasChanged);
     }
 
+    /// <summary>일괄 확정 앞에 묻는 글 — 같은 업체는 한 번만, 여섯째 업체부터는 「외 N곳」.</summary>
+    private static string BulkConfirmQuestion(List<PurchaseReceiptListItem> drafts)
+    {
+        const int shown = 5;
+        var partners = drafts.DistinctBy(x => x.PartnerId)
+            .Select(x => string.IsNullOrWhiteSpace(x.PartnerName) ? "이름 없는 업체" : x.PartnerName).ToList();
+        var names = string.Join(", ", partners.Take(shown)) + (partners.Count > shown ? $" 외 {partners.Count - shown}곳" : "");
+        return $"고른 매입 {drafts.Count}건을 확정하시겠습니까? 업체: {names}. 합계: {drafts.Sum(x => x.TotalAmount):N0}원. 재고가 늘고 미지급금이 잡힙니다.";
+    }
+
     /// <summary>
     /// 선택된 매입명세서를 반품으로 전환한다 (반품 API 추가 전 스텁).
     /// </summary>
@@ -396,11 +448,12 @@ public partial class PurchaseReceiptList : ComponentBase
 
         if (receipts.Count == 0) return;
 
+        var version = _listVersion;
         var confirm = await DialogService.ShowMessageBoxAsync(
             "반품 전환",
             $"선택한 {receipts.Count}건을 반품으로 전환하시겠습니까?",
             yesText: "전환", cancelText: "취소");
-        if (confirm != true) return;
+        if (confirm != true || ListChangedSince(version)) return;
 
         // 20260825작18 — 실패 사유를 삼키지 않는다. 종전엔 성공 건수만 세어,
         //   전환이 왜 안 됐는지 담당자가 알 길이 없었다 (헌법 #15).
@@ -466,11 +519,12 @@ public partial class PurchaseReceiptList : ComponentBase
     {
         if (string.IsNullOrWhiteSpace(row.ReceiptId)) return;
 
+        var version = _listVersion;
         var confirm = await DialogService.ShowMessageBoxAsync(
             "매입명세서 삭제",
             $"[{row.ReceiptNo}] 을(를) 삭제하시겠습니까?\n(확정된 전표는 삭제할 수 없습니다.)",
             yesText: "삭제", cancelText: "취소");
-        if (confirm != true) return;
+        if (confirm != true || ListChangedSince(version)) return;
 
         var (ok, error) = await DeleteReceiptAsync(row.ReceiptId);
         if (ok)
@@ -501,11 +555,12 @@ public partial class PurchaseReceiptList : ComponentBase
             return;
         }
 
+        var version = _listVersion;
         var confirm = await DialogService.ShowMessageBoxAsync(
             "매입명세서 일괄 삭제",
             $"선택한 {targets.Count}건을 삭제하시겠습니까? 반품·원장에 연결된 건은 삭제되지 않습니다.",
             yesText: "삭제", cancelText: "취소");
-        if (confirm != true) return;
+        if (confirm != true || ListChangedSince(version)) return;
 
         var success = 0;
         var failed = new List<(string No, string Reason)>();

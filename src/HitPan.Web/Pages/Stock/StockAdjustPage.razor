@@ -34,7 +34,7 @@
                 @* 지웠지만 재고가 남은 창고도 고른다. 거기 남은 지운 상품은 여기서만 0으로 맞출 수 있다. *@
                 @foreach (var wh in _warehouses)
                 {
-                    <MudSelectItem Value="@wh.Code">@wh.FromLabel</MudSelectItem>
+                    <MudSelectItem @key="wh.Code" Value="@wh.Code">@wh.FromLabel</MudSelectItem>
                 }
             </MudSelect>
         </MudItem>

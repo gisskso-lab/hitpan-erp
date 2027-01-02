@@ -42,13 +42,15 @@ public interface IPurchaseService
     /// 기본값 <c>false</c> — 기존 호출자는 한 줄도 안 바뀐다(헌법 #1).
     /// </para>
     /// </param>
+    /// <param name="partnerId">그 업체의 매입만(20270101). 비우면 모든 업체 — 전과 같다.</param>
     Task<List<PurchaseReceiptListDto>> GetReceiptsAsync(
         string tenantId,
         DateTime? from = null,
         DateTime? to = null,
         string? status = null,
         CancellationToken ct = default,
-        bool includeReturns = false);
+        bool includeReturns = false,
+        string? partnerId = null);
 
     Task<(string ReceiptId, string ReceiptNo)> ConvertOrderToReceiptAsync(
         string poId,

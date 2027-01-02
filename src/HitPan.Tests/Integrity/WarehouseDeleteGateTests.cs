@@ -332,7 +332,7 @@ public sealed class WarehouseManageScreenTests
     {
         var page = StockTransferScreenTests.Web("Pages", "Stock", "StockAdjustPage.razor");
         Assert.Contains("GetFromJsonAsync<List<TransferWarehouse>>(\"api/warehouses?includeStocked=true\")", page);
-        Assert.Contains("<MudSelectItem Value=\"@wh.Code\">@wh.FromLabel</MudSelectItem>", page);
+        Assert.Contains("<MudSelectItem @key=\"wh.Code\" Value=\"@wh.Code\">@wh.FromLabel</MudSelectItem>", page);
         Assert.DoesNotContain("WarehouseOption", page);
         Assert.Equal("묶임 (삭제된 창고)", new TransferWarehouse { Name = "묶임", IsActive = false }.FromLabel);
     }

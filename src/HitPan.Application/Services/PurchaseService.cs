@@ -947,7 +947,8 @@ public class PurchaseService : IPurchaseService
         DateTime? to = null,
         string? status = null,
         CancellationToken ct = default,
-        bool includeReturns = false)
+        bool includeReturns = false,
+        string? partnerId = null)
     {
         const string sql = """
                            SELECT
@@ -1050,6 +1051,8 @@ public class PurchaseService : IPurchaseService
                                    )
                                  )
                              AND (@Status IS NULL OR pr.status = @Status)
+                             -- 20270101 — 업체 거르기. 위 「반품포함」의 OR 괄호 밖이라, 켜도 다른 업체는 안 섞인다.
+                             AND (@PartnerId IS NULL OR pr.partner_id = @PartnerId)
                            ORDER BY pr.receipt_date DESC,
                                     pr.receipt_no DESC
                            LIMIT 200
@@ -1064,7 +1067,8 @@ public class PurchaseService : IPurchaseService
                     From = from?.Date,
                     To = to?.Date,
                     Status = string.IsNullOrWhiteSpace(status) ? null : status,
-                    IncludeReturns = includeReturns ? 1 : 0
+                    IncludeReturns = includeReturns ? 1 : 0,
+                    PartnerId = string.IsNullOrWhiteSpace(partnerId) ? null : partnerId
                 },
                 cancellationToken: ct));
 
