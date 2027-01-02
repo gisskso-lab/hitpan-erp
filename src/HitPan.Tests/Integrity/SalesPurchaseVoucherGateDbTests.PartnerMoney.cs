@@ -608,7 +608,7 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
                 got["잔액 조회"] = (await partners.GetBalanceAsync(Partner))!.ReceivableBalance;
             }
             var any = await Db.ExecuteScalarAsync<string?>("SELECT delivery_id FROM sales_deliveries WHERE tenant_id = @T LIMIT 1", new { T });
-            got["명세서 전미수금"] = (await Sales.GetDeliveryAsync(any!, T))!.PrevReceivable;
+            got["명세서 전미수금"] = (await Sales.GetDeliveryAsync(any!, T, canSeeReceivable: true))!.PrevReceivable!.Value;
             got["업체 삭제 검사(0 아래는 0)"] = want < 0m ? want : (await PartnerOutstanding.GetAsync(Db, null, T, Partner)).Receivable;
 
             AssertAllSame(got, want, step);

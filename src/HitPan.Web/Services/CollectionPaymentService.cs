@@ -74,11 +74,9 @@ public sealed class CollectionPaymentService(HttpClient http, ILogger<Collection
         return LoadAsync<PagedResponse<CollectionModel>>(q, nameof(LoadCollectionsPagedAsync), ct);
     }
 
+    // 20270101 DF-E-228-⑷ — 따로 보내던 것을 아래 글 돌려주는 등록으로 돌렸다. 저장 번호를 안 보내면 서버가 받지 않는다.
     public async Task<bool> CreateCollectionAsync(CreateCollectionModel model, CancellationToken ct = default)
-    {
-        try { using var r = await http.PostAsJsonAsync("api/collections", model, ct); return r.IsSuccessStatusCode; }
-        catch { return false; }
-    }
+        => (await CreateCollectionWithMessageAsync(model, ct)).Ok;
 
     public async Task<bool> DeleteCollectionAsync(string id, CancellationToken ct = default)
     {
@@ -102,10 +100,7 @@ public sealed class CollectionPaymentService(HttpClient http, ILogger<Collection
     }
 
     public async Task<bool> CreatePaymentAsync(CreatePaymentModel model, CancellationToken ct = default)
-    {
-        try { using var r = await http.PostAsJsonAsync("api/payments", model, ct); return r.IsSuccessStatusCode; }
-        catch { return false; }
-    }
+        => (await CreatePaymentWithMessageAsync(model, ct)).Ok;
 
     public async Task<bool> DeletePaymentAsync(string id, CancellationToken ct = default)
     {
@@ -128,32 +123,46 @@ public sealed class CollectionPaymentService(HttpClient http, ILogger<Collection
 
     /// <summary>
     /// 일괄 등록에서 일부가 안 됐을 때 알림 한 줄. 됐는지 모르는 건은 「실패」로 세지 않고 전표 번호를 모두 적는다
-    /// — 앞의 다른 까닭에 가려지면 그 건을 확인 없이 다시 등록하게 된다.
+    /// — 앞의 다른 까닭에 가려지면 그 건을 확인 없이 다시 등록하게 된다. 앞서 누른 것이 이미 반영돼 있던 건(20270101)도 따로 세고 번호를 적는다.
     /// </summary>
     public static string BulkNotice(int success, IReadOnlyList<(string DocNo, string? Error)> notDone)
     {
         var unknown = notDone.Where(x => x.Error == CreateUnknownError).Select(x => x.DocNo).ToList();
-        var failed = notDone.Where(x => x.Error != CreateUnknownError).ToList();
+        var already = notDone.Where(x => x.Error == ApiErrorText.AlreadyDoneText).Select(x => x.DocNo).ToList();
+        var failed = notDone.Where(x => x.Error is not (CreateUnknownError or ApiErrorText.AlreadyDoneText)).ToList();
         var text = $"{success}건 성공";
         if (failed.Count > 0) text += $", {failed.Count}건 실패";
+        if (already.Count > 0) text += $", {already.Count}건 이미 반영";
         if (unknown.Count > 0) text += $", {unknown.Count}건 확인 필요";
         text += ".";
         if (failed.Count > 0) text += $" {failed[0].DocNo}: {failed[0].Error}";
+        if (already.Count > 0) text += $" {string.Join(", ", already)}: {ApiErrorText.AlreadyDoneText}";
         if (unknown.Count > 0) text += $" {string.Join(", ", unknown)}: {CreateUnknownError}";
         return text;
     }
 
     public Task<SaveResultModel> CreateCollectionWithMessageAsync(CreateCollectionModel model, CancellationToken ct = default)
-        => SendWithMessageAsync(() => http.PostAsJsonAsync("api/collections", model, ct), nameof(CreateCollectionWithMessageAsync), CreateUnknownError, ct);
+        => CreateOnceAsync("api/collections", model, ct);
 
     public Task<SaveResultModel> DeleteCollectionWithMessageAsync(string id, CancellationToken ct = default)
         => SendWithMessageAsync(() => http.DeleteAsync($"api/collections/{Uri.EscapeDataString(id)}", ct), nameof(DeleteCollectionWithMessageAsync), FallbackSaveError, ct);
 
     public Task<SaveResultModel> CreatePaymentWithMessageAsync(CreatePaymentModel model, CancellationToken ct = default)
-        => SendWithMessageAsync(() => http.PostAsJsonAsync("api/payments", model, ct), nameof(CreatePaymentWithMessageAsync), CreateUnknownError, ct);
+        => CreateOnceAsync("api/payments", model, ct);
 
     public Task<SaveResultModel> DeletePaymentWithMessageAsync(string id, CancellationToken ct = default)
         => SendWithMessageAsync(() => http.DeleteAsync($"api/payments/{Uri.EscapeDataString(id)}", ct), nameof(DeletePaymentWithMessageAsync), FallbackSaveError, ct);
+
+    // 이 서비스는 화면을 옮겨도 남으므로 답을 못 받은 등록의 번호도 남는다.
+    private readonly OneTimePost _once = new(http, logger);
+
+    /// <summary>20270101 DF-E-228-⑷ — 등록은 저장 번호와 함께 보낸다. 답이 끊긴 뒤 같은 내용을 다시 눌러도 돈이 두 번 적히지 않는다.</summary>
+    /// <returns>앞서 누른 것이 이미 돼 있으면 Ok 이고 글은 <see cref="ApiErrorText.AlreadyDoneText"/>. 화면은 그 글을 보인다.</returns>
+    private async Task<SaveResultModel> CreateOnceAsync(string url, object model, CancellationToken ct)
+    {
+        var (ok, text) = await _once.SendAsync(url, model, CreateUnknownError, ct);
+        return new SaveResultModel(ok, text == ApiErrorText.ServerUnreachableText ? FallbackSaveError : text);   // 서버에 못 닿은 답은 이 화면이 쓰던 글 그대로
+    }
 
     /// <param name="noAnswerText">답을 못 받았을 때(끊김 · 시간초과 · 중간이 대신 답한 502 · 504 · 520 · 524) 쓰는 글.</param>
     private static async Task<SaveResultModel> SendWithMessageAsync(Func<Task<HttpResponseMessage>> send, string caller, string noAnswerText, CancellationToken ct)

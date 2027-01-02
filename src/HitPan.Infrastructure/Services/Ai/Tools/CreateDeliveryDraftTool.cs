@@ -124,7 +124,7 @@ public sealed class CreateDeliveryDraftTool : IHitpanTool
         var (id, documentNumber, autoCreatedOrderNo) = await _sales.CreateDeliveryAsync(request, ct).ConfigureAwait(false);
 
         // 승인하는 사람에게는 저장된 값을 보인다 — 면세 · 영세 품목은 저장할 때 세금이 0으로 바뀐다.
-        var saved = await _sales.GetDeliveryAsync(id, ctx.TenantId, ct).ConfigureAwait(false);
+        var saved = await _sales.GetDeliveryAsync(id, ctx.TenantId, canSeeReceivable: false, ct).ConfigureAwait(false);
         var shown = saved is { Items.Count: > 0 }
             ? saved.Items.Select(x => (x.ItemName, x.Qty, x.UnitPrice, Supply: x.Amount, Vat: x.VatAmount)).ToList()
             : items.Select(x => (ItemName: x.ItemName ?? "", x.Qty, x.UnitPrice, Supply: x.SupplyAmount, Vat: x.VatAmount)).ToList();

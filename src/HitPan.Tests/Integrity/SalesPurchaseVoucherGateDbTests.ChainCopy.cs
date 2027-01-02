@@ -501,7 +501,7 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         /// <summary>명세서를 화면이 여는 그릇에 담은 줄.</summary>
         public async Task<List<Line>> DeliveryScreenAsync(string delivery)
         {
-            var detail = Cross<HitPan.Web.Models.DeliveryDetailDto>((await Sales.GetDeliveryAsync(delivery, T))!);
+            var detail = Cross<HitPan.Web.Models.DeliveryDetailDto>((await Sales.GetDeliveryAsync(delivery, T, canSeeReceivable: false))!);
             return detail.Items.Select((x, i) => Line.FromDetail(x, i + 1, detail.Status)).ToList();
         }
 

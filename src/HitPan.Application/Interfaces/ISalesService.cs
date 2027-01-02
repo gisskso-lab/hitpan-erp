@@ -15,7 +15,8 @@ public interface ISalesService
     Task<(string Id, string DocumentNumber, string? AutoCreatedOrderNo)> CreateDeliveryAsync(CreateDeliveryRequest request, CancellationToken ct = default);
     Task ConfirmDeliveryAsync(string deliveryId, ConfirmDeliveryRequest request, CancellationToken ct = default);
 
-    Task<DeliveryDetailDto?> GetDeliveryAsync(string deliveryId, string tenantId, CancellationToken ct = default);
+    /// <param name="canSeeReceivable">거짓이면 전미수금을 읽지 않고 비워 둔다(DF-E-206-⑺).</param>
+    Task<DeliveryDetailDto?> GetDeliveryAsync(string deliveryId, string tenantId, bool canSeeReceivable, CancellationToken ct = default);
 
     Task<List<DeliveryListDto>> GetDeliveriesAsync(
         string tenantId,

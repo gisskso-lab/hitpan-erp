@@ -454,14 +454,14 @@ public sealed class TaxInvoiceMigratedLockGateTests
             """);
 
         // 대조군 — 이월잔액 행 없음: 결함 55 부터 수주가 아니라 명세서 기준. 확정 명세서 4건(이관 2 · 사람 2) 1,100 × 4 − 수금 500 − 100 = 3,800
-        var before = await Sales(db).GetDeliveryAsync(HumanDelivery, Tid);
+        var before = await Sales(db).GetDeliveryAsync(HumanDelivery, Tid, canSeeReceivable: true);
         Assert.Equal(3_800m, before!.PrevReceivable);
 
         Exec(db, $"""
             INSERT INTO partner_legacy_balances (balance_id, tenant_id, partner_id, legacy_buy_code, base_date, balance_amount, source_type, source_id, migrated_source_hash)
             VALUES (UUID(), '{Tid}', '{Partner}', 1, '2026-02-28', 7000, 'migration', 'mig-legacybal-g519', REPEAT('a', 64))
             """);
-        var after = await Sales(db).GetDeliveryAsync(HumanDelivery, Tid);
+        var after = await Sales(db).GetDeliveryAsync(HumanDelivery, Tid, canSeeReceivable: true);
         // 사람 확정 명세서 2건(D-HUMAN-1 · D-HUMAN-TAX) 1,100 × 2 − 사람 수금 100 + 이월 7,000 = 9,100 (이관 명세서 2건·이관 수금 500 제외)
         Assert.True(after!.PrevReceivable == 9_100m,
             $"🔴 전잔액 {after.PrevReceivable} ≠ 9,100 — 이관 행을 빼고 이월잔액을 한 번 더해야 한다(E 규칙).");

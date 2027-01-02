@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace HitPan.Application.DTOs.Approval;
 
 /// <summary>수금 목록 DTO</summary>
@@ -20,6 +22,10 @@ public class CollectionListDto
 /// <summary>수금 등록 요청</summary>
 public class CreateCollectionRequest
 {
+    /// <summary>적을 수금 줄의 번호(20270101 DF-E-228-⑷). 본문으로는 받지 않고 문이 채운다. 비면 새로 짓는다.</summary>
+    [JsonIgnore]
+    public string? WorkId { get; set; }
+
     public string PartnerId { get; set; } = string.Empty;
     public DateTime CollectionDate { get; set; }
     public decimal Amount { get; set; }
@@ -49,6 +55,10 @@ public class PaymentListDto
 /// <summary>지급 등록 요청</summary>
 public class CreatePaymentRequest
 {
+    /// <summary>적을 지급 줄의 번호(20270101 DF-E-228-⑷). 본문으로는 받지 않고 문이 채운다. 비면 새로 짓는다.</summary>
+    [JsonIgnore]
+    public string? WorkId { get; set; }
+
     public string PartnerId { get; set; } = string.Empty;
     public DateTime PaymentDate { get; set; }
     public decimal Amount { get; set; }

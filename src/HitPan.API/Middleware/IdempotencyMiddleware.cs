@@ -18,6 +18,7 @@ namespace HitPan.API.Middleware;
 //   6. 20270101 — 같은 키는 한 번에 하나만 처리한다. 먼저 온 것이 끝나기 전에 또 오면 기다렸다가 3 · 4번으로 답한다.
 //   7. 20270101 — 키 기록을 읽지 못하면 처리하지 않는다(503). 앞서 한 일을 새 일로 보고 또 하면 재고가 두 번 움직인다.
 //   8. 20270101 — 재고를 바꾸는 문(StockSource)은 키로 지은 번호를 원장에 적는다. 키 기록이 없어도 원장을 보고 다시 하지 않는다.
+//      수금 · 지급 등록(DF-E-228-⑷)도 같다. 그때의 장부는 collections · payments 다.
 //
 // 데코레이터 미부착 액션은 본 미들웨어가 그대로 통과시킨다 (성능 영향 0).
 public sealed class IdempotencyMiddleware
@@ -245,11 +246,15 @@ public sealed class IdempotencyMiddleware
         return true;
     }
 
-    /// <summary>이 번호의 일이 장부에 있는가. 실사는 차이가 없으면 원장에 줄이 없으므로 실사 기록으로 본다.</summary>
+    /// <summary>이 번호의 일이 장부에 있는가. 실사는 차이가 없으면 원장에 줄이 없으므로 실사 기록으로 본다. 수금 · 지급은 지운 줄도 「한 번 된 일」이라 is_active 를 안 가린다.</summary>
     private static async Task<bool> IsInBooksAsync(IDbConnection db, string source, string tenantId, string workId)
-        => await db.ExecuteScalarAsync<int?>(source == StockSources.Adjust
-            ? "SELECT 1 FROM stock_adjust_logs WHERE adjust_id = @WorkId AND tenant_id = @TenantId LIMIT 1"
-            : "SELECT 1 FROM stock_ledger WHERE tenant_id = @TenantId AND source_type = @Source AND source_id = @WorkId LIMIT 1",
+        => await db.ExecuteScalarAsync<int?>(source switch
+            {
+                StockSources.Adjust => "SELECT 1 FROM stock_adjust_logs WHERE adjust_id = @WorkId AND tenant_id = @TenantId LIMIT 1",
+                StockSources.Collection => "SELECT 1 FROM collections WHERE collection_id = @WorkId AND tenant_id = @TenantId LIMIT 1",
+                StockSources.Payment => "SELECT 1 FROM payments WHERE payment_id = @WorkId AND tenant_id = @TenantId LIMIT 1",
+                _ => "SELECT 1 FROM stock_ledger WHERE tenant_id = @TenantId AND source_type = @Source AND source_id = @WorkId LIMIT 1",
+            },
             new { TenantId = tenantId, Source = source, WorkId = workId }) is not null;
 
     private async Task StoreAsync(

@@ -263,7 +263,7 @@ public sealed class LegacyBalanceFormulaGateTests : IClassFixture<LegacyBalanceF
         Assert.True(pay == 80_000m, $"🔴 #2 미지급 {pay:N0} ≠ 80,000 (이월 지급 두 번 빼기 = 55,000)");
 
         // #7 — 전잔액 PA = 50,000 − 20,000 + R 60,000
-        var dA = await Sales(db, t).GetDeliveryAsync(HumDA, t);
+        var dA = await Sales(db, t).GetDeliveryAsync(HumDA, t, canSeeReceivable: true);
         Assert.NotNull(dA);
         Assert.True(dA!.PrevReceivable == 90_000m, $"🔴 #7 전잔액 {dA.PrevReceivable:N0} ≠ 90,000");
 
