@@ -65,6 +65,36 @@ public sealed class LateAnswerScreenGateTests
         Assert.DoesNotMatch(@"var wait = _waitTurn;", page);
     }
 
+    [Fact(DisplayName = "결재라인 — [설정]을 누르면 앞 문서의 줄을 치우고, 마지막에 누른 것의 답만 받고, 받는 중이거나 못 읽었으면 저장하지 않는다")]
+    public void ApprovalLines_LateAnswerDropped()
+    {
+        var page = Screen("Settings", "ApprovalSettingsPage.razor");
+        Assert.Matches(@"var turn = \+\+_turn;\s*_lines = new\(\);", page);
+        Assert.Matches(@"if \(turn != _turn\) return;\s*_linesFailed = existing is null;", page);
+        Assert.Contains("if (_editingDocType is null || LinesClosed) return;", page, StringComparison.Ordinal);
+        Assert.Matches(@"private void AddLine\(\)\s*\{\s*if \(LinesClosed\) return;", page);
+        Assert.Contains("private bool LinesClosed => _linesLoading || _linesFailed;", page, StringComparison.Ordinal);
+        Assert.Equal(2, Regex.Matches(page, "Disabled=\"LinesClosed\"").Count);
+    }
+
+    [Fact(DisplayName = "사원관리 — 마지막에 고른 사원의 상세와 휴가를 모두 받은 뒤 바꾸고, 여는 동안에는 쓰는 일을 받지 않는다")]
+    public void Employee_LateAnswerDropped()
+    {
+        var code = Screen("Settings", "EmployeePage.razor.cs");
+        Assert.Matches(@"GetListAsync\(employeeId\)\.ConfigureAwait\(false\);\s*if \(turn != _turn\) return;\s*ShowEmployee\(employeeId, detail, leaves\);", code);
+        Assert.Contains("if (turn == _turn) ShowLeaves(leaves);", code, StringComparison.Ordinal);
+        Assert.Matches(@"private void StartCreateMode\(\)\s*\{\s*_turn\+\+;", code);
+        foreach (var write in new[] { "SaveAsync", "DeleteAsync", "ResignAsync", "SavePermissionsAsync", "CreateLeaveAsync", "ApproveLeaveAsync", "RejectLeaveAsync" })
+            Assert.Matches($@"private async Task {write}\(\)\s*\{{\s*if \(_opening\) return;", code);
+        Assert.Contains("if (employeeId != _selectedEmployeeId) _showLeaveForm = false;", code, StringComparison.Ordinal);
+        Assert.Contains("if (form.EmployeeId != employeeId)", code, StringComparison.Ordinal);
+        Assert.Contains("if (ReferenceEquals(form, _leaveForm)) _showLeaveForm = false;", code, StringComparison.Ordinal);
+        Assert.DoesNotContain("_leaveForm.EmployeeId = ", code, StringComparison.Ordinal);
+        var page = Screen("Settings", "EmployeePage.razor");
+        Assert.Equal(7, Regex.Matches(page, @"Disabled=""(_opening""|@\(_opening \|\|)").Count);
+        Assert.Equal(2, Regex.Matches(page, @"@\(CardName\)").Count);
+    }
+
     [Fact(DisplayName = "퇴사 처리 — 서버가 거절한 까닭이 화면까지 온다")]
     public async Task Resign_ServerReasonReachesScreen()
     {

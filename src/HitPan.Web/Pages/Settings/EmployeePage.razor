@@ -75,6 +75,10 @@ else
             {
             <MudPaper Elevation="0" Class="pa-4 mb-3" Style="border:0.5px solid var(--mud-palette-lines-default);border-radius:12px">
                 <MudText Typo="Typo.subtitle2" Class="mb-3">사원 입력</MudText>
+                @if (_opening)
+                {
+                    <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-3" />
+                }
                 <MudGrid Spacing="2">
                     <MudItem xs="12" md="3">
                         <MudTextField T="string" Label="사번" Value="_selectedEmpNoPreview" ReadOnly="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
@@ -178,12 +182,12 @@ else
 
             <MudToolBar Dense="true" Class="pa-1 gap-1 mb-2">
                 <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Add" OnClick="StartCreateMode">추가</MudButton>
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" OnClick="SaveAsync">저장</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" OnClick="SaveAsync" Disabled="_opening">저장</MudButton>
                 <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Undo" OnClick="CancelEdit">취소</MudButton>
                 @* 작(2026-08-12) 단계0 P0-C: "삭제" → "퇴사 처리".
                    원래도 지우는 게 아니라 비활성화였는데 이름이 "삭제"라 실제 동작과 달랐다.
                    자료가 지워지는 줄 알고 못 누르거나, 반대로 지워진 줄 아는 오해가 생긴다. *@
-                <MudButton Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.PersonOff" OnClick="ResignAsync" Disabled="@string.IsNullOrWhiteSpace(_selectedEmployeeId)">퇴사 처리</MudButton>
+                <MudButton Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.PersonOff" OnClick="ResignAsync" Disabled="@(_opening || string.IsNullOrWhiteSpace(_selectedEmployeeId))">퇴사 처리</MudButton>
             </MudToolBar>
             }
 
@@ -383,7 +387,7 @@ else
             </MudPaper>
 
             <MudPaper Elevation="0" Class="pa-4 mb-3" Style="border:0.5px solid var(--mud-palette-lines-default);border-radius:12px">
-                <MudText Typo="Typo.subtitle2" Class="mb-2">ERP 메뉴 권한</MudText>
+                <MudText Typo="Typo.subtitle2" Class="mb-2">ERP 메뉴 권한@(CardName)</MudText>
                 @if (_selectedPermUser is null)
                 {
                     <MudText Style="font-size:12px;color:var(--mud-palette-text-secondary)">연결된 사용자 계정이 없어 권한 편집이 불가합니다.</MudText>
@@ -457,19 +461,19 @@ else
                             <MudText Typo="Typo.caption" Style="color:var(--hp-text-tertiary)">권한설정에서 바꿉니다 — 대표님께 요청하세요</MudText>
                         }
                     </div>
-                    <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="SavePermissionsAsync" Class="mt-2">권한 저장</MudButton>
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="SavePermissionsAsync" Disabled="_opening" Class="mt-2">권한 저장</MudButton>
                 }
             </MudPaper>
 
             <MudPaper Elevation="0" Class="pa-4 mb-3" Style="border:0.5px solid var(--mud-palette-lines-default);border-radius:12px">
-                <MudText Typo="Typo.subtitle2" Class="mb-2">휴가 현황</MudText>
+                <MudText Typo="Typo.subtitle2" Class="mb-2">휴가 현황@(CardName)</MudText>
                 <MudGrid Spacing="1" Class="mb-2">
                     <MudItem xs="4"><MudPaper Elevation="0" Class="pa-2" Style="background:#F2F8FF;text-align:center"><MudText Typo="Typo.caption">연차</MudText><MudText Typo="Typo.subtitle2">@HitPan.Web.Helpers.LeaveRule.Days(SelectedLeaveRow?.AnnualLeaveTotal)</MudText></MudPaper></MudItem>
                     <MudItem xs="4"><MudPaper Elevation="0" Class="pa-2" Style="background:#FFF8E1;text-align:center"><MudText Typo="Typo.caption">사용</MudText><MudText Typo="Typo.subtitle2">@HitPan.Web.Helpers.LeaveRule.Days(SelectedLeaveRow?.AnnualLeaveUsed)</MudText></MudPaper></MudItem>
                     <MudItem xs="4"><MudPaper Elevation="0" Class="pa-2" Style="background:#E8F5E9;text-align:center"><MudText Typo="Typo.caption">잔여</MudText><MudText Typo="Typo.subtitle2">@HitPan.Web.Helpers.LeaveRule.Days(SelectedLeaveRow?.AnnualLeaveRemaining)</MudText></MudPaper></MudItem>
                 </MudGrid>
 
-                <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" OnClick="ToggleLeaveForm">연차신청서 작성</MudButton>
+                <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" OnClick="ToggleLeaveForm" Disabled="_opening">연차신청서 작성</MudButton>
 
                 @if (_showLeaveForm && _selectedEmployeeId is not null)
                 {
@@ -491,7 +495,7 @@ else
                                 <MudItem xs="12"><MudText Typo="Typo.caption" Color="Color.Warning">@over</MudText></MudItem>
                             }
                         </MudGrid>
-                        <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="CreateLeaveAsync">신청</MudButton>
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="CreateLeaveAsync" Disabled="_opening">신청</MudButton>
                     </MudPaper>
                 }
 
@@ -523,8 +527,8 @@ else
                     else
                     {
                         <div class="mt-2" style="display:flex;gap:6px">
-                            <MudButton Size="Size.Small" Variant="Variant.Outlined" Disabled="@(_selectedPendingLeaveId is null)" OnClick="ApproveLeaveAsync">승인</MudButton>
-                            <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error" Disabled="@(_selectedPendingLeaveId is null)" OnClick="RejectLeaveAsync">반려</MudButton>
+                            <MudButton Size="Size.Small" Variant="Variant.Outlined" Disabled="@(_opening || _selectedPendingLeaveId is null)" OnClick="ApproveLeaveAsync">승인</MudButton>
+                            <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error" Disabled="@(_opening || _selectedPendingLeaveId is null)" OnClick="RejectLeaveAsync">반려</MudButton>
                         </div>
                     }
                 }

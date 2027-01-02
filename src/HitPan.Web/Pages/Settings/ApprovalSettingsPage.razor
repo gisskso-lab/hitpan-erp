@@ -91,8 +91,19 @@ else
         <MudPaper id="@LineEditorAnchorId" Elevation="0" Class="pa-4 mb-4" Style="border:0.5px solid var(--mud-palette-lines-default);border-radius:12px">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
                 <MudText Typo="Typo.subtitle2">@_editingDocTypeLabel 결재라인</MudText>
-                <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.Add" OnClick="AddLine">추가</MudButton>
+                <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.Add" OnClick="AddLine" Disabled="LinesClosed">추가</MudButton>
             </div>
+
+            @if (_linesLoading)
+            {
+                <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-3" />
+            }
+            else if (_linesFailed)
+            {
+                <MudAlert Severity="Severity.Error" Dense="true" Class="mb-3">
+                    결재라인을 불러오지 못했습니다. 결재라인이 지워진 것은 아닙니다. 위 표에서 [설정]을 다시 눌러 주세요.
+                </MudAlert>
+            }
 
             @* ── 작20260822작1 G1-[B] 후보 0명 ── *@
             @* 결재선을 짤 수 없는 상태다. "다시 시도" 가 아니라 갈 곳을 알려준다.  *@
@@ -177,7 +188,7 @@ else
             </MudTable>
 
             <MudToolBar Dense="true" Class="pa-1 gap-1 mt-2">
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" OnClick="SaveLinesAsync">라인 저장</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" OnClick="SaveLinesAsync" Disabled="LinesClosed">라인 저장</MudButton>
                 <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Close" OnClick="CloseLineEditor">닫기</MudButton>
             </MudToolBar>
         </MudPaper>
@@ -196,6 +207,11 @@ else
     private string? _editingDocType;
     private string? _editingDocTypeLabel;
     private List<ApprovalLineItemModel> _lines = new();
+    // 마지막에 누른 [설정]의 답만 받는다. 받는 중이거나 못 읽었으면 [추가]와 [라인 저장]을 막는다.
+    private int _turn;
+    private bool _linesLoading;
+    private bool _linesFailed;
+    private bool LinesClosed => _linesLoading || _linesFailed;
     // 🔴 작20260822작1 G1-[B] — 목록이 둘이다. 하나로 합치면 반드시 사고가 난다.
     //
     //   _employees      = **고를 수 있는 사람** (부모계정 + APPROVAL 권한자만)
@@ -327,8 +343,24 @@ else
     {
         _editingDocType = docType;
         _editingDocTypeLabel = label;
-        var existing = await ApprovalSvc.GetLinesAsync(docType);
-        _lines = existing.Select(l => new ApprovalLineItemModel
+        // 앞 문서의 줄을 먼저 치운다. 남겨 두면 답이 오기 전에 이 문서의 것으로 저장된다.
+        var turn = ++_turn;
+        _lines = new();
+        _permissionLostNames = new();
+        _linesFailed = false;
+        _linesLoading = true;
+        List<ApprovalLineModel>? existing;
+        try
+        {
+            existing = await ApprovalSvc.GetLinesAsync(docType);
+        }
+        finally
+        {
+            if (turn == _turn) _linesLoading = false;
+        }
+        if (turn != _turn) return;
+        _linesFailed = existing is null;
+        _lines = (existing ?? new()).Select(l => new ApprovalLineItemModel
         {
             SeqNo = l.SeqNo,
             ApproverId = l.ApproverId,
@@ -382,12 +414,16 @@ else
 
     private void CloseLineEditor()
     {
+        _turn++;
+        _linesLoading = false;
+        _linesFailed = false;
         _editingDocType = null;
-        _lines.Clear();
+        _lines = new();
     }
 
     private void AddLine()
     {
+        if (LinesClosed) return;
         _lines.Add(new ApprovalLineItemModel { SeqNo = _lines.Count + 1 });
     }
 
@@ -422,7 +458,7 @@ else
 
     private async Task SaveLinesAsync()
     {
-        if (_editingDocType is null) return;
+        if (_editingDocType is null || LinesClosed) return;
         // 결함 28 — 위임결재자 없이 날짜만 고른 줄은 날짜도 비운다. 화면과 저장된 값이 같아야 한다.
         foreach (var line in _lines.Where(l => string.IsNullOrEmpty(l.DelegateId))) line.ClearDelegate();
         ApprovalLineItemModel.Renumber(_lines);   // 결함 24

@@ -279,6 +279,9 @@ public partial class EmployeePage : ComponentBase
 
     private void StartCreateMode()
     {
+        _turn++;   // 열고 있던 사원의 답이 나중에 와도 적던 새 사원을 덮지 않는다
+        _opening = false;
+        _showLeaveForm = false;
         _isCreateMode = true;
         _selectedEmployeeId = null;
         _selectedDetail = null;
@@ -308,6 +311,7 @@ public partial class EmployeePage : ComponentBase
 
     private async Task SaveAsync()
     {
+        if (_opening) return;
         if (string.IsNullOrWhiteSpace(_edit.EmpName))
         {
             Snackbar.Add("사원 이름은 필수입니다.", Severity.Warning);
@@ -348,6 +352,7 @@ public partial class EmployeePage : ComponentBase
 
     private async Task DeleteAsync()
     {
+        if (_opening) return;
         if (string.IsNullOrWhiteSpace(_selectedEmployeeId))
         {
             Snackbar.Add("삭제할 사원을 선택하세요.", Severity.Warning);
@@ -374,6 +379,7 @@ public partial class EmployeePage : ComponentBase
     /// </remarks>
     private async Task ResignAsync()
     {
+        if (_opening) return;
         if (string.IsNullOrWhiteSpace(_selectedEmployeeId))
         {
             Snackbar.Add("퇴사 처리할 사원을 선택하세요.", Severity.Warning);
@@ -435,16 +441,47 @@ public partial class EmployeePage : ComponentBase
         Snackbar.Add(msg, Severity.Success);
     }
 
+    // 마지막에 고른 사원의 답만 화면에 넣는다. 여는 동안(_opening)에는 저장 · 권한 · 연차 · 퇴사를 받지 않는다.
+    private int _turn;
+    private bool _opening;
+
+    /// <summary>권한 · 휴가 카드가 누구의 것인지 보인다.</summary>
+    private string CardName => _selectedDetail is null ? "" : " · " + _selectedDetail.EmpName;
+
     private async Task SelectEmployeeAsync(string employeeId)
     {
-        var detail = await EmployeeSvc.GetAsync(employeeId).ConfigureAwait(false);
-        if (detail is null)
+        var turn = ++_turn;
+        _opening = true;
+        await InvokeAsync(StateHasChanged).ConfigureAwait(false);
+        try
         {
-            Snackbar.Add("사원 상세를 불러오지 못했습니다.", Severity.Warning);
-            return;
-        }
+            var detail = await EmployeeSvc.GetAsync(employeeId).ConfigureAwait(false);
+            if (turn != _turn) return;
+            if (detail is null)
+            {
+                Snackbar.Add("사원 상세를 불러오지 못했습니다.", Severity.Warning);
+                return;
+            }
 
+            // 상세와 휴가를 모두 받은 뒤 한꺼번에 바꾼다. 따로 바꾸면 이름은 이 사원인데 권한과 휴가는 앞 사원의 것이 된다.
+            var leaves = await LeaveSvc.GetListAsync(employeeId).ConfigureAwait(false);
+            if (turn != _turn) return;
+            ShowEmployee(employeeId, detail, leaves);
+        }
+        finally
+        {
+            if (turn == _turn)
+            {
+                _opening = false;
+                await InvokeAsync(StateHasChanged).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private void ShowEmployee(string employeeId, EmployeeDetailModel detail, List<LeaveRequestModel> leaves)
+    {
         _isCreateMode = false;
+        if (employeeId != _selectedEmployeeId) _showLeaveForm = false;   // 앞 사원의 것으로 적던 휴가 신청서는 닫는다
         _selectedEmployeeId = employeeId;
         _selectedDetail = detail;
         _selectedEmpNoPreview = detail.EmpNo;
@@ -470,7 +507,7 @@ public partial class EmployeePage : ComponentBase
         //    다른 항목만 고쳐 저장해도 부서가 조용히 지워진다(WeeklyHours 와 같은 자리).
         _deptText = detail.DeptName;
 
-        await ReloadLeaveAsync(employeeId).ConfigureAwait(false);
+        ShowLeaves(leaves);
         // 연결 계정(user_id)이 있는 사원만 권한 패널과 연결한다.
         _selectedPermUser = string.IsNullOrWhiteSpace(detail.UserId)
             ? null
@@ -478,18 +515,25 @@ public partial class EmployeePage : ComponentBase
         EnsurePermissionMenus(_selectedPermUser);
     }
 
-    private async Task ReloadLeaveAsync(string employeeId)
+    /// <param name="turn">처리를 누른 때의 차례. 그 뒤 다른 사원을 골랐으면 이 답을 화면에 넣지 않는다.</param>
+    private async Task ReloadLeaveAsync(string employeeId, int turn)
     {
-        _leaveRequests = await LeaveSvc.GetListAsync(employeeId).ConfigureAwait(false);
+        var leaves = await LeaveSvc.GetListAsync(employeeId).ConfigureAwait(false);
+        if (turn == _turn) ShowLeaves(leaves);
+    }
+
+    private void ShowLeaves(List<LeaveRequestModel> leaves)
+    {
+        _leaveRequests = leaves;
         _selectedPendingLeaveId = _leaveRequests
             .FirstOrDefault(x => x.Status.Equals("pending", StringComparison.OrdinalIgnoreCase))
             ?.RequestId;
     }
 
     /// <summary>승인하면 사용 연차가 늘어난다. 그 사원의 값만 다시 받는다(표에서 고치던 다른 줄은 그대로 둔다).</summary>
-    private async Task RefreshSelectedLeaveAsync()
+    private async Task RefreshLeaveRowAsync(EmployeeListItemModel? row)
     {
-        if (SelectedLeaveRow is not { } row) return;
+        if (row is null) return;
         var fresh = (await EmployeeSvc.GetListAsync(_includeResigned).ConfigureAwait(false)).FirstOrDefault(e => e.EmployeeId == row.EmployeeId);
         if (fresh is null) return;
         row.AnnualLeaveTotal = fresh.AnnualLeaveTotal;
@@ -498,6 +542,7 @@ public partial class EmployeePage : ComponentBase
 
     private async Task SavePermissionsAsync()
     {
+        if (_opening) return;
         if (_selectedPermUser is null)
         {
             Snackbar.Add("연결된 사용자 계정이 없어 권한 저장이 불가합니다.", Severity.Info);
@@ -515,6 +560,7 @@ public partial class EmployeePage : ComponentBase
 
     private void ToggleLeaveForm()
     {
+        if (_opening) return;
         _showLeaveForm = !_showLeaveForm;
         if (_showLeaveForm && _selectedEmployeeId is not null)
         {
@@ -531,6 +577,8 @@ public partial class EmployeePage : ComponentBase
 
     private async Task CreateLeaveAsync()
     {
+        if (_opening) return;
+        var (employeeId, turn) = (_selectedEmployeeId, _turn);
         if (string.IsNullOrWhiteSpace(_selectedEmployeeId))
         {
             Snackbar.Add("사원을 먼저 선택하세요.", Severity.Warning);
@@ -543,8 +591,16 @@ public partial class EmployeePage : ComponentBase
             return;
         }
 
-        _leaveForm.EmployeeId = _selectedEmployeeId;
-        var (ok, message) = await LeaveSvc.CreateWithMessageAsync(_leaveForm).ConfigureAwait(false);
+        // 신청서는 적기 시작한 사원의 것이다. 지금 고른 사원과 다르면 보내지 않는다.
+        var form = _leaveForm;
+        if (form.EmployeeId != employeeId)
+        {
+            _showLeaveForm = false;
+            Snackbar.Add("다른 사원의 신청서입니다. 연차신청서를 다시 작성해 주세요.", Severity.Warning);
+            return;
+        }
+
+        var (ok, message) = await LeaveSvc.CreateWithMessageAsync(form).ConfigureAwait(false);
         if (!ok)
         {
             Snackbar.Add(message ?? "연차 신청 실패.", Severity.Error);
@@ -553,12 +609,15 @@ public partial class EmployeePage : ComponentBase
 
         Snackbar.Add("연차 신청을 등록했습니다.", Severity.Success);
         if (!string.IsNullOrEmpty(message)) Snackbar.Add(message, Severity.Warning);
-        _showLeaveForm = false;
-        await ReloadLeaveAsync(_selectedEmployeeId).ConfigureAwait(false);
+        if (ReferenceEquals(form, _leaveForm)) _showLeaveForm = false;   // 그 사이 새로 연 신청서는 닫지 않는다
+        await ReloadLeaveAsync(employeeId!, turn).ConfigureAwait(false);
     }
 
     private async Task ApproveLeaveAsync()
     {
+        if (_opening) return;
+        var (employeeId, turn) = (_selectedEmployeeId, _turn);
+        var row = SelectedLeaveRow;
         if (string.IsNullOrWhiteSpace(_selectedPendingLeaveId))
         {
             Snackbar.Add("승인할 대기 건이 없습니다.", Severity.Info);
@@ -573,15 +632,17 @@ public partial class EmployeePage : ComponentBase
         }
 
         Snackbar.Add("연차 신청을 승인했습니다.", Severity.Success);
-        await RefreshSelectedLeaveAsync().ConfigureAwait(false);
-        if (_selectedEmployeeId is not null)
+        await RefreshLeaveRowAsync(row).ConfigureAwait(false);
+        if (employeeId is not null)
         {
-            await ReloadLeaveAsync(_selectedEmployeeId).ConfigureAwait(false);
+            await ReloadLeaveAsync(employeeId, turn).ConfigureAwait(false);
         }
     }
 
     private async Task RejectLeaveAsync()
     {
+        if (_opening) return;
+        var (employeeId, turn) = (_selectedEmployeeId, _turn);
         if (string.IsNullOrWhiteSpace(_selectedPendingLeaveId))
         {
             Snackbar.Add("반려할 대기 건이 없습니다.", Severity.Info);
@@ -596,9 +657,9 @@ public partial class EmployeePage : ComponentBase
         }
 
         Snackbar.Add("연차 신청을 반려했습니다.", Severity.Warning);
-        if (_selectedEmployeeId is not null)
+        if (employeeId is not null)
         {
-            await ReloadLeaveAsync(_selectedEmployeeId).ConfigureAwait(false);
+            await ReloadLeaveAsync(employeeId, turn).ConfigureAwait(false);
         }
     }
 
