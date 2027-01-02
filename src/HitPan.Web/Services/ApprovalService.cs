@@ -38,10 +38,11 @@ public sealed class ApprovalService(HttpClient http, ILogger<ApprovalService> lo
 
     // ── 결재 라인 ──
 
-    public async Task<List<ApprovalLineModel>> GetLinesAsync(string docType, CancellationToken ct = default)
+    /// <summary>결재선을 읽는다. 못 읽으면 <c>null</c>(결재선이 없는 것과 다르다).</summary>
+    public async Task<List<ApprovalLineModel>?> GetLinesAsync(string docType, CancellationToken ct = default)
     {
         try { return await http.GetFromJsonAsync<List<ApprovalLineModel>>($"api/approval/lines/{Uri.EscapeDataString(docType)}", ct) ?? new(); }
-        catch (Exception ex) { logger.LogWarning(ex, "GetLinesAsync failed docType={DocType}", docType); return new(); }
+        catch (Exception ex) { logger.LogWarning(ex, "GetLinesAsync failed docType={DocType}", docType); return null; }
     }
 
     /// <summary>결재선을 저장한다. 성공이면 null, 실패면 화면에 그대로 보일 까닭을 돌려준다(20261230 결함 19).</summary>
