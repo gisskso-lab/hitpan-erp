@@ -678,6 +678,22 @@ public sealed class EmployeeService : IEmployeeService
     public async Task DeleteAsync(string tenantId, string employeeId, CancellationToken ct = default)
         => await ResignAsync(tenantId, employeeId, resignDate: null, resignReason: null, ct).ConfigureAwait(false);
 
+    /// <summary>살아 있는 대표 계정과 이어진 사원이면 퇴사를 거절한다. 퇴사하면 결재관리에 못 들어가고 되돌릴 길이 없다(20270102).</summary>
+    /// <remarks>잠그는 차례는 퇴사와 같은 「사원 → 계정」이다. 잠그고 읽어, 뒤의 보통 읽기가 옛 값을 보지 않게 한다.</remarks>
+    private async Task EnsureNotOwnerAsync(IDbTransaction tx, string tenantId, string employeeId, CancellationToken ct)
+    {
+        var userId = await _db.QueryFirstOrDefaultAsync<string?>(new CommandDefinition(
+            "SELECT user_id FROM employees WHERE tenant_id = @TenantId AND employee_id = @EmployeeId FOR UPDATE",
+            new { TenantId = tenantId, EmployeeId = employeeId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(userId)) return;
+
+        var owner = await _db.QueryFirstOrDefaultAsync<int?>(new CommandDefinition(
+            "SELECT 1 FROM users WHERE tenant_id = @TenantId AND user_id = @UserId AND is_parent = 1 AND is_active = 1 AND is_deleted = 0 FOR UPDATE",
+            new { TenantId = tenantId, UserId = userId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+        if (owner == 1)
+            throw new InvalidOperationException("대표 계정과 이어진 사원은 퇴사 처리할 수 없습니다. 대표가 바뀌었으면 사원 정보의 이름을 고쳐 주세요.");
+    }
+
     /// <summary>
     /// 퇴사 처리 본체. 퇴사일·사유를 받는다(반자동 원칙 — 시스템이 날짜를 단정하지 않는다).
     /// </summary>
@@ -700,6 +716,8 @@ public sealed class EmployeeService : IEmployeeService
 
         try
         {
+            await EnsureNotOwnerAsync(tx, tenantId, employeeId, ct).ConfigureAwait(false);
+
             // 사원 퇴사 처리. resign_date 는 넘어온 퇴사일을 쓰고, 없으면 오늘(기존 동작).
             const string employeeSql = """
                 UPDATE employees

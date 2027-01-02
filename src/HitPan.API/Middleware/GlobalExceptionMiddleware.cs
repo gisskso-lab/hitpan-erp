@@ -21,6 +21,15 @@ public sealed class GlobalExceptionMiddleware
         {
             await _next(context);
         }
+        catch (Exception ex) when (HitPan.API.Controllers.BusyDocument.IsDeadlock(ex))
+        {
+            // 20270102 — 두 처리가 맞물려 한쪽이 통째로 되돌아간 때. 반만 적힌 것이 없으니 다시 누르면 된다.
+            _logger.LogWarning(ex, "Deadlock rolled back: {Method} {Path}", context.Request.Method, context.Request.Path);
+            context.Response.StatusCode = (int)HttpStatusCode.Conflict;
+            context.Response.ContentType = "application/json";
+            await context.Response.WriteAsync(
+                JsonSerializer.Serialize(new { error = "다른 사람이 같은 자료를 처리하는 중입니다. 잠시 뒤 다시 눌러 주세요." }));
+        }
         catch (InvalidOperationException ex)
         {
             // 비즈니스 로직 예외 (월마감, 결재 권한, 재고 부족 등)

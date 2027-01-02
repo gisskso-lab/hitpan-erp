@@ -876,12 +876,16 @@ public class ApprovalService : IApprovalService
 
         await EnsureOpenAsync(ct);
 
+        // 20270102 — 문서를 잠그고 나서 확인한다. 확인과 쓰기 사이에 거두고 다시 올리면 옛 확인으로 새 내용이 승인되던 틈을 막는다.
+        //   결재선은 잠그지 않는다(퇴사 처리와 서로 기다릴 수 있다). 확인에서 거절되면 거래가 닫히며 되돌아간다.
+        using var tx = _db.BeginTransaction();
+
         // 현재 문서 조회 (RefId 추가 — NEW-A1: doc_type='leave' 최종처리 시 원본 leave_requests 동기화용)
         // 작(2026-08-13) 단계2: Title 추가 — 다음 결재자 알림 본문에 "무엇에 대한 결재인가" 를 담는다.
         var doc = await _db.QueryFirstOrDefaultAsync<(string Status, int CurrentSeq, int TotalLines, string DocType, string RefId, string Title, string RequesterId, DateTime RequestedAt)>(
             new CommandDefinition(
-                "SELECT status AS Status, current_seq AS CurrentSeq, total_lines AS TotalLines, doc_type AS DocType, ref_id AS RefId, title AS Title, requester_id AS RequesterId, requested_at AS RequestedAt FROM approval_documents WHERE approval_id = @ApprovalId AND tenant_id = @TenantId",
-                new { ApprovalId = approvalId, TenantId = tenantId }, cancellationToken: ct));
+                "SELECT status AS Status, current_seq AS CurrentSeq, total_lines AS TotalLines, doc_type AS DocType, ref_id AS RefId, title AS Title, requester_id AS RequesterId, requested_at AS RequestedAt FROM approval_documents WHERE approval_id = @ApprovalId AND tenant_id = @TenantId FOR UPDATE",
+                new { ApprovalId = approvalId, TenantId = tenantId }, transaction: tx, cancellationToken: ct));
 
         // 봉합 (2026-06-20, APPR-02): 문서 미존재(QueryFirstOrDefault → default 튜플, Status=null)를
         //   "이미 처리됨"으로 뭉뚱그리지 않고 분리 안내(CS 추적성). 그 다음에 상태 가드.
@@ -910,19 +914,19 @@ public class ApprovalService : IApprovalService
                 FROM approval_doc_lines
                 WHERE tenant_id = @TenantId AND doc_type = @DocType AND seq_no = @SeqNo AND is_active = 1
                 """,
-                new { TenantId = tenantId, DocType = doc.DocType, SeqNo = doc.CurrentSeq }, cancellationToken: ct));
+                new { TenantId = tenantId, DocType = doc.DocType, SeqNo = doc.CurrentSeq }, transaction: tx, cancellationToken: ct));
 
         var isDelegated = false;
         string? originalApproverId = null;
 
         // 20261229 결함 20 — 직권. 대표는 지금 차례부터 끝까지, 권한을 받은 사람은 지금 자리만 넘긴다(DC-207).
-        var isOwner = request.Override && await IsOwnerEmployeeAsync(tenantId, employeeId, ct);
+        var isOwner = request.Override && await IsOwnerEmployeeAsync(tenantId, employeeId, ct, tx);
         List<OverrideSeat>? overrideSeats = null;
 
         if (isOwner)
         {
             overrideSeats = await ReadSeatsAsync(tenantId, doc.DocType, employeeId, doc.CurrentSeq,
-                request.Action == "approved" ? doc.TotalLines : doc.CurrentSeq, ct);
+                request.Action == "approved" ? doc.TotalLines : doc.CurrentSeq, tx, ct);
         }
         else if (line.ApproverId == employeeId)
         {
@@ -934,7 +938,7 @@ public class ApprovalService : IApprovalService
             isDelegated = true;
             originalApproverId = line.ApproverId;
         }
-        else if (request.Override && await GetOverrideRightAsync(tenantId, employeeId, doc.DocType, ct) is var right and not OverrideRight.None)
+        else if (request.Override && await GetOverrideRightAsync(tenantId, employeeId, doc.DocType, ct, tx) is var right and not OverrideRight.None)
         {
             if (right == OverrideRight.PayrollViewNeeded)
                 throw new InvalidOperationException("급여명세서는 「급여」 조회 권한이 있어야 대신 결재할 수 있습니다. 대표님께 요청해 주세요.");
@@ -943,15 +947,14 @@ public class ApprovalService : IApprovalService
                 throw new InvalidOperationException("본인이 올린 문서는 직권으로 처리할 수 없습니다. 결재 차례를 기다리거나 대표님께 요청해 주세요.");
             if (doc.CurrentSeq >= doc.TotalLines)
                 throw new InvalidOperationException("마지막 결재는 대표만 할 수 있습니다.");
-            overrideSeats = await ReadSeatsAsync(tenantId, doc.DocType, employeeId, doc.CurrentSeq, doc.CurrentSeq, ct);
+            overrideSeats = await ReadSeatsAsync(tenantId, doc.DocType, employeeId, doc.CurrentSeq, doc.CurrentSeq, tx, ct);
         }
         else
         {
             throw new InvalidOperationException("결재 권한이 없습니다.");
         }
 
-        // 트랜잭션으로 이력 INSERT + 상태 UPDATE 원자적 처리
-        using var tx = _db.BeginTransaction();
+        // 위에서 연 거래로 이력 INSERT + 상태 UPDATE 원자적 처리
         try
         {
             // 결재 이력 INSERT (INSERT ONLY 원칙). 직권이면 넘긴 자리마다 한 줄씩 원래 결재자를 함께 남긴다.
@@ -1376,7 +1379,7 @@ public class ApprovalService : IApprovalService
     /// </summary>
     /// <remarks>공석이 아닌데 공석이라 적으면 거짓 기록이 된다(DC-274). 퇴사한 결재자의 줄은 꺼져 있으므로 꺼진 줄까지 본다.</remarks>
     private async Task<List<OverrideSeat>> ReadSeatsAsync(
-        string tenantId, string docType, string actorEmployeeId, int fromSeq, int toSeq, CancellationToken ct)
+        string tenantId, string docType, string actorEmployeeId, int fromSeq, int toSeq, IDbTransaction tx, CancellationToken ct)
     {
         var rows = (await _db.QueryAsync<SeatRow>(new CommandDefinition(
             """
@@ -1394,7 +1397,7 @@ public class ApprovalService : IApprovalService
              WHERE al.tenant_id = @TenantId AND al.doc_type = @DocType AND al.seq_no BETWEEN @From AND @To
              ORDER BY al.seq_no, al.is_active DESC, al.updated_at DESC
             """,
-            new { TenantId = tenantId, DocType = docType, From = fromSeq, To = toSeq }, cancellationToken: ct))).ToList();
+            new { TenantId = tenantId, DocType = docType, From = fromSeq, To = toSeq }, transaction: tx, cancellationToken: ct))).ToList();
 
         var seats = new List<OverrideSeat>();
         for (var seq = fromSeq; seq <= toSeq; seq++)
@@ -1434,16 +1437,16 @@ public class ApprovalService : IApprovalService
     private const string PayslipDocType = "payslip";
 
     /// <summary>직권 결재 권한자의 판정 한 자리(20261229 결함 20 · 권한 확인). 상세와 처리가 함께 부르고, 목록은 같은 조건을 조회문에 넣는다.</summary>
-    private async Task<OverrideRight> GetOverrideRightAsync(string tenantId, string employeeId, string docType, CancellationToken ct)
+    private async Task<OverrideRight> GetOverrideRightAsync(string tenantId, string employeeId, string docType, CancellationToken ct, IDbTransaction? tx = null)
     {
-        if (!await HasOverridePermissionAsync(tenantId, employeeId, ct)) return OverrideRight.None;
-        return docType != PayslipDocType || await HasPayrollViewAsync(tenantId, employeeId, ct)
+        if (!await HasOverridePermissionAsync(tenantId, employeeId, ct, tx)) return OverrideRight.None;
+        return docType != PayslipDocType || await HasPayrollViewAsync(tenantId, employeeId, ct, tx)
             ? OverrideRight.Allowed
             : OverrideRight.PayrollViewNeeded;
     }
 
     /// <summary>「급여」 조회 권한이 있는가. 메뉴 코드는 <c>PayrollController</c> · 권한 설정과 같은 <c>PAYROLL</c> 이다.</summary>
-    private async Task<bool> HasPayrollViewAsync(string tenantId, string employeeId, CancellationToken ct)
+    private async Task<bool> HasPayrollViewAsync(string tenantId, string employeeId, CancellationToken ct, IDbTransaction? tx = null)
         => await _db.ExecuteScalarAsync<int>(new CommandDefinition(
             """
             SELECT COUNT(*)
@@ -1453,14 +1456,14 @@ public class ApprovalService : IApprovalService
              WHERE e.tenant_id = @TenantId AND e.employee_id = @EmployeeId
                AND p.menu_code = 'PAYROLL' AND p.can_view = 1
             """,
-            new { TenantId = tenantId, EmployeeId = employeeId }, cancellationToken: ct)) > 0;
+            new { TenantId = tenantId, EmployeeId = employeeId }, transaction: tx, cancellationToken: ct)) > 0;
 
     /// <summary>대표가 준 「직권 결재」 권한이 있는가(20261229 결함 20 · 권한 확인).</summary>
-    private Task<bool> HasOverridePermissionAsync(string tenantId, string employeeId, CancellationToken ct)
-        => HasOverridePermissionAsync(_db, tenantId, employeeId, ct);
+    private Task<bool> HasOverridePermissionAsync(string tenantId, string employeeId, CancellationToken ct, IDbTransaction? tx = null)
+        => HasOverridePermissionAsync(_db, tenantId, employeeId, ct, tx);
 
     /// <summary>같은 판정. 영수증 보기도 이것을 쓴다.</summary>
-    internal static async Task<bool> HasOverridePermissionAsync(IDbConnection db, string tenantId, string employeeId, CancellationToken ct)
+    internal static async Task<bool> HasOverridePermissionAsync(IDbConnection db, string tenantId, string employeeId, CancellationToken ct, IDbTransaction? tx = null)
         => await db.ExecuteScalarAsync<int>(new CommandDefinition(
             """
             SELECT COUNT(*)
@@ -1470,7 +1473,7 @@ public class ApprovalService : IApprovalService
              WHERE e.tenant_id = @TenantId AND e.employee_id = @EmployeeId
                AND p.menu_code = 'APPROVAL_OVERRIDE' AND p.can_update = 1
             """,
-            new { TenantId = tenantId, EmployeeId = employeeId }, cancellationToken: ct)) > 0;
+            new { TenantId = tenantId, EmployeeId = employeeId }, transaction: tx, cancellationToken: ct)) > 0;
 
     /// <summary>경비를 지출한 달이 마감됐으면 예외. 승인 거래 안에서 부른다(20261229 결함 17).</summary>
     /// <remarks>
@@ -1529,8 +1532,8 @@ public class ApprovalService : IApprovalService
     /// 로그인 못 하는 계정은 없는 계정과 같다.
     /// </para>
     /// </remarks>
-    private Task<bool> IsOwnerEmployeeAsync(string tenantId, string employeeId, CancellationToken ct)
-        => ExpenseApproverGuard.IsOwnerEmployeeAsync(_db, null, tenantId, employeeId, ct);
+    private Task<bool> IsOwnerEmployeeAsync(string tenantId, string employeeId, CancellationToken ct, IDbTransaction? tx = null)
+        => ExpenseApproverGuard.IsOwnerEmployeeAsync(_db, tx, tenantId, employeeId, ct);
 
     /// <summary>
     /// 결재관리 목록 — <b>필터1(scope) × 필터2(docType)</b>.

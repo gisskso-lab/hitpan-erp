@@ -428,28 +428,6 @@ public sealed class AbsenceService : IAbsenceService
     {
         await EnsureOpenAsync(ct).ConfigureAwait(false);
 
-        var row = await _db.QueryFirstOrDefaultAsync<SubmitRow>(new CommandDefinition(
-            """
-            SELECT absence_id AS AbsenceId, status AS Status, employee_id AS EmployeeId,
-                   start_date AS StartDate, end_date AS EndDate
-            FROM employee_leave_of_absence
-            WHERE tenant_id = @TenantId AND absence_id = @AbsenceId
-            """,
-            new { TenantId = tenantId, AbsenceId = absenceId },
-            cancellationToken: ct)).ConfigureAwait(false);
-
-        if (row is null)
-            throw new InvalidOperationException("휴직 건을 찾을 수 없습니다.");
-
-        if (row.Status is "approved" or "active" or "returned")
-            throw new InvalidOperationException($"이미 {AbsenceStatusLabels.Of(row.Status)} 상태입니다.");
-
-        // 승인 시점에 이미 시작일이 지났으면 바로 '휴직중' 으로 둔다 —
-        // 결재가 늦게 나는 것은 흔한 일이고, 그때 '승인(시작 전)' 에 멈춰 있으면
-        // 조직도·급여가 이 사람을 재직자로 본다.
-        var started = row.StartDate.Date <= DateTime.Today;
-        var nextStatus = started ? "active" : "approved";
-
         // 🔴 휴직 상태와 사원 상태를 ★같은 트랜잭션★ 으로 묶는다.
         //    따로 하면 휴직은 '휴직중' 인데 사원은 '재직' 으로 남아 급여가 그대로 나간다.
         using var tx = _db.BeginTransaction();
@@ -457,6 +435,30 @@ public sealed class AbsenceService : IAbsenceService
         {
             // 결재 순서 — 결재가 진행 중이면 대표만 여기서 처리한다. 결재 문서를 잠그고 본 뒤에 닫는다.
             await ApprovalLinkHelper.EnsureLineOrderAsync(_db, tx, tenantId, DocType, absenceId, actorId, ct, actorUserId).ConfigureAwait(false);
+
+            // 20270102 — 시작일은 결재 문서를 잠근 뒤에 읽는다. 앞에서 읽으면 그 사이 고쳐 다시 올린 휴직을 옛 시작일로 「휴직중」으로 만든다.
+            var row = await _db.QueryFirstOrDefaultAsync<SubmitRow>(new CommandDefinition(
+                """
+                SELECT absence_id AS AbsenceId, status AS Status, employee_id AS EmployeeId,
+                       start_date AS StartDate, end_date AS EndDate
+                FROM employee_leave_of_absence
+                WHERE tenant_id = @TenantId AND absence_id = @AbsenceId
+                FOR UPDATE
+                """,
+                new { TenantId = tenantId, AbsenceId = absenceId },
+                transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
+
+            if (row is null)
+                throw new InvalidOperationException("휴직 건을 찾을 수 없습니다.");
+
+            if (row.Status is "approved" or "active" or "returned")
+                throw new InvalidOperationException($"이미 {AbsenceStatusLabels.Of(row.Status)} 상태입니다.");
+
+            // 승인 시점에 이미 시작일이 지났으면 바로 '휴직중' 으로 둔다 —
+            // 결재가 늦게 나는 것은 흔한 일이고, 그때 '승인(시작 전)' 에 멈춰 있으면
+            // 조직도·급여가 이 사람을 재직자로 본다.
+            var started = row.StartDate.Date <= DateTime.Today;
+            var nextStatus = started ? "active" : "approved";
 
             // 20261229 결함 21 — 결재관리에 올라간 결재 문서를 먼저 닫는다(차례 = 결재 문서 → 휴직 → 사원).
             await ApprovalLinkHelper.CloseLinkedAsync(_db, tx, tenantId, DocType, absenceId, "approved",
