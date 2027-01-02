@@ -123,7 +123,7 @@ public sealed class AccountSeatGateSeal1Tests : IDisposable
 
         var psi = new System.Diagnostics.ProcessStartInfo(MysqlExe())
         {
-            RedirectStandardInput = true, RedirectStandardError = true, UseShellExecute = false
+            RedirectStandardInput = true, StandardInputEncoding = new System.Text.UTF8Encoding(false), RedirectStandardError = true, UseShellExecute = false
         };
         psi.ArgumentList.Add($"--host={Environment.GetEnvironmentVariable("HITPAN_DB_HOST") ?? "localhost"}");
         psi.ArgumentList.Add($"--port={Environment.GetEnvironmentVariable("HITPAN_DB_PORT") ?? "3306"}");

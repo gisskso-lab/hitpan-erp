@@ -445,7 +445,7 @@ jobs:
           HITPAN_TEST_DB: 'hitpan_e2e'
         #
         # 🔴 범위를 밝힌다 (조용한 축소 금지) — 이번에 무는 것은 **업무 로직 게이트 12종**이다.
-        #    기기·승인 계열(DeviceAndKey·DeviceSlotSeed·ApproverCandidate 등)은 시험마다
+        #    기기·승인 계열(DeviceAndKey·DeviceSlotSeed 등)은 시험마다
         #    `CREATE DATABASE` 로 임시 DB 를 만들어 쓴다. 그 권한 축은 이번 봉합 범위 밖이라
         #    여기 안 넣는다. **안 넣었다는 사실을 로그에 남긴다** — 넣은 척하면 이번에 봉합한
         #    "안 돈 게이트를 통과로 세는" 사고를 형태만 바꿔 반복하는 것이다.
@@ -1477,6 +1477,8 @@ jobs:
           GATES="$GATES|DocumentSendHistoryGate"
           # 20261231 — 앞 판 구조 + 가상 옛 자료 위의 실물 적용기: 월 집계 · 업체 잔액의 앞뒤 값, 도중 실패, 구조 대조(격리 DB)
           GATES="$GATES|MigrationUpgradeProofGate"
+          # 20270102 — 결재자 후보 6건. 시험마다 출하 DDL 로 임시 DB 를 만든다
+          GATES="$GATES|ApproverCandidateGate"
           # §59 고침 1 ④′ 테스트 환경 준비 — 리눅스 닷넷 공용 앱 데이터 뿌리 = /usr/share(루트 소유) · FormYMigrationNoCoordsGateDbTests 가 제품 그림 뿌리에 실제 PNG 를 쓴다
           if [ -w /usr/share ]; then echo "▶ [환경] /usr/share 쓰기 가능($(id -un))"; else echo "▶ [환경] /usr/share 쓰기 불가($(id -un)) → 그림 폴더만 준비"; fi
           sudo mkdir -p /usr/share/HitPan/form-backgrounds
@@ -1488,7 +1490,7 @@ jobs:
           # 🔴 20260913작2 정정 — 이제 기기 계열 중 **MainPcRestartMarkGate 는 문다**(임시 DB 권한 실측 · C-3).
           #    🔴 20260922작3 추가 — **MainPcSealRegistryGate 도 문다**(위 등록).
           #    나머지 기기·승인 계열은 여전히 안 문다. "안 넣었다는 사실을 로그에 남긴다" 는 원칙 그대로다.
-          echo "▶ 이 잡이 물지 않는 것: 기기·승인 계열 중 DeviceAndKey·DeviceSlotSeed·ApproverCandidate 등(범위 밖)"
+          echo "▶ 이 잡이 물지 않는 것: 기기·승인 계열 중 DeviceAndKey·DeviceSlotSeed 등(범위 밖)"
           echo "▶ 기기 계열 중 무는 것: MainPcRestartMarkGate (20260913작2) · MainPcSealRegistryGate (20260922작3)"
 
           FILTER=$(echo "$GATES" | sed 's/|/|FullyQualifiedName~/g')
