@@ -60,8 +60,9 @@ public sealed class LateAnswerScreenGateTests
         Assert.Matches(@"var turn = \+\+_summaryTurn;\s*var loaded = await CollSvc\.LoadPayablesAsync\(\);\s*if \(turn != _summaryTurn\) return;", page);
         Assert.Matches(@"var turn = \+\+_historyTurn;\s*var loaded = await CollSvc\.LoadPaymentsAsync\(\);\s*if \(turn != _historyTurn\) return;", page);
         Assert.Equal(2, Regex.Matches(page, @"await LoadSummaryAsync\(\);\s*(//[^\n]*\s*)*if \(wait != _waitTurn\) return;").Count);
-        Assert.Equal(2, Regex.Matches(page, @"_loading = false;").Count);
-        Assert.Equal(2, Regex.Matches(page, @"if \(wait == _waitTurn\) _loading = false;").Count);
+        Assert.Equal(3, Regex.Matches(page, @"_loading = false;").Count);
+        Assert.Equal(3, Regex.Matches(page, @"if \(wait == _waitTurn\) _loading = false;").Count);
+        Assert.DoesNotMatch(@"var wait = _waitTurn;", page);
     }
 
     [Fact(DisplayName = "결재라인 — [설정]을 누르면 앞 문서의 줄을 치우고, 마지막에 누른 것의 답만 받고, 받는 중이거나 못 읽었으면 저장하지 않는다")]

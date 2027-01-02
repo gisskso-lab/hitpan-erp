@@ -599,10 +599,11 @@ else
 
     private async Task RefreshAfterDeleteAsync()
     {
-        var wait = _waitTurn;
+        var wait = ++_waitTurn; // 삭제 전에 누른 [새로고침]은 이력을 다시 부르지 않는다
         await LoadSummaryAsync();
         if (wait != _waitTurn) return; // 그 사이 누른 [새로고침]이 이력까지 다시 받는다
         await LoadHistoryAsync();
+        if (wait == _waitTurn) _loading = false; // 앞 [새로고침]이 켠 「받는 중」을 대신 끈다
     }
 
     private void OpenDocsDialog(PayableSummaryModel summary)
