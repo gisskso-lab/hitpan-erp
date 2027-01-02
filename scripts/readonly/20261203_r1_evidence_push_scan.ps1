@@ -16,6 +16,8 @@
 #   ⑶ 커밋 모양 — 가지 이름 · origin/main 위 커밋 1 개(병합 아님) · 그 커밋의 파일 = 폴더 안 기대 파일 3 개뿐 · 증거 폴더 작업 트리 = 커밋(바뀐 · 안 올린 파일 0)
 #  - 값은 출력하지 않는다 — 축별 건수 · 「파일:줄」 자리만 낸다. 걸린 줄은 그 PC 에서 눈으로 본다.
 #  - IP 거짓 양성으로 인정하는 값 = 0.0.0.0 · 127.0.0.1 · IPv6 :: · ::1 (그 밖은 모두 걸림)
+#  - 거짓 양성으로 인정하는 글 = 딱 두 꼴(개정 3 2026-12-24 · u17 실측 걸림 19 건 모두 이 둘): 브라우저 이름표 Chrome/<수>.0.0.0 의 판 번호 ·
+#    경고 글 insecure passwordless login 의 낱말. 같은 줄의 다른 걸림은 그대로 센다
 #  - 가림 자리표 <USER> · <PC> · <USERPROFILE> 은 대조 전에 지운다(자리표 안 글자가 이름류에 걸리지 않게)
 #  - 이름류 = ASCII 이름은 낱말 경계로만 대조(「user」 가 「Users」 에 안 걸리게) · 한글 등 비 ASCII 이름은 경계 없이 대조(「홍길동님」 도 걸리게)
 #  - 「0 건」 = 「검사한 패턴에서 탐지 안 됨」일 뿐 부재 증명이 아니다 — 검사한 패턴 이름은 끝에 적는다.
@@ -73,6 +75,11 @@ foreach ($x in $ids) {
     $ax['③ 개인 · 고객'] += , @("이 PC 이름류 $i", $rxName)
 }
 $ipAllow = @('0.0.0.0', '127.0.0.1')
+# 규칙 이름 → 그 규칙에서만 넘기는 글 꼴(걸린 자리가 이 꼴 안에 온전히 들 때만 넘김 · 대소문자 가림)
+$textAllow = @{
+    'IPv4'          = '(?<![A-Za-z0-9])(?:Headless)?Chrome/[0-9]{1,3}\.0\.0\.0(?![0-9A-Za-z.:/])'
+    'PASSWORD 낱말' = '(?<![A-Za-z0-9])insecure passwordless login(?=\.?\s*$)'
+}
 
 function Get-Hits([string[]]$Lines, [string]$Where) {
     # 축별 걸림 자리 목록을 돌려준다(값은 안 냄)
@@ -82,8 +89,11 @@ function Get-Hits([string[]]$Lines, [string]$Where) {
         $ln = $Lines[$k] -replace '<(USER|PC|USERPROFILE)>', ''
         foreach ($axis in $ax.Keys) {
             foreach ($p in $ax[$axis]) {
+                $okSpans = @()
+                if ($textAllow.ContainsKey($p[0])) { $okSpans = @([regex]::Matches($ln, $textAllow[$p[0]])) }
                 foreach ($m in [regex]::Matches($ln, $p[1])) {
                     if ($p[0] -eq 'IPv4' -and $ipAllow -contains $m.Value) { continue }
+                    if (@($okSpans | Where-Object { $m.Index -ge $_.Index -and ($m.Index + $m.Length) -le ($_.Index + $_.Length) }).Count -gt 0) { continue }
                     $r[$axis].Add(('{0}:{1}({2})' -f $Where, ($k + 1), $p[0]))
                 }
             }
