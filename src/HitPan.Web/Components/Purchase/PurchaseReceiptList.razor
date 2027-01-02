@@ -171,7 +171,7 @@
             </MudTd>
         </RowTemplate>
         <NoRecordsContent>
-            <MudText Typo="Typo.body2" Class="pa-4">조회된 매입명세서가 없습니다.</MudText>
+            <MudText Typo="Typo.body2" Class="pa-4">@(_isLoading ? "불러오는 중입니다." : "조회된 매입명세서가 없습니다.")</MudText>
         </NoRecordsContent>
     </MudTable>
 </div>

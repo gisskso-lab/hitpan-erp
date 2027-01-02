@@ -96,7 +96,79 @@ public sealed class PurchaseReceiptListScreenGateTests
         Assert.DoesNotContain("업체6", message);
     }, "[" + string.Join(",", Enumerable.Range(1, 7).Select(i => $"{{\"receiptId\":\"r{i}\",\"receiptNo\":\"매-{i}\",\"receiptDate\":\"2026-11-10\",\"partnerId\":\"p{i}\",\"partnerName\":\"업체{i}\",\"totalAmount\":100,\"status\":\"draft\"}}")) + "]");
 
-    private static async Task RunAsync(bool? answer, Func<Screen, Task> look, string rows = AllRows)
+    // 아르고스 PR 1614 지적: 업체를 잇달아 바꾸면 늦게 온 앞 업체의 답이 목록을 덮고, 기다리는 동안 앞 목록의 체크로 확정할 수 있었다
+    private const string OnlyA = """[{"receiptId":"r1","receiptNo":"매-1","receiptDate":"2026-11-10","partnerId":"p1","partnerName":"가상사","totalAmount":1100,"status":"draft"}]""";
+    private const string OnlyB = """[{"receiptId":"r3","receiptNo":"매-3","receiptDate":"2026-11-10","partnerId":"p2","partnerName":"나상사","totalAmount":1000000,"status":"draft"}]""";
+
+    [Fact(DisplayName = "매입 목록 화면 🔴 답이 뒤바뀌어 와도 마지막에 고른 업체의 목록과 체크가 남고, 그것만 확정된다")]
+    public Task LateAnswer_IsThrownAway() => RunAsync(answer: true, async s =>
+    {
+        var (a, b) = (s.Web.Hold("p1"), s.Web.Hold("p2"));
+        var loadA = s.CallAsync("OnPartnerChangedAsync", s.PartnerOf("p1", "가상사"));
+        var loadB = s.CallAsync("OnPartnerChangedAsync", s.PartnerOf("p2", "나상사"));
+        b.SetResult(OnlyB);
+        await loadB;
+        Assert.Equal(["r3"], s.RowIds);
+        await s.CallAsync("ToggleAllAsync", true);
+
+        a.SetResult(OnlyA);
+        await loadA;
+        Assert.Equal(["r3"], s.RowIds);
+        Assert.Equal(1, s.SelectedCount);
+        await s.CallAsync("BulkConfirmAsync");
+        Assert.Contains("나상사", Assert.Single(s.Asked).Message);
+        Assert.Equal(["/api/purchase/receipts/r3/confirm"], s.Web.Posts);
+    });
+
+    [Fact(DisplayName = "매입 목록 화면 🔴 앞 업체의 답이 먼저 와도 마지막 업체의 답을 기다리는 동안에는 보이지 않는다")]
+    public Task EarlierAnswer_IsNotShownWhileWaiting() => RunAsync(answer: true, async s =>
+    {
+        var (a, b) = (s.Web.Hold("p1"), s.Web.Hold("p2"));
+        var loadA = s.CallAsync("OnPartnerChangedAsync", s.PartnerOf("p1", "가상사"));
+        var loadB = s.CallAsync("OnPartnerChangedAsync", s.PartnerOf("p2", "나상사"));
+        a.SetResult(OnlyA);
+        await loadA;
+        Assert.Empty(s.RowIds);
+        b.SetResult(OnlyB);
+        await loadB;
+        Assert.Equal(["r3"], s.RowIds);
+    });
+
+    [Fact(DisplayName = "매입 목록 화면 🔴 다시 읽는 동안 앞 목록에서 골라 둔 것으로 확정 · 삭제 · 반품 전환이 나가지 않는다")]
+    public Task WhileLoading_OldChecksAreGone() => RunAsync(answer: true, async s =>
+    {
+        await s.CallAsync("ToggleAllAsync", true);
+        Assert.Equal(4, s.SelectedCount);
+        var b = s.Web.Hold("p2");
+        var loadB = s.CallAsync("OnPartnerChangedAsync", s.PartnerOf("p2", "나상사"));
+
+        Assert.Empty(s.RowIds);
+        Assert.Equal(0, s.SelectedCount);
+        foreach (var button in new[] { "BulkConfirmAsync", "BulkDeleteAsync", "BulkConvertToReturnAsync" }) await s.CallAsync(button);
+        Assert.Empty(s.Asked);
+        Assert.Empty(s.Web.Posts);
+
+        b.SetResult(OnlyB);
+        await loadB;
+        Assert.Equal(["r3"], s.RowIds);
+    });
+
+    [Theory(DisplayName = "매입 목록 화면 🔴 묻는 사이 목록이 바뀌면 [확정]을 눌러도 보내지 않고 다시 고르라고 알린다")]
+    [InlineData("BulkConfirmAsync")]
+    [InlineData("BulkDeleteAsync")]
+    [InlineData("BulkConvertToReturnAsync")]
+    [InlineData("ConfirmOneAsync")]
+    [InlineData("DeleteOneAsync")]
+    public Task ListChangedWhileAsking_SendsNothing(string button) => RunAsync(answer: true, async s =>
+    {
+        await s.CallAsync("ToggleAllAsync", true);
+        await (button.Contains("One") ? s.CallAsync(button, s.Row("r1")) : s.CallAsync(button));
+        Assert.Single(s.Asked);
+        Assert.Empty(s.Web.Posts);
+        Assert.Contains("목록이 바뀌었습니다", Assert.Single(s.Says));
+    }, whileAsking: s => s.CallAsync("OnPartnerChangedAsync", s.PartnerOf("p2", "나상사")));
+
+    private static async Task RunAsync(bool? answer, Func<Screen, Task> look, string rows = AllRows, Func<Screen, Task>? whileAsking = null)
     {
 #if DEBUG
         const string config = "Debug";
@@ -113,6 +185,7 @@ public sealed class PurchaseReceiptListScreenGateTests
 
         var server = new Server(rows);
         var (says, asked) = (new List<string>(), new List<Question>());
+        Screen? screen = null;
         var services = new ServiceCollection();
         services.AddLogging();
         mud.GetType("MudBlazor.Services.ServiceCollectionExtensions", true)!
@@ -129,7 +202,7 @@ public sealed class PurchaseReceiptListScreenGateTests
         Stand("MudBlazor.IDialogService", (_, args) =>
         {
             asked.Add(new Question((string?)args![0], (string)args[1]!, (string?)args[2], (string?)args[4]));
-            return Task.FromResult(answer);
+            return AnswerAsync();
         }, "ShowMessageBoxAsync");
         var made = new Made();
         services.AddSingleton<IComponentActivator>(made);
@@ -142,8 +215,15 @@ public sealed class PurchaseReceiptListScreenGateTests
             var type = web.GetType("HitPan.Web.Components.Purchase.PurchaseReceiptList", true)!;
             await renderer.BeginRenderingComponent(type, ParameterView.Empty).QuiescenceTask;
             Assert.Single(server.Gets);
-            await look(new Screen(made.All.Last(c => c.GetType() == type), web, server, says, asked));
+            screen = new Screen(made.All.Last(c => c.GetType() == type), web, server, says, asked);
+            await look(screen);
         });
+
+        async Task<bool?> AnswerAsync()
+        {
+            if (whileAsking is not null) await whileAsking(screen!);
+            return answer;
+        }
 
         void Stand(string name, Func<MethodInfo, object?[]?, object?> act, string method)
         {
@@ -167,6 +247,9 @@ public sealed class PurchaseReceiptListScreenGateTests
         public List<string> Says => says;
         public List<Question> Asked => asked;
         public int SelectedCount => Rows("_selectedRows").Count;
+        public string[] RowIds => [.. Rows("_rows").Cast<object>().Select(IdOf)];
+        public object Row(string receiptId) => Rows("_rows").Cast<object>().Single(r => IdOf(r) == receiptId);
+        private static string IdOf(object row) => (string)row.GetType().GetProperty("ReceiptId")!.GetValue(row)!;
 
         public async Task CallAsync(string method, params object?[] args)
         {
@@ -186,7 +269,7 @@ public sealed class PurchaseReceiptListScreenGateTests
 
         public void CheckOnly(string receiptId)
         {
-            var row = Rows("_rows").Cast<object>().Single(r => (string)r.GetType().GetProperty("ReceiptId")!.GetValue(r)! == receiptId);
+            var row = Row(receiptId);
             row.GetType().GetProperty("IsChecked")!.SetValue(row, true);
             Rows("_selectedRows").Add(row);
         }
@@ -194,19 +277,27 @@ public sealed class PurchaseReceiptListScreenGateTests
         private System.Collections.IList Rows(string field) => (System.Collections.IList)me.GetType().GetField(field, Inside)!.GetValue(me)!;
     }
 
-    /// <summary>목록을 주고 확정은 된다고 답한다. 부른 주소를 차례로 적는다.</summary>
+    /// <summary>목록을 주고 나머지는 된다고 답한다. 부른 주소를 차례로 적는다(Posts = 조회가 아닌 요청 모두). Hold 한 업체의 목록은 놓아 줄 때까지 답을 미룬다.</summary>
     private sealed class Server(string rows) : HttpMessageHandler
     {
         public List<string> Gets { get; } = [];
         public List<string> Posts { get; } = [];
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        private readonly Dictionary<string, TaskCompletionSource<string>> _held = [];
+        public TaskCompletionSource<string> Hold(string partnerId) => _held[partnerId] = new();
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             var uri = request.RequestUri!;
-            if (request.Method == HttpMethod.Post) Posts.Add(uri.AbsolutePath);
-            else if (uri.AbsolutePath == "/api/purchase/receipts") Gets.Add(uri.PathAndQuery);
-            var body = request.Method == HttpMethod.Post ? "{}" : rows;
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") });
+            var body = request.Method == HttpMethod.Get ? rows : "{}";
+            if (request.Method != HttpMethod.Get) Posts.Add(uri.AbsolutePath);
+            else if (uri.AbsolutePath == "/api/purchase/receipts")
+            {
+                Gets.Add(uri.PathAndQuery);
+                var held = _held.FirstOrDefault(h => uri.Query.EndsWith("partnerId=" + h.Key, StringComparison.Ordinal)).Value;
+                if (held is not null) body = await held.Task;
+            }
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
         }
     }
 
