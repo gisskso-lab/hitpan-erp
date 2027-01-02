@@ -458,8 +458,8 @@ else
         _loading = true;
         StateHasChanged();
         await LoadSummaryAsync();
-        // 이력을 못 받은 채 [다시 시도] · [새로고침]을 누르면 이력도 다시 받는다.
-        if (_showHistory && _historyFailed) await LoadHistoryAsync();
+        // 이력을 편 채 [새로고침] · [다시 시도]를 누르면 이력도 다시 받는다. 답이 끊긴 지급을 여기서 확인하라고 안내하기 때문이다.
+        if (_showHistory) await LoadHistoryAsync();
         _loading = false;
     }
 
