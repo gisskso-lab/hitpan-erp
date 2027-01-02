@@ -463,6 +463,8 @@ else
         _loading = true;
         StateHasChanged();
         await LoadSummaryAsync();
+        // 기다리는 사이 더 뒤의 조회가 시작됐으면 여기서 그만둔다. 이어 가면 앞 조회의 이력이 맨 마지막이 된다.
+        if (wait != _waitTurn) return;
         // 이력을 편 채 [새로고침] · [다시 시도]를 누르면 이력도 다시 받는다. 답이 끊긴 지급을 여기서 확인하라고 안내하기 때문이다.
         if (_showHistory) await LoadHistoryAsync();
         if (wait == _waitTurn) _loading = false;
@@ -597,7 +599,9 @@ else
 
     private async Task RefreshAfterDeleteAsync()
     {
+        var wait = _waitTurn;
         await LoadSummaryAsync();
+        if (wait != _waitTurn) return; // 그 사이 누른 [새로고침]이 이력까지 다시 받는다
         await LoadHistoryAsync();
     }
 

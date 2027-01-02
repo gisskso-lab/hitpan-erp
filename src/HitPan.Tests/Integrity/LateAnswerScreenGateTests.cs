@@ -30,16 +30,27 @@ public sealed class LateAnswerScreenGateTests
         Assert.Matches(@"var turn = \+\+_turn;\s*var prices = await ItemsApi\.GetSpecialPricesAsync\(item\.ItemId\);\s*if \(turn != _turn\) return;\s*_prices = prices;", page);
         Assert.DoesNotMatch(@"await ItemsApi\.\w+Async\(_selectedItem", Regex.Replace(page, @"(?m)^\s*//.*$", ""));
         Assert.Equal(2, Regex.Matches(page, @"Disabled=""@\(_selectedItem is null \|\| _loading \|\| _saving \|\| !_canView\)""").Count);
+        Assert.Equal(2, Regex.Matches(page, @"if \(ReferenceEquals\(shown, _prices\)\) await LoadPricesAsync\(target\);").Count);
+        Assert.Contains("if (!ReferenceEquals(shown, _prices))", page, StringComparison.Ordinal);
+        Assert.Contains("else if (_loading || _saving)", page, StringComparison.Ordinal);
+        Assert.Contains("Disabled=\"_saving\"", page, StringComparison.Ordinal);
     }
 
     [Fact(DisplayName = "업체 특별단가 — 고를 때 앞 줄을 치우고, 늦게 온 앞 업체의 답은 버리고, 누른 때의 업체에만 적는다")]
     public void PartnerSpecialPrice_LateAnswerDropped()
     {
         var page = Screen("Partners", "SpecialPricePage.razor");
-        Assert.Matches(@"Items = new\(\);\s*_originals = new\(\);\s*_turn\+\+;\s*if \(!string\.IsNullOrEmpty\(SelectedPartnerId\)\) await LoadAsync\(\);", page);
+        Assert.Matches(@"Items = new\(\);\s*_originals = new\(\);\s*_turn\+\+;\s*_loading = !string\.IsNullOrEmpty\(SelectedPartnerId\);\s*if \(_loading\) await LoadAsync\(\);", page);
         Assert.Equal(2, Regex.Matches(page, @"var turn = \+\+_turn;\s*var rows = await SpService\.TryGetAsync\(SelectedPartnerId\);\s*if \(turn != _turn\) return;").Count);
         Assert.Contains("SpService.SaveWithMessageAsync(partnerId,", page, StringComparison.Ordinal);
         Assert.Contains("SpService.DeleteWithMessageAsync(partnerId,", page, StringComparison.Ordinal);
+        // 확인 창보다 먼저 업체와 목록을 적어 두고, 창이 닫힌 뒤 목록이 바뀌었으면 그만둔다. 받거나 저장하는 동안에는 적지 못한다.
+        Assert.Equal(2, Regex.Matches(page, @"var partnerId = SelectedPartnerId;\s*var shown = Items;\s*var result = await DialogService\.").Count);
+        Assert.Equal(2, Regex.Matches(page, @"if \(ScreenChanged\(shown\)\) return;").Count);
+        Assert.DoesNotContain("partnerId == SelectedPartnerId", page, StringComparison.Ordinal);
+        Assert.Equal(2, Regex.Matches(page, @"Disabled=""@\(_loading \|\| _saving\)""").Count);
+        Assert.Contains("@if (_loading || _saving)", page, StringComparison.Ordinal);
+        Assert.Contains("Disabled=\"_saving\"", page, StringComparison.Ordinal);
     }
 
     [Fact(DisplayName = "지급 관리 — 늦게 온 앞 조회의 답은 버리고, 「받는 중」은 마지막 조회만 끈다(미지급금 · 지급 이력)")]
@@ -48,6 +59,7 @@ public sealed class LateAnswerScreenGateTests
         var page = Screen("Finance", "PaymentPage.razor");
         Assert.Matches(@"var turn = \+\+_summaryTurn;\s*var loaded = await CollSvc\.LoadPayablesAsync\(\);\s*if \(turn != _summaryTurn\) return;", page);
         Assert.Matches(@"var turn = \+\+_historyTurn;\s*var loaded = await CollSvc\.LoadPaymentsAsync\(\);\s*if \(turn != _historyTurn\) return;", page);
+        Assert.Equal(2, Regex.Matches(page, @"await LoadSummaryAsync\(\);\s*(//[^\n]*\s*)*if \(wait != _waitTurn\) return;").Count);
         Assert.Equal(2, Regex.Matches(page, @"_loading = false;").Count);
         Assert.Equal(2, Regex.Matches(page, @"if \(wait == _waitTurn\) _loading = false;").Count);
     }
