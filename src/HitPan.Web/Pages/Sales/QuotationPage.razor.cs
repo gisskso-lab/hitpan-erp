@@ -56,6 +56,9 @@ public partial class QuotationPage : ComponentBase
     // 신규 문서 여부다.
     private bool _isNew = true;
 
+    // 마지막에 고른 전표만 연다. 여는 동안과 쓰는 동안에는 다른 쓰는 일을 받지 않는다.
+    private readonly HitPan.Web.Helpers.VoucherDoor _door = new();
+
     // 저장 · 전환의 답을 기다리는 중이다.
     private bool _isSaving;
     private int _edits;   // 저장하는 사이에 고쳤는지 센다
@@ -231,6 +234,8 @@ public partial class QuotationPage : ComponentBase
     /// </summary>
     private async Task CopyAsync()
     {
+        using var write = _door.Write();
+        if (write is null) return;
         if (_draft is null) return;
 
         // 기존 내용을 유지하면서 새 문서로 전환
@@ -269,6 +274,8 @@ public partial class QuotationPage : ComponentBase
     /// </summary>
     private async Task SaveAsync()
     {
+        using var write = _door.Write();
+        if (write is null) return;
         if (_draft is null || _isSaving)
         {
             return;
@@ -348,16 +355,14 @@ public partial class QuotationPage : ComponentBase
     /// </summary>
     private async Task CancelAsync()
     {
+        if (_door.Writing) return;
         if (!_isNew && _draft is not null && !string.IsNullOrWhiteSpace(_draft.Id))
         {
-            var reloaded = await QuotationService.GetAsync(_draft.Id);
-            if (reloaded is not null)
-            {
-                _draft = reloaded;
-            }
+            if (!await LoadQuoteAsync(_draft.Id)) return;   // 못 읽었거나 다른 견적을 골랐으면 고친 표시를 그대로 둔다
         }
         else
         {
+            _door.Drop();
             var state = await AuthStateProvider.GetAuthenticationStateAsync();
             var managerName = state.User.FindFirst("name")?.Value ?? "담당자";
             _draft = await QuotationService.CreateDraftAsync(managerName);
@@ -381,6 +386,9 @@ public partial class QuotationPage : ComponentBase
     /// </summary>
     private async Task DeleteConfirmAsync()
     {
+        using var write = _door.Write();
+        if (write is null) return;
+        var id = _isNew ? null : _draft?.Id;   // 창 앞에서 적어 둔 번호를 지운다
         var ok = await DialogService.ShowMessageBoxAsync(
             "삭제 확인",
             "현재 견적서를 삭제하시겠습니까?",
@@ -388,19 +396,19 @@ public partial class QuotationPage : ComponentBase
             cancelText: "취소");
         if (ok == true)
         {
-            await DeleteAsync();
+            await DeleteAsync(id);
         }
     }
 
     /// <summary>
     /// 견적서를 삭제하고 신규 상태로 초기화한다.
     /// </summary>
-    private async Task DeleteAsync()
+    private async Task DeleteAsync(string? id)
     {
-        if (_draft is not null && !string.IsNullOrWhiteSpace(_draft.Id))
+        if (!string.IsNullOrWhiteSpace(id))
         {
             // 20261230 결함 97 — 안 지워졌는데 화면을 비우면 지워진 줄 안다. 까닭을 알리고 그대로 둔다. 저장 전 견적은 화면만 비운다.
-            var deleted = _isNew ? new QuotationSaveResult(true, null, null) : await QuotationService.DeleteWithMessageAsync(_draft.Id);
+            var deleted = await QuotationService.DeleteWithMessageAsync(id);
             if (!deleted.Success)
             {
                 Snackbar.Add($"삭제하지 못했습니다. {deleted.Error}", Severity.Error);
@@ -481,6 +489,8 @@ public partial class QuotationPage : ComponentBase
     /// </summary>
     private async Task ConvertToSalesOrderAsync()
     {
+        using var write = _door.Write();
+        if (write is null) return;
         if (_draft is null || string.IsNullOrWhiteSpace(_draft.Id))
         {
             Snackbar.Add("저장된 견적서를 먼저 선택해주세요.", Severity.Warning);
@@ -519,6 +529,7 @@ public partial class QuotationPage : ComponentBase
     /// </summary>
     private async Task OpenListPopupAsync()
     {
+        if (_door.Writing) return;
         var options = new DialogOptions { MaxWidth = MaxWidth.ExtraLarge, FullWidth = true, CloseButton = true };
         var dialog = await DialogService.ShowAsync<QuotationList>("견적서 목록", options);
         var result = await dialog.Result;
@@ -527,11 +538,28 @@ public partial class QuotationPage : ComponentBase
             return;
         }
 
-        var loaded = await QuotationService.GetAsync(quoteId);
+        await LoadQuoteAsync(quoteId);
+    }
+
+    /// <summary>견적서 한 장을 읽어 화면에 넣는다. 못 읽었거나 그 사이 다른 견적을 골랐으면 <c>false</c>.</summary>
+    private async Task<bool> LoadQuoteAsync(string quoteId)
+    {
+        using var open = _door.Open(() => InvokeAsync(StateHasChanged));
+        QuotationDraftModel? loaded = null;
+        try
+        {
+            loaded = await QuotationService.GetAsync(quoteId);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "견적서를 읽지 못했습니다 quoteId={QuoteId}", quoteId);
+        }
+
+        if (open.Late) return false;
         if (loaded is null)
         {
             Snackbar.Add("견적서를 불러오지 못했습니다.", Severity.Warning);
-            return;
+            return false;
         }
 
         _draft = loaded;
@@ -540,6 +568,7 @@ public partial class QuotationPage : ComponentBase
         RecalculateSummary();
         RefreshWorkflow();
         await InvokeAsync(StateHasChanged);
+        return true;
     }
 
     /// <summary>

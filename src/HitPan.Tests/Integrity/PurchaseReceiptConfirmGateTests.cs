@@ -48,8 +48,8 @@ public sealed class PurchaseReceiptConfirmGateTests
     public void Page_Order()
     {
         var body = Method("Pages/Purchase/PurchaseReceiptPage.razor.cs", "private async Task ConfirmAsync()");
-        InOrder(body, "ReturnConfirmGuard.UnsavedText", "ShowMessageBoxAsync(", "if (confirm != true", "_isConfirming = true;",
-            "DeliveryService.ConfirmPurchaseReceiptAsync(", "LoadReceiptAsync(_draft.Id, announce: false)", "finally", "_isConfirming = false;");
+        InOrder(body, "ReturnConfirmGuard.UnsavedText", "var id = _draft.Id;", "ShowMessageBoxAsync(", "if (confirm != true", "_isConfirming = true;",
+            "DeliveryService.ConfirmPurchaseReceiptAsync(id)", "LoadReceiptAsync(id, announce: false)", "finally", "_isConfirming = false;");
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(body, "_isConfirming = true;"));
     }
 
@@ -97,7 +97,7 @@ public sealed class PurchaseReceiptConfirmGateTests
 
     [Theory(DisplayName = "결함 36 확정한 뒤 거래명세서 · 매입 · 반품 화면이 전표를 다시 읽는다 — 목록에서 확정하고 닫아도")]
     [InlineData("Pages/Sales/DeliveryPage.razor", "private async Task ConfirmAsync()", "DeliveryService.ConfirmAsync(_draft)", "LoadOrderToGrid(_draft.Id)")]
-    [InlineData("Pages/Purchase/ReturnPage.razor.cs", "private async Task ConfirmReturnAsync()", "DeliveryService.ConfirmPurchaseReturnAsync(", "LoadReturnAsync(_draft.Id, isSalesReturn, announce: false)")]
+    [InlineData("Pages/Purchase/ReturnPage.razor.cs", "private async Task ConfirmReturnAsync()", "DeliveryService.ConfirmPurchaseReturnAsync(", "LoadReturnAsync(id, isSalesReturn, announce: false)")]
     [InlineData("Pages/Sales/DeliveryPage.razor", "private async Task OpenListPopup()", "!_hasUnsavedChanges", "LoadOrderToGrid(openedId)")]
     [InlineData("Pages/Purchase/PurchaseReceiptPage.razor.cs", "private async Task OpenListAsync()", "!_hasUnsavedChanges", "LoadReceiptAsync(_draft.Id, announce: false)")]
     [InlineData("Pages/Purchase/ReturnPage.razor.cs", "private async Task OpenListAsync()", "!_hasUnsavedChanges", "LoadReturnAsync(_draft.Id, ")]

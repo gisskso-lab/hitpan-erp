@@ -60,14 +60,14 @@
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Add" OnClick="AddNewAsync" Disabled="@_isConverted">추가</MudButton>
             @if (_quote.CanSave(_isNew))
             {
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" OnClick="SaveAsync" Disabled="@_isConverted">저장</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" OnClick="SaveAsync" Disabled="@(_door.Closed || _isConverted)">저장</MudButton>
             }
-            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Undo" OnClick="CancelAsync">취소</MudButton>
+            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Undo" OnClick="CancelAsync" Disabled="_door.Writing">취소</MudButton>
             @if (_quote.CanDelete(_isNew))
             {
-            <MudButton Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.Delete" OnClick="DeleteConfirmAsync" Disabled="@_isConverted">삭제</MudButton>
+            <MudButton Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.Delete" OnClick="DeleteConfirmAsync" Disabled="@(_door.Closed || _isConverted)">삭제</MudButton>
             }
-            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.ContentCopy" OnClick="CopyAsync" Disabled="@_isNew">복사</MudButton>
+            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.ContentCopy" OnClick="CopyAsync" Disabled="@(_door.Closed || _isNew)">복사</MudButton>
             <MudDivider Vertical="true" FlexItem="true" />
             @if (_quote.CanSendOut) @* 결함 98 *@
             {
@@ -79,15 +79,19 @@
             @if (_canConvertToOrder)
             {
             <MudButton Variant="Variant.Outlined" Color="Color.Success" StartIcon="@Icons.Material.Filled.SwapHoriz"
-                       Disabled="@(_draft?.Status == "converted" || _isNew)"
+                       Disabled="@(_door.Closed || _draft?.Status == "converted" || _isNew)"
                        OnClick="ConvertToSalesOrderAsync">수주전환</MudButton>
             }
             <MudSpacer />
             @if (_quote.CanView)
             {
-            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.FormatListBulleted" OnClick="OpenListPopupAsync">목록</MudButton>
+            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.FormatListBulleted" OnClick="OpenListPopupAsync" Disabled="_door.Writing">목록</MudButton>
             }
         </MudToolBar>
+        @if (_door.Opening)
+        {
+            <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+        }
 
         <div class="quotation-grid-wrap">
             <QuotationGrid Lines="_draft.Lines" PartnerId="@_draft.PartnerId"

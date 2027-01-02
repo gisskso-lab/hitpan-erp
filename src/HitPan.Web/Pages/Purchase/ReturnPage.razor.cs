@@ -24,6 +24,9 @@ public partial class ReturnPage : ComponentBase
     private string _returnType = "purchase_return";
     private bool _isNew = true;
 
+    // 마지막에 고른 전표만 연다. 여는 동안과 쓰는 동안에는 다른 쓰는 일을 받지 않는다.
+    private readonly HitPan.Web.Helpers.VoucherDoor _door = new();
+
     // 작지 #3 반품 전용 컬럼 (사장님 작업지시 2026-05-31)
     private string? _returnReason;
     private string? _returnReasonMemo;
@@ -195,6 +198,8 @@ public partial class ReturnPage : ComponentBase
     /// </summary>
     private async Task CopyAsync()
     {
+        using var write = _door.Write();
+        if (write is null) return;
         if (_draft is null) return;
         _draft.Id = Guid.NewGuid().ToString();
         ClearLoadedReturn(); // 🔴 W-G1-51 갈래 E 고침1 — 복사본 = 새 id · 저장 전 새 전표(G7)
@@ -270,6 +275,8 @@ public partial class ReturnPage : ComponentBase
     /// </summary>
     private async Task SaveAsync()
     {
+        using var write = _door.Write();
+        if (write is null) return;
         if (_isSaving) return;
         if (_draft is null) return;
 
@@ -401,8 +408,10 @@ public partial class ReturnPage : ComponentBase
 
     private async Task CancelAsync()
     {
+        if (_door.Writing) return;
         if (_isNew || _draft is null || string.IsNullOrWhiteSpace(_draft.Id))
         {
+            _door.Drop();
             _draft = new DeliveryDraftModel
             {
                 Id = Guid.NewGuid().ToString(),
@@ -434,26 +443,28 @@ public partial class ReturnPage : ComponentBase
 
     private async Task DeleteConfirmAsync()
     {
+        using var write = _door.Write();
+        if (write is null) return;
+        var id = _isNew ? null : _draft?.Id;   // 창 앞에서 적어 둔 번호와 종류로 지운다
+        var deletePath = _returnType == "sales_return" ? "api/sales/returns" : "api/purchase/returns";   // 14차 P0 봉합(B안): 반품유형에 따라 삭제 경로 분기.
         var ok = await DialogService.ShowMessageBoxAsync("삭제 확인", "현재 반품을 삭제하시겠습니까?", yesText: "삭제", cancelText: "취소");
-        if (ok == true) await DeleteAsync();
+        if (ok == true) await DeleteAsync(id, deletePath);
     }
 
     /// <summary>
     /// 반품 삭제 — draft 상태만 서버에 DELETE 요청. 서버 성공 시 새 빈 초안으로 교체.
     /// 신규 문서(_isNew)거나 id 없으면 클라이언트 reset만 수행.
     /// </summary>
-    private async Task DeleteAsync()
+    private async Task DeleteAsync(string? id, string deletePath)
     {
         if (_isDeleting) return;
 
-        if (!_isNew && _draft is not null && !string.IsNullOrWhiteSpace(_draft.Id))
+        if (!string.IsNullOrWhiteSpace(id))
         {
             _isDeleting = true;
             try
             {
-                // 14차 P0 봉합(B안): 반품유형에 따라 삭제 경로 분기.
-                var deletePath = _returnType == "sales_return" ? "api/sales/returns" : "api/purchase/returns";
-                using var resp = await Http.DeleteAsync($"{deletePath}/{Uri.EscapeDataString(_draft.Id)}");
+                using var resp = await Http.DeleteAsync($"{deletePath}/{Uri.EscapeDataString(id)}");
                 if (!resp.IsSuccessStatusCode)
                 {
                     var body = await resp.Content.ReadAsStringAsync();
@@ -674,6 +685,8 @@ public partial class ReturnPage : ComponentBase
     /// </remarks>
     private async Task LoadFromReceiptAsync()
     {
+        if (_door.Closed) return;
+        var turn = _door.Turn;   // 답이 오기 전에 다른 반품을 열거나 새로 시작하면 이 답을 버린다
         if (_isLoadingReceipt || _draft is null) return;
         if (IsSalesReturnLines)
         {
@@ -692,6 +705,7 @@ public partial class ReturnPage : ComponentBase
         try
         {
             var detail = await DeliveryService.GetPurchaseReceiptDetailAsync(receiptId);
+            if (turn != _door.Turn) return;
             if (detail is null)
             {
                 Snackbar.Add("매입명세서를 불러오지 못했습니다.", Severity.Error);
@@ -722,7 +736,7 @@ public partial class ReturnPage : ComponentBase
                     $"이미 입력된 품목 {existing}건이 있습니다.\n\n"
                     + $"[{detail.ReceiptNo}] 의 품목으로 바꾸시겠습니까?",
                     yesText: "바꾸기", cancelText: "취소");
-                if (ok != true) return;
+                if (ok != true || turn != _door.Turn) return;
             }
 
             var lines = new List<DeliveryLineModel>();
@@ -774,6 +788,7 @@ public partial class ReturnPage : ComponentBase
 
     private async Task OpenListAsync()
     {
+        if (_door.Writing) return;
         // 14차 P0 봉합(B안): 반품유형에 따라 매출반품·매입반품 목록을 분기해 연다.
         var isSalesReturn = _returnType == "sales_return";
         var options = new DialogOptions { MaxWidth = MaxWidth.ExtraLarge, FullWidth = true, CloseButton = true };
@@ -799,22 +814,25 @@ public partial class ReturnPage : ComponentBase
     }
 
     /// <summary>서버에서 반품 단건을 읽어 편집 화면에 주입한다. 14차 P0 봉합(B안): 매출/매입 분기.</summary>
-    private async Task LoadReturnAsync(string returnId, bool isSalesReturn = false, bool announce = true)
+    private async Task<bool> LoadReturnAsync(string returnId, bool isSalesReturn = false, bool announce = true)
     {
+        using var open = _door.Open(() => InvokeAsync(StateHasChanged));
         // 20261229 결함 39 — 판매반품은 전용 읽기로 사유 · 원 거래명세서 · 줄 이음 · 파손까지 담는다.
         var sales = isSalesReturn ? await DeliveryService.GetSalesReturnDetailForSalesAsync(returnId) : null;
         var detail = isSalesReturn
             ? AsReturnDetail(sales)
             : await DeliveryService.GetPurchaseReturnDetailAsync(returnId);
+        if (open.Late) return false;
         if (detail is null)
         {
             Snackbar.Add("반품 문서를 불러오지 못했습니다.", Severity.Error);
-            return;
+            return false;
         }
+        _itemCache ??= await ItemsApi.GetListAsync() ?? new();
+        if (open.Late) return false;
+
         // 로드한 문서 종류에 맞춰 반품유형을 설정(저장·확정·삭제가 올바른 경로로 가도록).
         _returnType = isSalesReturn ? "sales_return" : "purchase_return";
-
-        _itemCache ??= await ItemsApi.GetListAsync() ?? new();
 
         var lines = new List<DeliveryLineModel>();
         var no = 1;
@@ -885,6 +903,7 @@ public partial class ReturnPage : ComponentBase
 
         if (announce) Snackbar.Add($"[{detail.ReturnNo}] 불러왔습니다.", Severity.Info);
         await InvokeAsync(StateHasChanged);
+        return true;
     }
 
     /// <summary>판매반품 상세를 이 화면이 함께 쓰는 모양으로 옮긴다.</summary>
@@ -926,6 +945,8 @@ public partial class ReturnPage : ComponentBase
     private bool _isConfirming;
     private async Task ConfirmReturnAsync()
     {
+        using var write = _door.Write();
+        if (write is null) return;
         if (_isConfirming) return;
         if (_draft is null || string.IsNullOrWhiteSpace(_draft.Id))
         {
@@ -938,6 +959,7 @@ public partial class ReturnPage : ComponentBase
             return;
         }
 
+        var id = _draft.Id;
         // 구체적 영향 범위 표시 — UX/UI 팀 제안
         var itemCount = _draft.Lines.Count(l => !l.IsPlaceholder);
         var totalQty = _draft.Lines.Where(l => !l.IsPlaceholder).Sum(l => l.Quantity);
@@ -967,13 +989,13 @@ public partial class ReturnPage : ComponentBase
         try
         {
             var (success, err) = isSalesReturn
-                ? await DeliveryService.ConfirmSalesReturnAsync(_draft.Id)
-                : await DeliveryService.ConfirmPurchaseReturnAsync(_draft.Id);
+                ? await DeliveryService.ConfirmSalesReturnAsync(id)
+                : await DeliveryService.ConfirmPurchaseReturnAsync(id);
             if (success)
             {
                 Snackbar.Add("반품 확정 완료 — Reverse 원장이 발행되었습니다.", Severity.Success);
                 _status = "Confirmed";
-                await LoadReturnAsync(_draft.Id, isSalesReturn, announce: false);   // 20261230 결함 36 — 서버가 정한 값으로 다시 보인다
+                await LoadReturnAsync(id, isSalesReturn, announce: false);   // 20261230 결함 36 — 서버가 정한 값으로 다시 보인다
                 await InvokeAsync(StateHasChanged);
             }
             else
@@ -992,6 +1014,8 @@ public partial class ReturnPage : ComponentBase
     //   잘못 확정한 반품을 원장 무결성 유지하며 되돌리는 유일한 경로 — 삭제(draft 전용)와 구분된다.
     private async Task CancelReturnAsync()
     {
+        using var write = _door.Write();
+        if (write is null) return;
         if (_isConfirming) return;
         if (_draft is null || string.IsNullOrEmpty(_draft.Id))
         {
@@ -1004,6 +1028,7 @@ public partial class ReturnPage : ComponentBase
             return;
         }
 
+        var id = _draft.Id;
         var isSalesReturn = _returnType == "sales_return";
         var totalQty = _draft.Lines.Where(l => !l.IsPlaceholder).Sum(l => l.Quantity);
         var cancelTitle = isSalesReturn ? "⚠ 매출반품 취소 (확정 되돌림)" : "⚠ 매입반품 취소 (확정 되돌림)";
@@ -1025,8 +1050,8 @@ public partial class ReturnPage : ComponentBase
         try
         {
             var (success, err) = isSalesReturn
-                ? await DeliveryService.CancelSalesReturnAsync(_draft.Id)
-                : await DeliveryService.CancelPurchaseReturnAsync(_draft.Id);
+                ? await DeliveryService.CancelSalesReturnAsync(id)
+                : await DeliveryService.CancelPurchaseReturnAsync(id);
             if (success)
             {
                 Snackbar.Add("반품 취소 완료 — 확정 원장이 복원(역행)되었습니다.", Severity.Success);

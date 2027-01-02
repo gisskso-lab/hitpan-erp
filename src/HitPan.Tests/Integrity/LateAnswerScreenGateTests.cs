@@ -90,6 +90,37 @@ public sealed class LateAnswerScreenGateTests
         Assert.Equal(2, Regex.Matches(page, @"@\(CardName\)").Count);
     }
 
+    [Theory(DisplayName = "전표 화면 — 마지막에 고른 전표만 열고, 여는 동안과 쓰는 동안에는 쓰는 일을 받지 않는다")]
+    [InlineData("Purchase/PurchaseReceiptPage", 1, "SaveAsync CopyAsync DeleteConfirmAsync ConvertToReturnAsync ConfirmAsync", "OpenListAsync CancelAsync")]
+    [InlineData("Purchase/PurchaseOrderPage", 1, "SaveAsync CopyAsync DeleteConfirmAsync ConvertToReceiptAsync", "OpenListAsync CancelAsync")]
+    [InlineData("Purchase/ReturnPage", 1, "SaveAsync CopyAsync DeleteConfirmAsync ConfirmReturnAsync CancelReturnAsync", "OpenListAsync CancelAsync")]
+    [InlineData("Sales/QuotationPage", 1, "SaveAsync CopyAsync DeleteConfirmAsync ConvertToSalesOrderAsync", "OpenListPopupAsync CancelAsync")]
+    [InlineData("Sales/SalesOrderPage", 1, "SaveAsync CopyAsync DeleteConfirmAsync ConvertToDeliveryAsync", "OpenListAsync CancelAsync")]
+    [InlineData("Sales/DeliveryPage", 2, "Save CopyAsync DeleteConfirm CancelConfirmedAsync ConfirmReturnAsync CancelReturnAsync IssueCreditNoteAsync IssueTaxInvoiceForCurrentAsync OpenTaxInvoice OpenReturn", "OpenListPopup Cancel")]
+    public void Voucher_LateAnswerDropped(string screen, int loads, string writes, string moves)
+    {
+        var at = screen.Split('/');
+        var page = Screen(at[0], at[1] + ".razor");
+        var behind = Path.Combine(Root(), "src", "HitPan.Web", "Pages", at[0], at[1] + ".razor.cs");
+        var code = page + (File.Exists(behind) ? Screen(at[0], at[1] + ".razor.cs") : "");
+        foreach (var write in writes.Split(' '))
+            Assert.Matches($@"private async Task {write}\(\)\s*\{{\s*using var write = _door\.Write\(\);\s*if \(write is null\) return;", code);
+        foreach (var move in moves.Split(' '))
+            Assert.Matches($@"private async Task {move}\(\)\s*\{{\s*if \(_door\.Writing\) return;", code);
+        // 여는 함수마다 문을 열고, 답이 온 뒤 차례가 지났으면 화면에 넣지 않는다.
+        Assert.Equal(loads, Regex.Matches(code, @"using var open = _door\.Open\(").Count);
+        Assert.True(Regex.Matches(code, @"if \(open\.Late\) return false;").Count >= loads);
+    }
+
+    [Fact(DisplayName = "재고 이송 — 가용수량의 답이 오기 전에 품목이나 창고를 다시 고르면 앞 답을 버린다")]
+    public void StockTransfer_LateAnswerDropped()
+    {
+        var page = Screen("Stock", "StockTransferPage.razor");
+        Assert.Contains("var turn = ++_turn;", page, StringComparison.Ordinal);
+        Assert.Contains("if (turn != _turn || !ReferenceEquals(item, _selectedItem)) return;", page, StringComparison.Ordinal);
+        Assert.Contains("if (turn != _turn) return;", page, StringComparison.Ordinal);
+    }
+
     [Fact(DisplayName = "퇴사 처리 — 서버가 거절한 까닭이 화면까지 온다")]
     public async Task Resign_ServerReasonReachesScreen()
     {

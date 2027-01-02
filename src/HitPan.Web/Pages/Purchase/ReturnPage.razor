@@ -83,30 +83,30 @@
             {
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Download"
                        OnClick="LoadFromReceiptAsync"
-                       Disabled="@(_status != "Draft" || _isLoadingReceipt)">매입불러오기</MudButton>
+                       Disabled="@(_door.Closed || _status != "Draft" || _isLoadingReceipt)">매입불러오기</MudButton>
             }
             @if (_status != "Canceled" && CanSaveReturn)
             {
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" OnClick="SaveAsync">저장</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" OnClick="SaveAsync" Disabled="_door.Closed">저장</MudButton>
             }
-            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Undo" OnClick="CancelAsync">취소</MudButton>
+            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Undo" OnClick="CancelAsync" Disabled="_door.Writing">취소</MudButton>
             @if (_status != "Canceled" && CanDeleteReturn)
             {
-            <MudButton Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.Delete" OnClick="DeleteConfirmAsync">삭제</MudButton>
+            <MudButton Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.Delete" OnClick="DeleteConfirmAsync" Disabled="_door.Closed">삭제</MudButton>
             }
-            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.ContentCopy" OnClick="CopyAsync" Disabled="@_isNew">복사</MudButton>
+            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.ContentCopy" OnClick="CopyAsync" Disabled="@(_door.Closed || _isNew)">복사</MudButton>
             @if (_status == "Draft" && !_isNew && !string.IsNullOrWhiteSpace(_draft.Id) && CanConfirmReturn)
             {
                 <MudButton Variant="Variant.Filled" Color="Color.Success"
                            StartIcon="@Icons.Material.Filled.CheckCircle"
-                           OnClick="ConfirmReturnAsync">반품확정</MudButton>
+                           OnClick="ConfirmReturnAsync" Disabled="_door.Closed">반품확정</MudButton>
             }
             @* 확정된 반품 되돌리기 — 15차 적대검증 15-P1 봉합. 잘못 확정 시 원장 무결성 유지하며 복원. *@
             @if (_status == "Confirmed" && !string.IsNullOrWhiteSpace(_draft.Id) && CanCancelReturn)
             {
                 <MudButton Variant="Variant.Outlined" Color="Color.Warning"
                            StartIcon="@Icons.Material.Filled.Undo"
-                           OnClick="CancelReturnAsync">반품취소</MudButton>
+                           OnClick="CancelReturnAsync" Disabled="_door.Closed">반품취소</MudButton>
             }
             <MudDivider Vertical="true" FlexItem="true" />
             @if (CanSendOutReturn) @* 결함 98 *@
@@ -117,8 +117,12 @@
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Email" OnClick="EmailAsync">이메일</MudButton>
             }
             <MudSpacer />
-            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.FormatListBulleted" OnClick="OpenListAsync">목록</MudButton>
+            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.FormatListBulleted" OnClick="OpenListAsync" Disabled="_door.Writing">목록</MudButton>
         </MudToolBar>
+        @if (_door.Opening)
+        {
+            <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+        }
 
         <div class="return-grid-wrap">
             @* 작지 #3 반품 전용 그리드 (사장님 작업지시 2026-05-31) — PurchaseOrderGrid 재사용 한계 봉합 *@

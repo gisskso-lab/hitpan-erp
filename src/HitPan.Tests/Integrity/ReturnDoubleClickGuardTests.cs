@@ -81,7 +81,7 @@ public class ReturnDoubleClickGuardTests
     public static TheoryData<string, string, string> Guarded => new()
     {
         { "저장",     "private async Task SaveAsync()",         "_isSaving" },
-        { "삭제",     "private async Task DeleteAsync()",       "_isDeleting" },
+        { "삭제",     "private async Task DeleteAsync(string? id, string deletePath)", "_isDeleting" },
         { "확정",     "private async Task ConfirmReturnAsync()", "_isConfirming" },
         { "확정취소", "private async Task CancelReturnAsync()",  "_isConfirming" },
     };

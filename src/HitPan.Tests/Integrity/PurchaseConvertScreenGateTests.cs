@@ -28,7 +28,7 @@ public sealed class PurchaseConvertScreenGateTests
     public void Page_ShowsReason()
     {
         var page = TestSource.Read("src", "HitPan.Web", "Pages", "Purchase", "PurchaseOrderPage.razor.cs");
-        Assert.Contains("ConvertOrderToReceiptWithErrorAsync(_draft.Id)", page);
+        Assert.Matches(@"var id = _draft\.Id;[\s\S]*ConvertOrderToReceiptWithErrorAsync\(id\)", page);   // 창 앞에서 적어 둔 번호를 보낸다
         Assert.Contains("매입명세서로 전환하지 못했습니다. {error}", page);
         Assert.DoesNotContain("ConvertOrderToReceiptAsync(", page);
         Assert.Contains("StatusLabel.PurchaseOrderPageStatus(detail.Status)", page);

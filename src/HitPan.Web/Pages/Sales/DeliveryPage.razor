@@ -101,25 +101,25 @@
                마이너스 계산서 = 「세금계산서」 등록, [세금] = 「세금계산서」 조회. *@
             @if (_delivery.CanSave(_isNew))
             {
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" OnClick="Save">저장</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" OnClick="Save" Disabled="_door.Closed">저장</MudButton>
             }
-            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Undo" OnClick="Cancel">취소</MudButton>
+            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Undo" OnClick="Cancel" Disabled="_door.Writing">취소</MudButton>
             @if (_delivery.CanDelete(_isNew))
             {
-            <MudButton Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.Delete" OnClick="DeleteConfirm">삭제</MudButton>
+            <MudButton Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.Delete" OnClick="DeleteConfirm" Disabled="_door.Closed">삭제</MudButton>
             }
             @* 20261229 결함 39 — 연 반품에는 매출취소 대신 반품취소를 보인다. *@
             @if (_draft?.Status == "confirmed" && !_isReturnMode && _delivery.Actions.Delete)
             {
                 <MudButton Variant="Variant.Outlined" Color="Color.Warning"
                            StartIcon="@Icons.Material.Filled.ReplayCircleFilled"
-                           OnClick="CancelConfirmedAsync">매출취소</MudButton>
+                           OnClick="CancelConfirmedAsync" Disabled="_door.Closed">매출취소</MudButton>
             }
             @if (_isOpenedReturn && _draft?.Status == "confirmed" && _delivery.Actions.Delete)
             {
                 <MudButton Variant="Variant.Outlined" Color="Color.Warning"
                            StartIcon="@Icons.Material.Filled.ReplayCircleFilled"
-                           OnClick="CancelReturnAsync">반품취소</MudButton>
+                           OnClick="CancelReturnAsync" Disabled="_door.Closed">반품취소</MudButton>
             }
             @* 20261229 결함 34 — 확정된 판매반품을 연 화면에서 마이너스 계산서를 낸다. 이미 냈으면 그 번호를 보인다. *@
             @if (_isOpenedReturn && _draft?.Status == "confirmed" && _openedReturn is not null
@@ -127,9 +127,9 @@
             {
                 <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.ReceiptLong"
                            OnClick="IssueCreditNoteAsync"
-                           Disabled="@(_isIssuingCreditNote || !string.IsNullOrEmpty(_openedReturn.CreditNoteNo))">@(string.IsNullOrEmpty(_openedReturn.CreditNoteNo) ? "마이너스 계산서" : $"마이너스 계산서 {_openedReturn.CreditNoteNo}")</MudButton>
+                           Disabled="@(_door.Closed || _isIssuingCreditNote || !string.IsNullOrEmpty(_openedReturn.CreditNoteNo))">@(string.IsNullOrEmpty(_openedReturn.CreditNoteNo) ? "마이너스 계산서" : $"마이너스 계산서 {_openedReturn.CreditNoteNo}")</MudButton>
             }
-            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.ContentCopy" OnClick="CopyAsync" Disabled="@_isNew">복사</MudButton>
+            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.ContentCopy" OnClick="CopyAsync" Disabled="@(_door.Closed || _isNew)">복사</MudButton>
             <MudDivider Vertical="true" FlexItem="true" />
             @if (_delivery.CanSendOut) @* 결함 98 *@
             {
@@ -140,7 +140,7 @@
             }
             @if (_invoice.CanView)
             {
-            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Receipt" OnClick="OpenTaxInvoice">세금</MudButton>
+            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Receipt" OnClick="OpenTaxInvoice" Disabled="_door.Closed">세금</MudButton>
             }
             @* 🔴 20260828작14 W6 (사장님 결재 5) — 반품하기.
                화면을 새로 만들지 않는다. 이 화면(거래명세서)으로 되돌아오되 수량·금액이 (−)로 채워진다.
@@ -148,7 +148,7 @@
             @if (!_isReturnMode && _delivery.Actions.Create)
             {
                 <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.AssignmentReturn"
-                           OnClick="OpenReturn" Disabled="@(_isNew || _draft?.Status != "confirmed")">반품하기</MudButton>
+                           OnClick="OpenReturn" Disabled="@(_door.Closed || _isNew || _draft?.Status != "confirmed")">반품하기</MudButton>
             }
             @* 🔴 20260903작17 — 반품 확정.
                이 버튼이 없어서 반품이 draft 로만 쌓이고 **재고가 영원히 안 들어왔다**.
@@ -157,14 +157,18 @@
             {
                 <MudButton Variant="Variant.Filled" Color="Color.Warning"
                            StartIcon="@Icons.Material.Filled.CheckCircle"
-                           OnClick="ConfirmReturnAsync">반품확정</MudButton>
+                           OnClick="ConfirmReturnAsync" Disabled="_door.Closed">반품확정</MudButton>
             }
             <MudSpacer />
             @if (_delivery.CanView)
             {
-            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.FormatListBulleted" OnClick="OpenListPopup">목록</MudButton>
+            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.FormatListBulleted" OnClick="OpenListPopup" Disabled="_door.Writing">목록</MudButton>
             }
         </MudToolBar>
+        @if (_door.Opening)
+        {
+            <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+        }
 
         <div class="delivery-grid-wrap">
             <DeliveryGrid Lines="_draft.Lines" PartnerId="@_draft.PartnerId"
@@ -202,6 +206,9 @@
     private MenuAccessModel _invoice = new();
     private bool _canOrder;
     private bool _isNew = true;
+
+    // 마지막에 고른 전표만 연다. 여는 동안과 쓰는 동안에는 다른 쓰는 일을 받지 않는다.
+    private readonly HitPan.Web.Helpers.VoucherDoor _door = new();
     private List<PartnerListRow>? _partnerCache;
     private List<ItemListModel>? _itemCache;
 
@@ -438,6 +445,8 @@
     /// </remarks>
     private async Task ConfirmReturnAsync()
     {
+        using var write = _door.Write();
+        if (write is null) return;
         if (_draft is null || string.IsNullOrWhiteSpace(_draft.Id)) return;
 
         // 20261229 결함 29 — 확정은 저장된 줄로 한다. 고친 것이 남아 있으면 먼저 저장하게 한다.
@@ -447,6 +456,7 @@
             return;
         }
 
+        var id = _draft.Id;
         var stockText = ReturnLineRule.SalesStockText(_draft.Lines);
         var ok = await DialogService.ShowMessageBoxAsync(
             "반품 확정",
@@ -455,7 +465,7 @@
             yesText: "확정", noText: "취소");
         if (ok != true) return;
 
-        var (success, error) = await DeliveryService.ConfirmSalesReturnAsync(_draft.Id);
+        var (success, error) = await DeliveryService.ConfirmSalesReturnAsync(id);
         if (!success)
         {
             // 서버 응답 본문을 그대로 보여준다 — 잔량·권한 안내가 여기 담겨 온다.
@@ -468,7 +478,7 @@
         //   (다시 읽지 못하면 마이너스 계산서 단추가 보이지 않는다).
         _openedReturn = null;
         Snackbar.Add($"반품 확정 완료: {_draft.DocumentNumber} — {stockText}", Severity.Success);
-        await LoadReturnToGrid(_draft.Id);
+        await LoadReturnToGrid(id);
     }
 
     /// <summary>지금 연 반품(서버에 저장된 모습). 마이너스 계산서의 금액과 번호를 여기서 읽는다(20261229 결함 34).</summary>
@@ -480,6 +490,8 @@
     /// <summary>연 반품의 마이너스 계산서를 낸다(20261229 결함 34).</summary>
     private async Task IssueCreditNoteAsync()
     {
+        using var write = _door.Write();
+        if (write is null) return;
         if (_isIssuingCreditNote || _openedReturn is not { } target) return;
 
         _isIssuingCreditNote = true;
@@ -513,8 +525,11 @@
     /// <summary>확정한 반품을 되돌린다 — 연 반품에서만 보인다(20261229 결함 39).</summary>
     private async Task CancelReturnAsync()
     {
+        using var write = _door.Write();
+        if (write is null) return;
         if (_draft is null || !_isOpenedReturn || string.IsNullOrWhiteSpace(_draft.Id)) return;
 
+        var returnId = _draft.Id;
         var ok = await DialogService.ShowMessageBoxAsync(
             "반품 취소",
             $"반품 전표 {_draft.DocumentNumber} 의 확정을 취소합니다.\n"
@@ -529,7 +544,6 @@
             return;
         }
 
-        var returnId = _draft.Id;
         var (success, error) = await DeliveryService.CancelSalesReturnAsync(returnId);
         if (!success)
         {
@@ -1054,6 +1068,8 @@
 
     private async Task IssueTaxInvoiceForCurrentAsync()
     {
+        using var write = _door.Write();
+        if (write is null) return;
         if (!_invoice.Actions.Create)
         {
             Snackbar.Add("계산서를 발행할 권한이 없습니다. 대표님께 「권한 설정」에서 「세금계산서」 등록을 켜 달라고 말씀해 주세요.", Severity.Warning);
@@ -1224,6 +1240,8 @@
 
     private async Task DeleteConfirm()
     {
+        using var write = _door.Write();
+        if (write is null) return;
         // 20261229 결함 39 — 연 반품은 반품으로 지운다.
         if (_isOpenedReturn)
         {
@@ -1231,6 +1249,7 @@
             return;
         }
 
+        var id = string.IsNullOrWhiteSpace(_draft?.DocumentNumber) ? null : _draft.Id;   // 창 앞에서 적어 둔 번호를 지운다
         var result = await DialogService.ShowMessageBoxAsync(
             "삭제 확인",
             "선택한 거래명세서를 삭제하시겠습니까?",
@@ -1249,7 +1268,7 @@
             return;
         }
 
-        await DeleteOrder();
+        await DeleteOrder(id);
     }
 
     private async Task DeleteReturnAsync()
@@ -1261,13 +1280,14 @@
             return;
         }
 
+        var id = _draft.Id;
         var ok = await DialogService.ShowMessageBoxAsync(
             "삭제 확인",
             $"반품 전표 {_draft.DocumentNumber} 을(를) 삭제하시겠습니까?",
             yesText: "삭제", cancelText: "취소");
         if (ok != true) return;
 
-        var (deleted, error) = await DeliveryService.DeleteSalesReturnAsync(_draft.Id);
+        var (deleted, error) = await DeliveryService.DeleteSalesReturnAsync(id);
         if (!deleted)
         {
             Snackbar.Add(ApiErrorText.Notice("삭제하지 못했습니다.", error), Severity.Error);
@@ -1279,14 +1299,11 @@
         _isNew = true;
     }
 
-    private async Task DeleteOrder()
+    private async Task DeleteOrder(string? id)
     {
-        if (_draft is null) return;
-
-        var persisted = !string.IsNullOrWhiteSpace(_draft.DocumentNumber);
-        if (persisted)
+        if (!string.IsNullOrWhiteSpace(id))
         {
-            var deleted = await DeliveryService.DeleteWithMessageAsync(_draft.Id!);
+            var deleted = await DeliveryService.DeleteWithMessageAsync(id);
             if (deleted.Success)
             {
                 Snackbar.Add("삭제되었습니다.", Severity.Success);
@@ -1307,6 +1324,8 @@
 
     private async Task CancelConfirmedAsync()
     {
+        using var write = _door.Write();
+        if (write is null) return;
         if (_draft is null || string.IsNullOrWhiteSpace(_draft.Id)) return;
         if (_draft.Status != "confirmed")
         {
@@ -1314,6 +1333,7 @@
             return;
         }
 
+        var id = _draft.Id;
         // 구체적 영향 범위 요약 — UX/UI 개발팀 제안
         var itemCount = _draft.Lines.Count(l => !l.IsPlaceholder);
         var totalQty = _draft.Lines.Where(l => !l.IsPlaceholder).Sum(l => l.Quantity);
@@ -1342,12 +1362,12 @@
             return;
         }
 
-        var (ok, err) = await DeliveryService.CancelConfirmedAsync(_draft.Id);
+        var (ok, err) = await DeliveryService.CancelConfirmedAsync(id);
         if (ok)
         {
             Snackbar.Add("매출 취소 완료 — Reverse 원장이 발행되었습니다.", Severity.Success);
             // 서버 재조회 — stale 제거 (프론트 매니저 지적)
-            await LoadOrderToGrid(_draft.Id!);
+            await LoadOrderToGrid(id);
         }
         else
         {
@@ -1360,6 +1380,8 @@
     /// </summary>
     private async Task CopyAsync()
     {
+        using var write = _door.Write();
+        if (write is null) return;
         if (_draft is null) return;
         _draft.ResetForCopy();
         // 20261229 결함 39 — 반품을 복사하면 새 거래명세서다. (−) 수량 · 파손 · 반품 메모를 가져가지 않는다.
@@ -1395,6 +1417,8 @@
     private bool _isSaving;
     private async Task Save()
     {
+        using var write = _door.Write();
+        if (write is null) return;
         if (_isSaving) return;
         _isSaving = true;
         try { await SaveAsync(); }
@@ -1403,6 +1427,7 @@
 
     private async Task Cancel()
     {
+        if (_door.Writing) return;
         // 🔴 W-G1-51 갈래 E⑶ (G7 · 취소 길) — 「반품 전표」 표시는 아래 두 갈래가 전표를 **바꿔 넣는 자리**에서 끈다
         //   (LoadOrderToGrid 성공 · ResetToNewDeliveryAsync). 다시 읽기에 실패해 _draft 가 그대로면
         //   화면은 여전히 그 반품 전표이므로 표시도 그대로다 — 표시는 반품 id 에 묶여 있다.
@@ -1415,10 +1440,11 @@
 
         if (!_isNew && _draft is not null && !string.IsNullOrWhiteSpace(_draft.Id))
         {
-            await LoadOrderToGrid(_draft.Id);
+            if (!await LoadOrderToGrid(_draft.Id)) return;   // 못 읽었거나 다른 전표를 골랐으면 고친 표시를 그대로 둔다
         }
         else
         {
+            _door.Drop();
             await ResetToNewDeliveryAsync();
             _isNew = true;
         }
@@ -1497,6 +1523,8 @@
     }
     private async Task OpenTaxInvoice()
     {
+        using var write = _door.Write();
+        if (write is null) return;
         // 확정된 거래명세서에 대해서만 세금계산서 발행 대상으로 이동.
         if (_draft is null || string.IsNullOrWhiteSpace(_draft.DocumentNumber))
         {
@@ -1569,6 +1597,8 @@
     /// </summary>
     private async Task OpenReturn()
     {
+        using var write = _door.Write();
+        if (write is null) return;
         if (_draft is null || string.IsNullOrWhiteSpace(_draft.Id))
         {
             Snackbar.Add("먼저 거래명세서를 저장해주세요.", Severity.Warning);
@@ -1590,6 +1620,7 @@
 
     private async Task OpenListPopup()
     {
+        if (_door.Writing) return;
         var parameters = new DialogParameters
         {
             ["ListType"] = "sales"
@@ -1644,14 +1675,16 @@
     /// ⚠️ 열기만 한다. 확정·취소는 서버가 <c>sales/returns/{id}/confirm</c> 으로 따로 받는다.
     /// </para>
     /// </remarks>
-    private async Task LoadReturnToGrid(string returnId)
+    private async Task<bool> LoadReturnToGrid(string returnId)
     {
+        using var open = _door.Open(() => InvokeAsync(StateHasChanged));
         // 20261229 결함 39 — 사유 · 원 거래명세서 · 줄 이음 · 파손까지 담아 오는 판매반품 전용 읽기를 쓴다.
         var detail = await DeliveryService.GetSalesReturnDetailForSalesAsync(returnId);
+        if (open.Late) return false;
         if (detail is null)
         {
             Snackbar.Add("반품 전표를 불러올 수 없습니다.", Severity.Warning);
-            return;
+            return false;
         }
 
         ClearReturnState();
@@ -1708,15 +1741,18 @@
         StateHasChanged();
 
         Snackbar.Add($"반품 전표 {detail.ReturnNo} 을(를) 열었습니다.", Severity.Info);
+        return true;
     }
 
-    private async Task LoadOrderToGrid(string orderId)
+    private async Task<bool> LoadOrderToGrid(string orderId)
     {
+        using var open = _door.Open(() => InvokeAsync(StateHasChanged));
         var detail = await DeliveryService.GetAsync(orderId);
+        if (open.Late) return false;
         if (detail is null)
         {
             Snackbar.Add("문서를 불러올 수 없습니다.", Severity.Warning);
-            return;
+            return false;
         }
 
         var lines = detail.Items.Count > 0
@@ -1785,6 +1821,7 @@
         }
 
         await InvokeAsync(StateHasChanged);
+        return true;
     }
 
     private async Task ResetToNewDeliveryAsync()

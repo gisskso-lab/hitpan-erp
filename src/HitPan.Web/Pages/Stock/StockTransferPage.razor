@@ -127,6 +127,7 @@
     private bool _isProcessing;
     private bool _isLoading;
     private bool _historyFailed; // 20261231 — 이력을 못 읽었다
+    private int _turn;
     private decimal? _availableQty;
     private bool _availableFailed; // 결함 89 — 가용수량을 못 읽었다
 
@@ -210,12 +211,13 @@
     {
         _availableQty = null;
         _availableFailed = false;
+        var turn = ++_turn;   // 답이 오기 전에 품목이나 창고를 다시 고르면 앞 답은 버린다
         var item = _selectedItem;
         if (!_stock.CanView || item is null || (!pickFrom && string.IsNullOrWhiteSpace(_fromWarehouse))) return;
         try
         {
             var rows = await Http.GetFromJsonAsync<List<StockBalanceRow>>("api/stock/balance") ?? new();
-            if (!ReferenceEquals(item, _selectedItem)) return; // 읽는 사이 다른 품목을 골랐다
+            if (turn != _turn || !ReferenceEquals(item, _selectedItem)) return; // 읽는 사이 다른 품목이나 창고를 골랐다
             if (pickFrom)
             {
                 _fromWarehouse = StockTransferPick.BestFrom(rows, item.ItemId, _warehouses) ?? _fromWarehouse;
@@ -227,6 +229,7 @@
         catch (Exception ex)
         {
             LinkLog.LogWarning(ex, "이송 화면: 가용수량을 읽지 못했다");
+            if (turn != _turn) return;
             _availableFailed = true;
         }
         StateHasChanged();

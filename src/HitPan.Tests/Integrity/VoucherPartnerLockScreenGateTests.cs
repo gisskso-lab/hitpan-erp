@@ -29,7 +29,7 @@ public sealed class VoucherPartnerLockScreenGateTests
     {
         var code = Page("Purchase/PurchaseReceiptPage.razor.cs");
         var at = 0;
-        foreach (var part in new[] { "private async Task SaveAsync()", "발주서가 없는 거래입니다. 발주서를 자동 생성합니다.", "SaveKey = _draft.SaveKey", "PostAsJsonAsync(\"api/purchase/receipts\"", "발주서 {_draft.SourceDocNo} 가 자동 생성되었습니다." })
+        foreach (var part in new[] { "private async Task SaveAsync()", "SaveKey = _draft.SaveKey", "발주서가 없는 거래입니다. 발주서를 자동 생성합니다.", "PostAsJsonAsync(\"api/purchase/receipts\"", "발주서 {_draft.SourceDocNo} 가 자동 생성되었습니다." })
         {
             var next = code.IndexOf(part, at, StringComparison.Ordinal);
             Assert.True(next >= 0, $"차례에 없음: {part}");

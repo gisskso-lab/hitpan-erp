@@ -48,7 +48,7 @@ public sealed class ReturnScreenRuleTests
     [Fact(DisplayName = "결함 34 반품을 확정하면 옛 내용을 비우고 서버에서 다시 읽는다 — 원 계산서가 있는데 없다고 묻지 않는다")]
     public void DeliveryPage_ReloadsReturnAfterConfirm()
         => Assert.Matches(
-            @"_draft\.Status = ""confirmed"";[\s\S]*_openedReturn = null;[\s\S]*await LoadReturnToGrid\(_draft\.Id\);\s*$",
+            @"var id = _draft\.Id;[\s\S]*_draft\.Status = ""confirmed"";[\s\S]*_openedReturn = null;[\s\S]*await LoadReturnToGrid\(id\);\s*$",
             Method(Page("Sales/DeliveryPage.razor"), "private async Task ConfirmReturnAsync()"));
 
     [Theory(DisplayName = "결함 29 저장된 반품에서 [취소]를 누르면 서버에서 다시 읽는다 — 화면 수량을 그대로 둔 채 고친 표시만 끄지 않는다")]
@@ -209,10 +209,10 @@ public sealed class ReturnScreenRuleTests
         Assert.Matches(@"@if \(!_isReturnMode && _delivery\.Actions\.Create\)\s*\{\s*<MudButton[^>]*\s*OnClick=""OpenReturn""", page);
         Assert.Matches(@"_isOpenedReturn && _draft\?\.Status == ""confirmed"" && _delivery\.Actions\.Delete\)[\s\S]{0,500}OnClick=""CancelReturnAsync""", page);
 
-        var open = Method(page, "private async Task LoadReturnToGrid(string returnId)");
+        var open = Method(page, "private async Task<bool> LoadReturnToGrid(string returnId)");
         foreach (var kept in new[] { "DeliveryItemId = it.DeliveryItemId", "IsLoss = it.IsLoss", "_returnReason = detail.ReturnReason", "_returnSourceId = detail.DeliveryId", "_hasUnsavedChanges = false" })
             Assert.Contains(kept, open);
-        foreach (var leave in new[] { "private async Task LoadOrderToGrid(string orderId)", "private async Task ResetToNewDeliveryAsync()", "private async Task CopyAsync()" })
+        foreach (var leave in new[] { "private async Task<bool> LoadOrderToGrid(string orderId)", "private async Task ResetToNewDeliveryAsync()", "private async Task CopyAsync()" })
             Assert.Contains("ClearReturnState();", Method(page, leave));
         Assert.Contains("DeleteReturnAsync()", Method(page, "private async Task DeleteConfirm()"));
     }
@@ -225,7 +225,7 @@ public sealed class ReturnScreenRuleTests
         Assert.Contains("deliveryId = _returnType == \"sales_return\" ? _sourceDeliveryId : null", save);
         Assert.Contains("deliveryItemId = l.DeliveryItemId", save);
         Assert.Contains("returnReason = ReasonToSave", save);
-        var load = Method(code, "private async Task LoadReturnAsync(string returnId, bool isSalesReturn = false, bool announce = true)");
+        var load = Method(code, "private async Task<bool> LoadReturnAsync(string returnId, bool isSalesReturn = false, bool announce = true)");
         Assert.Contains("GetSalesReturnDetailForSalesAsync(returnId)", load);
         Assert.Contains("_returnReasonMemo = detail.ReturnReasonMemo", load);
         Assert.Contains("_sourceDeliveryId = null", Method(code, "private void ClearLoadedReturn()"));

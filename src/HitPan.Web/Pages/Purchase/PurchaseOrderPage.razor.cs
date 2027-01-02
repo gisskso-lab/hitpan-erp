@@ -47,6 +47,9 @@ public partial class PurchaseOrderPage : ComponentBase
     // 신규 문서 여부다.
     private bool _isNew = true;
 
+    // 마지막에 고른 전표만 연다. 여는 동안과 쓰는 동안에는 다른 쓰는 일을 받지 않는다.
+    private readonly HitPan.Web.Helpers.VoucherDoor _door = new();
+
     // 저장의 답을 기다리는 중이다.
     private bool _isSaving;
 
@@ -237,6 +240,8 @@ public partial class PurchaseOrderPage : ComponentBase
     /// </summary>
     private async Task CopyAsync()
     {
+        using var write = _door.Write();
+        if (write is null) return;
         if (_draft is null) return;
         _draft.ResetForCopy();
         _draft.SalesDate = DateTime.Today;
@@ -272,6 +277,8 @@ public partial class PurchaseOrderPage : ComponentBase
     /// <returns>HTTP 또는 스텁 처리</returns>
     private async Task SaveAsync()
     {
+        using var write = _door.Write();
+        if (write is null) return;
         if (_draft is null || _isSaving)
         {
             return;
@@ -375,13 +382,15 @@ public partial class PurchaseOrderPage : ComponentBase
     /// <returns>비동기 작업</returns>
     private async Task CancelAsync()
     {
+        if (_door.Writing) return;
         if (!_isNew && _draft is not null && !string.IsNullOrWhiteSpace(_draft.Id))
         {
             // P0 #2 — 서버에서 다시 로드 (취소 시 편집 내용 폐기 + draft 복원)
-            await LoadOrderAsync(_draft.Id, announce: false);
+            if (!await LoadOrderAsync(_draft.Id, announce: false)) return;   // 못 읽었거나 다른 전표를 골랐으면 고친 표시를 그대로 둔다
         }
         else
         {
+            _door.Drop();
             _draft = new DeliveryDraftModel
             {
                 Id = Guid.NewGuid().ToString(),
@@ -412,6 +421,9 @@ public partial class PurchaseOrderPage : ComponentBase
     /// <returns>다이얼로그 처리</returns>
     private async Task DeleteConfirmAsync()
     {
+        using var write = _door.Write();
+        if (write is null) return;
+        var id = _isNew ? null : _draft?.Id;   // 창 앞에서 적어 둔 번호를 지운다
         var ok = await DialogService.ShowMessageBoxAsync(
             "삭제 확인",
             "현재 발주서를 삭제하고 새 문서로 초기화하시겠습니까?",
@@ -420,7 +432,7 @@ public partial class PurchaseOrderPage : ComponentBase
 
         if (ok == true)
         {
-            await DeleteAsync();
+            await DeleteAsync(id);
         }
     }
 
@@ -428,13 +440,13 @@ public partial class PurchaseOrderPage : ComponentBase
     /// 발주서를 삭제하고 신규 상태로 재생성한다.
     /// </summary>
     /// <returns>UI 갱신</returns>
-    private async Task DeleteAsync()
+    private async Task DeleteAsync(string? id)
     {
-        if (!_isNew && _draft is not null && !string.IsNullOrWhiteSpace(_draft.Id))
+        if (!string.IsNullOrWhiteSpace(id))
         {
             try
             {
-                using var resp = await Http.DeleteAsync($"api/purchase/orders/{Uri.EscapeDataString(_draft.Id)}");
+                using var resp = await Http.DeleteAsync($"api/purchase/orders/{Uri.EscapeDataString(id)}");
                 if (!resp.IsSuccessStatusCode)
                 {
                     // 🔴 20260827작8 W2 — 종전엔 본문을 버리고 "삭제에 실패했습니다" 로 덮어썼다.
@@ -478,6 +490,8 @@ public partial class PurchaseOrderPage : ComponentBase
     /// </summary>
     private async Task ConvertToReceiptAsync()
     {
+        using var write = _door.Write();
+        if (write is null) return;
         if (_draft is null || string.IsNullOrWhiteSpace(_draft.Id) || _isNew)
         {
             Snackbar.Add("저장된 발주서를 먼저 선택해주세요.", Severity.Warning);
@@ -496,6 +510,7 @@ public partial class PurchaseOrderPage : ComponentBase
             return;
         }
 
+        var id = _draft.Id;
         var confirm = await DialogService.ShowMessageBoxAsync(
             "매입전환 확인",
             "현재 발주서를 매입명세서로 전환하시겠습니까?",
@@ -509,7 +524,7 @@ public partial class PurchaseOrderPage : ComponentBase
 
         try
         {
-            var (result, error) = await DeliveryService.ConvertOrderToReceiptWithErrorAsync(_draft.Id);
+            var (result, error) = await DeliveryService.ConvertOrderToReceiptWithErrorAsync(id);
             if (result is null)
             {
                 Snackbar.Add($"매입명세서로 전환하지 못했습니다. {error}", Severity.Error); // 결함 35 — 까닭을 버리지 않는다
@@ -587,6 +602,7 @@ public partial class PurchaseOrderPage : ComponentBase
     /// <returns>다이얼로그 표시</returns>
     private async Task OpenListAsync()
     {
+        if (_door.Writing) return;
         var options = new DialogOptions { MaxWidth = MaxWidth.ExtraLarge, FullWidth = true, CloseButton = true };
         var dlg = await DialogService.ShowAsync<PurchaseOrderList>("발주서 목록", options);
         var result = await dlg.Result;
@@ -601,16 +617,19 @@ public partial class PurchaseOrderPage : ComponentBase
     /// <summary>
     /// 서버에서 발주서 단건을 읽어 편집 화면(_draft)에 주입한다.
     /// </summary>
-    private async Task LoadOrderAsync(string poId, bool announce = true)
+    private async Task<bool> LoadOrderAsync(string poId, bool announce = true)
     {
+        using var open = _door.Open(() => InvokeAsync(StateHasChanged));
         var detail = await DeliveryService.GetPurchaseOrderDetailAsync(poId);
+        if (open.Late) return false;
         if (detail is null)
         {
             Snackbar.Add("발주서를 불러오지 못했습니다.", Severity.Error);
-            return;
+            return false;
         }
 
         _itemCache ??= await ItemsApi.GetListAsync() ?? new();
+        if (open.Late) return false;
 
         var lines = new List<DeliveryLineModel>();
         var no = 1;
@@ -663,6 +682,7 @@ public partial class PurchaseOrderPage : ComponentBase
 
         if (announce) Snackbar.Add($"[{detail.PoNo}] 불러왔습니다.", Severity.Info);
         await InvokeAsync(StateHasChanged);
+        return true;
     }
 
     /// <summary>
