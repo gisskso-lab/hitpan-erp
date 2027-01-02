@@ -281,6 +281,7 @@ public partial class EmployeePage : ComponentBase
     {
         _turn++;   // 열고 있던 사원의 답이 나중에 와도 적던 새 사원을 덮지 않는다
         _opening = false;
+        _showLeaveForm = false;
         _isCreateMode = true;
         _selectedEmployeeId = null;
         _selectedDetail = null;
@@ -480,6 +481,7 @@ public partial class EmployeePage : ComponentBase
     private void ShowEmployee(string employeeId, EmployeeDetailModel detail, List<LeaveRequestModel> leaves)
     {
         _isCreateMode = false;
+        if (employeeId != _selectedEmployeeId) _showLeaveForm = false;   // 앞 사원의 것으로 적던 휴가 신청서는 닫는다
         _selectedEmployeeId = employeeId;
         _selectedDetail = detail;
         _selectedEmpNoPreview = detail.EmpNo;
@@ -589,8 +591,16 @@ public partial class EmployeePage : ComponentBase
             return;
         }
 
-        _leaveForm.EmployeeId = _selectedEmployeeId;
-        var (ok, message) = await LeaveSvc.CreateWithMessageAsync(_leaveForm).ConfigureAwait(false);
+        // 신청서는 적기 시작한 사원의 것이다. 지금 고른 사원과 다르면 보내지 않는다.
+        var form = _leaveForm;
+        if (form.EmployeeId != employeeId)
+        {
+            _showLeaveForm = false;
+            Snackbar.Add("다른 사원의 신청서입니다. 연차신청서를 다시 작성해 주세요.", Severity.Warning);
+            return;
+        }
+
+        var (ok, message) = await LeaveSvc.CreateWithMessageAsync(form).ConfigureAwait(false);
         if (!ok)
         {
             Snackbar.Add(message ?? "연차 신청 실패.", Severity.Error);
@@ -599,7 +609,7 @@ public partial class EmployeePage : ComponentBase
 
         Snackbar.Add("연차 신청을 등록했습니다.", Severity.Success);
         if (!string.IsNullOrEmpty(message)) Snackbar.Add(message, Severity.Warning);
-        _showLeaveForm = false;
+        if (ReferenceEquals(form, _leaveForm)) _showLeaveForm = false;   // 그 사이 새로 연 신청서는 닫지 않는다
         await ReloadLeaveAsync(employeeId!, turn).ConfigureAwait(false);
     }
 

@@ -86,6 +86,10 @@ public sealed class LateAnswerScreenGateTests
         Assert.Matches(@"private void StartCreateMode\(\)\s*\{\s*_turn\+\+;", code);
         foreach (var write in new[] { "SaveAsync", "DeleteAsync", "ResignAsync", "SavePermissionsAsync", "CreateLeaveAsync", "ApproveLeaveAsync", "RejectLeaveAsync" })
             Assert.Matches($@"private async Task {write}\(\)\s*\{{\s*if \(_opening\) return;", code);
+        Assert.Contains("if (employeeId != _selectedEmployeeId) _showLeaveForm = false;", code, StringComparison.Ordinal);
+        Assert.Contains("if (form.EmployeeId != employeeId)", code, StringComparison.Ordinal);
+        Assert.Contains("if (ReferenceEquals(form, _leaveForm)) _showLeaveForm = false;", code, StringComparison.Ordinal);
+        Assert.DoesNotContain("_leaveForm.EmployeeId = ", code, StringComparison.Ordinal);
         var page = Screen("Settings", "EmployeePage.razor");
         Assert.Equal(7, Regex.Matches(page, @"Disabled=""(_opening""|@\(_opening \|\|)").Count);
         Assert.Equal(2, Regex.Matches(page, @"@\(CardName\)").Count);
