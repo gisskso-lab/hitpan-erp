@@ -35,6 +35,7 @@
                                  SearchFunc="SearchPartner"
                                  ToStringFunc="@(p => p?.PartnerName ?? "")"
                                  ValueChanged="OnPartnerChanged"
+                                 Disabled="_saving"
                                  AdornmentIcon="@Icons.Material.Filled.Business" />
             </MudItem>
             <MudItem xs="12" sm="3">
@@ -60,140 +61,150 @@
                                Size="Size.Small"
                                Style="font-size:12px"
                                StartIcon="@Icons.Material.Filled.Add"
+                               Disabled="@(_loading || _saving)"
                                OnClick="AddRow">추가</MudButton>
                     <MudButton Variant="Variant.Filled"
                                Color="Color.Primary"
                                Size="Size.Small"
                                Style="font-size:12px"
                                StartIcon="@Icons.Material.Filled.Save"
+                               Disabled="@(_loading || _saving)"
                                OnClick="SaveConfirm">저장</MudButton>
                 }
             </MudItem>
         </MudGrid>
     </MudPaper>
 
-    <MudDataGrid T="SpecialPriceItem"
-                 Items="FilteredItems"
-                 Dense="true"
-                 Hover="true"
-                 Striped="true"
-                 FixedHeader="true"
-                 Height="calc(100vh - 220px)"
-                 Style="font-size:13px"
-                 EditMode="DataGridEditMode.Cell"
-                 RowStyleFunc="RowStyle">
-        <Columns>
-            @* 🔴 2026-08-20 20260820작4 봉합 — 사장님 실측: *"업체특별단가 입력 자체가 안됨"*.
-                 [무엇이 났나] 품목명이 **읽기 전용 PropertyColumn** 이었다.
-                   [추가] 버튼은 빈 줄을 만드는데(AddRow), 그 줄에 **품목을 고를 방법이 없었다.**
-                   ItemId 가 빈 채로 남으니 저장해도 서버가 받을 수 없다 ⇒ **등록이 원천 불가.**
-                   그래서 `partner_special_prices` 가 **0건**이었다(등록을 안 한 게 아니라 못 한 것).
-                 [고침] 새 줄에서만 품목을 고를 수 있게 한다. 이미 등록된 줄은 **종전대로 글자만** —
-                   품목을 바꾸면 다른 상품의 단가가 되어 버리므로 **바꾸게 두지 않는다**(지우고 다시 넣는다).
-                 ⚠️ 이 칸을 다시 PropertyColumn 으로 되돌리지 마라. 등록 경로가 통째로 사라진다. *@
-            <TemplateColumn Title="품목명" CellStyle="font-size:13px">
-                <CellTemplate>
-                    @if (string.IsNullOrEmpty(context.Item.Id))
-                    {
-                        <MudAutocomplete T="string"
-                                         Value="context.Item.ItemName"
-                                         ValueChanged="@(v => OnItemPicked(context.Item, v))"
-                                         SearchFunc="SearchItemAsync"
-                                         Variant="Variant.Text"
-                                         Margin="Margin.Dense"
-                                         Dense="true"
-                                         Placeholder="품목 검색"
-                                         Style="font-size:13px" />
-                    }
-                    else
-                    {
-                        @context.Item.ItemName
-                    }
-                </CellTemplate>
-            </TemplateColumn>
-            <PropertyColumn Property="x => x.Spec"
-                            Title="규격"
-                            CellStyle="font-size:13px" />
-            <PropertyColumn Property="x => x.Unit"
-                            Title="단위"
-                            CellStyle="width:60px;text-align:center" />
-            <TemplateColumn Title="표준단가" CellStyle="width:130px;text-align:right;color:#6B7280">
-                <CellTemplate>
-                    @* D9 4번 — 완제품 할인 줄은 판매단가에서 뺀다. 무엇이 보이는지 작게 적는다. *@
-                    @if (SpecialPriceBase.UsesSalePrice(context.Item.IsBomProduct, context.Item.PriceType, _selectedPartner?.PartnerType))
-                    {
-                        <span style="font-size:11px;color:#9CA3AF">판매단가</span>
-                    }
-                    @context.Item.StdPrice.ToString("N0")
-                </CellTemplate>
-            </TemplateColumn>
-            @* 봉합 (2026-06-23, 19차): 상품 특별단가와 대칭 — 단가유형(고정/할인) + 할인율 컬럼.
-               종전엔 특별단가(고정) 한 가지만 입력 가능해 할인율 모드가 화면에서 통째 빠져 있었다. *@
-            <TemplateColumn Title="단가유형" CellStyle="width:100px">
-                <CellTemplate>
-                    <MudSelect T="string" Value="context.Item.PriceType"
-                               ValueChanged="@(v => OnPriceTypeChangedAsync(context.Item, v))" Variant="Variant.Text"
-                               Margin="Margin.Dense" Dense="true" Style="font-size:13px">
-                        <MudSelectItem Value="@("fixed")">고정</MudSelectItem>
-                        <MudSelectItem Value="@("discount")">할인</MudSelectItem>
-                    </MudSelect>
-                </CellTemplate>
-            </TemplateColumn>
-            <TemplateColumn Title="특별단가" CellStyle="width:120px;text-align:right">
-                <CellTemplate>
-                    @if (context.Item.PriceType == "discount")
-                    {
-                        <MudText Typo="Typo.body2" Style="color:#9CA3AF">@CalcDiscountedPrice(context.Item).ToString("N0")</MudText>
-                    }
-                    else
-                    {
-                        <MudNumericField T="decimal" @bind-Value="context.Item.SpecialPrice" Variant="Variant.Text"
-                                         Margin="Margin.Dense" Style="font-size:13px;text-align:right" />
-                    }
-                </CellTemplate>
-            </TemplateColumn>
-            <TemplateColumn Title="할인율(%)" CellStyle="width:100px;text-align:right">
-                <CellTemplate>
-                    @if (context.Item.PriceType == "discount")
-                    {
-                        <MudNumericField T="decimal?" @bind-Value="context.Item.DiscountRate" Variant="Variant.Text"
-                                         Margin="Margin.Dense" Min="0" Max="100" Format="N1"
-                                         Style="font-size:13px;text-align:right" />
-                    }
-                    else
-                    {
-                        <MudText Typo="Typo.body2" Style="color:#9CA3AF">—</MudText>
-                    }
-                </CellTemplate>
-            </TemplateColumn>
-            <TemplateColumn Title="대비%"
-                            CellStyle="width:80px;text-align:center">
-                <CellTemplate>
-                    <MudChip T="string"
-                             Size="Size.Small"
-                             Color="@GetRatioColor(context.Item.VsRatio)"
-                             Style="font-size:11px">
-                        @context.Item.VsRatioLabel
-                    </MudChip>
-                </CellTemplate>
-            </TemplateColumn>
-            <PropertyColumn Property="x => x.LastSupplyDate"
-                            Title="최종납품"
-                            Format="yyyy-MM-dd"
-                            CellStyle="width:100px" />
-            <TemplateColumn CellStyle="width:50px;text-align:center">
-                <CellTemplate>
-                    @if (CanRemove(context.Item))
-                    {
-                        <MudIconButton Icon="@Icons.Material.Filled.Delete"
-                                       Size="Size.Small"
-                                       Color="Color.Error"
-                                       OnClick="@(() => DeleteConfirm(context.Item))" />
-                    }
-                </CellTemplate>
-            </TemplateColumn>
-        </Columns>
-    </MudDataGrid>
+    @* 받거나 저장하는 동안에는 표를 감춘다. 그때 적은 값은 답이 오면 사라진다(20270102). *@
+    @if (_loading || _saving)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+    else
+    {
+        <MudDataGrid T="SpecialPriceItem"
+                     Items="FilteredItems"
+                     Dense="true"
+                     Hover="true"
+                     Striped="true"
+                     FixedHeader="true"
+                     Height="calc(100vh - 220px)"
+                     Style="font-size:13px"
+                     EditMode="DataGridEditMode.Cell"
+                     RowStyleFunc="RowStyle">
+            <Columns>
+                @* 🔴 2026-08-20 20260820작4 봉합 — 사장님 실측: *"업체특별단가 입력 자체가 안됨"*.
+                     [무엇이 났나] 품목명이 **읽기 전용 PropertyColumn** 이었다.
+                       [추가] 버튼은 빈 줄을 만드는데(AddRow), 그 줄에 **품목을 고를 방법이 없었다.**
+                       ItemId 가 빈 채로 남으니 저장해도 서버가 받을 수 없다 ⇒ **등록이 원천 불가.**
+                       그래서 `partner_special_prices` 가 **0건**이었다(등록을 안 한 게 아니라 못 한 것).
+                     [고침] 새 줄에서만 품목을 고를 수 있게 한다. 이미 등록된 줄은 **종전대로 글자만** —
+                       품목을 바꾸면 다른 상품의 단가가 되어 버리므로 **바꾸게 두지 않는다**(지우고 다시 넣는다).
+                     ⚠️ 이 칸을 다시 PropertyColumn 으로 되돌리지 마라. 등록 경로가 통째로 사라진다. *@
+                <TemplateColumn Title="품목명" CellStyle="font-size:13px">
+                    <CellTemplate>
+                        @if (string.IsNullOrEmpty(context.Item.Id))
+                        {
+                            <MudAutocomplete T="string"
+                                             Value="context.Item.ItemName"
+                                             ValueChanged="@(v => OnItemPicked(context.Item, v))"
+                                             SearchFunc="SearchItemAsync"
+                                             Variant="Variant.Text"
+                                             Margin="Margin.Dense"
+                                             Dense="true"
+                                             Placeholder="품목 검색"
+                                             Style="font-size:13px" />
+                        }
+                        else
+                        {
+                            @context.Item.ItemName
+                        }
+                    </CellTemplate>
+                </TemplateColumn>
+                <PropertyColumn Property="x => x.Spec"
+                                Title="규격"
+                                CellStyle="font-size:13px" />
+                <PropertyColumn Property="x => x.Unit"
+                                Title="단위"
+                                CellStyle="width:60px;text-align:center" />
+                <TemplateColumn Title="표준단가" CellStyle="width:130px;text-align:right;color:#6B7280">
+                    <CellTemplate>
+                        @* D9 4번 — 완제품 할인 줄은 판매단가에서 뺀다. 무엇이 보이는지 작게 적는다. *@
+                        @if (SpecialPriceBase.UsesSalePrice(context.Item.IsBomProduct, context.Item.PriceType, _selectedPartner?.PartnerType))
+                        {
+                            <span style="font-size:11px;color:#9CA3AF">판매단가</span>
+                        }
+                        @context.Item.StdPrice.ToString("N0")
+                    </CellTemplate>
+                </TemplateColumn>
+                @* 봉합 (2026-06-23, 19차): 상품 특별단가와 대칭 — 단가유형(고정/할인) + 할인율 컬럼.
+                   종전엔 특별단가(고정) 한 가지만 입력 가능해 할인율 모드가 화면에서 통째 빠져 있었다. *@
+                <TemplateColumn Title="단가유형" CellStyle="width:100px">
+                    <CellTemplate>
+                        <MudSelect T="string" Value="context.Item.PriceType"
+                                   ValueChanged="@(v => OnPriceTypeChangedAsync(context.Item, v))" Variant="Variant.Text"
+                                   Margin="Margin.Dense" Dense="true" Style="font-size:13px">
+                            <MudSelectItem Value="@("fixed")">고정</MudSelectItem>
+                            <MudSelectItem Value="@("discount")">할인</MudSelectItem>
+                        </MudSelect>
+                    </CellTemplate>
+                </TemplateColumn>
+                <TemplateColumn Title="특별단가" CellStyle="width:120px;text-align:right">
+                    <CellTemplate>
+                        @if (context.Item.PriceType == "discount")
+                        {
+                            <MudText Typo="Typo.body2" Style="color:#9CA3AF">@CalcDiscountedPrice(context.Item).ToString("N0")</MudText>
+                        }
+                        else
+                        {
+                            <MudNumericField T="decimal" @bind-Value="context.Item.SpecialPrice" Variant="Variant.Text"
+                                             Margin="Margin.Dense" Style="font-size:13px;text-align:right" />
+                        }
+                    </CellTemplate>
+                </TemplateColumn>
+                <TemplateColumn Title="할인율(%)" CellStyle="width:100px;text-align:right">
+                    <CellTemplate>
+                        @if (context.Item.PriceType == "discount")
+                        {
+                            <MudNumericField T="decimal?" @bind-Value="context.Item.DiscountRate" Variant="Variant.Text"
+                                             Margin="Margin.Dense" Min="0" Max="100" Format="N1"
+                                             Style="font-size:13px;text-align:right" />
+                        }
+                        else
+                        {
+                            <MudText Typo="Typo.body2" Style="color:#9CA3AF">—</MudText>
+                        }
+                    </CellTemplate>
+                </TemplateColumn>
+                <TemplateColumn Title="대비%"
+                                CellStyle="width:80px;text-align:center">
+                    <CellTemplate>
+                        <MudChip T="string"
+                                 Size="Size.Small"
+                                 Color="@GetRatioColor(context.Item.VsRatio)"
+                                 Style="font-size:11px">
+                            @context.Item.VsRatioLabel
+                        </MudChip>
+                    </CellTemplate>
+                </TemplateColumn>
+                <PropertyColumn Property="x => x.LastSupplyDate"
+                                Title="최종납품"
+                                Format="yyyy-MM-dd"
+                                CellStyle="width:100px" />
+                <TemplateColumn CellStyle="width:50px;text-align:center">
+                    <CellTemplate>
+                        @if (CanRemove(context.Item))
+                        {
+                            <MudIconButton Icon="@Icons.Material.Filled.Delete"
+                                           Size="Size.Small"
+                                           Color="Color.Error"
+                                           OnClick="@(() => DeleteConfirm(context.Item))" />
+                        }
+                    </CellTemplate>
+                </TemplateColumn>
+            </Columns>
+        </MudDataGrid>
+    }
 </div>
 
 @code {
@@ -216,6 +227,9 @@
         string.IsNullOrEmpty(row.Id) ? _partner.Actions.Update : _partner.Actions.Delete;
 
     private string SelectedPartnerId = string.Empty;
+    private int _turn; // 몇 번째 조회인가. 뒤에 다시 고르면 앞 조회의 답은 버린다(20270102)
+    private bool _loading;
+    private bool _saving;
     private string SelectedPartnerName = string.Empty;
     // 봉합 (2026-06-22, 10차 P0-3): 선택된 거래처 객체. 실제 PartnerId를 보관한다.
     private HitPan.Web.Models.PartnerListRow? _selectedPartner;
@@ -239,7 +253,10 @@
     /// </remarks>
     private async Task LoadAsync()
     {
+        var turn = ++_turn;
         var rows = await SpService.TryGetAsync(SelectedPartnerId);
+        if (turn != _turn) return;
+        _loading = false;
         if (rows is null)
         {
             // 못 받은 것을 「0건」으로 보이지 않는다. 권한 때문이면 안내 한 장으로 바꾼다.
@@ -260,7 +277,9 @@
     /// </summary>
     private async Task ReloadKeepingAsync(IReadOnlyCollection<SpecialPriceItem> notSaved)
     {
+        var turn = ++_turn;
         var rows = await SpService.TryGetAsync(SelectedPartnerId);
+        if (turn != _turn) return;
         if (rows is null) return;
 
         _originals = SpecialPriceChanges.Remember(rows);
@@ -274,19 +293,20 @@
         _selectedPartner = partner;
         SelectedPartnerName = partner?.PartnerName ?? string.Empty;
         SelectedPartnerId = partner?.PartnerId ?? string.Empty;
-        if (!string.IsNullOrEmpty(SelectedPartnerId))
-        {
-            await LoadAsync();
-        }
-        else
-        {
-            Items = new();
-            _originals = new();
-        }
+        // 앞 업체의 줄을 먼저 치운다. 남아 있으면 지금 고른 업체로 저장되거나 지워진다.
+        Items = new();
+        _originals = new();
+        _turn++;
+        _loading = !string.IsNullOrEmpty(SelectedPartnerId);
+        if (_loading) await LoadAsync();
     }
 
     private async Task SaveConfirm()
     {
+        // 누른 때의 업체와 그때의 목록. 목록은 업체를 고르거나 다시 받을 때마다 새것이 되므로, 같은 목록이면 같은 화면이다.
+        // 업체 번호만 견주면 다른 업체에 갔다 돌아온 것을 모른다.
+        var partnerId = SelectedPartnerId;
+        var shown = Items;
         var result = await DialogService.ShowMessageBoxAsync(
             "저장 확인",
             "변경된 특별단가를 저장하시겠습니까?",
@@ -296,6 +316,8 @@
         {
             return;
         }
+
+        if (ScreenChanged(shown)) return;
 
         // 🔴 품목을 안 고른 줄은 보내지 않는다 — 서버가 받을 수 없다(ItemId 가 열쇠다).
         //   ⚠️ 조용히 거르면 *"저장했는데 없다"* 가 되므로 **몇 줄을 건너뛰었는지 말해 준다.**
@@ -322,40 +344,60 @@
 
         var failed = new List<SpecialPriceItem>();
         var reasons = new List<string>();
-        foreach (var item in changed)
+        _saving = true;
+        try
         {
-            var reason = await SpService.SaveWithMessageAsync(SelectedPartnerId, new SpecialPriceUpsertDto
+            foreach (var item in changed)
             {
-                ItemId = item.ItemId,
-                Spec = item.Spec,
-                Unit = item.Unit,
-                SpecialPrice = item.SpecialPrice,
-                StdPrice = item.StdPrice,
-                // 봉합 (2026-06-23, 19차): 단가유형·할인율 함께 전송 — 종전엔 빠져 할인율 모드가 유실됐다.
-                PriceType = item.PriceType,
-                DiscountRate = item.DiscountRate,
-                LastSupplyDate = item.LastSupplyDate
-            });
-            if (reason is not null)
+                var reason = await SpService.SaveWithMessageAsync(partnerId, new SpecialPriceUpsertDto
+                {
+                    ItemId = item.ItemId,
+                    Spec = item.Spec,
+                    Unit = item.Unit,
+                    SpecialPrice = item.SpecialPrice,
+                    StdPrice = item.StdPrice,
+                    // 봉합 (2026-06-23, 19차): 단가유형·할인율 함께 전송 — 종전엔 빠져 할인율 모드가 유실됐다.
+                    PriceType = item.PriceType,
+                    DiscountRate = item.DiscountRate,
+                    LastSupplyDate = item.LastSupplyDate
+                });
+                if (reason is not null)
+                {
+                    failed.Add(item);
+                    reasons.Add(reason);
+                }
+            }
+
+            // 하나도 안 됐으면 화면을 건드리지 않는다 — 적은 값이 그대로 남는다.
+            // 그 사이 화면이 바뀌었으면 그 화면은 건드리지 않는다.
+            if (!ReferenceEquals(shown, Items)) { }
+            else if (failed.Count == 0) await LoadAsync();
+            else if (failed.Count < changed.Count)
             {
-                failed.Add(item);
-                reasons.Add(reason);
+                await ReloadKeepingAsync(failed.Concat(Items.Where(x => string.IsNullOrWhiteSpace(x.ItemId))).ToList());
             }
         }
-
-        // 하나도 안 됐으면 화면을 건드리지 않는다 — 적은 값이 그대로 남는다.
-        if (failed.Count == 0) await LoadAsync();
-        else if (failed.Count < changed.Count)
+        finally
         {
-            await ReloadKeepingAsync(failed.Concat(Items.Where(x => string.IsNullOrWhiteSpace(x.ItemId))).ToList());
+            _saving = false;
         }
 
         var notice = SpecialPriceChanges.SaveNotice(changed.Count - failed.Count, skipped, reasons);
         Snackbar.Add(notice.Text, notice.Ok ? Severity.Success : failed.Count > 0 ? Severity.Error : Severity.Warning);
     }
 
+    /// <summary>확인 창이 떠 있는 사이 목록이 바뀌었으면 알리고 그만둔다. 처음 본 줄과 다른 것을 적거나 지우지 않는다.</summary>
+    private bool ScreenChanged(List<SpecialPriceItem> shown)
+    {
+        if (ReferenceEquals(shown, Items)) return false;
+        Snackbar.Add("그 사이 목록이 바뀌었습니다. 확인한 뒤 다시 눌러 주세요.", Severity.Warning);
+        return true;
+    }
+
     private async Task DeleteConfirm(SpecialPriceItem item)
     {
+        var partnerId = SelectedPartnerId;
+        var shown = Items;
         var result = await DialogService.ShowMessageBoxAsync(
             "삭제 확인",
             $"{item.ItemName}의 특별단가를 삭제하시겠습니까?",
@@ -366,6 +408,8 @@
             return;
         }
 
+        if (ScreenChanged(shown)) return;
+
         // 저장한 적 없는 새 줄은 서버에 없다. 화면에서만 뺀다.
         if (string.IsNullOrEmpty(item.Id))
         {
@@ -373,15 +417,23 @@
             return;
         }
 
-        var reason = await SpService.DeleteWithMessageAsync(SelectedPartnerId, item.ItemId);
-        if (reason is not null)
+        _saving = true;
+        try
         {
-            // 20261230 결함 97 — 못 지웠으면 까닭을 알리고 목록을 그대로 둔다.
-            Snackbar.Add($"특별단가를 지우지 못했습니다. {reason}", Severity.Error);
-            return;
-        }
+            var reason = await SpService.DeleteWithMessageAsync(partnerId, item.ItemId);
+            if (reason is not null)
+            {
+                // 20261230 결함 97 — 못 지웠으면 까닭을 알리고 목록을 그대로 둔다.
+                Snackbar.Add($"특별단가를 지우지 못했습니다. {reason}", Severity.Error);
+                return;
+            }
 
-        await LoadAsync();
+            if (ReferenceEquals(shown, Items)) await LoadAsync();
+        }
+        finally
+        {
+            _saving = false;
+        }
     }
 
     private void AddRow()

@@ -39,9 +39,10 @@
             <MudItem xs="12" md="3">
                 <MudSelect T="string" @bind-Value="_proxyEmployeeId" Label="직원" Variant="Variant.Outlined"
                            Margin="Margin.Dense" Placeholder="직원을 고르세요">
+                    @* 스위치로 이 목록이 바뀐다. @key 가 없으면 고른 직원은 그대로인데 보이는 이름이 다른 직원으로 바뀐다 *@
                     @foreach (var e in ProxyCandidates)
                     {
-                        <MudSelectItem Value="@e.EmployeeId">
+                        <MudSelectItem @key="e.EmployeeId" Value="@e.EmployeeId">
                             @e.EmpName@(string.IsNullOrWhiteSpace(e.DeptName) ? "" : $" · {e.DeptName}")
                         </MudSelectItem>
                     }
@@ -69,7 +70,7 @@
                 }
             </MudItem>
             <MudItem xs="12" md="3" Class="d-flex justify-end">
-                <MudSwitch T="bool" @bind-Value="_onlyNoAccount" Color="Color.Primary" Size="Size.Small"
+                <MudSwitch T="bool" Value="_onlyNoAccount" ValueChanged="OnOnlyNoAccountChanged" Color="Color.Primary" Size="Size.Small"
                            Label="계정 없는 직원만" />
             </MudItem>
         </MudGrid>
@@ -294,7 +295,7 @@
                     <MudSelect T="string" @bind-Value="_markEmployeeId" Label="직원" Variant="Variant.Outlined" Margin="Margin.Dense" Placeholder="직원을 고르세요">
                         @foreach (var e in _employees)
                         {
-                            <MudSelectItem Value="@e.EmployeeId">@e.EmpName@(string.IsNullOrWhiteSpace(e.DeptName) ? "" : $" · {e.DeptName}")</MudSelectItem>
+                            <MudSelectItem @key="e.EmployeeId" Value="@e.EmployeeId">@e.EmpName@(string.IsNullOrWhiteSpace(e.DeptName) ? "" : $" · {e.DeptName}")</MudSelectItem>
                         }
                     </MudSelect>
                 </MudItem>
@@ -480,6 +481,13 @@
     /// </remarks>
     private IEnumerable<AttendanceProxyCandidateModel> ProxyCandidates
         => _onlyNoAccount ? _employees.Where(e => !e.HasUserAccount) : _employees;
+
+    /// <summary>스위치를 바꾼다. 고른 직원이 목록에서 빠지면 고른 것도 비운다. 안 비우면 빈칸인데 그 직원의 출근이 찍힌다(20270102).</summary>
+    private void OnOnlyNoAccountChanged(bool on)
+    {
+        _onlyNoAccount = on;
+        if (ProxyCandidates.All(e => e.EmployeeId != _proxyEmployeeId)) _proxyEmployeeId = string.Empty;
+    }
 
     /// <summary>
     /// 🔴 <b>권한설정에서 켠 사람만</b> 이 카드를 본다. 역할(관리자)로 판정하지 않는다.

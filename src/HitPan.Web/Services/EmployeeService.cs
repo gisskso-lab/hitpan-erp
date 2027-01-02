@@ -212,10 +212,10 @@ public sealed class EmployeeService(HttpClient http, ILogger<EmployeeService> lo
     /// 이 경로는 계정 차단 + 사유·실제 퇴사일까지 기록한다.
     /// </remarks>
     /// <returns>
-    /// 성공 여부와, <b>로그인 계정을 실제로 차단했는지</b>. 실패면 null.
+    /// 성공 여부와, <b>로그인 계정을 실제로 차단했는지</b>. 실패면 null 과 서버가 준 까닭(없으면 null).
     /// 계정 없는 사원(실측 12명 중 11명)에게 "계정도 차단했다"고 안내하지 않기 위해 결과를 받는다.
     /// </returns>
-    public async Task<EmployeeResignResultModel?> ResignAsync(string id, DateTime? resignDate,
+    public async Task<(EmployeeResignResultModel? Result, string? Error)> ResignAsync(string id, DateTime? resignDate,
         string? resignReason, CancellationToken ct = default)
     {
         try
@@ -228,18 +228,18 @@ public sealed class EmployeeService(HttpClient http, ILogger<EmployeeService> lo
             if (!res.IsSuccessStatusCode)
             {
                 logger.LogWarning("퇴사 처리 실패 (id={EmployeeId}, status={Status})", id, res.StatusCode);
-                return null;
+                return (null, ApiErrorText.Extract(await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false), (int)res.StatusCode));
             }
 
-            return await res.Content
+            return (await res.Content
                 .ReadFromJsonAsync<EmployeeResignResultModel>(cancellationToken: ct)
                 .ConfigureAwait(false)
-                ?? new EmployeeResignResultModel();
+                ?? new EmployeeResignResultModel(), null);
         }
         catch (Exception ex)
         {
             logger.LogWarning(ex, "퇴사 처리 실패 (id={EmployeeId})", id);
-            return null;
+            return (null, null);
         }
     }
 

@@ -106,7 +106,7 @@ public sealed class ApproverCandidateGateTests : IDisposable
 
         var psi = new System.Diagnostics.ProcessStartInfo(MysqlExe())
         {
-            RedirectStandardInput = true,
+            RedirectStandardInput = true, StandardInputEncoding = new System.Text.UTF8Encoding(false),
             RedirectStandardError = true,
             UseShellExecute = false
         };
@@ -115,6 +115,7 @@ public sealed class ApproverCandidateGateTests : IDisposable
         psi.ArgumentList.Add($"-u{Environment.GetEnvironmentVariable("HITPAN_DB_USER") ?? "root"}");
         var pass = Environment.GetEnvironmentVariable("HITPAN_DB_PASS");
         if (!string.IsNullOrEmpty(pass)) psi.ArgumentList.Add($"-p{pass}");
+        psi.ArgumentList.Add("--default-character-set=utf8mb4");   // 한국어 윈도에서 한글 기본값이 깨지지 않게
         psi.ArgumentList.Add(_dbName);
 
         using var proc = System.Diagnostics.Process.Start(psi)!;

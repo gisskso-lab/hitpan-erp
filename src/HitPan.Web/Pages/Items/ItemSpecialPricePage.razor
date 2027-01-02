@@ -25,6 +25,7 @@
                              SearchFunc="SearchItem"
                              ToStringFunc="@(x => x?.ItemName ?? "")"
                              ValueChanged="OnItemChanged"
+                             Disabled="_saving"
                              AdornmentIcon="@Icons.Material.Filled.Inventory2" />
         </MudItem>
         <MudItem xs="12" sm="3">
@@ -41,14 +42,14 @@
                        Size="Size.Small"
                        Style="font-size:12px"
                        StartIcon="@Icons.Material.Filled.Add"
-                       Disabled="@(_selectedItem is null || !_canView)"
+                       Disabled="@(_selectedItem is null || _loading || _saving || !_canView)"
                        OnClick="AddRow">추가</MudButton>
             <MudButton Variant="Variant.Filled"
                        Color="Color.Primary"
                        Size="Size.Small"
                        Style="font-size:12px"
                        StartIcon="@Icons.Material.Filled.Save"
-                       Disabled="@(_selectedItem is null || _saving || !_canView)"
+                       Disabled="@(_selectedItem is null || _loading || _saving || !_canView)"
                        OnClick="SaveAllAsync">저장</MudButton>
         </MudItem>
     </MudGrid>
@@ -62,7 +63,7 @@ else if (_selectedItem is null)
 {
     <MudAlert Severity="Severity.Info" Class="ma-4">상품을 선택하면 업체별 특별단가를 관리할 수 있습니다.</MudAlert>
 }
-else if (_loading)
+else if (_loading || _saving)
 {
     <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
 }
@@ -156,6 +157,7 @@ else
     private List<PartnerListRow> _partners = new();
     private List<ItemSpecialPriceModel> _prices = new();
     private bool _loading;
+    private int _turn; // 몇 번째 조회인가. 뒤에 다시 고르면 앞 조회의 답은 버린다(20270102)
     private bool _saving;
     private bool _canView = true; // 「상품마스터」 조회(20261227) — 없으면 특별단가를 부르지 않고 권한 글만 보인다
 
@@ -179,10 +181,23 @@ else
     private async Task OnItemChanged(ItemListModel? item)
     {
         _selectedItem = item;
+        // 앞 상품의 줄을 먼저 치운다. 남아 있으면 지금 고른 상품으로 저장된다.
+        _prices = new();
+        _turn++;
+        _loading = false;
         if (item is null || !_canView) return;
         _loading = true;
         StateHasChanged();
-        _prices = await ItemsApi.GetSpecialPricesAsync(item.ItemId);
+        await LoadPricesAsync(item);
+    }
+
+    /// <summary>그 상품의 특별단가를 받는다. 받는 사이 다른 상품을 골랐으면 늦게 온 답은 버린다.</summary>
+    private async Task LoadPricesAsync(ItemListModel item)
+    {
+        var turn = ++_turn;
+        var prices = await ItemsApi.GetSpecialPricesAsync(item.ItemId);
+        if (turn != _turn) return;
+        _prices = prices;
         _loading = false;
     }
 
@@ -193,25 +208,32 @@ else
 
     private async Task SaveAllAsync()
     {
-        if (_selectedItem is null) return;
+        if (_selectedItem is not { } target) return;
+        // 목록은 상품을 고르거나 다시 받을 때마다 새것이 된다. 번호만 견주면 다른 상품에 갔다 돌아온 것을 모른다.
+        var shown = _prices;
         _saving = true;
-
-        foreach (var p in _prices)
+        try
         {
-            if (string.IsNullOrEmpty(p.PartnerId)) continue;
-            // ⬛ [낡은 줄 · 20261227] await ItemsApi.UpsertSpecialPriceAsync(_selectedItem.ItemId, p);
-            // 하나라도 안 되면 거기서 멈춘다. 넣은 값은 화면에 남긴다(같은 거래처는 한 줄이라 다시 저장해도 늘지 않음).
-            if (!await ItemsApi.UpsertSpecialPriceAsync(_selectedItem.ItemId, p))
+            // 저장하는 사이 다른 상품을 골라도, 누른 때의 상품에 누른 때의 줄만 적는다.
+            foreach (var p in shown.ToList())
             {
-                _saving = false;
-                Snackbar.Add("저장하지 못했습니다. 특별단가 표를 확인한 뒤 다시 저장해 주세요.", Severity.Error);
-                return;
+                if (string.IsNullOrEmpty(p.PartnerId)) continue;
+                // ⬛ [낡은 줄 · 20261227] await ItemsApi.UpsertSpecialPriceAsync(_selectedItem.ItemId, p);
+                // 하나라도 안 되면 거기서 멈춘다. 넣은 값은 화면에 남긴다(같은 거래처는 한 줄이라 다시 저장해도 늘지 않음).
+                if (!await ItemsApi.UpsertSpecialPriceAsync(target.ItemId, p))
+                {
+                    Snackbar.Add("저장하지 못했습니다. 특별단가 표를 확인한 뒤 다시 저장해 주세요.", Severity.Error);
+                    return;
+                }
             }
-        }
 
-        _prices = await ItemsApi.GetSpecialPricesAsync(_selectedItem.ItemId);
-        _saving = false;
-        Snackbar.Add("저장되었습니다.", Severity.Success);
+            if (ReferenceEquals(shown, _prices)) await LoadPricesAsync(target);
+            Snackbar.Add("저장되었습니다.", Severity.Success);
+        }
+        finally
+        {
+            _saving = false;
+        }
     }
 
     /// <summary>할인율 모드에서 미리보기용 환산 가격 — 상품 판매단가 × (1 - 할인율%).</summary>
@@ -224,7 +246,8 @@ else
 
     private async Task DeleteAsync(ItemSpecialPriceModel item)
     {
-        if (_selectedItem is null) return;
+        if (_selectedItem is not { } target) return;
+        var shown = _prices;
 
         if (!string.IsNullOrEmpty(item.PriceId))
         {
@@ -233,15 +256,29 @@ else
                 $"'{item.PartnerName}' 특별단가를 삭제하시겠습니까?",
                 yesText: "삭제", cancelText: "취소");
             if (confirm != true) return;
-
-            // ⬛ [낡은 줄 · 20261227] await ItemsApi.DeleteSpecialPriceAsync(_selectedItem.ItemId, item.PriceId);
-            if (!await ItemsApi.DeleteSpecialPriceAsync(_selectedItem.ItemId, item.PriceId))
+            if (!ReferenceEquals(shown, _prices))
             {
-                Snackbar.Add("삭제하지 못했습니다.", Severity.Error);
+                Snackbar.Add("그 사이 목록이 바뀌었습니다. 확인한 뒤 다시 눌러 주세요.", Severity.Warning);
                 return;
             }
-            _prices = await ItemsApi.GetSpecialPricesAsync(_selectedItem.ItemId);
-            Snackbar.Add("삭제되었습니다.", Severity.Success);
+
+            _saving = true;
+            try
+            {
+
+                // ⬛ [낡은 줄 · 20261227] await ItemsApi.DeleteSpecialPriceAsync(_selectedItem.ItemId, item.PriceId);
+                if (!await ItemsApi.DeleteSpecialPriceAsync(target.ItemId, item.PriceId))
+                {
+                    Snackbar.Add("삭제하지 못했습니다.", Severity.Error);
+                    return;
+                }
+                if (ReferenceEquals(shown, _prices)) await LoadPricesAsync(target);
+                Snackbar.Add("삭제되었습니다.", Severity.Success);
+            }
+            finally
+            {
+                _saving = false;
+            }
         }
         else
         {
