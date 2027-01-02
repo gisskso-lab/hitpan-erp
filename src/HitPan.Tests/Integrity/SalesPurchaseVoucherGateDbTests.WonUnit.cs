@@ -389,7 +389,7 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
             """, new { D = doc });
         await w.Settings.SaveVatRoundingAsync(w.T, LineTax.Truncate);
 
-        var detail = await w.Sales.GetDeliveryAsync(doc, w.T);
+        var detail = await w.Sales.GetDeliveryAsync(doc, w.T, canSeeReceivable: false);
         Assert.Equal((1234.5m, 123.45m, 1234.5m, 123.45m), await w.MoneyAsync(false, false, doc));
         var row = Assert.Single(detail!.Items);
         var shown = HitPan.Web.Models.DeliveryLineModel.FromDetail(new HitPan.Web.Models.DeliveryItemDto

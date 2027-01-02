@@ -172,12 +172,12 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
         // 업체가 어긋난 초안 — 화면이 앞 전표의 업체로 채울 수 있어야 한다.
         var (linked, _) = await w.DeliveryAsync(plain, plainLine, item, 1m, w.Main);
         await w.SetPartnerAsync(purchase: false, linked, b);
-        var delivery = (await w.Sales.GetDeliveryAsync(linked, w.T))!;
+        var delivery = (await w.Sales.GetDeliveryAsync(linked, w.T, canSeeReceivable: false))!;
         Assert.Equal((true, await w.SourceNoAsync(false, plain), w.Partner, "시험 거래처", b), (delivery.PartnerLocked, delivery.SourceDocNo, delivery.SourcePartnerId, delivery.SourcePartnerName, delivery.PartnerId));
         var (own, _, _) = await w.Sales.CreateDeliveryAsync(w.BatchBody(Day, item));
-        Assert.False((await w.Sales.GetDeliveryAsync(own, w.T))!.PartnerLocked);
+        Assert.False((await w.Sales.GetDeliveryAsync(own, w.T, canSeeReceivable: false))!.PartnerLocked);
         var (bare, _) = await w.DeliveryAsync(null, null, item, 1m, w.Main);
-        Assert.Equal((false, null), ((await w.Sales.GetDeliveryAsync(bare, w.T))!.PartnerLocked, (await w.Sales.GetDeliveryAsync(bare, w.T))!.SourceDocNo));
+        Assert.Equal((false, null), ((await w.Sales.GetDeliveryAsync(bare, w.T, canSeeReceivable: false))!.PartnerLocked, (await w.Sales.GetDeliveryAsync(bare, w.T, canSeeReceivable: false))!.SourceDocNo));
 
         var (po, poLine) = await w.PurchaseOrderAsync(item, 5m);
         var (received, _) = await w.ReceiptAsync(item, 1m, w.Main, po, poLine);

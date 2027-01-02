@@ -339,7 +339,7 @@ public sealed class ChatbotService : IChatbotService
         try
         {
             // ① 거래명세서 상세 조회 (거래처·품목 확보).
-            var detail = await _sales.GetDeliveryAsync(req.DraftId, tenantId, ct).ConfigureAwait(false);
+            var detail = await _sales.GetDeliveryAsync(req.DraftId, tenantId, canSeeReceivable: false, ct).ConfigureAwait(false);
             if (detail is null)
             {
                 return new ApproveActionResultDto { Succeeded = false, Message = "거래명세서 초안을 찾을 수 없습니다." };

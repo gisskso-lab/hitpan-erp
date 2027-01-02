@@ -107,7 +107,7 @@ public sealed class LineTaxCallersGateTests
     {
         var sales = new Mock<ISalesService>();
         sales.Setup(s => s.CreateDeliveryAsync(It.IsAny<CreateDeliveryRequest>(), It.IsAny<CancellationToken>())).ReturnsAsync(("D", "명-1", (string?)null));
-        sales.Setup(s => s.GetDeliveryAsync("D", "T", It.IsAny<CancellationToken>())).ReturnsAsync(new DeliveryDetailDto
+        sales.Setup(s => s.GetDeliveryAsync("D", "T", It.IsAny<bool>(), It.IsAny<CancellationToken>())).ReturnsAsync(new DeliveryDetailDto
         {
             Items = { new DeliveryItemDto { ItemName = "쌀", Qty = 2m, UnitPrice = 10_000m, Amount = 20_000m, VatAmount = 0m } },
         });

@@ -15,6 +15,7 @@ public sealed class IdempotencyKeyAttribute : Attribute
 
     // 20270101 — 재고를 바꾸는 일이면 원장의 source_type. 미들웨어가 키로 번호를 짓고, 그 번호가 장부에 있으면 다시 하지 않는다.
     //   문은 그 번호(IdempotencyConstants.StockWorkIdItem)를 서비스에 넘겨 원장의 source_id 로 적어야 한다.
+    //   20270101 DF-E-228-⑷ — 수금 · 지급 등록도 쓴다. 그때는 그 번호가 수금 · 지급 줄의 번호다.
     public string? StockSource { get; init; }
 
     // 액션별 TTL 오버라이드. null = 기본 24h 사용.

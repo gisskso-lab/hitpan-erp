@@ -258,7 +258,11 @@ public class SalesController : ControllerBase
 
     [HttpGet("deliveries/{id}")]
     [RequirePermission("DELIVERY", "view")]
-    public async Task<IActionResult> GetDelivery(string id, CancellationToken ct)
+    public async Task<IActionResult> GetDelivery(
+        string id,
+        [FromServices] IPermissionService permission,
+        [FromServices] ILogger<SalesController> logger,
+        CancellationToken ct)
     {
         var tenantId = HttpContext.Items["TenantId"]?.ToString();
         if (string.IsNullOrEmpty(tenantId))
@@ -266,7 +270,19 @@ public class SalesController : ControllerBase
             return Forbid();
         }
 
-        var result = await _salesService.GetDeliveryAsync(id, tenantId, ct);
+        // 20270101 DF-E-206-⑺ — PartnerController.CanSeeBalanceAsync 와 같은 방식. 판정이 안 되면 빼고 기록을 남긴다.
+        var canSeeReceivable = false;
+        try
+        {
+            var userId = HttpContext.Items["UserId"]?.ToString();
+            canSeeReceivable = !string.IsNullOrEmpty(userId) && await permission.HasPermissionAsync(userId, tenantId, "COLLECTION", "view", ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "[Sales] 거래명세서 상세의 권한 판정 실패 tenant={TenantId}", tenantId);
+        }
+
+        var result = await _salesService.GetDeliveryAsync(id, tenantId, canSeeReceivable, ct);
         if (result is null)
         {
             return NotFound();

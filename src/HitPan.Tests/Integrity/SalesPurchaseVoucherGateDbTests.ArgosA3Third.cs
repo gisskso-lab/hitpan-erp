@@ -140,7 +140,7 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
             {
                 await w.Db.ExecuteAsync("SELECT 1 FROM item_stock WHERE tenant_id = @T AND item_id = @Item FOR UPDATE", new { w.T, job.Item }, hold);
                 first = SendKeyAsync(host, job.Staff, job.Url, key, job.Body);
-                for (var i = 0; i < 100 && await w.Db.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM information_schema.innodb_trx WHERE trx_state = 'LOCK WAIT'", transaction: hold) == 0; i++) await Task.Delay(100);
+                await WaitOtherLockedAsync(w, hold, first);
                 await CutOthersAsync(w, hold);
                 hold.Rollback();
             }
@@ -227,6 +227,24 @@ public sealed partial class SalesPurchaseVoucherGateDbTests
 
         Assert.InRange((await SendKeyAsync(host, staff, url, Guid.NewGuid().ToString(), body)).Status, 200, 201);
         Assert.Equal(papers * 2, await Papers());
+    }
+
+    /// <summary>이 시험 DB의 다른 연결이 잠금에서 기다릴 때까지 본다. 기다리지 않고 끝나면 실패로 알린다.</summary>
+    /// <remarks>
+    /// <c>innodb_trx</c>의 기다림만 세면 함께 도는 다른 시험(다른 DB)의 기다림이나 앞 시험의 낡은 값에 속아, 요청이 잠금에 닿기 전에 연결을 끊는다.
+    /// 그러면 끊긴 것이 없어 200이 온다(01-01 깃허브 실행 53146171248).
+    /// </remarks>
+    private static async Task WaitOtherLockedAsync(World w, IDbTransaction hold, Task running)
+    {
+        for (var i = 0; i < 100 && !running.IsCompleted; i++)
+        {
+            var ids = (await w.Db.QueryAsync<long>("SELECT id FROM information_schema.processlist WHERE db = DATABASE() AND id <> CONNECTION_ID()", transaction: hold)).ToList();
+            var status = (await w.Db.QueryFirstAsync<(string Type, string Name, string Status)>("SHOW ENGINE INNODB STATUS", transaction: hold)).Status;
+            var waiting = status.Split("---TRANSACTION ").Skip(1).Where(b => b.Contains("\nLOCK WAIT ", StringComparison.Ordinal)).ToList();
+            if (ids.Any(id => waiting.Any(b => b.Contains($"MariaDB thread id {id},", StringComparison.Ordinal)))) return;
+            await Task.Delay(100);
+        }
+        Assert.Fail(running.IsCompleted ? "잠금에서 기다리지 않고 먼저 끝났습니다." : "10초 안에 잠금을 기다리는 상태가 되지 않았습니다.");
     }
 
     /// <summary>이 시험의 연결만 남기고 시험 DB의 다른 연결을 모두 끊는다.</summary>

@@ -51,7 +51,9 @@ public class DeliveryDetailDto : DeliveryListDto
     public string? SourcePartnerName { get; set; }
 
     public List<DeliveryItemDto> Items { get; set; } = new();
-    public decimal PrevReceivable { get; set; }
+    /// <summary>전미수금. <c>null</c> = 읽지 않음(0원과 다르다). 그때는 답에서 칸을 뺀다 — null 로 보내면 업데이트 전에 열어 둔 화면이 전표를 못 연다.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? PrevReceivable { get; set; }
     public decimal TodaySales { get; set; }
     public decimal TodayReceipt { get; set; }
 }
