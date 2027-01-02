@@ -216,6 +216,7 @@
         string.IsNullOrEmpty(row.Id) ? _partner.Actions.Update : _partner.Actions.Delete;
 
     private string SelectedPartnerId = string.Empty;
+    private int _turn; // 몇 번째 조회인가. 뒤에 다시 고르면 앞 조회의 답은 버린다(20270102)
     private string SelectedPartnerName = string.Empty;
     // 봉합 (2026-06-22, 10차 P0-3): 선택된 거래처 객체. 실제 PartnerId를 보관한다.
     private HitPan.Web.Models.PartnerListRow? _selectedPartner;
@@ -239,7 +240,9 @@
     /// </remarks>
     private async Task LoadAsync()
     {
+        var turn = ++_turn;
         var rows = await SpService.TryGetAsync(SelectedPartnerId);
+        if (turn != _turn) return;
         if (rows is null)
         {
             // 못 받은 것을 「0건」으로 보이지 않는다. 권한 때문이면 안내 한 장으로 바꾼다.
@@ -260,7 +263,9 @@
     /// </summary>
     private async Task ReloadKeepingAsync(IReadOnlyCollection<SpecialPriceItem> notSaved)
     {
+        var turn = ++_turn;
         var rows = await SpService.TryGetAsync(SelectedPartnerId);
+        if (turn != _turn) return;
         if (rows is null) return;
 
         _originals = SpecialPriceChanges.Remember(rows);
@@ -274,15 +279,11 @@
         _selectedPartner = partner;
         SelectedPartnerName = partner?.PartnerName ?? string.Empty;
         SelectedPartnerId = partner?.PartnerId ?? string.Empty;
-        if (!string.IsNullOrEmpty(SelectedPartnerId))
-        {
-            await LoadAsync();
-        }
-        else
-        {
-            Items = new();
-            _originals = new();
-        }
+        // 앞 업체의 줄을 먼저 치운다. 남아 있으면 지금 고른 업체로 저장되거나 지워진다.
+        Items = new();
+        _originals = new();
+        _turn++;
+        if (!string.IsNullOrEmpty(SelectedPartnerId)) await LoadAsync();
     }
 
     private async Task SaveConfirm()
@@ -320,11 +321,13 @@
             return;
         }
 
+        // 저장하는 사이 다른 업체를 골라도, 누른 때의 업체에만 적는다.
+        var partnerId = SelectedPartnerId;
         var failed = new List<SpecialPriceItem>();
         var reasons = new List<string>();
         foreach (var item in changed)
         {
-            var reason = await SpService.SaveWithMessageAsync(SelectedPartnerId, new SpecialPriceUpsertDto
+            var reason = await SpService.SaveWithMessageAsync(partnerId, new SpecialPriceUpsertDto
             {
                 ItemId = item.ItemId,
                 Spec = item.Spec,
@@ -344,7 +347,9 @@
         }
 
         // 하나도 안 됐으면 화면을 건드리지 않는다 — 적은 값이 그대로 남는다.
-        if (failed.Count == 0) await LoadAsync();
+        // 그 사이 다른 업체로 옮겼으면 그 업체의 화면은 건드리지 않는다.
+        if (partnerId != SelectedPartnerId) { }
+        else if (failed.Count == 0) await LoadAsync();
         else if (failed.Count < changed.Count)
         {
             await ReloadKeepingAsync(failed.Concat(Items.Where(x => string.IsNullOrWhiteSpace(x.ItemId))).ToList());
@@ -373,7 +378,8 @@
             return;
         }
 
-        var reason = await SpService.DeleteWithMessageAsync(SelectedPartnerId, item.ItemId);
+        var partnerId = SelectedPartnerId;
+        var reason = await SpService.DeleteWithMessageAsync(partnerId, item.ItemId);
         if (reason is not null)
         {
             // 20261230 결함 97 — 못 지웠으면 까닭을 알리고 목록을 그대로 둔다.
@@ -381,7 +387,7 @@
             return;
         }
 
-        await LoadAsync();
+        if (partnerId == SelectedPartnerId) await LoadAsync();
     }
 
     private void AddRow()

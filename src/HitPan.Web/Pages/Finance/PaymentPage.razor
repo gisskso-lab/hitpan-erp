@@ -393,6 +393,10 @@ else
 
 @code {
     private bool _loading = true;
+    // 20270102 (DF-E-253-⑸) — 몇 번째 조회인가. 뒤에 다시 받기 시작하면 앞 조회의 답은 버리고, 「받는 중」도 마지막 것만 끈다.
+    private int _waitTurn;
+    private int _summaryTurn;
+    private int _historyTurn;
     private bool _processing;
     private bool _showHistory;
     // 20261230 결함 58 — 이력의 삭제 단추를 그릴지(「지급」 삭제). 서버와 같은 권한이고, 못 읽으면 감춘다.
@@ -455,19 +459,22 @@ else
 
     private async Task ReloadAsync()
     {
+        var wait = ++_waitTurn;
         _loading = true;
         StateHasChanged();
         await LoadSummaryAsync();
         // 이력을 편 채 [새로고침] · [다시 시도]를 누르면 이력도 다시 받는다. 답이 끊긴 지급을 여기서 확인하라고 안내하기 때문이다.
         if (_showHistory) await LoadHistoryAsync();
-        _loading = false;
+        if (wait == _waitTurn) _loading = false;
     }
 
     /// <summary>미지급금 자료만 다시 받는다. 보고 있는 표를 지우지 않으므로 이력에서 한 줄을 삭제한 뒤에도 쓴다.</summary>
     private async Task LoadSummaryAsync()
     {
         // ⬛ [낡은 줄 · 20261225 고침] _payables = await CollSvc.GetPayablesAsync(); — 못 받아도 빈 자료라 「미지급금 없음」이 됐다.
+        var turn = ++_summaryTurn;
         var loaded = await CollSvc.LoadPayablesAsync();
+        if (turn != _summaryTurn) return;
         _payablesOk = loaded.Ok;
         _payables = loaded.Data;
         _totalOutstanding = _payables.Summary.Sum(s => s.Outstanding);
@@ -477,7 +484,9 @@ else
     /// <summary>지급 이력을 받는다. 못 받았으면 표시만 남기고 「이력 없음」으로 그리지 않는다(DF-E-229-⑷).</summary>
     private async Task LoadHistoryAsync()
     {
+        var turn = ++_historyTurn;
         var loaded = await CollSvc.LoadPaymentsAsync();
+        if (turn != _historyTurn) return;
         _historyFailed = !loaded.Ok;
         _history = loaded.Data;
     }
@@ -487,11 +496,12 @@ else
         _showHistory = !_showHistory;
         if (_showHistory)
         {
+            var wait = ++_waitTurn;
             _loading = true;
             StateHasChanged();
             // ⬛ [낡은 줄 · 20261225 고침] _history = await CollSvc.GetPaymentsAsync();
             await LoadHistoryAsync();
-            _loading = false;
+            if (wait == _waitTurn) _loading = false;
         }
     }
 

@@ -1,0 +1,89 @@
+using System.Net;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Text;
+using System.Text.RegularExpressions;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace HitPan.Tests.Integrity;
+
+/// <summary>화면에 보이는 것과 실제로 처리되는 것이 달라지는 자리(20270102). 실제 화면을 띄운 확인은 개발 PC에서 따로 했다.</summary>
+public sealed class LateAnswerScreenGateTests
+{
+    [Fact(DisplayName = "대신 출근 — 목록이 바뀌어도 고른 직원의 이름이 보이고(@key), 목록에서 빠지면 고른 것을 비운다")]
+    public void ProxyEmployee_NameAndChoiceStayTogether()
+    {
+        var page = Screen("HR", "HrAttendancePage.razor");
+        Assert.Equal(2, Regex.Matches(page, @"<MudSelectItem @key=""e\.EmployeeId"" Value=""@e\.EmployeeId"">").Count);
+        Assert.DoesNotContain("<MudSelectItem Value=\"@e.EmployeeId\"", page, StringComparison.Ordinal);
+        Assert.Contains("Value=\"_onlyNoAccount\" ValueChanged=\"OnOnlyNoAccountChanged\"", page, StringComparison.Ordinal);
+        Assert.Matches(@"_onlyNoAccount = on;\s*if \(ProxyCandidates\.All\(e => e\.EmployeeId != _proxyEmployeeId\)\) _proxyEmployeeId = string\.Empty;", page);
+    }
+
+    [Fact(DisplayName = "상품 특별단가 — 고를 때 앞 줄을 치우고, 늦게 온 앞 상품의 답은 버리고, 누른 때의 상품에만 적는다")]
+    public void ItemSpecialPrice_LateAnswerDropped()
+    {
+        var page = Screen("Items", "ItemSpecialPricePage.razor");
+        Assert.Matches(@"_selectedItem = item;[^}]*?_prices = new\(\);\s*_turn\+\+;", page);
+        Assert.Single(Regex.Matches(page, @"ItemsApi\.GetSpecialPricesAsync\("));
+        Assert.Matches(@"var turn = \+\+_turn;\s*var prices = await ItemsApi\.GetSpecialPricesAsync\(item\.ItemId\);\s*if \(turn != _turn\) return;\s*_prices = prices;", page);
+        Assert.DoesNotMatch(@"await ItemsApi\.\w+Async\(_selectedItem", Regex.Replace(page, @"(?m)^\s*//.*$", ""));
+        Assert.Equal(2, Regex.Matches(page, @"Disabled=""@\(_selectedItem is null \|\| _loading \|\| _saving \|\| !_canView\)""").Count);
+    }
+
+    [Fact(DisplayName = "업체 특별단가 — 고를 때 앞 줄을 치우고, 늦게 온 앞 업체의 답은 버리고, 누른 때의 업체에만 적는다")]
+    public void PartnerSpecialPrice_LateAnswerDropped()
+    {
+        var page = Screen("Partners", "SpecialPricePage.razor");
+        Assert.Matches(@"Items = new\(\);\s*_originals = new\(\);\s*_turn\+\+;\s*if \(!string\.IsNullOrEmpty\(SelectedPartnerId\)\) await LoadAsync\(\);", page);
+        Assert.Equal(2, Regex.Matches(page, @"var turn = \+\+_turn;\s*var rows = await SpService\.TryGetAsync\(SelectedPartnerId\);\s*if \(turn != _turn\) return;").Count);
+        Assert.Contains("SpService.SaveWithMessageAsync(partnerId,", page, StringComparison.Ordinal);
+        Assert.Contains("SpService.DeleteWithMessageAsync(partnerId,", page, StringComparison.Ordinal);
+    }
+
+    [Fact(DisplayName = "지급 관리 — 늦게 온 앞 조회의 답은 버리고, 「받는 중」은 마지막 조회만 끈다(미지급금 · 지급 이력)")]
+    public void Payment_LateAnswerDropped()
+    {
+        var page = Screen("Finance", "PaymentPage.razor");
+        Assert.Matches(@"var turn = \+\+_summaryTurn;\s*var loaded = await CollSvc\.LoadPayablesAsync\(\);\s*if \(turn != _summaryTurn\) return;", page);
+        Assert.Matches(@"var turn = \+\+_historyTurn;\s*var loaded = await CollSvc\.LoadPaymentsAsync\(\);\s*if \(turn != _historyTurn\) return;", page);
+        Assert.Equal(2, Regex.Matches(page, @"_loading = false;").Count);
+        Assert.Equal(2, Regex.Matches(page, @"if \(wait == _waitTurn\) _loading = false;").Count);
+    }
+
+    [Fact(DisplayName = "퇴사 처리 — 서버가 거절한 까닭이 화면까지 온다")]
+    public async Task Resign_ServerReasonReachesScreen()
+    {
+        const string why = "대표 계정과 이어진 사원은 퇴사 처리할 수 없습니다.";
+        // 화면 쪽 서비스는 서버 쪽과 이름이 같아, 빌드된 화면 묶음에서 꺼내 부른다.
+        var bin = new DirectoryInfo(AppContext.BaseDirectory);
+        var type = Assembly.LoadFrom(Path.Combine(Root(), "src", "HitPan.Web", "bin", bin.Parent!.Name, "net8.0", "HitPan.Web.dll"))
+            .GetType("HitPan.Web.Services.EmployeeService", true)!;
+        var svc = Activator.CreateInstance(type,
+            new HttpClient(new Answer(HttpStatusCode.BadRequest, $$"""{"error":"{{why}}"}""")) { BaseAddress = new Uri("http://t/") },
+            Activator.CreateInstance(typeof(NullLogger<>).MakeGenericType(type)));
+        var call = (Task)type.GetMethod("ResignAsync")!.Invoke(svc, ["e1", null, null, CancellationToken.None])!;
+        await call;
+        var answer = (ITuple)call.GetType().GetProperty("Result")!.GetValue(call)!;
+        Assert.Null(answer[0]);
+        Assert.Equal(why, answer[1]);
+        Assert.Contains("Snackbar.Add(error ?? ", Screen("Settings", "EmployeeResignDialog.razor"), StringComparison.Ordinal);
+    }
+
+    private sealed class Answer(HttpStatusCode code, string body) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+            => Task.FromResult(new HttpResponseMessage(code) { Content = new StringContent(body, Encoding.UTF8, "application/json"), RequestMessage = request });
+    }
+
+    private static string Screen(params string[] path)
+        => File.ReadAllText(Path.Combine([Root(), "src", "HitPan.Web", "Pages", .. path])).Replace("\r\n", "\n");
+
+    private static string Root()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(dir!.FullName, "src", "HitPan.sln"))) dir = dir.Parent;
+        return dir.FullName;
+    }
+}
